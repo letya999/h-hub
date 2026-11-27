@@ -110,7 +110,14 @@ toolsets:
     provider: terminal
     tools:
       - name: terminal_exec
-        description: Run a shell command or argument vector in the space's isolated terminal. Returns the finished result within the yield window, or a running session id to drive with terminal_write and terminal_read.
+        description: >-
+          Run a shell command or argument vector in the space's isolated terminal. Returns the finished result
+          within the yield window, or a running session id to drive with terminal_write and terminal_read.
+          To run your own program, write the sources with the files tools, build or run them here
+          (python3, node --experimental-strip-types, go build, cargo build --offline), read compile errors
+          from the output and iterate. Executables placed in bin/ of the workspace are on PATH and run
+          by name, including inside pipelines. The worker has no network; only preinstalled toolchains
+          and offline caches are available.
         capability: terminal.exec
         parameters:
           type: object
@@ -179,35 +186,6 @@ toolsets:
           additionalProperties: false
           properties: {}
           required: []
-      - name: script_save
-        description: Save a single-file script in go, ts, python or rust into the space's scripts, validate or compile it in the worker and install it into the terminal PATH. Run it later by name in terminal_exec, including inside pipelines.
-        capability: terminal.exec
-        parameters:
-          type: object
-          additionalProperties: false
-          properties:
-            name: {type: string, pattern: "^[a-z][a-z0-9-]{0,31}$"}
-            language: {type: string, enum: [go, ts, python, rust]}
-            source: {type: string, description: Complete script source.}
-            description: {type: string}
-          required: [name, language, source]
-      - name: script_list
-        description: List saved scripts of this space.
-        capability: terminal.exec
-        parameters:
-          type: object
-          additionalProperties: false
-          properties: {}
-          required: []
-      - name: script_remove
-        description: Remove a saved script and its PATH shim.
-        capability: terminal.exec
-        parameters:
-          type: object
-          additionalProperties: false
-          properties:
-            name: {type: string}
-          required: [name]
   - name: files
     provider: files
     tools:

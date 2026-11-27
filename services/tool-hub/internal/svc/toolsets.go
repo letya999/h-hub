@@ -187,9 +187,6 @@ func toolhubExec(ctx context.Context, s *Server, c toolCall) (json.RawMessage, e
 	case "skills":
 		return invokeSkills(s, ctx, c)
 	case "terminal":
-		if c.name != "" && c.name[:7] == "script_" {
-			return invokeScript(s, ctx, c)
-		}
 		return invokeTerminal(s, ctx, c)
 	case "config":
 		return s.invokeConfigEdit(ctx, c)

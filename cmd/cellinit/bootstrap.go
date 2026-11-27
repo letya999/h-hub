@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/letya999/h-hub/cmd/cellinit/internal/cellinit"
@@ -60,5 +62,22 @@ func probe(ctx context.Context, token string) error {
 			return fmt.Errorf("cellinit readiness: %w", err)
 		case <-ticker.C:
 		}
+	}
+}
+
+// seedToolchainCaches links the read-only image toolchain cache into the
+// writable /cache tmpfs so cargo can lock and write metadata in CARGO_HOME
+// while reading crate sources through the image-warmed registry.
+func seedToolchainCaches() {
+	src := "/usr/local/cargo/registry"
+	dst := "/cache/cargo/registry"
+	if _, err := os.Stat(src); err != nil {
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return
+	}
+	if err := os.Symlink(src, dst); err != nil {
+		return
 	}
 }

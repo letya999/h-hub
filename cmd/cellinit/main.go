@@ -30,6 +30,7 @@ func main() {
 }
 
 func run(ctx context.Context, args []string) error {
+	seedToolchainCaches()
 	if len(args) > 0 && args[0] == "shim" {
 		cellinit.Shim(args[1:])
 		return errors.New("shim returned")
