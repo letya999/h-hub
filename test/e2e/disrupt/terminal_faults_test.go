@@ -3,14 +3,19 @@
 package disrupt
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
+	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/testkit"
@@ -152,12 +157,16 @@ func (f *terminalFault) assertLive(t *testing.T) {
 	}
 }
 
+func terminalMachineID(req thv1.InvokeReq) string {
+	return fmt.Sprintf("terminal-%x", sha256.Sum256([]byte(req.Run+"\x00"+req.Key)))
+}
+
 func (f *terminalFault) dispatches(t *testing.T) int {
 	t.Helper()
 	var n int
 	if err := AdminDB(t, "tool_hub").QueryRowContext(t.Context(),
 		"SELECT count(*) FROM fsm.outbox WHERE kind='terminal-call' AND machine_id=$1 AND topic='execute-terminal-once'",
-		f.lease).Scan(&n); err != nil {
+		terminalMachineID(f.req)).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	return n
@@ -168,5 +177,136 @@ func assertTerminalUncertain(t *testing.T, err error) {
 	var outcome *herrors.Error
 	if !errors.As(err, &outcome) || outcome.Code != herrors.CodeUncertain || outcome.Retryable {
 		t.Fatalf("command should have an uncertain outcome without retry: %v", err)
+	}
+}
+
+func TestTerminalSessionRecovery(t *testing.T) {
+	testkit.Req(t, "adr.terminal-hardening.session-durable", "adr.terminal-execution.bounded-continuation")
+	owner := "sessowner" + Nonce
+	scope := OwnerSpace{Owner: owner, Space: EnsureSpace(t, owner, "terminal-sessions")}
+	digest := activateFaultTerminal(t, scope)
+	run := Idem("terminal-session-run")
+	token := MintRunToken(t, scope, Idem("terminal-session-job"), run, digest)
+	client := &thv1.Client{T: thv1.HTTP{C: httpapi.NewClientTimeout(ToolURL, token, 40*time.Second)}}
+	invoke := func(tool, key, args string) (thv1.InvokeResp, error) {
+		return client.Invoke(t.Context(), thv1.InvokeReq{Run: run, Digest: digest, Toolset: "terminal",
+			Tool: tool, Key: key, Arguments: json.RawMessage(args)})
+	}
+	started, err := invoke("terminal_exec", Idem("sess-start"), `{"argv":["python3","-u","-c","import time; time.sleep(1); print('first',flush=True); time.sleep(4); print('second',flush=True)"],"workdir":"files","timeout_ms":10000,"yield_ms":1}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var execOut wv1.ExecResp
+	if err := json.Unmarshal(started.Result, &execOut); err != nil || execOut.Session == "" {
+		t.Fatalf("session start %+v %v", execOut, err)
+	}
+	session := execOut.Session
+	var first wv1.SessionResp
+	testkit.Poll(t, 5*time.Second, 150*time.Millisecond, func() bool {
+		res, err := invoke("terminal_read", Idem("sess-first", strconv.FormatUint(first.Cursor, 10)), `{"session":"`+session+`"}`)
+		if err == nil {
+			_ = json.Unmarshal(res.Result, &first)
+		}
+		return err == nil && strings.Contains(first.Output, "first")
+	})
+	if err := testkit.NewDocker(t).Restart(t.Context(), "tool-hub"); err != nil {
+		t.Fatal(err)
+	}
+	var continuation wv1.SessionResp
+	testkit.Poll(t, 12*time.Second, 250*time.Millisecond, func() bool {
+		res, err := invoke("terminal_read", Idem("sess-next", strconv.FormatUint(continuation.Cursor, 10)), `{"session":"`+session+`"}`)
+		if err == nil {
+			_ = json.Unmarshal(res.Result, &continuation)
+		}
+		return err == nil && strings.Contains(continuation.Output, "second")
+	})
+	if strings.Contains(continuation.Output, "first") {
+		t.Fatalf("restart replayed consumed bytes: %q", continuation.Output)
+	}
+	assertSessionClose(t, scope, session, invoke)
+	assertSpillContinuation(t, invoke)
+}
+
+func assertSessionClose(t *testing.T, scope OwnerSpace, session string,
+	invoke func(string, string, string) (thv1.InvokeResp, error)) {
+	t.Helper()
+	assertSessionRefusals(t, scope, session, invoke)
+	closeArgs := `{"session":"` + session + `"}`
+	closed, err := invoke("terminal_close", Idem("sess-close"), closeArgs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	again, err := invoke("terminal_close", Idem("sess-close-again"), closeArgs)
+	var closeOut, closeAgain wv1.SessionResp
+	if err == nil {
+		err = errors.Join(json.Unmarshal(closed.Result, &closeOut), json.Unmarshal(again.Result, &closeAgain))
+	}
+	if err != nil || closeOut.Status != "exited" || closeAgain.Status != "exited" {
+		t.Fatalf("close is not idempotent or leaves the process live: %+v %+v %v", closeOut, closeAgain, err)
+	}
+	testkit.Poll(t, 5*time.Second, 100*time.Millisecond, func() bool {
+		var state string
+		err := AdminDB(t, "spawn_controller").QueryRowContext(t.Context(), `SELECT m.state FROM intents i
+			JOIN fsm.machines m ON m.kind=i.kind AND m.id=i.id WHERE i.kind='worker' AND i.space=$1`, scope.Space).Scan(&state)
+		return err == nil && state == "idle"
+	})
+}
+
+func assertSessionRefusals(t *testing.T, scope OwnerSpace, session string,
+	invoke func(string, string, string) (thv1.InvokeResp, error)) {
+	t.Helper()
+	other := OwnerSpace{Owner: "other" + Nonce, Space: EnsureSpace(t, "other"+Nonce, "other-terminal")}
+	token := MintRunToken(t, other, Idem("other-job"), Idem("other-run"), scope.Space)
+	otherClient := &thv1.Client{T: thv1.HTTP{C: httpapi.NewClientTimeout(ToolURL, token, 5*time.Second)}}
+	_, err := otherClient.Invoke(t.Context(), thv1.InvokeReq{Run: Idem("other-run"), Digest: scope.Space,
+		Toolset: "terminal", Tool: "terminal_read", Key: Idem("other-read"), Arguments: json.RawMessage(`{"session":"` + session + `"}`)})
+	testkit.Deny(t, "adr.terminal-hardening.session-durable", herrors.CodeOf(err) == herrors.CodeForbidden)
+	otherSpace := EnsureSpace(t, scope.Owner, "terminal-other-space")
+	crossToken := MintRunToken(t, OwnerSpace{Owner: scope.Owner, Space: otherSpace}, Idem("cross-job"), Idem("cross-run"), scope.Space)
+	crossClient := &thv1.Client{T: thv1.HTTP{C: httpapi.NewClientTimeout(ToolURL, crossToken, 5*time.Second)}}
+	_, err = crossClient.Invoke(t.Context(), thv1.InvokeReq{Run: Idem("cross-run"), Digest: scope.Space,
+		Toolset: "terminal", Tool: "terminal_read", Key: Idem("cross-read"), Arguments: json.RawMessage(`{"session":"` + session + `"}`)})
+	testkit.Deny(t, "adr.terminal-hardening.session-durable", herrors.CodeOf(err) == herrors.CodeForbidden)
+	db := AdminDB(t, "tool_hub")
+	var generation string
+	if err := db.QueryRowContext(t.Context(), "SELECT generation FROM terminal_sessions WHERE id=$1", session).Scan(&generation); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(t.Context(), "UPDATE terminal_sessions SET generation='stale' WHERE id=$1", session); err != nil {
+		t.Fatal(err)
+	}
+	_, err = invoke("terminal_read", Idem("stale-read"), `{"session":"`+session+`"}`)
+	testkit.Deny(t, "adr.terminal-hardening.session-durable", herrors.CodeOf(err) == herrors.CodeStale)
+	if _, err := db.ExecContext(t.Context(), "UPDATE terminal_sessions SET generation=$2 WHERE id=$1", session, generation); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func assertSpillContinuation(t *testing.T, invoke func(string, string, string) (thv1.InvokeResp, error)) {
+	t.Helper()
+	res, err := invoke("terminal_exec", Idem("spill-start"), `{"argv":["python3","-c","print('x'*12500000)"],"workdir":"files","timeout_ms":10000}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out wv1.ExecResp
+	if err := json.Unmarshal(res.Result, &out); err != nil || out.Status != "exited" {
+		t.Fatalf("spill command %+v %v", out, err)
+	}
+	read := func(offset int, key string) wv1.SessionResp {
+		res, err := invoke("terminal_read", key, `{"session":"`+out.Session+`","spill":true,"offset":`+strconv.Itoa(offset)+`,"max_bytes":4}`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got wv1.SessionResp
+		if err := json.Unmarshal(res.Result, &got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	if got := read(0, Idem("spill-first")); got.Output != "xxxx" || got.Missed {
+		t.Fatalf("spill first bytes %+v", got)
+	}
+	if got := read(10600000, Idem("spill-gap")); !got.Missed {
+		t.Fatalf("evicted spill bytes lack loss marker: %+v", got)
 	}
 }

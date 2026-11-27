@@ -26,12 +26,11 @@ func (r *ringbuf) Write(p []byte) (int, error) {
 	if len(keep) > cap(r.buf) {
 		keep = keep[len(keep)-cap(r.buf):]
 	}
-	r.buf = append(r.buf, keep...)
-	if len(r.buf) > cap(r.buf) {
-		excess := len(r.buf) - cap(r.buf)
-		copy(r.buf, r.buf[excess:])
-		r.buf = r.buf[:cap(r.buf)]
+	if overflow := len(r.buf) + len(keep) - cap(r.buf); overflow > 0 {
+		copy(r.buf, r.buf[overflow:])
+		r.buf = r.buf[:len(r.buf)-overflow]
 	}
+	r.buf = append(r.buf, keep...)
 	r.total += uint64(len(p))
 	return len(p), nil
 }
@@ -63,16 +62,24 @@ func (r *ringbuf) readSince(since uint64, maxBytes int) ringView {
 	}
 	avail := r.total - since
 	if maxBytes > 0 && avail > uint64(maxBytes) {
-		since = r.total - uint64(maxBytes)
 		avail = uint64(maxBytes)
 	}
 	start := int(since - oldest)
 	out := make([]byte, avail)
 	copy(out, r.buf[start:start+int(avail)])
-	return ringView{data: out, cursor: r.total, dropped: oldest, missed: missed}
+	return ringView{data: out, cursor: since + avail, dropped: oldest, missed: missed}
 }
 
 func (r *ringbuf) snapshot(maxBytes int) ([]byte, uint64, uint64) {
-	view := r.readSince(0, maxBytes)
-	return view.data, view.cursor, view.dropped
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	oldest := r.total - r.held()
+	since := oldest
+	if maxBytes > 0 && r.total-since > uint64(maxBytes) {
+		since = r.total - uint64(maxBytes)
+	}
+	start := int(since - oldest)
+	out := make([]byte, r.total-since)
+	copy(out, r.buf[start:])
+	return out, r.total, oldest
 }

@@ -30,7 +30,7 @@ func TestSpecDigestBindsImage(t *testing.T) {
 
 func TestSpecSchemaVersion(t *testing.T) {
 	t.Parallel()
-	testkit.Req(t, "sys.schema-version")
+	testkit.Req(t, "sys.schema-version", "adr.effective-passports.schema-ceiling")
 	p := Passports{SchemaVersion: 2}
 	spec, _, err := compile(p)
 	if err != nil {
@@ -46,6 +46,7 @@ func TestSpecSchemaVersion(t *testing.T) {
 	}
 	_, err = specPassports(spaceRow{spec: []byte(`{"schema_version":3}`)})
 	testkit.Deny(t, "sys.schema-version", err != nil)
+	testkit.Deny(t, "adr.effective-passports.schema-ceiling", err != nil)
 }
 
 // TestGrantNamesResolveToCatalog pins the catalog rule: a grant may
@@ -65,6 +66,7 @@ func TestGrantNamesResolveToCatalog(t *testing.T) {
 
 func TestUnknownLayerGrantIdentifiesSpace(t *testing.T) {
 	t.Parallel()
+	testkit.Req(t, "adr.capability-admission.known-grant")
 	platform, err := layerDocs("platform/layer")
 	if err != nil {
 		t.Fatal(err)
@@ -80,6 +82,7 @@ func TestUnknownLayerGrantIdentifiesSpace(t *testing.T) {
 		invalid.Details["space"] != "space-17" {
 		t.Fatalf("unknown grant must name right and space: %v", err)
 	}
+	testkit.Deny(t, "adr.capability-admission.known-grant", herrors.CodeOf(err) == herrors.CodeInvalid)
 }
 
 // TestToolAdmissionFailClosed pins rule 13 for tool calls: a spec

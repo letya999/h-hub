@@ -11,11 +11,12 @@ declared identity are how v0 grew ambient trust between components.
 
 Every inter-service call carries an Ed25519 service token: the caller
 proves its key to identity-hub (`IssueServiceToken`), receives a token
-scoped to `(sub, op)`, and the callee verifies the signature against
+scoped to `(sub, aud)`, and the callee verifies the signature against
 the distributed public key and the edge table rendered from
-`deploy/descriptor.yaml`. An operation between services starts as an
-`edge` line in the descriptor; `keydist` renders the table into each
-service's keys volume. No edge, no call.
+`deploy/descriptor.yaml` — the table, not the token, binds the
+operation. An operation between services starts as an `edge` line in
+the descriptor; `keydist` renders the table into each service's keys
+volume. No edge, no call.
 The operator signs a short delegation request; identity-hub checks its
 owner, space and target, audits `ActAs`, then issues a scoped owner
 token. Operator operations verify that token and its declared edge.

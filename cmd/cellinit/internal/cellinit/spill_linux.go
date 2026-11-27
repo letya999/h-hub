@@ -5,6 +5,7 @@ package cellinit
 import (
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path"
 	"sync"
@@ -32,7 +33,7 @@ func newSpillWriter(id string) *spillWriter {
 		return nil
 	}
 	file := path.Join(spillDir, id+".log")
-	f, err := os.OpenFile(file, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	f, err := os.OpenFile(file, os.O_CREATE|os.O_RDWR|os.O_TRUNC, 0o600)
 	if err != nil {
 		return nil
 	}
@@ -70,7 +71,7 @@ func (s *spillWriter) readAt(offset uint64, maxBytes int) ([]byte, error) {
 	if n > 0 {
 		return buf[:n], nil
 	}
-	if err != nil && err.Error() == "EOF" {
+	if errors.Is(err, io.EOF) {
 		return nil, nil
 	}
 	if err != nil {

@@ -62,14 +62,14 @@ services carry `memory-reservation` (kernel `memory.low`).
 
 ## Critical invariants
 
-- `sys.terminal-landlock-confined`: writes outside the workspace and
-  reads of `/run/hhub` fail with EACCES from inside real bash and a
-  compiled Go binary (proof: e2e).
-- `sys.terminal-seccomp-confined`: ptrace, unshare and mount fail
-  with EPERM inside the worker (proof: e2e).
-- `sys.terminal-no-network`: TCP, UDP and DNS to any host fail with
-  ENETUNREACH (proof: e2e).
-- `sys.worker-oom-priority`: a greedy child dies while cellinit and a
-  sibling session survive (proof: e2e).
-- `sys.terminal-session-durable`: session state survives freeze and a
-  tool-hub restart (proof: e2e).
+- `adr.terminal-hardening.landlock-confined`: writes outside the
+  workspace and reads of `/run/hhub` fail with EACCES from inside real
+  bash and a compiled Go binary (proof: e2e).
+- `adr.terminal-hardening.seccomp-confined`: ptrace, unshare and mount
+  fail with EPERM inside the worker (proof: e2e).
+- `adr.terminal-hardening.no-network`: TCP, UDP and DNS to any host
+  fail with ENETUNREACH (proof: e2e).
+- `adr.terminal-hardening.oom-priority`: a greedy child dies while
+  cellinit and a sibling session survive (proof: e2e).
+- `adr.terminal-hardening.session-durable`: session state survives
+  freeze and a tool-hub restart (proof: e2e).

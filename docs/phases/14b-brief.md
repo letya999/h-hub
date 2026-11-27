@@ -75,9 +75,9 @@ memory reservations so a worker storm cannot starve them.
 ## Readiness
 
 - Prove the negative boundary invariants on real containers:
-  `sys.terminal-landlock-confined`, `sys.terminal-seccomp-confined`,
-  `sys.terminal-no-network`, `sys.worker-oom-priority`.
-- Prove `sys.terminal-session-durable` (state survives freeze and a
+  `adr.terminal-hardening.landlock-confined`, `adr.terminal-hardening.seccomp-confined`,
+  `adr.terminal-hardening.no-network`, `adr.terminal-hardening.oom-priority`.
+- Prove `adr.terminal-hardening.session-durable` (state survives freeze and a
   tool-hub restart), `sys.terminal-output-spill`,
   `sys.terminal-grant-revoke-kills-session`,
   `sys.terminal-scripts-4langs` and the four-language pipeline.
