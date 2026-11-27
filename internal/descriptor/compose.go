@@ -209,7 +209,9 @@ func (s Service) mounts() []string {
 		mounts = append(mounts, mount)
 	}
 	if s.Name == "spawn-controller" {
-		mounts = append(mounts, "/var/run/docker.sock:/var/run/docker.sock")
+		mounts = append(mounts, "/var/run/docker.sock:/var/run/docker.sock",
+			"hhub-space-worker-sockets:/run/hhub-worker-slots:ro",
+			"/sys/fs/cgroup/docker:/run/hhub-cgroup/docker")
 	}
 	if s.Name == "identity-hub" || s.Name == "credential-broker" {
 		mounts = append(mounts, "./../../h-hub-data/secrets:/run/hhub-secrets")

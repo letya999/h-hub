@@ -153,10 +153,20 @@ func (f *Freezer) ReclaimWorker(ctx context.Context, ref WorkerRef) error {
 	if err != nil {
 		return err
 	}
-	for _, base := range []string{"/sys/fs/cgroup/docker/" + c.ID, "/sys/fs/cgroup/system.slice/docker-" + c.ID + ".scope"} {
+	return reclaimWorkerMemory(c.ID, []string{
+		"/run/hhub-cgroup/docker/" + c.ID,
+		"/sys/fs/cgroup/system.slice/docker-" + c.ID + ".scope",
+	})
+}
+
+func reclaimWorkerMemory(id string, bases []string) error {
+	var errs []error
+	for _, base := range bases {
 		if err := os.WriteFile(base+"/memory.reclaim", []byte("2G"), 0); err == nil {
 			return nil
+		} else {
+			errs = append(errs, err)
 		}
 	}
-	return nil
+	return fmt.Errorf("memory.reclaim unavailable: %w", errors.Join(errs...))
 }

@@ -5,7 +5,9 @@ package lifecycle
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"path"
@@ -73,6 +75,111 @@ func workerClaimAndDestroy(t *testing.T) time.Duration {
 	}
 	checkWorkerStopped(t, d, label, first.Worker, "space-destroy")
 	return timing
+}
+
+func TestWorkerFreezeOnlyIdle(t *testing.T) {
+	t.Parallel()
+	testkit.Req(t, "adr.worker-lifecycle.freeze-only-idle")
+	ctx := t.Context()
+	space := createWorkerSpace(t)
+	client := WorkerControlClient(t)
+	req := sv1.ClaimWorkerReq{Owner: "alice", Space: space.ID, Digest: space.Digest,
+		Profile: "terminal", Key: Idem("freeze-claim")}
+	first, err := client.ClaimWorker(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ready := waitWorker(t, client, req, first)
+	peer := wv1.NewHTTPClient(wv1.SocketPath(ready.SocketSlot), ready.Token, 3*time.Second)
+	var started wv1.ExecResp
+	exec := wv1.ExecReq{Argv: []string{"sh", "-c", "sleep 5; printf active-done"}, TimeoutMS: 10000, YieldMS: 1}
+	if err := peer.DoLimit(ctx, httpapi.Call{Method: http.MethodPost, Path: wv1.ExecPath, Req: exec,
+		Resp: &started, Key: Idem("freeze-active"), Limit: wv1.MaxBody}); err != nil || started.Status != "running" {
+		t.Fatalf("active command start %+v %v", started, err)
+	}
+	db := AdminDB(t, "spawn_controller")
+	if _, err := db.ExecContext(ctx, `UPDATE fsm.machines SET deadline_at=deadline_at-interval '3 minutes'
+		WHERE kind='worker' AND id=$1`, first.Worker); err != nil {
+		t.Fatal(err)
+	}
+	shell := startIdleShell(t, ctx, peer)
+	writeWorker(t, ctx, peer, shell, "cd files; export W3=present\n")
+	var finished wv1.SessionResp
+	testkit.Poll(t, 12*time.Second, 200*time.Millisecond, func() bool {
+		err := peer.DoLimit(ctx, httpapi.Call{Method: http.MethodPost, Path: wv1.ReadPath,
+			Req: wv1.ReadReq{Session: started.Session, Since: finished.Cursor}, Resp: &finished,
+			Key: Idem("freeze-read", fmt.Sprint(finished.Cursor)), Limit: wv1.MaxBody})
+		return err == nil && finished.Status == "exited"
+	})
+	if !strings.Contains(finished.Output, "active-done") {
+		t.Fatalf("active command output %q", finished.Output)
+	}
+	d := testkit.NewDocker(t)
+	rows, err := d.List(ctx, "hhub.generation="+first.Generation)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("worker row %d %v", len(rows), err)
+	}
+	before := workerMemoryBytes(t, rows[0].ID)
+	testkit.Poll(t, 10*time.Second, 200*time.Millisecond, func() bool {
+		return workerPaused(t, rows[0].ID)
+	})
+	after := workerMemoryBytes(t, rows[0].ID)
+	t.Logf("worker memory before/after reclaim: %d/%d bytes", before, after)
+	if after > before {
+		t.Fatalf("reclaim grew memory: before=%d after=%d", before, after)
+	}
+	again, err := client.ClaimWorker(ctx, req)
+	if err != nil || !again.Ready || again.Generation != first.Generation {
+		t.Fatalf("wake generation %+v %v", again, err)
+	}
+	if paused := workerPaused(t, rows[0].ID); paused {
+		t.Fatalf("worker did not wake: paused=%t", paused)
+	}
+	awake := wv1.NewHTTPClient(wv1.SocketPath(again.SocketSlot), again.Token, 3*time.Second)
+	out := writeWorker(t, ctx, awake, shell, "printf \"state:$W3:$PWD\\n\"\n")
+	if !strings.Contains(out, "state:present:/workspace/files") {
+		t.Fatalf("resumed shell lost state: %q", out)
+	}
+}
+
+func startIdleShell(t *testing.T, ctx context.Context, peer *httpapi.Client) string {
+	t.Helper()
+	var res wv1.ExecResp
+	req := wv1.ExecReq{Argv: []string{"bash"}, Pty: true, YieldMS: 1, TimeoutMS: 30000}
+	if err := peer.DoLimit(ctx, httpapi.Call{Method: http.MethodPost, Path: wv1.ExecPath, Req: req,
+		Resp: &res, Key: Idem("freeze-shell"), Limit: wv1.MaxBody}); err != nil || res.Session == "" {
+		t.Fatalf("idle shell start %+v %v", res, err)
+	}
+	return res.Session
+}
+
+func writeWorker(t *testing.T, ctx context.Context, peer *httpapi.Client, session, data string) string {
+	t.Helper()
+	var res wv1.SessionResp
+	req := wv1.WriteReq{Session: session, Data: data, YieldMS: 300}
+	if err := peer.DoLimit(ctx, httpapi.Call{Method: http.MethodPost, Path: wv1.WritePath, Req: req,
+		Resp: &res, Key: Idem("freeze-write", session, fmt.Sprintf("%x", sha256.Sum256([]byte(data)))), Limit: wv1.MaxBody}); err != nil {
+		t.Fatalf("write shell: %v", err)
+	}
+	return res.Output
+}
+
+func workerPaused(t *testing.T, cid string) bool {
+	t.Helper()
+	return strings.TrimSpace(string(DockerOutput(t, "inspect", "--format", "{{.State.Paused}}", cid))) == "true"
+}
+
+func workerMemoryBytes(t *testing.T, cid string) int64 {
+	t.Helper()
+	raw, err := ExecDocker("spawn-controller", "cat", "/run/hhub-cgroup/docker/"+cid+"/memory.current")
+	if err != nil {
+		t.Fatalf("read worker memory: %v: %s", err, raw)
+	}
+	var n int64
+	if _, err := fmt.Sscanf(strings.TrimSpace(string(raw)), "%d", &n); err != nil {
+		t.Fatal(err)
+	}
+	return n
 }
 
 func checkUnregisteredLaunch(t *testing.T) {
