@@ -23,6 +23,10 @@ on one Linux host with Docker and Postgres.
 - `docs/` — glossary, templates, phase briefs and reports.
 - `adr/` — accepted architecture decisions (owner-controlled).
 
+The [phase 14c architecture review](docs/phases/14c-adr-review.md) maps 29
+design questions to decision records, evidence and open acceptance checks.
+It identifies which records await owner review.
+
 ## Checks
 
 `just check` is the single local/CI gate set. On Windows it only wraps

@@ -69,7 +69,7 @@ func invokeTerminalExec(s *Server, ctx context.Context, c toolCall) (json.RawMes
 		return nil, err
 	}
 	worker, err := claimTerminal(ctx, controller, sv1.ClaimWorkerReq{
-		Owner: c.claims.Owner, Space: c.claims.Space, Digest: c.specDigest, Profile: "terminal", Key: call.id, Skill: call.req.Skill,
+		Owner: c.claims.Owner, Space: c.claims.Space, Digest: c.specDigest, Profile: "terminal", Key: terminalWorkerLease(c, call), Skill: call.req.Skill,
 	})
 	if err != nil {
 		return nil, err
@@ -82,7 +82,7 @@ func invokeTerminalExec(s *Server, ctx context.Context, c toolCall) (json.RawMes
 	}
 	lease := sv1.WorkerLeaseReq{Owner: c.claims.Owner, Space: c.claims.Space, Worker: worker.Worker,
 		Generation: worker.Generation, Lease: worker.Lease}
-	return runTerminal(s, ctx, call, terminalWorker{controller: controller, lease: lease, worker: worker})
+	return runTerminal(s, ctx, c, call, terminalWorker{controller: controller, lease: lease, worker: worker})
 }
 
 func terminalApproval(s *Server, ctx context.Context, c toolCall, call terminalCall) (json.RawMessage, error) {
@@ -107,6 +107,13 @@ func terminalApproval(s *Server, ctx context.Context, c toolCall, call terminalC
 		return ownerRequestResult(pending)
 	}
 	return nil, nil
+}
+
+func terminalWorkerLease(c toolCall, call terminalCall) string {
+	if call.req.Skill != nil {
+		return call.id
+	}
+	return fmt.Sprintf("terminal-worker-%x", sha256.Sum256([]byte(c.claims.Owner+"\x00"+c.claims.Space+"\x00"+c.specDigest)))
 }
 
 func claimTerminal(ctx context.Context, controller *sv1.Client, req sv1.ClaimWorkerReq) (sv1.ClaimWorkerResp, error) {
@@ -139,8 +146,11 @@ type terminalWorker struct {
 	worker     sv1.ClaimWorkerResp
 }
 
-func runTerminal(s *Server, ctx context.Context, call terminalCall, target terminalWorker) (json.RawMessage, error) {
+func runTerminal(s *Server, ctx context.Context, c toolCall, call terminalCall, target terminalWorker) (json.RawMessage, error) {
 	raw, runErr := callTerminal(ctx, call, target.worker)
+	if runErr == nil {
+		runErr = saveTerminalSession(s, ctx, c, target, raw)
+	}
 	action := sv1.ReleaseWorkerLease
 	if sessionRunning(raw) {
 		action = sv1.RenewWorkerLease
@@ -215,33 +225,88 @@ func sessionRunning(raw json.RawMessage) bool {
 // operations need no fresh owner approval: the interactive boundary was
 // approved when the session was opened.
 func invokeTerminalSessionOp(s *Server, ctx context.Context, c toolCall) (json.RawMessage, error) {
-	op, err := terminalSessionOp(c)
+	target, err := prepareTerminalSessionOp(s, ctx, c)
 	if err != nil {
 		return nil, err
+	}
+	res, runErr := target.op.forward(ctx, target.peer())
+	record, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if err := target.settle(record, res); err != nil && s.l != nil {
+		s.l.Error(record, "settle terminal session lease", err)
+	}
+	if runErr != nil {
+		return nil, runErr
+	}
+	if err := target.store(record, s, res); err != nil {
+		return nil, terminalUncertain(err)
+	}
+	return res, nil
+}
+
+type terminalSessionTarget struct {
+	op         terminalOp
+	stored     terminalSessionRow
+	controller *sv1.Client
+	worker     sv1.ClaimWorkerResp
+	owner      string
+	space      string
+}
+
+func prepareTerminalSessionOp(s *Server, ctx context.Context, c toolCall) (terminalSessionTarget, error) {
+	var target terminalSessionTarget
+	op, err := terminalSessionOp(c)
+	if err != nil {
+		return target, err
+	}
+	target.op = op
+	if !op.isList {
+		stored, err := loadTerminalSession(s, ctx, c, op.session())
+		if err != nil {
+			return target, err
+		}
+		target.stored = stored
+		target.op = op.withCursor(stored.cursor)
 	}
 	controller, err := s.spawnClient(ctx)
 	if err != nil {
-		return nil, err
+		return target, err
 	}
+	target.controller = controller
 	worker, err := claimTerminal(ctx, controller, sv1.ClaimWorkerReq{
-		Owner: c.claims.Owner, Space: c.claims.Space, Digest: c.specDigest, Profile: "terminal", Key: op.key,
+		Owner: c.claims.Owner, Space: c.claims.Space, Digest: c.specDigest, Profile: "terminal", Key: terminalWorkerLease(c, terminalCall{}),
 	})
 	if err != nil {
-		return nil, err
+		return target, err
 	}
-	peer := wv1.NewHTTPClient(wv1.SocketPath(worker.SocketSlot), worker.Token, 70*time.Second)
-	res, err := op.forward(ctx, peer)
-	record, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-	defer cancel()
-	lease := sv1.WorkerLeaseReq{Owner: c.claims.Owner, Space: c.claims.Space, Worker: worker.Worker,
-		Generation: worker.Generation, Lease: worker.Lease, Action: op.leaseAction(res)}
-	if _, leaseErr := controller.WorkerLease(record, lease); leaseErr != nil && s.l != nil {
-		s.l.Error(record, "settle terminal session lease", leaseErr)
+	if !op.isList && (worker.Worker != target.stored.worker || worker.Generation != target.stored.generation) {
+		return target, herrors.New(herrors.CodeStale, "err.stale")
 	}
+	target.worker = worker
+	target.owner = c.claims.Owner
+	target.space = c.claims.Space
+	return target, nil
+}
+
+func (target terminalSessionTarget) peer() *httpapi.Client {
+	return wv1.NewHTTPClient(wv1.SocketPath(target.worker.SocketSlot), target.worker.Token, 70*time.Second)
+}
+
+func (target terminalSessionTarget) settle(ctx context.Context, res json.RawMessage) error {
+	lease := sv1.WorkerLeaseReq{Owner: target.owner, Space: target.space, Worker: target.worker.Worker,
+		Generation: target.worker.Generation, Lease: target.worker.Lease, Action: target.op.leaseAction(res)}
+	_, err := target.controller.WorkerLease(ctx, lease)
 	if err != nil {
-		return nil, err
+		return fmt.Errorf("settle terminal session lease: %w", err)
 	}
-	return res, nil
+	return nil
+}
+
+func (target terminalSessionTarget) store(ctx context.Context, s *Server, res json.RawMessage) error {
+	if target.op.isList {
+		return nil
+	}
+	return updateTerminalSession(s, ctx, target.stored, res, target.op.path == wv1.ClosePath)
 }
 
 type terminalOp struct {
@@ -262,6 +327,34 @@ func (op terminalOp) forward(ctx context.Context, peer *httpapi.Client) (json.Ra
 		return nil, fmt.Errorf("encode terminal session result: %w", err)
 	}
 	return raw, nil
+}
+
+func (op terminalOp) session() string {
+	switch req := op.req.(type) {
+	case wv1.WriteReq:
+		return req.Session
+	case wv1.ReadReq:
+		return req.Session
+	case wv1.CloseReq:
+		return req.Session
+	}
+	return ""
+}
+
+func (op terminalOp) withCursor(cursor uint64) terminalOp {
+	switch req := op.req.(type) {
+	case wv1.WriteReq:
+		if req.Since < cursor {
+			req.Since = cursor
+		}
+		op.req = req
+	case wv1.ReadReq:
+		if !req.Spill && req.Since < cursor {
+			req.Since = cursor
+		}
+		op.req = req
+	}
+	return op
 }
 
 // leaseAction renews while the session lives and releases it otherwise.

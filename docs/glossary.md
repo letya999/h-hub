@@ -7,9 +7,9 @@ a service name, or the sweeper.
 decision per file, named `YYYY-MM-DD-<slug>.md`, with invariants each
 mapped to a check.
 
-**capability (`cap.<name>`)** — a named capability granted to a user or
-worker; the capability catalog is a later phase, so `cap.*` trace IDs
-do not resolve yet.
+**capability (`cap.<name>`)** — a platform-defined unconditional right that
+an effective grant can give the agent. The proof register distinguishes
+implemented and deferred consumers. See [admission](../adr/2026-11-27-capability-admission.md).
 
 **CAS** — compare-and-swap on `fsm.machines.version`; the loser gets a
 `stale` error, never a silent overwrite.
@@ -77,13 +77,15 @@ the space remains available for a later runtime claim.
 **seal** — AES-256-GCM encryption at rest via `shared/seal`; AAD binds
 each value to `purpose + kid`.
 
-**schema version** — a durable document's decoding version; new space
-specs write version 1 and the reader accepts earlier unversioned specs.
+**schema version** — a durable document's decoding version. New effective
+space specs write version 2. The reader accepts versions 0 through 2,
+including unversioned documents. See [passports](../adr/2026-11-27-effective-passports.md).
 
 **skill** — an Agent Skills package with a SKILL.md entry point and
 optional resources or executable scripts. Spawn-controller owns its
 immutable revisions and read-only workspace projection. An activation
-link identifies one revision for the current space.
+link identifies one revision for the current space. Phase 14c assigns the
+registry to tool-hub after the [verified transfer](../adr/2026-11-27-skill-cutover.md).
 
 **shared** — infrastructure-only packages under `shared/`; may not
 import services or domain code.
@@ -109,5 +111,6 @@ Each generation has a recorded launch intent and a renewable lease.
 **cellinit** — the worker's static PID 1, built from `cmd/cellinit`. It authenticates a generation
 and supervises commands in the worker's own process namespace.
 
-**zone** — a network zone from the descriptor (edge, hub, data);
-services sit in exactly one.
+**zone** — one declared service role (control, agent, space, secret, edge
+or egress). A service can attach to several Docker networks. See
+[deployment topology](../adr/2026-11-27-deployment-topology.md).

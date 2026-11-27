@@ -122,7 +122,9 @@ func (t *Terminal) finishResponse(sess *session, req wv1.ExecReq) wv1.ExecResp {
 	sess.mu.Lock()
 	code := sess.exitCode
 	sess.mu.Unlock()
-	return t.buildResponse(sess, "exited", code, timeoutHit(sess, req))
+	resp := t.buildResponse(sess, "exited", code, timeoutHit(sess, req))
+	resp.Session = sess.id
+	return resp
 }
 
 func timeoutHit(sess *session, req wv1.ExecReq) bool {
@@ -207,8 +209,11 @@ func (t *Terminal) readSpill(sess *session, req wv1.ReadReq) (wv1.SessionResp, e
 	if err != nil {
 		return wv1.SessionResp{}, fmt.Errorf("read session spill: %w", err)
 	}
+	end := req.Offset + uint64(len(data))
+	oldest := sess.ring.total - sess.ring.held()
+	missed := end < oldest && uint64(len(data)) < uint64(maxBytes)
 	return wv1.SessionResp{Status: sessionStatus(sess), ExitCode: sess.exitCode,
-		Output: string(data), Cursor: req.Offset + uint64(len(data))}, nil
+		Output: string(data), Cursor: end, Missed: missed}, nil
 }
 
 func readResponse(sess *session, since uint64) wv1.SessionResp {

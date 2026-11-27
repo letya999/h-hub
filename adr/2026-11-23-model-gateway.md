@@ -1,6 +1,6 @@
 # model-gateway: relay, ceilings and accounting
 
-Status: draft (service phase 6).
+Status: accepted (owner decision, phase 6 closeout).
 
 ## Context
 

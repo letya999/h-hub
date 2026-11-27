@@ -1,8 +1,9 @@
 # Invariant proof register
 
 `proved` names one scenario that must run and reject the forbidden path.
-`deferred:N` means the full claim waits for phase N; `deferred, consumer not
-planned yet` means no phase builds the consumer. A partial test does not
+`deferred:N` means the full claim waits for phase N (a lettered sub-phase
+like `deferred:14c` is a phase number); `deferred, consumer not planned yet`
+means no phase builds the consumer. A partial test does not
 make a deferred claim proved. Scenario links point to tests; the trace gate
 checks their `testkit.Req` and `testkit.Deny` markers against executed tests.
 
@@ -72,17 +73,17 @@ checks their `testkit.Req` and `testkit.Deny` markers against executed tests.
 | `adr.secrets-at-rest.gcm-aad` | proved | shared/seal | [TestWrongPurposeOrKidFails](../shared/seal/seal_test.go#TestWrongPurposeOrKidFails) | A ciphertext opened with wrong purpose or key ID must fail. |
 | `adr.secrets-at-rest.no-plaintext` | proved | shared/seal | [TestNoPlaintextLeak](../shared/seal/seal_test.go#TestNoPlaintextLeak) | A sealed value must not reveal plaintext bytes. |
 | `adr.secrets-at-rest.kek-file` | proved | shared/seal | [TestLoadRejectsBadLen](../shared/seal/seal_test.go#TestLoadRejectsBadLen) | A malformed KEK file must be refused. |
-| `adr.store.single-driver` | deferred:6 | shared/store | — | A second SQL driver import must fail the dependency gate. |
+| `adr.store.single-driver` | deferred:14c | shared/store | — | A second SQL driver import must fail the dependency gate. |
 | `adr.store.numbered-sql` | proved | shared/store | [TestReadMigrationsRejects](../shared/store/migrate_test.go#TestReadMigrationsRejects) | Duplicate or malformed migration numbers must be refused. |
 | `adr.store.advisory-lock` | proved | shared/store | [TestMigrateApplyAndIdempotent](../shared/store/store_db_test.go#TestMigrateApplyAndIdempotent) | A second apply of an already-recorded migration must be refused. |
-| `adr.store.n-minus-one` | deferred:5 | shared/store | [TestMigrateReadsNewerDatabase](../shared/store/store_db_test.go#TestMigrateReadsNewerDatabase) | The published previous binary must not reject an additive next schema. |
+| `adr.store.n-minus-one` | deferred:14c | shared/store | [TestMigrateReadsNewerDatabase](../shared/store/store_db_test.go#TestMigrateReadsNewerDatabase) | The published previous binary must not reject an additive next schema. |
 | `adr.harness-admit.unknown-run-refused` | proved | harness-runtime | [TestCancelUnknownRun](../services/harness-runtime/internal/svc/svc_test.go#TestCancelUnknownRun) | Cancellation of an unknown run must be refused. |
 | `adr.harness-admit.config-readonly` | proved | harness-runtime | [TestSpaceNoDB](../test/e2e/lifecycle/e2e_test.go#TestSpaceNoDB) | A runtime must not write the mounted config. |
 | `adr.service-edges.forged-rejected` | proved | identity-hub | [TestForgedToken](../test/e2e/lifecycle/e2e_test.go#TestForgedToken) | A forged token must be refused. |
 | `adr.service-edges.edge-required` | proved | identity-hub | [TestServiceEdge](../test/e2e/lifecycle/e2e_test.go#TestServiceEdge) | An undeclared service operation must be refused. |
 | `adr.service-edges.rendered-table` | proved | keydist | [TestRenderEdges](../cmd/keydist/main_test.go#TestRenderEdges) | An absent descriptor edge must not render a grant. |
 | `adr.service-edges.operator-audited` | proved | identity-hub | [TestActAsBindsAndAudits](../services/identity-hub/internal/svc/act_as_db_test.go#TestActAsBindsAndAudits) | An operator acting as a foreign owner must be refused. |
-| `adr.spawn-runtime.intent-first` | deferred:14 | spawn-controller | [TestRuntimeIntent](../test/e2e/lifecycle/e2e_test.go#TestRuntimeIntent) | A runtime without a registered intent must be refused at creation. |
+| `adr.spawn-runtime.intent-first` | deferred:14c | spawn-controller | [TestRuntimeIntent](../test/e2e/lifecycle/e2e_test.go#TestRuntimeIntent) | A runtime without a registered intent must be refused at creation. |
 | `adr.spawn-runtime.space-no-db` | proved | spawn-controller | [TestSpaceNoDB](../test/e2e/lifecycle/e2e_test.go#TestSpaceNoDB) | Runtime database access must be refused. |
 | `adr.spawn-runtime.digest-pins-image` | proved | spawn-controller | [TestSpecDigestBindsImage](../services/spawn-controller/internal/svc/spec_test.go#TestSpecDigestBindsImage) | Runtime creation with a changed image must be refused. |
 | `adr.task-jobs.kill-to-uncertain` | proved | task-engine | [TestKillUncertain](../test/e2e/lifecycle/e2e_test.go#TestKillUncertain) | Killed work must refuse automatic retry. |
@@ -94,3 +95,31 @@ checks their `testkit.Req` and `testkit.Deny` markers against executed tests.
 | `adr.model-gateway.route-key-lease` | proved | model-gateway | [TestRouteKeyLeasesFromBroker](../services/model-gateway/internal/svc/upstream_test.go#TestRouteKeyLeasesFromBroker) | A route credential comes only as a broker lease; a value in env, spec or files, or an unknown ref, must be refused. |
 | `adr.model-gateway.spec-per-call` | proved | model-gateway | [TestModelChannelCommands](../test/e2e/channel/model_test.go#TestModelChannelCommands) | A route the effective passport does not declare must be refused before any upstream call. |
 | `adr.model-gateway.run-token-bound` | proved | model-gateway | [TestForgedRunTokenRefused](../test/e2e/channel/model_test.go#TestForgedRunTokenRefused) | A Complete call without a valid run token must be refused. |
+| `adr.terminal-hardening.landlock-confined` | deferred:14c | spawn-controller | — | Writes outside the workspace and reads of `/run/hhub` must fail with EACCES from inside real bash and a compiled Go binary. |
+| `adr.terminal-hardening.seccomp-confined` | deferred:14c | spawn-controller | — | ptrace, unshare and mount inside the worker must fail with EPERM. |
+| `adr.terminal-hardening.no-network` | deferred:14c | spawn-controller | — | TCP, UDP and DNS to any host from inside the worker must fail with ENETUNREACH. |
+| `adr.terminal-hardening.oom-priority` | deferred:14c | spawn-controller | — | A greedy child must die while cellinit and a sibling session survive. |
+| `adr.terminal-hardening.session-durable` | deferred:14c | tool-hub | — | Session state must survive a freeze and a tool-hub restart. |
+| `adr.effective-passports.schema-ceiling` | proved | spawn-controller | [TestSpecSchemaVersion](../services/spawn-controller/internal/svc/spec_test.go#TestSpecSchemaVersion) | The reader refuses an effective spec with a schema version above its supported ceiling. |
+| `adr.capability-admission.known-grant` | proved | spawn-controller | [TestUnknownLayerGrantIdentifiesSpace](../services/spawn-controller/internal/svc/spec_test.go#TestUnknownLayerGrantIdentifiesSpace) | Compilation rejects an unknown layer grant and identifies the affected space and capability. |
+| `adr.agent-tool-contract.shape-parity` | deferred:14c | tool-hub | — | The model schema must reject a terminal request supplying both command forms, as its executor does. |
+| `adr.harness-boundary.adapter-ownership` | deferred:14c | harness-runtime | — | A harness-specific config or inventory change must have one adapter owner and pass a real pinned-process projection check. |
+| `adr.space-ownership.workspace-survives-restore` | deferred:14c | tool-hub and spawn-controller | — | A file written before cutover must survive config regeneration, runtime replacement and restore into fresh volumes. |
+| `adr.terminal-execution.bounded-continuation` | deferred:14c | tool-hub and cellinit | — | Chunked output beyond the ring capacity must stay within the byte budget and a resumed read must report every skipped range. |
+| `adr.workspace-scripts.worker-replacement` | deferred:14c | spawn-controller and tool-hub | — | Replacing a terminal worker must preserve workspace sources and expose the documented lifetime of its binaries and compiler caches. |
+| `adr.worker-lifecycle.freeze-only-idle` | deferred:14c | spawn-controller | — | A quiet but active command must finish across the freeze interval. An idle session must wake in its original generation. |
+| `adr.skill-cutover.post-write-recovery` | deferred:14c | tool-hub | — | After the first post-cutover edit, recovery must retain that revision, its source choice and exactly one pending or completed publication. |
+| `adr.broker-leases.reference-scope` | deferred:21 | credential-broker | — | A service approved for one installation credential must be refused a different service's credential even when both use the Acquire operation. |
+| `adr.release-recovery.consistent-release` | deferred:14c | installation operator and service owners | — | A failed mixed-version upgrade must recover all participating pins and preserve the workspace, session and skill writes at the declared restore point. |
+| `adr.deployment-topology.wiring-agrees` | deferred:14c | installation renderer | — | A changed deployment endpoint or mount must reach service startup and restore together. An undeclared operation must remain denied even on a reachable peer. |
+| `adr.service-key-lifecycle.proof-freshness` | deferred:14c | identity-hub | — | An old issuance proof must remain unusable after its original nonce record has aged out. |
+| `adr.owner-requests.inspectable-action` | deferred:14c | tool-hub | — | Two materially different approved actions must be distinguishable to the human before either is authorized. |
+| `adr.channel-delivery.terminal-progress` | deferred:14c | channel-hub | — | Restart and delayed status delivery must preserve the final answer in the correct topic and recipient language. |
+| `adr.principal-scope.disabled-inflight` | deferred:21 | identity-hub and task-engine | — | Disabling a principal must yield the documented disposition for a previously issued token, dispatched run and pending approval. |
+| `adr.operation-replay.workspace-replay` | deferred:14c | tool-hub | — | A retried workspace mutation must return the first outcome for an identical key and refuse changed input under that key. |
+| `adr.audit-events.retention-boundary` | deferred:21 | service owning each record | — | Retention must remove eligible expired records without erasing evidence needed for an active operation or its promised replay window. |
+| `adr.orphan-janitor.installation-scope` | deferred:21 | spawn-controller and installation tooling | — | Cleanup must preserve a foreign installation's unreferenced resources and a newly created local object inside its creation grace period. |
+| `adr.memory-authority.confirmed-revision` | deferred:17 | memory-hub | — | A refused, expired or stale proposal must not change the vault or appear as an approved memory. |
+| `adr.persona-authority.own-document` | deferred, consumer not planned yet | future persona writer | — | A caller without the dedicated persona grant must be refused even if it can edit workspace files or skills. |
+| `adr.package-hosts.reviewed-build` | deferred:18 | spawn-controller and egress-gateway | — | An unreviewed or changed package lock must never produce a runnable approved worker generation. |
+| `adr.ingress-ownership.paired-form` | deferred:19 | credential-broker and ingress-gateway | — | A public form URL without the matched, unexpired verified-channel pairing must not authorize a secret write. |
