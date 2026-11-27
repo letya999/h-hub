@@ -24,4 +24,4 @@ Acceptance is deferred to phase 14c. See the [proof register](../docs/invariants
 
 - `adr.terminal-execution.bounded-continuation` — Chunked output beyond the ring capacity must stay within the byte budget and a resumed read must report every skipped range.
 
-[Tool dispatch](../services/tool-hub/internal/svc/terminal.go), [receipt machine](../services/tool-hub/internal/svc/terminal_receipt.go), [session implementation](../cmd/cellinit/internal/cellinit/terminal_linux.go), [ring](../cmd/cellinit/internal/cellinit/ringbuf.go), [worker spill](../cmd/cellinit/internal/cellinit/spill_linux.go), [approval e2e](../test/e2e/channel/terminal_test.go#TestPhase14TerminalApprovals).
+[Tool dispatch](../services/tool-hub/internal/svc/terminal.go), [receipt machine](../services/tool-hub/internal/svc/terminal_receipt.go), [session implementation](../cmd/cellinit/internal/cellinit/terminal_linux.go), [ring](../cmd/cellinit/internal/cellinit/ringbuf.go), [worker spill](../cmd/cellinit/internal/cellinit/spill_linux.go), [approval e2e](../test/e2e/channel/terminal_test.go#TestTerminalOwnerApprovalMatrix).
