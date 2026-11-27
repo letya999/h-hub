@@ -41,6 +41,7 @@ var broken = map[string][]string{
 	"capabilities":    {"capabilities", "capabilities-grants", "toolset-capability"},
 	"docs":            {"docs-agents", "docs-testlink"},
 	"trace":           {"trace", "trace-invariant"},
+	"test-hygiene":    {"test-hygiene"},
 	"miglint":         {"miglint-drop", "miglint-state"},
 	"sql-eol":         {"sql-eol"},
 	"module-ban":      {"module-ban"},

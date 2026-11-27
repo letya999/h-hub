@@ -15,7 +15,6 @@ import (
 	"github.com/letya999/h-hub/shared/seal"
 	"github.com/letya999/h-hub/shared/testkit"
 	. "github.com/letya999/h-hub/test/e2e/harness"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -84,7 +83,7 @@ func brokerCanary(t *testing.T, owner string, dump []byte) {
 		t.Fatal(err)
 	}
 	bc := &credv1.Client{T: credv1.HTTP{
-		C: httpapi.NewClient(os.Getenv("HHUB_BROKER_URL"), cTok)}}
+		C: httpapi.NewClient(BrokerURL, cTok)}}
 	set, err := bc.SetSecret(context.Background(), credv1.SetSecretReq{
 		Name: "seal-canary", Value: canary})
 	if err != nil {
@@ -100,7 +99,7 @@ func brokerCanary(t *testing.T, owner string, dump []byte) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bc.T = credv1.HTTP{C: httpapi.NewClient(os.Getenv("HHUB_BROKER_URL"), svc.Token)}
+	bc.T = credv1.HTTP{C: httpapi.NewClient(BrokerURL, svc.Token)}
 	acq, err := bc.Acquire(context.Background(), credv1.AcquireReq{Ref: set.Ref})
 	if err != nil || acq.Fields["value"] != canary {
 		t.Fatalf("lease round trip: %v %v", acq, err)
