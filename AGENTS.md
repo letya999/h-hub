@@ -123,3 +123,11 @@ an owner-only change in its own commit (CODEOWNERS).
   starts the `hhub-dev` container (pwsh shell, never Git Bash).
 - `hubctl init` - create databases, roles, keys, KEK (idempotent).
 - `hubctl doctor` - read-only installation check.
+
+## Documents
+- `docs/vision.md` - what h-hub is and is not; owner-only (rule 1).
+- `docs/architecture.md` - the built system: services, zones, edges.
+- `docs/passports.md` - the layer chain, grants and capability catalog.
+- `docs/engineering.md` - phase workflow, gates, change discipline.
+- `docs/validation.md` - what counts as evidence; the unproven boundary.
+- `docs/threat-model.md` - trust boundaries, assets, deny paths.

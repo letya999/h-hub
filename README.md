@@ -20,7 +20,9 @@ on one Linux host with Docker and Postgres.
 - `contracts/` — service contracts with fakes (later phases).
 - `services/` — one directory per service (later phases).
 - `tools/` — repository gates, meta-test, proof runner, archtest.
-- `docs/` — glossary, templates, phase briefs and reports.
+- `docs/` — vision, architecture, passports, engineering, validation,
+  threat model, glossary, invariants, templates, phase briefs and
+  reports.
 - `adr/` — accepted architecture decisions (owner-controlled).
 
 The [phase 14c architecture review](docs/phases/14c-adr-review.md) maps 29
