@@ -21,24 +21,7 @@ func TestCreateAndStartRecoversCreatedContainer(t *testing.T) {
 		RenderVol: "render", ConfigDir: "space-1"}
 	inspect := recoveredInspect(t, launch)
 	created, started := 0, 0
-	d := &Docker{network: "hhub", hc: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
-		status, body := 200, `{}`
-		switch r.URL.Path {
-		case "/images/upstream/json":
-			body = `{"Config":{"Env":[]}}`
-		case "/containers/hhub-run-1/json":
-			body = inspect
-		case "/containers/existing-id/start":
-			started++
-			status = 204
-		case "/containers/create":
-			created++
-			status = 409
-		default:
-			return nil, fmt.Errorf("unexpected Docker request %s %s", r.Method, r.URL)
-		}
-		return dockerResponse(status, body), nil
-	})}}
+	d := &Docker{network: "hhub", hc: &http.Client{Transport: recoveredTransport(inspect, &created, &started)}}
 	id, err := d.CreateAndStart(context.Background(), launch)
 	if err != nil || id != "existing-id" || created != 0 || started != 1 {
 		t.Fatalf("replay: id=%q err=%v created=%d started=%d", id, err, created, started)
@@ -47,6 +30,29 @@ func TestCreateAndStartRecoversCreatedContainer(t *testing.T) {
 	_, err = d.CreateAndStart(context.Background(), launch)
 	if err == nil || started != 1 {
 		t.Fatalf("mismatched intent started: err=%v started=%d", err, started)
+	}
+}
+
+func recoveredTransport(inspect string, created, started *int) roundTripFunc {
+	return func(r *http.Request) (*http.Response, error) {
+		status, body := 200, `{}`
+		switch r.URL.Path {
+		case "/images/upstream/json":
+			body = `{"Config":{"Env":[]}}`
+		case "/containers/hhub-run-1/json":
+			body = inspect
+		case "/containers/existing-id/start":
+			*started++
+			status = 204
+		case "/containers/create":
+			*created++
+			status = 409
+		case "/volumes/create":
+			status = 201
+		default:
+			return nil, fmt.Errorf("unexpected Docker request %s %s", r.Method, r.URL)
+		}
+		return dockerResponse(status, body), nil
 	}
 }
 

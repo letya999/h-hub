@@ -124,6 +124,11 @@ func (d *Docker) CreateAndStart(ctx context.Context, l Launch) (string, error) {
 	if err := d.req(ctx, http.MethodGet, "/images/"+l.Image+"/json", nil, &upstream); err != nil {
 		return "", fmt.Errorf("inspect pinned Hermes: %w", err)
 	}
+	if err := ensureVolume(ctx, d, sessionVolume(l.Network, l.Space), map[string]string{
+		"hhub.managed": "true", "hhub.space": l.Space,
+	}); err != nil {
+		return "", fmt.Errorf("ensure session volume: %w", err)
+	}
 	spec.Env = append(slices.Clone(l.Env), upstream.Config.Env...)
 	return d.ensureStarted(ctx, l.Name, spec)
 }
@@ -353,11 +358,58 @@ func sessionVolume(network, space string) string { return network + "-session-" 
 
 // RemoveSessions removes the upstream state only when its space is destroyed.
 func (d *Docker) RemoveSessions(ctx context.Context, space string) error {
-	err := d.req(ctx, http.MethodDelete, "/volumes/"+url.PathEscape(sessionVolume(d.network, space)), nil, nil)
+	return RemoveVolume(ctx, d, sessionVolume(d.network, space))
+}
+
+// RemoveVolume deletes a volume by name; a missing volume is already done.
+// A volume still mounted by a container refuses the delete and stays for
+// the next janitor pass.
+func RemoveVolume(ctx context.Context, d *Docker, name string) error {
+	err := d.req(ctx, http.MethodDelete, "/volumes/"+url.PathEscape(name), nil, nil)
 	if isNotFound(err) {
 		return nil
 	}
 	return err
+}
+
+// ensureVolume creates the named volume with ownership labels. Volume
+// creation is idempotent in the daemon: an existing name returns the
+// existing volume, so a repeated launch never fails here.
+func ensureVolume(ctx context.Context, d *Docker, name string, labels map[string]string) error {
+	body := map[string]any{"Name": name, "Labels": labels}
+	if err := d.req(ctx, http.MethodPost, "/volumes/create", body, nil); err != nil {
+		return fmt.Errorf("create volume %s: %w", name, err)
+	}
+	return nil
+}
+
+// ManagedVolume is one labeled volume owned by a space.
+type ManagedVolume struct {
+	Name  string
+	Space string
+}
+
+// ManagedVolumes lists volumes carrying the managed label. Volumes without
+// a space attribution are invisible here: the janitor only reaps what it
+// can blame on a concrete space.
+func ManagedVolumes(ctx context.Context, d *Docker) ([]ManagedVolume, error) {
+	var out struct {
+		Volumes []struct {
+			Name   string            `json:"Name"`
+			Labels map[string]string `json:"Labels"`
+		} `json:"Volumes"`
+	}
+	filter := url.QueryEscape(`{"label":["hhub.managed=true"]}`)
+	if err := d.req(ctx, http.MethodGet, "/volumes?filters="+filter, nil, &out); err != nil {
+		return nil, fmt.Errorf("list managed volumes: %w", err)
+	}
+	var res []ManagedVolume
+	for _, v := range out.Volumes {
+		if space := v.Labels["hhub.space"]; space != "" {
+			res = append(res, ManagedVolume{v.Name, space})
+		}
+	}
+	return res, nil
 }
 
 func (e notFoundError) Error() string { return e.msg }
