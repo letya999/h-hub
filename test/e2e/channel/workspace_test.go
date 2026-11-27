@@ -21,7 +21,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-func TestPhase12Workspace(t *testing.T) {
+func TestWorkspaceFileAccess(t *testing.T) {
 	t.Parallel()
 	testkit.Req(t, "cap.workspace.read")
 	testkit.Req(t, "cap.workspace.write")
