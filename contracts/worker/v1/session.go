@@ -33,6 +33,7 @@ type CloseReq struct {
 type SessionView struct {
 	ID        string `json:"id"`
 	Running   bool   `json:"running"`
+	Active    bool   `json:"active"`
 	ExitCode  int    `json:"exit_code"`
 	Pty       bool   `json:"pty"`
 	Cursor    uint64 `json:"cursor"`

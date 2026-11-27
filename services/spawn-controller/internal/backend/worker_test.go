@@ -4,6 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -54,5 +57,29 @@ func (e *workerEngine) RoundTrip(r *http.Request) (*http.Response, error) {
 		return dockerResponse(http.StatusNoContent, ""), nil
 	default:
 		return nil, fmt.Errorf("unexpected worker request: %s %s", r.Method, r.URL)
+	}
+}
+
+func TestReclaimWorkerMemoryReportsUnavailableControl(t *testing.T) {
+	t.Parallel()
+	missing := filepath.Join(t.TempDir(), "absent")
+	err := reclaimWorkerMemory("worker-id", []string{missing})
+	if err == nil || !strings.Contains(err.Error(), "memory.reclaim unavailable") || !strings.Contains(err.Error(), missing) {
+		t.Fatalf("degradation reason is not visible: %v", err)
+	}
+}
+
+func TestReclaimWorkerMemoryWritesManagedControl(t *testing.T) {
+	t.Parallel()
+	base := t.TempDir()
+	if err := os.WriteFile(base+"/memory.reclaim", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := reclaimWorkerMemory("worker-id", []string{base}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(base + "/memory.reclaim")
+	if err != nil || string(raw) != "2G" {
+		t.Fatalf("reclaim write %q %v", raw, err)
 	}
 }

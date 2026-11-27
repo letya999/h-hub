@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -87,8 +88,57 @@ func (sess *session) view() wv1.SessionView {
 	code := sess.exitCode
 	sess.mu.Unlock()
 	_, cursor, dropped := sess.ring.snapshot(0)
-	return wv1.SessionView{ID: sess.id, Running: running, ExitCode: code,
+	active := running && (!sess.pty || processGroupSize(sess.pgid) > 1)
+	return wv1.SessionView{ID: sess.id, Running: running, Active: active, ExitCode: code,
 		Pty: sess.pty, Cursor: cursor, Dropped: dropped, StartedAt: sess.started.Unix(), Command: sess.command}
+}
+
+// processGroupSize counts live processes in one session group. An idle
+// PTY shell is alone in its group; a foreground or background command
+// adds a live child and therefore proves activity without a client read.
+func processGroupSize(pgid int) int {
+	if pgid <= 0 {
+		return 0
+	}
+	entries, err := os.ReadDir("/proc")
+	if err != nil {
+		return 0
+	}
+	count := 0
+	for _, entry := range entries {
+		if processInGroup(entry, pgid) {
+			count++
+		}
+	}
+	return count
+}
+
+func processInGroup(entry os.DirEntry, pgid int) bool {
+	if !entry.IsDir() {
+		return false
+	}
+	if _, err := strconv.Atoi(entry.Name()); err != nil {
+		return false
+	}
+	group, zombie, ok := procStatGroup(entry.Name())
+	return ok && !zombie && group == pgid
+}
+
+func procStatGroup(pid string) (int, bool, bool) {
+	raw, err := os.ReadFile("/proc/" + pid + "/stat")
+	if err != nil {
+		return 0, false, false
+	}
+	end := strings.LastIndexByte(string(raw), ')')
+	if end < 0 || end+2 >= len(raw) {
+		return 0, false, false
+	}
+	fields := strings.Fields(string(raw[end+2:]))
+	if len(fields) < 3 {
+		return 0, false, false
+	}
+	group, err := strconv.Atoi(fields[2])
+	return group, fields[0] == "Z", err == nil
 }
 
 func (s *sessions) register(sess *session) error {

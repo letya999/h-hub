@@ -36,7 +36,7 @@ services:
         terminal:
           image: hhub-terminal-worker:local
           entrypoint: /cellinit
-          memory_bytes: 268435456
+          memory_bytes: 1073741824
           nano_cpus: 1000000000
           pids: 64
     env:

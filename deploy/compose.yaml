@@ -56,6 +56,8 @@ services:
       - keys-spawn-controller:/etc/hhub:ro
       - hhub-render:/render
       - /var/run/docker.sock:/var/run/docker.sock
+      - hhub-space-worker-sockets:/run/hhub-worker-slots:ro
+      - /sys/fs/cgroup/docker:/run/hhub-cgroup/docker
     depends_on:
       postgres: {condition: service_healthy}
       keydist: {condition: service_completed_successfully}

@@ -5,11 +5,14 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/http"
 	"time"
 
+	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 	"github.com/letya999/h-hub/services/spawn-controller/internal/backend"
 	"github.com/letya999/h-hub/services/spawn-controller/internal/worker"
 	"github.com/letya999/h-hub/shared/fsm"
+	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/log"
 )
 
@@ -61,6 +64,13 @@ func freezeInactiveWorker(s *Server, ctx context.Context, l *log.L, c backend.Wo
 	if err != nil || paused {
 		return nil //nolint:nilerr // already frozen or uninspectable
 	}
+	active, err := workerRunningSession(s, ctx, w)
+	if err != nil {
+		return fmt.Errorf("inspect worker activity: %w", err)
+	}
+	if active {
+		return nil
+	}
 	if err := s.deps.Docker.Freezer().PauseWorker(ctx, c); err != nil {
 		return fmt.Errorf("freeze worker: %w", err)
 	}
@@ -69,6 +79,22 @@ func freezeInactiveWorker(s *Server, ctx context.Context, l *log.L, c backend.Wo
 	}
 	l.Info(ctx, "worker frozen", "worker", c.Key, "generation", c.Generation)
 	return nil
+}
+
+func workerRunningSession(s *Server, ctx context.Context, w worker.Record) (bool, error) {
+	token := workerToken(s.deps.SelfKey, w.Generation)
+	peer := wv1.NewHTTPClient(wv1.SocketPath(w.Slot), token, 1500*time.Millisecond)
+	var list wv1.ListResp
+	if err := peer.DoLimit(ctx, httpapi.Call{Method: http.MethodPost, Path: wv1.ListPath,
+		Req: struct{}{}, Resp: &list, Key: "freeze-probe-" + w.Generation, Limit: 64 << 10}); err != nil {
+		return false, fmt.Errorf("list worker sessions: %w", err)
+	}
+	for _, sess := range list.Sessions {
+		if sess.Active {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func reapUnregistered(s *Server, ctx context.Context, l *log.L, c backend.WorkerRef) error {
