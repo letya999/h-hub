@@ -26,4 +26,4 @@ Acceptance is deferred to phase 14c. See the [proof register](../docs/invariants
 
 - `adr.skill-cutover.post-write-recovery` — After the first post-cutover edit, recovery must retain that revision, its source choice and exactly one pending or completed publication.
 
-[Owner correction](2026-11-27-agent-skills.md), [current tool path](../services/tool-hub/internal/svc/skills.go), [publisher](../services/spawn-controller/internal/svc/skill_publication.go), [worker dispatch](../cmd/cellinit/internal/cellinit/http.go), [current skill e2e](../test/e2e/channel/skill_execution_test.go#TestPhase13SkillExecution), [14c items 17–21](../docs/phases/14c-brief.md).
+[Owner correction](2026-11-27-agent-skills.md), [current tool path](../services/tool-hub/internal/svc/skills.go), [publisher](../services/spawn-controller/internal/svc/skill_publication.go), [worker dispatch](../cmd/cellinit/internal/cellinit/http.go), [current skill e2e](../test/e2e/channel/skill_execution_test.go#TestSkillExecutionCredentials), [14c items 17–21](../docs/phases/14c-brief.md).

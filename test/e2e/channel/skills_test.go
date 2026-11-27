@@ -12,7 +12,7 @@ import (
 	. "github.com/letya999/h-hub/test/e2e/harness"
 )
 
-func TestPhase13Skills(t *testing.T) {
+func TestSkillsLiveCatalog(t *testing.T) {
 	t.Parallel()
 	testkit.Req(t, "adr.agent-skills.live-publication", "cap.skills.read", "cap.skills.edit_own", "sys.skill-showcase", "sys.skill-scan", "sys.skill-catalog")
 	f := newWorkspaceProof(t, "skills_"+Nonce)

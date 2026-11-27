@@ -11,7 +11,7 @@ import (
 	. "github.com/letya999/h-hub/test/e2e/harness"
 )
 
-func TestPhase13HarnessSkills(t *testing.T) {
+func TestHarnessSkillToggle(t *testing.T) {
 	t.Parallel()
 	f := newWorkspaceProof(t, "skillorigin_"+Nonce)
 	f.activate("platform", `{"tools":{"core":["ownerreq","skills"],"extended":[]}}`)

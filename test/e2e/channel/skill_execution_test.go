@@ -19,7 +19,7 @@ import (
 	. "github.com/letya999/h-hub/test/e2e/harness"
 )
 
-func TestPhase13SkillExecution(t *testing.T) {
+func TestSkillExecutionCredentials(t *testing.T) {
 	t.Parallel()
 	testkit.Req(t, "adr.agent-skills.scoped-credential", "cap.skills.use_credentials")
 	f := newWorkspaceProof(t, "skillrun_"+Nonce)
