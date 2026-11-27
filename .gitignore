@@ -30,3 +30,6 @@ Thumbs.db
 
 # Tooling state
 .serena/
+
+# local smoke scratch
+.tmp*
