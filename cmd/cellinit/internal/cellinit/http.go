@@ -57,6 +57,11 @@ func (c *cell) exec(w http.ResponseWriter, r *http.Request) error {
 	if err := c.acceptRequest(r.Header.Get("Idempotency-Key")); err != nil {
 		return err
 	}
+	credentials, err := skillCredentials(req, r.Header.Get("Idempotency-Key"))
+	if err != nil {
+		return fmt.Errorf("authorize skill credential use: %w", err)
+	}
+	req.Credentials = credentials
 	res, err := c.execute(r.Context(), req)
 	if errors.Is(err, ErrUnclean) {
 		c.failed.Store(true)

@@ -110,6 +110,8 @@ func (s *Server) execEffect(ctx context.Context, f fsm.OutEffect) error {
 		return s.dockerRemove(ctx, e)
 	case "render-reset", "remove-sessions":
 		return resetSpace(s, ctx, f)
+	case skillProjectionTopic:
+		return applySkillProjection(s, ctx, f)
 	case worker.StopTopic:
 		return reapWorkerEffect(s, ctx, f)
 	case worker.LaunchTopic:
@@ -209,6 +211,12 @@ func launchHermes(s *Server, ctx context.Context, name string, sp spaceRow, p Pa
 	if err != nil {
 		return "", err
 	}
+	if skillMountPresent(p.Workspace) {
+		dir := filepath.Join(s.deps.RenderDir, workspaceStorage, sp.id)
+		if err := ensureSkillStore(s, ctx, skillSpace{id: sp.id, dir: dir}); err != nil {
+			return "", err
+		}
+	}
 	cid, err := s.deps.Docker.CreateAndStart(ctx, backend.Launch{
 		Name:      name,
 		Image:     p.Stack.Image,
@@ -272,7 +280,7 @@ func (s *Server) renderConfig(sp spaceRow, p Passports, tools thv1.ProjectionRes
 			return fmt.Errorf("workspace file %s: %w", name, err)
 		}
 	}
-	return renderSkillShowcase(dir, p.Workspace.Skills)
+	return nil
 }
 
 func (s *Server) dockerRemove(ctx context.Context, e rmEffect) error {

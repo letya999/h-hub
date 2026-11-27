@@ -1,5 +1,8 @@
 # Phase 13 · Skills
 
+The [Agent Skills follow-up](13-agent-skills.md) supersedes this release
+brief for package format, capabilities, live delivery and execution.
+
 Release `v0.0.13` follows the Phase 12 check timing work. Readiness requires
 green local and CI checks, merge into protected `main`, a release tag, and
 a manually dispatched nightly run.

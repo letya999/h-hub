@@ -40,8 +40,8 @@ and `contracts/spawn/v1` (`ResolveSpec`). It owns `contracts/ownerreq/v1`,
 calls task-engine's service-only `GetRequestTurn` and delivers or retracts
 questions through `contracts/channel/v1`.
 [Question and choice round trips](../../test/e2e/channel/ownerreq_test.go)
-The skill catalog uses task-engine's `GetRunSession` binding and
-spawn-controller's `SkillInventory`. [Skill scenario](../../test/e2e/channel/skills_test.go).
+The skill tools resolve the current spawn-controller catalog and fetch
+one pinned package resource at a time. [Skill scenario](../../test/e2e/channel/skills_test.go).
 The terminal uses spawn-controller's `ClaimWorker` and `WorkerLease`
 for lifecycle, and `contracts/worker/v1` for direct execution.
 [Worker lifecycle scenario](../../test/e2e/lifecycle/worker_test.go).

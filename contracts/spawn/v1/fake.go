@@ -32,7 +32,7 @@ func (f *Fake) Handlers() Handlers {
 		DestroySpace:   f.destroy,
 		EnsureRuntime:  f.ensure,
 		ResolveSpec:    f.resolve,
-		SkillInventory: f.skillInventory,
+		Skills:         SkillHandlers{Inventory: f.skillInventory},
 		ReleaseRuntime: f.release,
 		SetModel:       f.setModel,
 	}
@@ -48,7 +48,7 @@ func (f *Fake) skillInventory(_ context.Context, r SkillInventoryReq) (SkillInve
 	if r.Digest != space.Digest {
 		return SkillInventoryResp{}, herrors.ErrStale
 	}
-	return SkillInventoryResp{Entries: map[string]string{}}, nil
+	return SkillInventoryResp{Packages: []SkillEntry{}}, nil
 }
 
 func digestOf(parts ...string) string {

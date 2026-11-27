@@ -108,7 +108,14 @@ func (s *Server) serveModel(w http.ResponseWriter, r *http.Request, a *Admission
 		return nil
 	}
 	stream := string(request["stream"]) == "true"
-	body, err := spaceModelRequest(request, offered, a.instructions(s.deps.Rendered.Instructions))
+	catalog, err := loadSkillPrompt(r.Context(), toolClient(s, a, "skills"), a, a.allowed)
+	if err != nil {
+		return err
+	}
+	if err := resolveSkillHistory(s, r.Context(), a, request); err != nil {
+		return err
+	}
+	body, err := spaceModelRequest(request, offered, s.deps.Rendered.Instructions+"\n\n"+catalog)
 	if err != nil {
 		return fmt.Errorf("encode Hermes model request: %w", err)
 	}
@@ -122,13 +129,6 @@ func (s *Server) serveModel(w http.ResponseWriter, r *http.Request, a *Admission
 		return err
 	}
 	return writeCompletion(w, res.Response, stream)
-}
-
-func (a *Admission) instructions(rendered string) string {
-	if a.skills == "" {
-		return rendered
-	}
-	return rendered + "\n\n" + a.skills
 }
 
 // A child may offer fewer tools than its parent. Each response is bound to its own request.
@@ -193,12 +193,24 @@ func (s *Server) serveTool(w http.ResponseWriter, r *http.Request, a *Admission)
 		}
 		return writeToolRefusal(w, err)
 	}
-	if set == "ownerreq" || set == "files" || set == "terminal" {
-		if err := s.ownerEvent(a, res.Result); err != nil {
+	return writeSkillToolResult(s, w, a, call.Name, res.Result)
+}
+
+func writeSkillToolResult(s *Server, w http.ResponseWriter, a *Admission, name string, result json.RawMessage) error {
+	switch a.allowed[name] {
+	case "ownerreq", "files", "terminal", "skills":
+		if err := s.ownerEvent(a, result); err != nil {
 			return err
 		}
 	}
-	httpapi.WriteJSON(w, res.Result)
+	if name == "skills_read" || name == "skills_resource" || name == "skills_search" {
+		link, err := preserveSkillLink(result)
+		if err != nil {
+			return err
+		}
+		result = link
+	}
+	httpapi.WriteJSON(w, result)
 	return nil
 }
 

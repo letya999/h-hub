@@ -10,10 +10,17 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/letya999/h-hub/cmd/cellinit/internal/cellinit"
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 )
 
 func bootstrap(ctx context.Context, operation string, in io.Reader) error {
+	if operation == "install-skill-credentials" {
+		if err := cellinit.InstallSkillCredentials(in); err != nil {
+			return fmt.Errorf("stage skill delivery: %w", err)
+		}
+		return nil
+	}
 	token, err := readToken(in)
 	if err != nil {
 		return err

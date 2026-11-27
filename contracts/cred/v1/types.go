@@ -66,20 +66,26 @@ type SnapshotResp struct {
 }
 
 type Handlers struct {
-	Acquire         func(context.Context, AcquireReq) (AcquireResp, error)
-	Revoke          func(context.Context, RevokeReq) (RevokeResp, error)
-	ListConnections func(context.Context, ListConnectionsReq) (ListConnectionsResp, error)
-	SetSecret       func(context.Context, SetSecretReq) (SetSecretResp, error)
-	Snapshot        func(context.Context, SnapshotReq) (SnapshotResp, error)
+	Acquire            func(context.Context, AcquireReq) (AcquireResp, error)
+	Revoke             func(context.Context, RevokeReq) (RevokeResp, error)
+	ListConnections    func(context.Context, ListConnectionsReq) (ListConnectionsResp, error)
+	SetSecret          func(context.Context, SetSecretReq) (SetSecretResp, error)
+	Snapshot           func(context.Context, SnapshotReq) (SnapshotResp, error)
+	AcquireSkill       func(context.Context, AcquireSkillReq) (AcquireResp, error)
+	BindSkill          func(context.Context, BindSkillReq) (RevokeResp, error)
+	SetSkillCredential func(context.Context, SetSkillCredentialReq) (SetSecretResp, error)
 }
 
 func Ops(h Handlers) map[string]httpapi.Handler {
 	return map[string]httpapi.Handler{
-		"Acquire":         op(h.Acquire),
-		"Revoke":          op(h.Revoke),
-		"ListConnections": op(h.ListConnections),
-		"SetSecret":       op(h.SetSecret),
-		"Snapshot":        op(h.Snapshot),
+		"Acquire":            op(h.Acquire),
+		"Revoke":             op(h.Revoke),
+		"ListConnections":    op(h.ListConnections),
+		"SetSecret":          op(h.SetSecret),
+		"Snapshot":           op(h.Snapshot),
+		"AcquireSkill":       op(h.AcquireSkill),
+		"BindSkill":          op(h.BindSkill),
+		"SetSkillCredential": op(h.SetSkillCredential),
 	}
 }
 

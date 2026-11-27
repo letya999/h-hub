@@ -23,9 +23,9 @@ worker-intent registry in its own database; the Docker socket (the
 only holder); the Runtime FSM; rendered harness configs under the
 `hhub-render` volume; the watchdog tick row in `fsm`.
 
-The controller renders the combined layer skill showcase on the
-read-only mount. It checks the complete candidate body before replacing
-an agent's Markdown skill. [Skill boundary tests](internal/svc/skills_test.go).
+The controller validates complete Agent Skills packages, owns published
+revisions and projects selected packages into the read-only skills
+mount. [Skill boundary tests](internal/svc/skills_test.go).
 
 Worker claims bind the authenticated tenant, space, profile and
 passport digest. Launch reads the installed image ID pinned at controller

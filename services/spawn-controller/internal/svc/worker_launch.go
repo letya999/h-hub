@@ -34,6 +34,9 @@ func startWorker(s *Server, ctx context.Context, w worker.Record) error {
 	if err := s.deps.Docker.InstallWorkerToken(ctx, launch.Ref, token); err != nil {
 		return fmt.Errorf("install worker generation token: %w", err)
 	}
+	if err := workerSkillCredentials(s, ctx, w, launch.Ref); err != nil {
+		return err
+	}
 	if err := s.deps.Docker.ProbeWorker(ctx, launch.Ref, token); err != nil {
 		return fmt.Errorf("probe worker readiness: %w", err)
 	}
@@ -61,6 +64,10 @@ func workerLaunch(s *Server, ctx context.Context, w worker.Record) (backend.Work
 	p.CPU = min(p.CPU, nanoCPUs(doc.Stack.CPU))
 	p.PIDs = min(p.PIDs, doc.Stack.Pids)
 	mounts, err := prepareWorkspace(s.deps.RenderDir, sp.id, doc.Workspace)
+	if err != nil {
+		return out, err
+	}
+	mounts, err = skillWorkerTree(s, ctx, w, skillWorkerMounts(doc, w.Scope, mounts))
 	if err != nil {
 		return out, err
 	}

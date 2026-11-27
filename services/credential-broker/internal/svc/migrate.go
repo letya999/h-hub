@@ -102,7 +102,7 @@ func activate(ctx context.Context, db *sql.DB) error {
 	err := db.QueryRowContext(ctx,
 		`SELECT value FROM meta WHERE key='initialized'`).Scan(&marker)
 	if err == nil && marker == "1" {
-		return nil
+		return migrate(ctx, db)
 	}
 	if err != nil && !strings.Contains(err.Error(), "no such table") {
 		return fmt.Errorf("activation check: %w", err)

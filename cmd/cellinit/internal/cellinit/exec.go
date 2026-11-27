@@ -29,12 +29,9 @@ var ErrUnclean = errors.New("worker process tree did not exit")
 
 // Run executes one command without inheriting cellinit's environment.
 // The caller serializes calls and shuts down the cell on ErrUnclean.
-func Run(ctx context.Context, req wv1.ExecReq) (wv1.ExecResp, error) {
-	if os.Getpid() != 1 {
-		return wv1.ExecResp{}, errors.New("cellinit must be PID 1")
-	}
-	if err := req.Validate(); err != nil {
-		return wv1.ExecResp{}, fmt.Errorf("validate worker command: %w", err)
+func Run(ctx context.Context, req wv1.ExecReq) (_ wv1.ExecResp, retErr error) {
+	if err := validateAndResolveCommand(&req); err != nil {
+		return wv1.ExecResp{}, err
 	}
 	dir, err := openWorkdir(req.Workdir)
 	if err != nil {
@@ -48,7 +45,10 @@ func Run(ctx context.Context, req wv1.ExecReq) (wv1.ExecResp, error) {
 	cmd.Dir = fmt.Sprintf("/proc/self/fd/%d", dir.Fd())
 	cmd.Env = environment(req.Env)
 	cmd.Stdin = strings.NewReader(req.Stdin)
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	defer func() { retErr = errors.Join(retErr, closeSkillDescriptors(cmd)) }()
+	if err := setCommandStreams(cmd, req.Credentials, &stdout, &stderr); err != nil {
+		return wv1.ExecResp{}, err
+	}
 	cmd.Cancel, cmd.WaitDelay = killChildren, grace
 	if err := cmd.Start(); err != nil {
 		return wv1.ExecResp{}, herrors.Wrap(herrors.CodeInvalid, "err.invalid-arg", err).With("slot", "argv") //nolint:wrapcheck // shared error form
@@ -145,4 +145,40 @@ func reapChildren() error {
 		case <-tick.C:
 		}
 	}
+}
+
+func resolveSkillCommand(req *wv1.ExecReq) error {
+	skill := req.Skill
+	rel := path.Join("skills", skill.Name)
+	base := path.Join(workspace, rel)
+	revision, err := os.ReadFile(path.Join(base, ".hhub-revision"))
+	if err != nil || string(revision) != skill.Revision {
+		return herrors.ErrStale
+	}
+	req.Argv = append([]string{skill.Interpreter(), path.Join(base, skill.Script)}, req.Argv...)
+	req.Workdir = rel
+	return nil
+}
+
+func setCommandStreams(cmd *exec.Cmd, credentials wv1.SkillCredentials, stdout, stderr *stream) error {
+	if len(credentials.Fields) == 0 {
+		cmd.Stdout, cmd.Stderr = stdout, stderr
+		return nil
+	}
+	return passSkillCredentials(cmd, credentials)
+}
+
+func validateAndResolveCommand(command *wv1.ExecReq) error {
+	if os.Getpid() != 1 {
+		return errors.New("cellinit must be PID 1")
+	}
+	if err := command.Validate(); err != nil {
+		return fmt.Errorf("validate worker command: %w", err)
+	}
+	if command.Skill != nil {
+		if err := resolveSkillCommand(command); err != nil {
+			return err
+		}
+	}
+	return nil
 }

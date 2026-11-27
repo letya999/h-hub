@@ -1,9 +1,9 @@
 package svc
 
 import (
-	"encoding/json"
+	"archive/zip"
+	"bytes"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,95 +13,29 @@ import (
 	herrors "github.com/letya999/h-hub/shared/errors"
 )
 
-func TestSkillShowcaseIncludesBothLayers(t *testing.T) {
+const sampleSkill = "---\nname: notes\ndescription: Help with the weekly report\nlicense: MIT\nmetadata:\n  version: \"1.0\"\nallowed-tools: Read\n---\n# Notes\n"
+
+func TestSkillPackageResources(t *testing.T) {
 	t.Parallel()
-	chain := skillLayers(t)
-	template := chain[1].docs
-	setLeaf(template, "workspace.skills", map[string]any{"local-notes": "# Local notes"})
-	candidate, err := compileSet(chain)
+	tree := skillTree{sv1.SkillFile: []byte(sampleSkill), "references/nested/note.md": []byte("guide"),
+		"scripts/render.py": []byte("print(1)"), "templates/asset.bin": {0xff, 0, 1}}
+	item, err := newStoredSkill("notes", "own", tree)
 	if err != nil {
 		t.Fatal(err)
 	}
-	files := renderedSkills(t, candidate.spec.Workspace.Skills)
-	if len(files) != 2 || files["workspace-notes"] == "" || files["local-notes"] != "# Local notes" {
-		t.Fatalf("unexpected skill showcase names: count=%d", len(files))
+	activation, err := readSkillResource(item, sv1.SkillResourceReq{})
+	if err != nil || len(activation.Files) != 4 || string(activation.Data) != sampleSkill || activation.Entry.AllowedTools != "Read" {
+		t.Fatalf("activation = %+v, %v", activation, err)
 	}
-	setLeaf(template, "workspace.skills", map[string]any{"workspace-notes": "# Replacement"})
-	if _, err := compileSet(chain); herrors.CodeOf(err) != herrors.CodeInvalid {
-		t.Fatalf("user layer replaced the platform skill: %v", err)
+	req := sv1.SkillResourceReq{SkillResource: sv1.SkillResource{Name: "notes", Path: "templates/asset.bin", Revision: item.entry.Revision}}
+	file, err := readSkillResource(item, req)
+	if err != nil || !bytes.Equal(file.Data, tree[req.Path]) {
+		t.Fatalf("binary resource = %v, %v", file.Data, err)
 	}
-}
-
-func skillLayers(t *testing.T) layerSet {
-	t.Helper()
-	base, err := layerDocs("platform/layer")
-	if err != nil {
-		t.Fatal(err)
+	req.Path = "../not-allowed"
+	if _, err := readSkillResource(item, req); herrors.CodeOf(err) != herrors.CodeInvalid {
+		t.Fatalf("traversal = %v", err)
 	}
-	template, err := templateLayer("assistant")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return layerSet{{role: "platform", docs: base}, {role: "user", docs: template}}
-}
-
-func renderedSkills(t *testing.T, skills map[string]string) map[string]string {
-	t.Helper()
-	dir := t.TempDir()
-	if err := renderSkillShowcase(dir, skills); err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(filepath.Join(dir, sv1.SkillShowcaseFile))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var files map[string]string
-	if err := json.Unmarshal(data, &files); err != nil {
-		t.Fatal(err)
-	}
-	return files
-}
-
-func TestOwnSkillWritesUseTheScanner(t *testing.T) {
-	t.Parallel()
-	workspace, w := skillWorkspace(t)
-	const file = "skills/notes.md"
-	const original = "# Notes\npassword = [value]\n"
-	out, err := runWorkspaceAction(workspace, w, sv1.WorkspaceReq{Path: file, Operation: "write_skill", Text: original})
-	if err != nil || !out.OK {
-		t.Fatalf("valid skill write: %+v %v", out, err)
-	}
-	secret := "fake-example-value"
-	_, err = runWorkspaceAction(workspace, w, sv1.WorkspaceReq{Path: file, Operation: "edit_skill", Before: "[value]", Text: secret})
-	checkScanFinding(t, err, "secret-like", 2)
-	raw, err := os.ReadFile(filepath.Join(workspace, file))
-	if err != nil || string(raw) != original {
-		t.Fatalf("refused edit changed the stored skill: %v", err)
-	}
-}
-
-func TestSkillWorkspaceRejectsGenericWritesAndExecutableFiles(t *testing.T) {
-	t.Parallel()
-	workspace, w := skillWorkspace(t)
-	_, err := runWorkspaceAction(workspace, w, sv1.WorkspaceReq{Path: "skills/notes.md", Operation: "write", Text: "# Changed"})
-	var refusal *herrors.Error
-	if !errors.As(err, &refusal) || refusal.Key != "err.workspace-read-only" {
-		t.Fatalf("generic file write reached the skill root: %v", err)
-	}
-	_, err = runWorkspaceAction(workspace, w, sv1.WorkspaceReq{Path: "skills/code.py", Operation: "write_skill", Text: "data"})
-	if !errors.As(err, &refusal) || refusal.Key != "err.skill-format" {
-		t.Fatalf("skill tool accepted an executable extension: %v", err)
-	}
-}
-
-func skillWorkspace(t *testing.T) (string, WorkspacePassport) {
-	t.Helper()
-	dir := t.TempDir()
-	w := WorkspacePassport{Layout: WorkspaceLayout{Nodes: []sv1.WorkspaceNode{{Path: "/skills"}}}}
-	if _, err := prepareWorkspace(dir, "space", w); err != nil {
-		t.Fatal(err)
-	}
-	return filepath.Join(dir, workspaceStorage, "space"), w
 }
 
 func TestSkillScanReportsOnlyFindingCoordinates(t *testing.T) {
@@ -113,53 +47,69 @@ func TestSkillScanReportsOnlyFindingCoordinates(t *testing.T) {
 	} {
 		t.Run(tc.rule, func(t *testing.T) {
 			t.Parallel()
-			err := validateLayerSkills(map[string]string{"notes": "# Notes\n" + tc.line})
-			checkScanFinding(t, err, tc.rule, 2)
+			_, err := newStoredSkill("notes", "own", skillTree{sv1.SkillFile: []byte(sampleSkill), "references/note.md": []byte("note\n" + tc.line)})
+			var refusal *herrors.Error
+			if !errors.As(err, &refusal) || refusal.Key != "err.skill-scan" {
+				t.Fatalf("scan = %v", err)
+			}
+			if d := refusal.Details; len(d) != 3 || d["rule"] != tc.rule || d["line"] != 2 || d["file"] != "references/note.md" {
+				t.Fatalf("finding = %v", d)
+			}
 		})
 	}
 }
 
-func checkScanFinding(t *testing.T, err error, rule string, line int) {
-	t.Helper()
-	var refusal *herrors.Error
-	if !errors.As(err, &refusal) || refusal.Key != "err.skill-scan" {
-		t.Fatalf("expected a scan refusal: %v", err)
+func TestSkillRootRejectsGenericWorkspaceTools(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	w := WorkspacePassport{Layout: WorkspaceLayout{Nodes: []sv1.WorkspaceNode{{Path: "/skills"}}}}
+	if _, err := prepareWorkspace(dir, "space", w); err != nil {
+		t.Fatal(err)
 	}
-	details := refusal.Details
-	if len(details) != 3 || details["file"] != "notes.md" || details["rule"] != rule || details["line"] != line {
-		t.Fatal("scan refusal must contain only the file, line and rule")
+	root := filepath.Join(dir, workspaceStorage, "space")
+	file := "skills/notes/SKILL.md"
+	if err := os.MkdirAll(filepath.Dir(filepath.Join(root, file)), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, file), []byte(sampleSkill), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, op := range []string{"read", "write", "write_skill"} {
+		if _, err := runWorkspaceAction(root, w, sv1.WorkspaceReq{Operation: op, Path: file, Text: "test"}); err == nil {
+			t.Fatalf("%s accepted", op)
+		}
 	}
 }
 
-func TestOwnSkillCountIsBounded(t *testing.T) {
+func TestSkillZIPRequiresOneSafePackageRoot(t *testing.T) {
 	t.Parallel()
-	root, err := os.OpenRoot(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := root.Close(); err != nil {
-			t.Error(err)
+	for _, name := range []string{"notes/references/deep/sample.txt", "notes/../../outside"} {
+		tree, err := unzipSkill(makeSkillZIP(t, name))
+		if strings.Contains(name, "..") {
+			if err == nil {
+				t.Fatal("escaping resource accepted")
+			}
+		} else if err != nil || string(tree["references/deep/sample.txt"]) != "hello" {
+			t.Fatalf("safe archive: %v", err)
 		}
-	})
-	for i := range maxOwnSkills {
-		if err := saveOwnSkill(root, fmt.Sprintf("notes-%d.md", i), "# Notes"); err != nil {
+	}
+}
+
+func makeSkillZIP(t *testing.T, resource string) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	z := zip.NewWriter(&b)
+	for name, content := range map[string]string{"notes/SKILL.md": sampleSkill, resource: "hello"} {
+		file, err := z.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := file.Write([]byte(content)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	var refusal *herrors.Error
-	if err := saveOwnSkill(root, "full.md", "# Notes"); !errors.As(err, &refusal) || refusal.Key != "err.skill-limit" {
-		t.Fatalf("skill quota accepted an extra file: %v", err)
-	}
-	if err := saveOwnSkill(root, "notes-0.md", "# Updated"); err != nil {
+	if err := z.Close(); err != nil {
 		t.Fatal(err)
 	}
-}
-
-func TestSkillScanRefusesOversizedText(t *testing.T) {
-	t.Parallel()
-	var refusal *herrors.Error
-	if err := scanSkill("notes.md", strings.Repeat("a", maxWorkspaceBytes+1)); !errors.As(err, &refusal) || refusal.Key != "err.skill-format" {
-		t.Fatalf("skill scan accepted oversized text: %v", err)
-	}
+	return b.Bytes()
 }

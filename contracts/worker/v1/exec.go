@@ -22,12 +22,21 @@ const (
 	MaxDuration = 60 * time.Second
 )
 
+type SkillCredentials struct {
+	Scope     SkillRun          `json:"scope"`
+	Call      string            `json:"call"`
+	ExpiresAt int64             `json:"expires_at"`
+	Fields    map[string]string `json:"fields"`
+}
+
 type ExecReq struct {
-	Argv      []string          `json:"argv"`
-	Workdir   string            `json:"workdir,omitempty"`
-	Env       map[string]string `json:"env,omitempty"`
-	Stdin     string            `json:"stdin,omitempty"`
-	TimeoutMS int               `json:"timeout_ms"`
+	Argv        []string          `json:"argv"`
+	Workdir     string            `json:"workdir,omitempty"`
+	Env         map[string]string `json:"env,omitempty"`
+	Stdin       string            `json:"stdin,omitempty"`
+	TimeoutMS   int               `json:"timeout_ms"`
+	Skill       *SkillRun         `json:"skill,omitempty"`
+	Credentials SkillCredentials  `json:"-"`
 }
 
 type ExecResp struct {
@@ -58,8 +67,8 @@ func Decode(in io.Reader) (ExecReq, error) {
 var varName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,63}$`)
 
 func (r ExecReq) Validate() error {
-	if !validArgs(r.Argv) {
-		return invalidSlot("argv")
+	if err := r.validateCommand(); err != nil {
+		return err
 	}
 	if r.TimeoutMS <= 0 || r.TimeoutMS > int(MaxDuration/time.Millisecond) {
 		return invalidSlot("timeout_ms")
@@ -130,4 +139,23 @@ func reservedEnv(key string) bool {
 		}
 	}
 	return false
+}
+
+func (r ExecReq) validateCommand() error {
+	if r.Skill == nil {
+		if validArgs(r.Argv) {
+			return nil
+		}
+		return invalidSlot("argv")
+	}
+	if err := r.Skill.Validate(); err != nil {
+		return err
+	}
+	if len(r.Env) != 0 || (r.Workdir != "" && r.Workdir != ".") {
+		return invalidSlot("skill")
+	}
+	if !validArgs(append([]string{r.Skill.Interpreter()}, r.Argv...)) {
+		return invalidSlot("argv")
+	}
+	return nil
 }

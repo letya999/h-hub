@@ -39,7 +39,7 @@ def model_request(catalog, request, **_):
 
 
 def terminal_call_identity(tool_name, next_call, tool_call_id="", **_):
-    if tool_name != "terminal_exec":
+    if tool_name not in ("terminal_exec", "skills_manage"):
         return next_call()
     token = terminal_key.set(tool_call_id)
     try:

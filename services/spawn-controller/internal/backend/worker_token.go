@@ -18,6 +18,11 @@ func (d *Docker) InstallWorkerToken(ctx context.Context, ref WorkerRef, token st
 	return d.workerExecInput(ctx, ref, "install-token", token)
 }
 
+// InstallSkillCredentials stages a one-call envelope over Docker exec stdin.
+func InstallSkillCredentials(d *Docker, ctx context.Context, ref WorkerRef, data string) error {
+	return d.workerExecInput(ctx, ref, "install-skill-credentials", data)
+}
+
 // ProbeWorker checks cellinit readiness inside its own network namespace.
 func (d *Docker) ProbeWorker(ctx context.Context, ref WorkerRef, token string) error {
 	return d.workerExecInput(ctx, ref, "probe", token)

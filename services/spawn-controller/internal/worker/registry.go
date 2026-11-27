@@ -17,11 +17,15 @@ import (
 
 type Key struct {
 	Owner, Space, Profile, Digest string
+	Scope                         string
 }
 
 func (k Key) id() string {
-	return fmt.Sprintf("worker-%x", sha256.Sum256([]byte(strings.Join(
-		[]string{k.Owner, k.Space, k.Profile, k.Digest}, "\x00"))))
+	parts := []string{k.Owner, k.Space, k.Profile, k.Digest}
+	if k.Scope != "" {
+		parts = append(parts, k.Scope)
+	}
+	return fmt.Sprintf("worker-%x", sha256.Sum256([]byte(strings.Join(parts, "\x00"))))
 }
 
 // Claim comes from the authenticated space and an approved executor profile.
@@ -68,7 +72,7 @@ func New(db *sql.DB, now func() time.Time, limits wv1.Limits) *Registry {
 	return &Registry{db: db, machine: machine(), now: now, limits: limits}
 }
 
-const projection = `SELECT i.id,i.owner,i.space,i.profile,i.digest,i.runtime,i.image,i.lease,
+const projection = `SELECT i.id,i.owner,i.space,i.profile,i.digest,i.worker_scope,i.runtime,i.image,i.lease,
 	i.stop_reason,i.created,coalesce(i.worker_slot,0),m.state,m.deadline_at
 	FROM intents i JOIN fsm.machines m ON m.kind=i.kind AND m.id=i.id
 	WHERE i.kind='worker' AND i.id=$1`
@@ -77,7 +81,7 @@ type scanner interface{ Scan(...any) error }
 
 func scan(row scanner) (Record, error) {
 	var w Record
-	err := row.Scan(&w.ID, &w.Owner, &w.Space, &w.Profile, &w.Digest,
+	err := row.Scan(&w.ID, &w.Owner, &w.Space, &w.Profile, &w.Digest, &w.Scope,
 		&w.Generation, &w.Image, &w.Lease, &w.StopReason, &w.Born, &w.Slot, &w.State, &w.deadline)
 	if err != nil {
 		return Record{}, fmt.Errorf("read worker: %w", err)
@@ -136,9 +140,9 @@ func (w Record) currentAt(now time.Time) bool {
 
 func (r *Registry) ensureKey(ctx context.Context, tx *sql.Tx, key Key) error {
 	id := key.id()
-	res, err := tx.ExecContext(ctx, `INSERT INTO intents (id,owner,space,profile,digest,runtime,image,kind)
-		VALUES ($1,$2,$3,$4,$5,$1,'','worker') ON CONFLICT (id) DO NOTHING`,
-		id, key.Owner, key.Space, key.Profile, key.Digest)
+	res, err := tx.ExecContext(ctx, `INSERT INTO intents (id,owner,space,profile,digest,runtime,image,kind,worker_scope)
+		VALUES ($1,$2,$3,$4,$5,$1,'','worker',$6) ON CONFLICT (id) DO NOTHING`,
+		id, key.Owner, key.Space, key.Profile, key.Digest, key.Scope)
 	if err != nil {
 		return fmt.Errorf("insert worker key: %w", err)
 	}

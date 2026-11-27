@@ -67,8 +67,11 @@ func (s *Server) handlers() sv1.Handlers {
 		Workspace: func(ctx context.Context, r sv1.WorkspaceReq) (sv1.WorkspaceResp, error) {
 			return workspaceAccess(s, ctx, r)
 		},
-		SkillInventory: func(ctx context.Context, r sv1.SkillInventoryReq) (sv1.SkillInventoryResp, error) {
-			return skillInventory(s, ctx, r)
+		Skills: sv1.SkillHandlers{
+			Inventory: skillHandler(s, skillInventory),
+			Resource:  skillHandler(s, skillResource),
+			Source:    skillHandler(s, skillSource),
+			Change:    skillHandler(s, skillChange),
 		},
 		EditConfig: func(ctx context.Context, r sv1.EditConfigReq) (sv1.ActivateResp, error) {
 			return editConfig(s, ctx, r)
@@ -501,4 +504,8 @@ func healthz(s *Server, w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpapi.WriteJSON(w, map[string]string{"status": "ok"})
+}
+
+func skillHandler[Req, Resp any](s *Server, run func(*Server, context.Context, Req) (Resp, error)) func(context.Context, Req) (Resp, error) {
+	return func(ctx context.Context, r Req) (Resp, error) { return run(s, ctx, r) }
 }
