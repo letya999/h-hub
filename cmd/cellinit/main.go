@@ -30,6 +30,10 @@ func main() {
 }
 
 func run(ctx context.Context, args []string) error {
+	if len(args) > 0 && args[0] == "shim" {
+		cellinit.Shim(args[1:])
+		return errors.New("shim returned")
+	}
 	if len(args) == 1 {
 		return bootstrap(ctx, args[0], os.Stdin)
 	}
@@ -60,6 +64,7 @@ func serve(ctx context.Context, token string) error {
 	}
 	defer listener.Close() //nolint:errcheck // best-effort close
 	go handoff(ctx, listener, token, cancel)
+	go cellinit.ReapZombies(ctx)
 	srv := &http.Server{Addr: wv1.Loopback, Handler: handler, ReadHeaderTimeout: 2 * time.Second,
 		ReadTimeout: 5 * time.Second, WriteTimeout: wv1.MaxDuration + 5*time.Second, IdleTimeout: 5 * time.Second}
 	if err := lifecycle.Serve(ctx, srv, 2*time.Second); err != nil {

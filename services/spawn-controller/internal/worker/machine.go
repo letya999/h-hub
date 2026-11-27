@@ -86,3 +86,6 @@ func deadlineEffect(ctx context.Context, tx *sql.Tx, ch fsm.Change) error {
 	}
 	return nil
 }
+
+// LeaseTTL exposes the leased-state deadline for freeze accounting.
+func LeaseTTL() time.Duration { return leaseTTL }

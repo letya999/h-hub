@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 )
 
 const (
@@ -32,7 +33,7 @@ func workerLabels(installation string, ref WorkerRef) map[string]string {
 	}
 }
 
-func (d *Docker) workerInspect(ctx context.Context, ref WorkerRef) (containerInspect, error) {
+func workerInspect(ctx context.Context, d *Docker, ref WorkerRef) (containerInspect, error) {
 	var c containerInspect
 	if d.network == "" || ref.Key == "" || ref.Generation == "" {
 		return c, errors.New("incomplete Docker worker identity")
@@ -76,7 +77,7 @@ func (d *Docker) Workers(ctx context.Context) ([]WorkerRef, error) {
 
 // StopWorker attempts removal and confirms absence with Inspect.
 func (d *Docker) StopWorker(ctx context.Context, ref WorkerRef) (bool, error) {
-	c, err := d.workerInspect(ctx, ref)
+	c, err := workerInspect(ctx, d, ref)
 	if err != nil {
 		if isNotFound(err) {
 			return true, nil
@@ -87,9 +88,75 @@ func (d *Docker) StopWorker(ctx context.Context, ref WorkerRef) (bool, error) {
 	if isNotFound(removeErr) {
 		removeErr = nil
 	}
-	_, inspectErr := d.workerInspect(ctx, ref)
+	_, inspectErr := workerInspect(ctx, d, ref)
 	if isNotFound(inspectErr) {
 		return true, removeErr
 	}
 	return false, errors.Join(removeErr, inspectErr)
+}
+
+// Freezer owns worker freeze and memory reclaim operations.
+type Freezer struct{ d *Docker }
+
+// Freezer exposes freeze operations without growing the Docker surface.
+func (d *Docker) Freezer() *Freezer { return &Freezer{d} }
+
+// PauseWorker freezes a worker generation; the kernel keeps its memory.
+func (f *Freezer) PauseWorker(ctx context.Context, ref WorkerRef) error {
+	d := f.d
+	c, err := workerInspect(ctx, d, ref)
+	if err != nil {
+		return err
+	}
+	if c.State.Paused {
+		return nil
+	}
+	if err := d.req(ctx, http.MethodPost, "/containers/"+c.ID+"/pause", nil, nil); err != nil {
+		return fmt.Errorf("pause worker: %w", err)
+	}
+	return nil
+}
+
+// ResumeWorker wakes a frozen worker generation.
+func (f *Freezer) ResumeWorker(ctx context.Context, ref WorkerRef) error {
+	d := f.d
+	c, err := workerInspect(ctx, d, ref)
+	if err != nil {
+		return err
+	}
+	if !c.State.Paused {
+		return nil
+	}
+	if err := d.req(ctx, http.MethodPost, "/containers/"+c.ID+"/unpause", nil, nil); err != nil {
+		return fmt.Errorf("resume worker: %w", err)
+	}
+	return nil
+}
+
+// WorkerPaused reports whether the worker generation is frozen.
+func (f *Freezer) WorkerPaused(ctx context.Context, ref WorkerRef) (bool, error) {
+	d := f.d
+	c, err := workerInspect(ctx, d, ref)
+	if err != nil {
+		return false, err
+	}
+	return c.State.Paused, nil
+}
+
+// ReclaimWorker asks the kernel to move the frozen worker's anonymous
+// memory to swap through the narrow cgroupfs mount. A missing mount or
+// a missing file is a no-op: freeze still bounds CPU, reclaim is the
+// best-effort bonus.
+func (f *Freezer) ReclaimWorker(ctx context.Context, ref WorkerRef) error {
+	d := f.d
+	c, err := workerInspect(ctx, d, ref)
+	if err != nil {
+		return err
+	}
+	for _, base := range []string{"/sys/fs/cgroup/docker/" + c.ID, "/sys/fs/cgroup/system.slice/docker-" + c.ID + ".scope"} {
+		if err := os.WriteFile(base+"/memory.reclaim", []byte("2G"), 0); err == nil {
+			return nil
+		}
+	}
+	return nil
 }

@@ -225,6 +225,7 @@ type containerInspect struct {
 	HostConfig hostConfig
 	State      struct {
 		Running bool
+		Paused  bool
 		Health  struct {
 			Status string
 		}

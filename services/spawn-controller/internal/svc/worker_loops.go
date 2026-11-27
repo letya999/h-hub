@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/letya999/h-hub/services/spawn-controller/internal/backend"
 	"github.com/letya999/h-hub/services/spawn-controller/internal/worker"
@@ -38,7 +39,36 @@ func reconcileWorkers(s *Server, ctx context.Context, l *log.L) {
 		if err := reapUnregistered(s, ctx, l, c); err != nil {
 			l.Error(ctx, "worker janitor", err, "worker", c.Key, "generation", c.Generation)
 		}
+		if err := freezeInactiveWorker(s, ctx, l, c); err != nil {
+			l.Error(ctx, "worker freeze", err, "worker", c.Key, "generation", c.Generation)
+		}
 	}
+}
+
+// freezeInactiveWorker pauses leased workers with no lease activity for
+// two minutes and reclaims their anonymous memory. Frozen sessions keep
+// their state at near-zero memory cost; the next claim wakes them.
+func freezeInactiveWorker(s *Server, ctx context.Context, l *log.L, c backend.WorkerRef) error {
+	w, err := s.workers.Lookup(ctx, c.Key)
+	if err != nil || !w.OwnsGeneration(c.Generation) || w.State != "leased" {
+		return nil //nolint:nilerr // absent or foreign workers are the janitor's concern
+	}
+	deadline := w.Deadline()
+	if deadline.IsZero() || time.Since(deadline.Add(-worker.LeaseTTL())) < 2*time.Minute {
+		return nil
+	}
+	paused, err := s.deps.Docker.Freezer().WorkerPaused(ctx, c)
+	if err != nil || paused {
+		return nil //nolint:nilerr // already frozen or uninspectable
+	}
+	if err := s.deps.Docker.Freezer().PauseWorker(ctx, c); err != nil {
+		return fmt.Errorf("freeze worker: %w", err)
+	}
+	if err := s.deps.Docker.Freezer().ReclaimWorker(ctx, c); err != nil {
+		l.Error(ctx, "worker memory reclaim", err, "worker", c.Key)
+	}
+	l.Info(ctx, "worker frozen", "worker", c.Key, "generation", c.Generation)
+	return nil
 }
 
 func reapUnregistered(s *Server, ctx context.Context, l *log.L, c backend.WorkerRef) error {

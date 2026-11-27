@@ -73,7 +73,8 @@ func checkEnviron(rel string, data []byte) error {
 	parts := strings.SplitN(rel, "/", 3)
 	allowed := len(parts) == 3 && parts[0] == "services" &&
 		strings.HasPrefix(parts[2], "internal/config/") ||
-		strings.HasPrefix(rel, "cmd/hubctl/install/")
+		strings.HasPrefix(rel, "cmd/hubctl/install/") ||
+		strings.HasPrefix(rel, "cmd/cellinit/") // init binary forwards the child env, no service config
 	if environRe.Match(data) && !allowed {
 		return fmt.Errorf("env-declared: %s calls os.Environ outside config", rel)
 	}

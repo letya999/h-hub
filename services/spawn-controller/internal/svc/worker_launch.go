@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 
 	"github.com/letya999/h-hub/services/spawn-controller/internal/backend"
@@ -33,6 +34,9 @@ func startWorker(s *Server, ctx context.Context, w worker.Record) error {
 	token := workerToken(s.deps.SelfKey, w.Generation)
 	if err := s.deps.Docker.InstallWorkerToken(ctx, launch.Ref, token); err != nil {
 		return fmt.Errorf("install worker generation token: %w", err)
+	}
+	if err := s.deps.Docker.InstallHardening(ctx, launch.Ref, hardeningPolicy(launch.Workspace)); err != nil {
+		return fmt.Errorf("install worker hardening policy: %w", err)
 	}
 	if err := workerSkillCredentials(s, ctx, w, launch.Ref); err != nil {
 		return err
@@ -79,4 +83,27 @@ func workerToken(key []byte, generation string) string {
 	tag := hmac.New(sha256.New, key)
 	tag.Write([]byte("hhub.worker.generation\x00" + generation))
 	return hex.EncodeToString(tag.Sum(nil))
+}
+
+// hardeningPolicy renders the Landlock workspace layout for cellinit:
+// read-write mounts are the only writable workspace paths; read-only
+// mounts stay reachable but immutable.
+func hardeningPolicy(mounts []backend.WorkspaceMount) string {
+	policy := struct {
+		RO []string `json:"ro"`
+		RW []string `json:"rw"`
+	}{RO: []string{}, RW: []string{"/workspace"}}
+	for _, m := range mounts {
+		target := "/workspace" + m.Path
+		if m.ReadOnly {
+			policy.RO = append(policy.RO, target)
+		} else {
+			policy.RW = append(policy.RW, target)
+		}
+	}
+	raw, err := json.Marshal(policy)
+	if err != nil {
+		return `{"ro":[],"rw":["/workspace"]}`
+	}
+	return string(raw)
 }

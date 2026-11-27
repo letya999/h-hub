@@ -44,6 +44,13 @@ func terminalArguments(c toolCall) (terminalCall, error) {
 }
 
 func invokeTerminal(s *Server, ctx context.Context, c toolCall) (json.RawMessage, error) {
+	if c.name != "terminal_exec" {
+		return invokeTerminalSessionOp(s, ctx, c)
+	}
+	return invokeTerminalExec(s, ctx, c)
+}
+
+func invokeTerminalExec(s *Server, ctx context.Context, c toolCall) (json.RawMessage, error) {
 	call, err := terminalArguments(c)
 	if err != nil {
 		return nil, err
@@ -129,6 +136,9 @@ type terminalWorker struct {
 func runTerminal(s *Server, ctx context.Context, call terminalCall, target terminalWorker) (json.RawMessage, error) {
 	raw, runErr := callTerminal(ctx, call, target.worker)
 	action := sv1.ReleaseWorkerLease
+	if sessionRunning(raw) {
+		action = sv1.RenewWorkerLease
+	}
 	if call.req.Skill != nil {
 		action = sv1.RetireWorkerLease
 	}
@@ -182,4 +192,110 @@ func authorizeTerminalSkill(s *Server, ctx context.Context, c toolCall, call ter
 		return herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
 	return nil
+}
+
+// sessionRunning reports whether an exec response left a live session
+// whose worker lease must be renewed rather than released.
+func sessionRunning(raw json.RawMessage) bool {
+	var res wv1.ExecResp
+	if err := json.Unmarshal(raw, &res); err != nil {
+		return false
+	}
+	return res.Status == "running" && res.Session != ""
+}
+
+// invokeTerminalSessionOp drives write, read, close and session listing
+// against the worker already approved through terminal_exec. These
+// operations need no fresh owner approval: the interactive boundary was
+// approved when the session was opened.
+func invokeTerminalSessionOp(s *Server, ctx context.Context, c toolCall) (json.RawMessage, error) {
+	op, err := terminalSessionOp(c)
+	if err != nil {
+		return nil, err
+	}
+	controller, err := s.spawnClient(ctx)
+	if err != nil {
+		return nil, err
+	}
+	worker, err := claimTerminal(ctx, controller, sv1.ClaimWorkerReq{
+		Owner: c.claims.Owner, Space: c.claims.Space, Digest: c.specDigest, Profile: "terminal", Key: op.key,
+	})
+	if err != nil {
+		return nil, err
+	}
+	peer := wv1.NewHTTPClient(wv1.SocketPath(worker.SocketSlot), worker.Token, 70*time.Second)
+	res, err := op.forward(ctx, peer)
+	record, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	lease := sv1.WorkerLeaseReq{Owner: c.claims.Owner, Space: c.claims.Space, Worker: worker.Worker,
+		Generation: worker.Generation, Lease: worker.Lease, Action: op.leaseAction(res)}
+	if _, leaseErr := controller.WorkerLease(record, lease); leaseErr != nil && s.l != nil {
+		s.l.Error(record, "settle terminal session lease", leaseErr)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return res, nil
+}
+
+type terminalOp struct {
+	key    string
+	path   string
+	req    any
+	resp   any
+	isList bool
+}
+
+func (op terminalOp) forward(ctx context.Context, peer *httpapi.Client) (json.RawMessage, error) {
+	if err := peer.DoLimit(ctx, httpapi.Call{Method: http.MethodPost, Path: op.path,
+		Req: op.req, Resp: op.resp, Key: op.key, Limit: 300 << 10}); err != nil {
+		return nil, fmt.Errorf("terminal session operation: %w", err)
+	}
+	raw, err := json.Marshal(op.resp)
+	if err != nil {
+		return nil, fmt.Errorf("encode terminal session result: %w", err)
+	}
+	return raw, nil
+}
+
+// leaseAction renews while the session lives and releases it otherwise.
+func (op terminalOp) leaseAction(raw json.RawMessage) string {
+	if op.isList {
+		return sv1.RenewWorkerLease
+	}
+	var res wv1.SessionResp
+	if err := json.Unmarshal(raw, &res); err == nil && res.Status == "running" {
+		return sv1.RenewWorkerLease
+	}
+	return sv1.ReleaseWorkerLease
+}
+
+func terminalSessionOp(c toolCall) (terminalOp, error) {
+	key := fmt.Sprintf("terminal-%x", sha256.Sum256([]byte(c.claims.Run+"\x00"+c.key)))
+	op := terminalOp{key: key}
+	switch c.name {
+	case "terminal_write":
+		var req wv1.WriteReq
+		if err := json.Unmarshal(c.args, &req); err != nil {
+			return op, fmt.Errorf("terminal write arguments: %w", err)
+		}
+		op.path, op.req, op.resp = wv1.WritePath, req, &wv1.SessionResp{}
+	case "terminal_read":
+		var req wv1.ReadReq
+		if err := json.Unmarshal(c.args, &req); err != nil {
+			return op, fmt.Errorf("terminal read arguments: %w", err)
+		}
+		op.path, op.req, op.resp = wv1.ReadPath, req, &wv1.SessionResp{}
+	case "terminal_close":
+		var req wv1.CloseReq
+		if err := json.Unmarshal(c.args, &req); err != nil {
+			return op, fmt.Errorf("terminal close arguments: %w", err)
+		}
+		op.path, op.req, op.resp = wv1.ClosePath, req, &wv1.SessionResp{}
+	case "terminal_sessions":
+		op.path, op.req, op.resp, op.isList = wv1.ListPath, struct{}{}, &wv1.ListResp{}, true
+	default:
+		return op, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+	}
+	return op, nil
 }

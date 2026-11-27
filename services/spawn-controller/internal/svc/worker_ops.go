@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
+	"github.com/letya999/h-hub/services/spawn-controller/internal/backend"
 	"github.com/letya999/h-hub/services/spawn-controller/internal/worker"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
@@ -64,7 +65,27 @@ func claimWorker(s *Server, ctx context.Context, req sv1.ClaimWorkerReq) (sv1.Cl
 	if err := tx.Commit(); err != nil {
 		return out, fmt.Errorf("commit worker claim: %w", err)
 	}
+	return claimedWorkerAwake(s, ctx, w, out)
+}
+
+func claimedWorkerAwake(s *Server, ctx context.Context, w worker.Record, out sv1.ClaimWorkerResp) (sv1.ClaimWorkerResp, error) {
+	if err := wakeClaimedWorker(s, ctx, w); err != nil {
+		return out, err
+	}
 	return claimedWorker(s, w), nil
+}
+
+// wakeClaimedWorker resumes a frozen worker so its sessions answer
+// on the first terminal call after a freeze.
+func wakeClaimedWorker(s *Server, ctx context.Context, w worker.Record) error {
+	if !w.Ready() {
+		return nil
+	}
+	ref := backend.WorkerRef{Key: w.ID, Generation: w.Generation}
+	if err := s.deps.Docker.Freezer().ResumeWorker(ctx, ref); err != nil {
+		return fmt.Errorf("wake frozen worker: %w", err)
+	}
+	return nil
 }
 
 func claimedWorker(s *Server, w worker.Record) sv1.ClaimWorkerResp {

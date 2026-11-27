@@ -21,6 +21,16 @@ func bootstrap(ctx context.Context, operation string, in io.Reader) error {
 		}
 		return nil
 	}
+	if operation == "install-hardening" {
+		raw, err := io.ReadAll(io.LimitReader(in, 64<<10))
+		if err != nil {
+			return fmt.Errorf("read hardening policy: %w", err)
+		}
+		if err := cellinit.StageHardening(raw); err != nil {
+			return fmt.Errorf("stage hardening policy: %w", err)
+		}
+		return nil
+	}
 	token, err := readToken(in)
 	if err != nil {
 		return err

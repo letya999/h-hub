@@ -15,21 +15,26 @@ import (
 
 // InstallWorkerToken writes the token over Docker exec stdin to the worker's tmpfs.
 func (d *Docker) InstallWorkerToken(ctx context.Context, ref WorkerRef, token string) error {
-	return d.workerExecInput(ctx, ref, "install-token", token)
+	return workerExecInput(d, ctx, ref, "install-token", token)
 }
 
 // InstallSkillCredentials stages a one-call envelope over Docker exec stdin.
 func InstallSkillCredentials(d *Docker, ctx context.Context, ref WorkerRef, data string) error {
-	return d.workerExecInput(ctx, ref, "install-skill-credentials", data)
+	return workerExecInput(d, ctx, ref, "install-skill-credentials", data)
+}
+
+// InstallHardening stages the workspace confinement policy over Docker exec stdin.
+func (d *Docker) InstallHardening(ctx context.Context, ref WorkerRef, policy string) error {
+	return workerExecInput(d, ctx, ref, "install-hardening", policy)
 }
 
 // ProbeWorker checks cellinit readiness inside its own network namespace.
 func (d *Docker) ProbeWorker(ctx context.Context, ref WorkerRef, token string) error {
-	return d.workerExecInput(ctx, ref, "probe", token)
+	return workerExecInput(d, ctx, ref, "probe", token)
 }
 
-func (d *Docker) workerExecInput(ctx context.Context, ref WorkerRef, operation, token string) error {
-	c, err := d.workerInspect(ctx, ref)
+func workerExecInput(d *Docker, ctx context.Context, ref WorkerRef, operation, token string) error {
+	c, err := workerInspect(ctx, d, ref)
 	if err != nil {
 		return err
 	}
@@ -46,7 +51,7 @@ func (d *Docker) workerExecInput(ctx context.Context, ref WorkerRef, operation, 
 	if exec.ID == "" {
 		return errors.New("worker token delivery has no exec ID")
 	}
-	if err := d.writeExec(ctx, url.PathEscape(exec.ID), token); err != nil {
+	if err := writeExec(d, ctx, url.PathEscape(exec.ID), token); err != nil {
 		return err
 	}
 	var status struct {
@@ -62,7 +67,7 @@ func (d *Docker) workerExecInput(ctx context.Context, ref WorkerRef, operation, 
 	return nil
 }
 
-func (d *Docker) writeExec(ctx context.Context, id, data string) error {
+func writeExec(d *Docker, ctx context.Context, id, data string) error {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", d.sock)
