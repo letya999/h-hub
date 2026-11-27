@@ -7,9 +7,12 @@ img      := "hhub-dev@" + `cat deploy/dev-image.ref`
 sqlciph  := `cat deploy/sqlcipher-base.ref`
 src      := justfile_directory()
 data     := src + "/../h-hub-data"
-run      := "docker run --rm -v " + src + ":/src:ro -v hhub-gocache:/go -v hhub-cache:/root/.cache "
+gocache  := env_var_or_default("HHUB_GO_CACHE", "hhub-gocache")
+rootcache := env_var_or_default("HHUB_ROOT_CACHE", "hhub-cache")
+cachevols := "-v " + gocache + ":/go -v " + rootcache + ":/root/.cache "
+run      := "docker run --rm -v " + src + ":/src:ro " + cachevols
 runnet   := "docker run --rm --network hhub -e HHUB_TEST_DSN=" + dsn + \
-            " -v " + src + ":/src:ro -v hhub-gocache:/go -v hhub-cache:/root/.cache "
+            " -v " + src + ":/src:ro " + cachevols
 confvol  := "hhub-conf"
 dsn      := "postgres://postgres@postgres:5432/postgres?sslmode=disable"
 hubctl   := "docker run --rm -i --network hhub -e HHUB_ADMIN_DSN=" + dsn + \
@@ -23,7 +26,7 @@ checkrun := "docker run --rm --network hhub -v /var/run/docker.sock:/var/run/doc
             " -e HHUB_BROKER_URL=http://credential-broker:9000 -e HHUB_TOOL_URL=http://tool-hub:9000" + \
             " -v hhub-conf:/etc/hhub:ro -v " + data + "/secrets:/run/hhub-secrets:ro" + \
             " -v hhub_hhub-space-worker-sockets:/run/hhub-worker-slots:ro" + \
-            " -v " + src + ":/src:ro -v hhub-gocache:/go -v hhub-cache:/root/.cache "
+            " -v " + src + ":/src:ro " + cachevols
 check_line := if os() == "windows" { "just stack && " + checkrun + img + " just _check" } else { "just _check" }
 fast_line  := if os() == "windows" { run + img + " just check-fast" } else { "just _check-fast" }
 commit_line := if os() == "windows" { run + "-e HHUB_COMMIT_MSG_FILE " + img + " just _check-commit" } else { "just _check-commit" }
@@ -31,6 +34,11 @@ commit_line := if os() == "windows" { run + "-e HHUB_COMMIT_MSG_FILE " + img + "
 # every gate, same locally and in CI
 check:
     {{ check_line }}
+
+# the full gate inside the pinned container from any docker host;
+# CI runs this so the container invocation lives in exactly one place
+check-container:
+    {{ checkrun }}{{ img }} just _check
 
 # fast part for pre-commit
 check-fast:
@@ -113,7 +121,7 @@ e2e:
       -v hhub-conf:/etc/hhub:ro \
       -v hhub_hhub-space-worker-sockets:/run/hhub-worker-slots:ro \
       -v {{ data }}/secrets:/run/hhub-secrets:ro \
-      -v {{ src }}:/src:ro -v hhub-gocache:/go -v hhub-cache:/root/.cache \
+      -v {{ src }}:/src:ro -v {{ gocache }}:/go -v {{ rootcache }}:/root/.cache \
       {{ img }} sh /src/tools/tracecheck/e2e.sh
 
 # optional three-user load measurement, separate from mandatory e2e
@@ -124,7 +132,7 @@ load:
       -e HHUB_IDENTITY_URL=http://identity-hub:9000 \
       -e HHUB_ADMIN_DSN={{ dsn }} \
       -v hhub-conf:/etc/hhub:ro \
-      -v {{ src }}:/src:ro -v hhub-gocache:/go -v hhub-cache:/root/.cache \
+      -v {{ src }}:/src:ro -v {{ gocache }}:/go -v {{ rootcache }}:/root/.cache \
       {{ img }} go test -tags hhube2e,hhubload -run '^TestThreeUserLoad$' -v -count=1 -timeout 10m ./test/e2e/channel
 
 # capture all databases, installation config and host KEK outside git
@@ -132,14 +140,14 @@ backup mode="plain":
     docker run --rm --network hhub -v /var/run/docker.sock:/var/run/docker.sock \
       -v {{ src }}:/src:ro -v {{ data }}/backups:/backup \
       -v {{ data }}/secrets:/run/hhub-secrets:ro -v hhub-conf:/etc/hhub:ro \
-      -v hhub-gocache:/go -v hhub-cache:/root/.cache \
+      -v {{ gocache }}:/go -v {{ rootcache }}:/root/.cache \
       {{ img }} sh /src/tools/backup/backup.sh {{ mode }}
 
 # restore the latest backup into fresh, isolated Docker resources
 restore-drill:
     docker run --rm --network hhub -v /var/run/docker.sock:/var/run/docker.sock \
       -v {{ src }}:/src:ro -v {{ data }}/backups:/backup \
-      -v hhub-gocache:/go -v hhub-cache:/root/.cache \
+      -v {{ gocache }}:/go -v {{ rootcache }}:/root/.cache \
       {{ img }} sh /src/tools/backup/restore-drill.sh
 
 # live-install upgrade: drain runtimes, activate new images, smoke,
@@ -170,7 +178,7 @@ nminus1-smoke:
     docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
       -e GHCR_TOKEN \
       -v {{ src }}:/src:ro -v {{ data }}/backups:/backup \
-      -v hhub-gocache:/go -v hhub-cache:/root/.cache \
+      -v {{ gocache }}:/go -v {{ rootcache }}:/root/.cache \
       {{ img }} sh /src/tools/backup/nminus1-smoke.sh
 
 # start postgres from the generated compose
