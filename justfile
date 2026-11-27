@@ -83,6 +83,10 @@ images: hermes-image
     docker build -f deploy/svc.Dockerfile --build-arg SVC=tool-hub -t hhub-tool-hub:local .
     docker build -f deploy/broker.Dockerfile --build-arg SQLCIPHER_BASE={{ sqlciph }} -t hhub-credential-broker:local .
     docker build -f test/scripted-model/Dockerfile -t hhub-scripted-model:local .
+    # Superseded :local builds go dangling on every rebuild; reclaim them.
+    # Only dangling (untagged, unreferenced) layers go — tagged and pinned
+    # images of any project stay.
+    docker image prune -f
 
 # bring the whole phase-3 stack up: postgres -> init -> services ->
 # scripted model. Idempotent.
