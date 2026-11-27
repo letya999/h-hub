@@ -219,16 +219,8 @@ func wireSessionIO(sess *session, req wv1.ExecReq) error {
 		return fmt.Errorf("wire command stdin: %w", err)
 	}
 	sess.stdin = stdin
-	stdout, err := sess.cmd.StdoutPipe()
-	if err != nil {
-		return fmt.Errorf("wire command stdout: %w", err)
-	}
-	stderr, err := sess.cmd.StderrPipe()
-	if err != nil {
-		return fmt.Errorf("wire command stderr: %w", err)
-	}
-	go pumpIO(sess, stdout)
-	go pumpIO(sess, stderr)
+	// Wait drains command-owned output before the session exposes its final cursor.
+	sess.cmd.Stdout, sess.cmd.Stderr = sess.ring, sess.ring
 	if req.Stdin != "" {
 		go func() {
 			io.WriteString(stdin, req.Stdin) //nolint:errcheck // best-effort initial input
