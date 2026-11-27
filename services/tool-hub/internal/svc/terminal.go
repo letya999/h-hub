@@ -54,12 +54,15 @@ func invokeTerminal(s *Server, ctx context.Context, c toolCall) (json.RawMessage
 	if pending, err := terminalApproval(s, ctx, c, call); pending != nil || err != nil {
 		return pending, err
 	}
+	if err := authorizeTerminalSkill(s, ctx, c, call); err != nil {
+		return nil, err
+	}
 	controller, err := s.spawnClient(ctx)
 	if err != nil {
 		return nil, err
 	}
 	worker, err := claimTerminal(ctx, controller, sv1.ClaimWorkerReq{
-		Owner: c.claims.Owner, Space: c.claims.Space, Digest: c.specDigest, Profile: "terminal", Key: call.id,
+		Owner: c.claims.Owner, Space: c.claims.Space, Digest: c.specDigest, Profile: "terminal", Key: call.id, Skill: call.req.Skill,
 	})
 	if err != nil {
 		return nil, err
@@ -76,7 +79,13 @@ func invokeTerminal(s *Server, ctx context.Context, c toolCall) (json.RawMessage
 }
 
 func terminalApproval(s *Server, ctx context.Context, c toolCall, call terminalCall) (json.RawMessage, error) {
-	prompt := locale.T(locale.EN, "tool.terminal.approve", "program", call.req.Argv[0], "path", path.Clean(call.req.Workdir))
+	program, dir := "", ""
+	if skill := call.req.Skill; skill != nil {
+		program, dir = skill.Script, path.Join(skill.Name, skill.Revision)
+	} else {
+		program, dir = call.req.Argv[0], path.Clean(call.req.Workdir)
+	}
+	prompt := locale.T(locale.EN, "tool.terminal.approve", "program", program, "path", dir)
 	pending, err := ownerreq.ApproveAction(s.oreq, ctx, c.claims, call.digest, prompt)
 	if err != nil {
 		return nil, fmt.Errorf("terminal approval: %w", err)
@@ -120,6 +129,9 @@ type terminalWorker struct {
 func runTerminal(s *Server, ctx context.Context, call terminalCall, target terminalWorker) (json.RawMessage, error) {
 	raw, runErr := callTerminal(ctx, call, target.worker)
 	action := sv1.ReleaseWorkerLease
+	if call.req.Skill != nil {
+		action = sv1.RetireWorkerLease
+	}
 	if herrors.CodeOf(runErr) == herrors.CodeUnavailable && runErr != nil {
 		runErr = terminalUncertain(runErr)
 		action = sv1.RetireWorkerLease
@@ -156,4 +168,18 @@ func terminalUncertain(cause error) error {
 	err := herrors.Wrap(herrors.CodeUncertain, "err.terminal-uncertain", cause)
 	err.Retryable = false
 	return err
+}
+
+func authorizeTerminalSkill(s *Server, ctx context.Context, c toolCall, call terminalCall) error {
+	if call.req.Skill == nil {
+		return nil
+	}
+	admitted, err := s.admit(ctx, c.claims.Run, c.claims.Digest, "skills", "skills_read")
+	if err != nil {
+		return err
+	}
+	if !admitted.allowed {
+		return herrors.New(herrors.CodeForbidden, "err.tool-denied")
+	}
+	return nil
 }

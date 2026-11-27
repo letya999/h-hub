@@ -202,7 +202,9 @@ func checkWorkerIsolation(t *testing.T, c testkit.Inspect, space string, slot in
 	if !slices.Equal(c.Config.Env, []string{"PATH=/usr/local/bin:/usr/bin:/bin"}) {
 		t.Fatal("worker received environment beyond PATH")
 	}
+	var targets []string
 	for _, m := range c.HostConfig.Mounts {
+		targets = append(targets, m.Target)
 		if m.Target == path.Dir(wv1.WorkerSocket) && m.VolumeOptions.Subpath == wv1.SlotDirectory(slot) {
 			continue
 		}
@@ -211,8 +213,11 @@ func checkWorkerIsolation(t *testing.T, c testkit.Inspect, space string, slot in
 			t.Fatalf("incorrect worker mount %+v", m)
 		}
 	}
-	if len(c.HostConfig.Mounts) != 6 {
-		t.Fatalf("worker has %d mounts", len(c.HostConfig.Mounts))
+	slices.Sort(targets)
+	want := []string{path.Dir(wv1.WorkerSocket), "/workspace/config", "/workspace/files", "/workspace/inbox", "/workspace/vault"}
+	slices.Sort(want)
+	if !slices.Equal(targets, want) {
+		t.Fatalf("worker mounts %v, want %v", targets, want)
 	}
 }
 

@@ -55,14 +55,14 @@ func (s *Server) Mux() *http.ServeMux {
 		s.deps.EdgeTab, s.deps.Now)
 	opVer := httpapi.EdgeVerifier(s.deps.OperatorPub, "operator", s.sub,
 		s.deps.EdgeTab, s.deps.Now)
-	for _, name := range []string{"Acquire", "Revoke"} {
+	for _, name := range []string{"Acquire", "Revoke", "AcquireSkill"} {
 		op := ops[name]
 		mux.Handle("/v1/"+name, httpapi.HandleAuth(svcVer,
 			func(w http.ResponseWriter, r *http.Request, _ httpapi.Principal) error {
 				return op(w, r)
 			}))
 	}
-	for _, name := range []string{"SetSecret", "ListConnections", "Snapshot"} {
+	for _, name := range []string{"SetSecret", "ListConnections", "Snapshot", "BindSkill", "SetSkillCredential"} {
 		op := ops[name]
 		mux.Handle("/v1/"+name, httpapi.HandleAuth(opVer,
 			func(w http.ResponseWriter, r *http.Request, _ httpapi.Principal) error {

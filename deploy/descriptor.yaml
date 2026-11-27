@@ -57,6 +57,8 @@ services:
         path: /render
         rw: true
     edges:
+      - to: credential-broker
+        ops: [AcquireSkill, Revoke]
       - to: tool-hub
         ops: [Projection, NotifyProjection]
       - to: harness-runtime
@@ -156,13 +158,13 @@ services:
         rw: true
     edges:
       - to: spawn-controller
-        ops: [ResolveSpec, Workspace, EditConfig, RestartRequest, SkillInventory, ClaimWorker, WorkerLease]
+        ops: [ResolveSpec, Workspace, EditConfig, RestartRequest, SkillInventory, SkillResource, SkillChange, ClaimWorker, WorkerLease]
       - to: identity-hub
         ops: [Resolve]
       - to: channel-hub
         ops: [DeliverRequest, RetractRequest]
       - to: task-engine
-        ops: [GetRequestTurn, GetRunSession]
+        ops: [GetRequestTurn]
   - name: memory-hub
     zone: agent
     database: postgres
@@ -277,10 +279,10 @@ clients:
               UnquarantineJob, SetHold, GetRun]
       - to: spawn-controller
         ops: [CreateSpace, GetSpace, DestroySpace, DrainRuntime,
-              SubmitLayers, Preview, Activate, Rollback, Explain]
+              SubmitLayers, Preview, Activate, Rollback, Explain, SkillSource]
       - to: channel-hub
         ops: [Inject, ReadOutbox]
       - to: model-gateway
         ops: [Usage, Routes]
       - to: credential-broker
-        ops: [SetSecret, ListConnections, Snapshot]
+        ops: [SetSecret, ListConnections, Snapshot, SetSkillCredential, BindSkill]

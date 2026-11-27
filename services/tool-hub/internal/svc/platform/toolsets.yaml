@@ -56,23 +56,56 @@ toolsets:
     provider: skills
     tools:
       - name: skills_search
-        description: Search the conversation's skill catalog by name or description.
-        capability: workspace.read
+        description: Search available skill packages by name, description or instructions.
+        capability: skills.read
         parameters:
           type: object
           additionalProperties: false
           properties:
             query: {type: string}
+            offset: {type: integer, minimum: 0}
+            limit: {type: integer, minimum: 1, maximum: 100}
+            source: {type: string, enum: [own, platform, harness-bundled, harness-optional]}
+            catalog_revision: {type: string}
           required: [query]
       - name: skills_read
-        description: Read a Markdown skill from the conversation's catalog by its full name.
-        capability: workspace.read
+        description: Activate one skill package and read its SKILL.md and resource names.
+        capability: skills.read
         parameters:
           type: object
           additionalProperties: false
           properties:
             name: {type: string}
           required: [name]
+      - name: skills_resource
+        description: Read an individual resource from an activated skill revision.
+        capability: skills.read
+        parameters:
+          type: object
+          additionalProperties: false
+          properties:
+            name: {type: string}
+            revision: {type: string}
+            path: {type: string}
+            resource_offset: {type: integer, minimum: 0}
+          required: [name, revision, path]
+      - name: skills_manage
+        description: Create, install, edit, archive, or restore a skill package in this workspace.
+        capability: skills.edit_own
+        parameters:
+          type: object
+          additionalProperties: false
+          properties:
+            action: {type: string, enum: [create, install, write, edit, remove, move, archive, restore, export]}
+            name: {type: string}
+            path: {type: string}
+            source: {type: string}
+            base_revision: {type: string}
+            revision: {type: string}
+            content: {type: string}
+            before: {type: string}
+            encoding: {type: string, enum: [text, base64]}
+          required: [action, name]
   - name: terminal
     provider: terminal
     tools:
@@ -83,7 +116,15 @@ toolsets:
           type: object
           additionalProperties: false
           properties:
-            argv: {type: array, items: {type: string}, minItems: 1, maxItems: 64}
+            argv: {type: array, items: {type: string}, maxItems: 64}
+            skill:
+              type: object
+              additionalProperties: false
+              properties:
+                name: {type: string}
+                revision: {type: string}
+                script: {type: string}
+              required: [name, revision, script]
             workdir: {type: string}
             env: {type: object, additionalProperties: {type: string}}
             stdin: {type: string}
@@ -153,36 +194,6 @@ toolsets:
       - name: files_remove
         description: Remove a workspace file or an empty directory.
         capability: workspace.write
-        parameters:
-          type: object
-          additionalProperties: false
-          properties:
-            path: {type: string}
-          required: [path]
-      - name: files_write_skill
-        description: Save an own Markdown skill at skills/<name>.md.
-        capability: persona.edit_own
-        parameters:
-          type: object
-          additionalProperties: false
-          properties:
-            path: {type: string}
-            text: {type: string}
-          required: [path, text]
-      - name: files_edit_skill
-        description: Replace one matching fragment in an own skill under skills/.
-        capability: persona.edit_own
-        parameters:
-          type: object
-          additionalProperties: false
-          properties:
-            path: {type: string}
-            before: {type: string}
-            text: {type: string}
-          required: [path, before, text]
-      - name: files_remove_skill
-        description: Remove an own Markdown skill under skills/.
-        capability: persona.edit_own
         parameters:
           type: object
           additionalProperties: false

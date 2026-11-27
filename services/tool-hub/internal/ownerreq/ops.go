@@ -31,6 +31,7 @@ type caller struct {
 	run    bool
 	claims idv1.RunClaims
 	action string
+	human  bool
 }
 
 func errRequestNotFound() error {
@@ -129,6 +130,9 @@ func (s *Server) create(ctx context.Context, c caller, r orv1.CreateReq) (orv1.C
 	mode, err := s.deps.Mode.ApprovalsMode(ctx, rec.space)
 	if err != nil {
 		return out, fmt.Errorf("approvals mode: %w", err)
+	}
+	if c.human {
+		mode = "ask"
 	}
 	rec.id, err = randomID()
 	if err != nil {

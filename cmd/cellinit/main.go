@@ -14,8 +14,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/letya999/h-hub/cmd/cellinit/internal/cellinit"
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
-	"github.com/letya999/h-hub/services/spawn-controller/internal/cellinit"
 	"github.com/letya999/h-hub/shared/lifecycle"
 	"github.com/letya999/h-hub/shared/log"
 )

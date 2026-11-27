@@ -11,11 +11,20 @@ import (
 // ApproveAction is used by trusted tool implementations after admission.
 // A human approval authorizes one identical action when its job resumes.
 func ApproveAction(s *Server, ctx context.Context, claims idv1.RunClaims, action, prompt string) (orv1.CreateResp, error) {
-	used, err := consumeAction(s, ctx, claims, action)
+	return approveAction(s, ctx, caller{run: true, claims: claims, action: action}, prompt)
+}
+
+// ApproveHumanAction requires an explicit answer even in automatic approval mode.
+func ApproveHumanAction(s *Server, ctx context.Context, claims idv1.RunClaims, action, prompt string) (orv1.CreateResp, error) {
+	return approveAction(s, ctx, caller{run: true, claims: claims, action: action, human: true}, prompt)
+}
+
+func approveAction(s *Server, ctx context.Context, c caller, prompt string) (orv1.CreateResp, error) {
+	used, err := consumeAction(s, ctx, c.claims, c.action)
 	if err != nil || used {
 		return orv1.CreateResp{}, err
 	}
-	return s.create(ctx, caller{run: true, claims: claims, action: action}, orv1.CreateReq{
+	return s.create(ctx, c, orv1.CreateReq{
 		Kind: orv1.KindApproval, Prompt: prompt, TTLSec: int64(defaultTTL.Seconds()),
 	})
 }

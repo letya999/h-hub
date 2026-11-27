@@ -22,11 +22,14 @@ const sealPurpose = "credential"
 // handlers implements the contract's operation table.
 func (s *Server) handlers() credv1.Handlers {
 	return credv1.Handlers{
-		Acquire:         s.acquire,
-		Revoke:          s.revoke,
-		ListConnections: s.list,
-		SetSecret:       s.setSecret,
-		Snapshot:        s.snapshot,
+		Acquire:            s.acquire,
+		Revoke:             s.revoke,
+		ListConnections:    s.list,
+		SetSecret:          s.setSecret,
+		Snapshot:           s.snapshot,
+		AcquireSkill:       s.acquireSkill,
+		BindSkill:          s.bindSkill,
+		SetSkillCredential: s.setSkillCredential,
 	}
 }
 
@@ -74,7 +77,7 @@ func (s *Server) acquire(ctx context.Context, r credv1.AcquireReq) (credv1.Acqui
 }
 
 func (s *Server) revoke(ctx context.Context, r credv1.RevokeReq) (credv1.RevokeResp, error) {
-	l, ok := s.leases.take(r.Lease, s.deps.Now())
+	l, ok := s.leases.take(r.Lease, actorOf(ctx), s.deps.Now())
 	if !ok {
 		return credv1.RevokeResp{}, herrors.New(herrors.CodeNotFound, "err.not-found")
 	}
@@ -118,7 +121,12 @@ func (s *Server) setSecret(ctx context.Context, r credv1.SetSecretReq) (credv1.S
 	if err != nil {
 		return out, err
 	}
-	fields, err := json.Marshal(map[string]string{"value": r.Value})
+	return s.storeSecretValue(ctx, ref, r.Name, r.Value)
+}
+
+func (s *Server) storeSecretValue(ctx context.Context, ref, name, value string) (credv1.SetSecretResp, error) {
+	var out credv1.SetSecretResp
+	fields, err := json.Marshal(map[string]string{"value": value})
 	if err != nil {
 		return out, fmt.Errorf("fields: %w", err)
 	}
@@ -132,7 +140,7 @@ func (s *Server) setSecret(ctx context.Context, r credv1.SetSecretReq) (credv1.S
 	}
 	defer tx.Rollback() //nolint:errcheck // best-effort close
 	ver, err := putVersion(ctx, tx, putReq{
-		ref: ref, name: r.Name, typ: "api-key", blob: blob, kid: ref})
+		ref: ref, name: name, typ: "api-key", blob: blob, kid: ref})
 	if err != nil {
 		return out, err
 	}

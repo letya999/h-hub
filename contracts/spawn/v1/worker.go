@@ -1,13 +1,17 @@
 package v1
 
-import "context"
+import (
+	"context"
+	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
+)
 
 type ClaimWorkerReq struct {
-	Owner   string `json:"owner"`
-	Space   string `json:"space"`
-	Digest  string `json:"digest"`
-	Profile string `json:"profile"`
-	Key     string `json:"key"`
+	Owner   string        `json:"owner"`
+	Space   string        `json:"space"`
+	Digest  string        `json:"digest"`
+	Profile string        `json:"profile"`
+	Key     string        `json:"key"`
+	Skill   *wv1.SkillRun `json:"skill,omitempty"`
 }
 
 type ClaimWorkerResp struct {

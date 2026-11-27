@@ -25,6 +25,10 @@ func Run(ctx context.Context, args []string, in io.Reader, out io.Writer) error 
 		return fmt.Errorf("usage: hubctl secret <set|list|snapshot>")
 	}
 	switch args[0] {
+	case "set-skill":
+		return setSkillCredential(ctx, args[1:], in, out)
+	case "bind-skill":
+		return bindSkill(ctx, args[1:])
 	case "set":
 		if len(args) < 2 {
 			return fmt.Errorf("usage: hubctl secret set <name> [--from-file PATH]")
@@ -76,21 +80,9 @@ func snapshot(ctx context.Context, out io.Writer) error {
 
 func set(ctx context.Context, args []string, in io.Reader, out io.Writer) error {
 	name := args[0]
-	var value []byte
-	var err error
-	if len(args) == 1 {
-		value, err = io.ReadAll(io.LimitReader(in, httpapi.MaxBody))
-	} else if len(args) == 3 && args[1] == "--from-file" {
-		value, err = readFile(args[2])
-	} else {
-		return fmt.Errorf("usage: hubctl secret set <name> [--from-file PATH]")
-	}
+	v, err := readArgsValue(args, in)
 	if err != nil {
-		return fmt.Errorf("read value: %w", err)
-	}
-	v := strings.TrimRight(string(value), "\r\n")
-	if v == "" {
-		return fmt.Errorf("empty secret value")
+		return err
 	}
 	tok, err := operator.Token("", "", "SetSecret", "credential-broker", operatorKey)
 	if err != nil {
@@ -116,4 +108,24 @@ func readFile(path string) ([]byte, error) {
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
 	return b, nil
+}
+
+func readArgsValue(args []string, in io.Reader) (string, error) {
+	var value []byte
+	var err error
+	if len(args) == 1 {
+		value, err = io.ReadAll(io.LimitReader(in, httpapi.MaxBody))
+	} else if len(args) == 3 && args[1] == "--from-file" {
+		value, err = readFile(args[2])
+	} else {
+		return "", fmt.Errorf("usage: hubctl secret set <name> [--from-file PATH]")
+	}
+	if err != nil {
+		return "", fmt.Errorf("read value: %w", err)
+	}
+	v := strings.TrimRight(string(value), "\r\n")
+	if v == "" {
+		return "", fmt.Errorf("empty secret value")
+	}
+	return v, nil
 }

@@ -174,8 +174,11 @@ func runtimeSpec(l Launch) createReq {
 			NanoCPUs:       l.NanoCPUs,
 			PidsLimit:      l.Pids,
 			Tmpfs: map[string]string{
-				"/tmp":      "rw,noexec,nosuid,size=16m",
-				"/opt/data": "rw,nodev,noexec,nosuid,uid=65534,gid=65534,mode=0700,size=64m",
+				"/tmp":                        "rw,noexec,nosuid,size=16m",
+				"/var/tmp/skills":             "ro,nodev,noexec,nosuid,mode=0555,size=1m",
+				"/opt/hermes/skills":          "ro,nodev,noexec,nosuid,mode=0555,size=1m",
+				"/opt/hermes/optional-skills": "ro,nodev,noexec,nosuid,mode=0555,size=1m",
+				"/opt/data":                   "rw,nodev,noexec,nosuid,uid=65534,gid=65534,mode=0700,size=64m",
 			},
 			Init: true,
 			Mounts: append([]mount{

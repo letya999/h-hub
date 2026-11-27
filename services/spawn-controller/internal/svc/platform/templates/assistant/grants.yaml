@@ -7,3 +7,5 @@ allow:
   - workspace.write
   - config.edit_own
   - persona.edit_own
+  - skills.read
+  - skills.edit_own

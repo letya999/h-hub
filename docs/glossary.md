@@ -80,9 +80,10 @@ each value to `purpose + kid`.
 **schema version** — a durable document's decoding version; new space
 specs write version 1 and the reader accepts earlier unversioned specs.
 
-**skill** — Markdown instructions. The skill showcase is the read-only
-catalog compiled from platform and user layers. An agent can author
-its own skills as workspace files through the file tool.
+**skill** — an Agent Skills package with a SKILL.md entry point and
+optional resources or executable scripts. Spawn-controller owns its
+immutable revisions and read-only workspace projection. An activation
+link identifies one revision for the current space.
 
 **shared** — infrastructure-only packages under `shared/`; may not
 import services or domain code.
@@ -105,7 +106,7 @@ requirement.
 A worker key binds tenant, space, profile and effective passport digest.
 Each generation has a recorded launch intent and a renewable lease.
 
-**cellinit** — the worker's static PID 1. It authenticates a generation
+**cellinit** — the worker's static PID 1, built from `cmd/cellinit`. It authenticates a generation
 and supervises commands in the worker's own process namespace.
 
 **zone** — a network zone from the descriptor (edge, hub, data);

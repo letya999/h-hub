@@ -26,6 +26,15 @@ capabilities:
     summary: Write files in own workspace.
     why: Durable notes and artifacts need a write path that is
       separate from reading.
+  - name: skills.read
+    summary: Discover and activate available skill packages.
+    why: Package discovery and resource reads are separate from workspace files.
+  - name: skills.edit_own
+    summary: Install and change own skill packages.
+    why: Workspace file writes must not publish packages.
+  - name: skills.use_credentials
+    summary: Run approved skill scripts with owner-bound credentials.
+    why: A script lease needs separate consent and a scoped broker binding.
   - name: terminal.exec
     summary: Run bounded commands in an isolated worker for the current space.
     why: Terminal execution needs an explicit grant independent of file tools.

@@ -4,10 +4,10 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN --mount=type=cache,target=/root/.cache/go-build CGO_ENABLED=0 go build -trimpath -o /out/cellinit ./services/spawn-controller/cmd/cellinit
+RUN --mount=type=cache,target=/root/.cache/go-build CGO_ENABLED=0 go build -trimpath -o /out/cellinit ./cmd/cellinit
 
 FROM alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab
-RUN apk add --no-cache nodejs python3 uv git ripgrep && mkdir -p /workspace /run/hhub
+RUN apk add --no-cache bash nodejs python3 uv git ripgrep && mkdir -p /workspace /run/hhub
 COPY --from=build /out/cellinit /cellinit
 USER 65534:65534
 WORKDIR /workspace

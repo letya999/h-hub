@@ -36,12 +36,15 @@ func (b *leaseBook) issue(ref, sub string, now time.Time) (id string, exp int64)
 
 // take removes the lease; expiry and unknown ids look the same to the
 // caller — the value must already be treated as gone.
-func (b *leaseBook) take(id string, now time.Time) (lease, bool) {
+func (b *leaseBook) take(id, sub string, now time.Time) (lease, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	l, ok := b.byID[id]
 	if !ok || l.exp <= now.Unix() {
 		delete(b.byID, id)
+		return lease{}, false
+	}
+	if l.sub != sub {
 		return lease{}, false
 	}
 	delete(b.byID, id)

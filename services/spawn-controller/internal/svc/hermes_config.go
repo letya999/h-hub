@@ -59,6 +59,7 @@ func writeHermesConfig(dir string, projection thv1.ProjectionResp) error {
 		"agent":             map[string]any{"disabled_toolsets": []string{"hhub_disabled"}},
 		"auxiliary":         map[string]any{"title_generation": map[string]bool{"enabled": false}},
 		"platform_toolsets": map[string][]string{"api_server": sets},
+		"skills":            map[string]any{"project_discovery": false, "external_dirs": []string{}},
 		"tools":             map[string]any{"tool_search": map[string]string{"enabled": "off"}},
 		"plugins":           map[string][]string{"enabled": {"hhub"}},
 	})

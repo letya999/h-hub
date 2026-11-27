@@ -42,6 +42,10 @@ func claimWorker(s *Server, ctx context.Context, req sv1.ClaimWorkerReq) (sv1.Cl
 	if !ok {
 		return out, herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("profile", req.Profile) //nolint:wrapcheck // shared error form
 	}
+	scope, err := skillWorkerKey(req)
+	if err != nil {
+		return out, err
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return out, fmt.Errorf("begin worker claim: %w", err)
@@ -51,7 +55,7 @@ func claimWorker(s *Server, ctx context.Context, req sv1.ClaimWorkerReq) (sv1.Cl
 		return out, err
 	}
 	w, err := s.workers.Reserve(ctx, tx, worker.Claim{
-		Key:   worker.Key{Owner: req.Owner, Space: req.Space, Profile: req.Profile, Digest: req.Digest},
+		Key:   worker.Key{Owner: req.Owner, Space: req.Space, Profile: req.Profile, Digest: req.Digest, Scope: scope},
 		Image: profile.Image, Lease: req.Key,
 	})
 	if err != nil {
@@ -60,11 +64,15 @@ func claimWorker(s *Server, ctx context.Context, req sv1.ClaimWorkerReq) (sv1.Cl
 	if err := tx.Commit(); err != nil {
 		return out, fmt.Errorf("commit worker claim: %w", err)
 	}
-	out = sv1.ClaimWorkerResp{Worker: w.ID, Generation: w.Generation, Lease: w.Lease, Ready: w.Ready()}
+	return claimedWorker(s, w), nil
+}
+
+func claimedWorker(s *Server, w worker.Record) sv1.ClaimWorkerResp {
+	out := sv1.ClaimWorkerResp{Worker: w.ID, Generation: w.Generation, Lease: w.Lease, Ready: w.Ready()}
 	if out.Ready {
 		out.SocketSlot, out.Token = w.Slot, workerToken(s.deps.SelfKey, w.Generation)
 	}
-	return out, nil
+	return out
 }
 
 func workerSpace(ctx context.Context, tx *sql.Tx, req sv1.ClaimWorkerReq) error {
@@ -74,6 +82,9 @@ func workerSpace(ctx context.Context, tx *sql.Tx, req sv1.ClaimWorkerReq) error 
 	}
 	if staleDigest(req.Digest, sp.digest) {
 		return herrors.ErrStale
+	}
+	if req.Skill != nil {
+		return authorizeSkillWorker(ctx, tx, sp, *req.Skill)
 	}
 	return nil
 }
