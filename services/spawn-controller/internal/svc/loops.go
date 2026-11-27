@@ -345,29 +345,6 @@ func runtimeSweepHook(ctx context.Context, tx *sql.Tx, ch fsm.Change) error {
 	return nil
 }
 
-func reapOrphans(ctx context.Context, db *sql.DB, docker *backend.Docker, l *log.L) error {
-	containers, err := docker.ManagedContainers(ctx)
-	if err != nil {
-		return fmt.Errorf("list managed: %w", err)
-	}
-	for _, c := range containers {
-		var exists bool
-		runtimeID := strings.TrimPrefix(c.Runtime, "hhub-")
-		if err := db.QueryRowContext(ctx,
-			"SELECT EXISTS(SELECT 1 FROM runtimes WHERE id=$1)", runtimeID).Scan(&exists); err != nil {
-			return fmt.Errorf("orphan registry lookup: %w", err)
-		}
-		if exists {
-			continue
-		}
-		if err := docker.Remove(ctx, c.ID); err != nil {
-			return fmt.Errorf("remove orphan %s: %w", c.ID, err)
-		}
-		l.Info(ctx, "orphan runtime removed", "container", c.ID, "reason", "missing registry row")
-	}
-	return nil
-}
-
 func liveRuntimes(ctx context.Context, db *sql.DB) ([]runtimeRow, error) {
 	rows, err := db.QueryContext(ctx, `SELECT r.id, r.space, r.digest,
 		r.container, r.endpoint FROM runtimes r
