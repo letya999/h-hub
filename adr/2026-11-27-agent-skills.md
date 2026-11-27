@@ -1,6 +1,13 @@
 # Agent Skills packages and live delivery
 
-Status: accepted (owner decision, 2026-11-27).
+Status: corrected (2026-11-27).
+
+**Owner correction, 2026-11-27.** The original acceptance line incorrectly
+attributed the placement of the skill registry to the owner. Phase 13
+implemented the registry in spawn-controller. The owner rejected that
+placement and directed phase 14c to move skill management and workspace file
+operations to tool-hub. The description below records the phase 13
+implementation. The migration and its acceptance checks belong to phase 14c.
 
 ## Context
 
