@@ -30,6 +30,7 @@ var All = []Gate{
 	{"capabilities", Capabilities},
 	{"docs", Docs},
 	{"trace", Trace},
+	{"test-hygiene", TestHygiene},
 	{"miglint", MigLint},
 	{"sql-eol", SQLLineEndings},
 	{"module-ban", ModuleBan},
