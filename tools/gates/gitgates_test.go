@@ -91,6 +91,22 @@ func TestFixNeedsTestRange(t *testing.T) {
 			t.Error(err)
 		}
 	})
+	t.Run("rejects a testless breaking fix", func(t *testing.T) {
+		t.Parallel()
+		dir, commit := gitRepo(t)
+		commit("fix(x)!: repair", "y.go")
+		if err := FixNeedsTest(dir); err == nil {
+			t.Error("range containing a breaking fix without a test passed")
+		}
+	})
+	t.Run("accepts a breaking fix carrying a test", func(t *testing.T) {
+		t.Parallel()
+		dir, commit := gitRepo(t)
+		commit("fix!: repair", "x.go", "x_test.go")
+		if err := FixNeedsTest(dir); err != nil {
+			t.Error(err)
+		}
+	})
 	t.Run("parses subjects and file lists apart", func(t *testing.T) {
 		t.Parallel()
 		dir, commit := gitRepo(t)

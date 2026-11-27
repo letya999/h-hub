@@ -88,7 +88,7 @@ func tracked(root string) ([]string, error) {
 	return out, nil
 }
 
-var fixSubjectRe = regexp.MustCompile(`^fix[:(]`)
+var fixSubjectRe = regexp.MustCompile(`^fix!?[:(]`)
 
 // FixNeedsTest rejects a fix commit that changes no test (rule 21).
 // Three inputs: a fixture dir (subject.txt/files.txt), the commit being
