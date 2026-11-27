@@ -129,7 +129,7 @@ func (d *Docker) CreateAndStart(ctx context.Context, l Launch) (string, error) {
 	}); err != nil {
 		return "", fmt.Errorf("ensure session volume: %w", err)
 	}
-	spec.Env = append(slices.Clone(l.Env), upstream.Config.Env...)
+	spec.Env = runtimeEnv(l.Env, upstream.Config.Env)
 	return d.ensureStarted(ctx, l.Name, spec)
 }
 
@@ -156,6 +156,27 @@ func (d *Docker) ensureStarted(ctx context.Context, name string, spec createReq)
 		return "", err
 	}
 	return out.ID, nil
+}
+
+// runtimeEnv is the adapter allowlist plus one bare name for every
+// upstream image key outside it. Docker always merges image ENV into
+// the container config; a bare key is the Engine API spelling that
+// keeps the inherited key unset instead of copying its image value.
+func runtimeEnv(allowed, image []string) []string {
+	seen := make(map[string]bool, len(allowed))
+	out := slices.Clone(allowed)
+	for _, entry := range allowed {
+		key, _, _ := strings.Cut(entry, "=")
+		seen[key] = true
+	}
+	for _, entry := range image {
+		key, _, _ := strings.Cut(entry, "=")
+		if key != "" && !seen[key] {
+			out = append(out, key)
+			seen[key] = true
+		}
+	}
+	return out
 }
 
 func runtimeSpec(l Launch) createReq {

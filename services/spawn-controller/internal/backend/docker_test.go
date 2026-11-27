@@ -69,6 +69,16 @@ func recoveredInspect(t *testing.T, launch Launch) string {
 	return string(data)
 }
 
+func TestRuntimeEnvMasksUpstreamImage(t *testing.T) {
+	t.Parallel()
+	got := runtimeEnv([]string{"HHUB_SUB=harness-runtime", "PATH=/usr/bin:/bin"},
+		[]string{"PATH=/image", "PLAYWRIGHT_BROWSERS_PATH=/opt/hermes/tools", "CC=gcc"})
+	want := []string{"HHUB_SUB=harness-runtime", "PATH=/usr/bin:/bin", "PLAYWRIGHT_BROWSERS_PATH", "CC"}
+	if strings.Join(got, "\x00") != strings.Join(want, "\x00") {
+		t.Fatalf("runtime env mismatch")
+	}
+}
+
 func TestDockerRefusesForeignNetwork(t *testing.T) {
 	t.Parallel()
 	deletes := 0

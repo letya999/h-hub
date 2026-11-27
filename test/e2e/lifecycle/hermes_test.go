@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -38,6 +39,23 @@ func TestHermesPinnedProcess(t *testing.T) {
 	if image != ref || !strings.Contains(top, "/opt/hermes/.venv/bin/python -P -m hermes_cli.main gateway run") {
 		t.Fatalf("expected a pinned, running upstream process, got %s\n%s", image, top)
 	}
+	assertRuntimeEnv(t, cid)
+	if strings.Contains(string(DockerOutput(t, "logs", cid)), "PLAYWRIGHT_BROWSERS_PATH") {
+		t.Fatal("runtime log exposes an inherited image environment key")
+	}
+	service := TaskServiceSpawnClient(t, scope.Space)
+	first, err := service.EnsureRuntime(context.Background(), sv1.EnsureRuntimeReq{Space: scope.Space})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := service.EnsureRuntime(context.Background(), sv1.EnsureRuntimeReq{Space: scope.Space})
+	if err != nil || first.Runtime != second.Runtime {
+		t.Fatalf("repeated EnsureRuntime changed the runtime: %q != %q, %v", first.Runtime, second.Runtime, err)
+	}
+	var same string
+	if err := AdminDB(t, "spawn_controller").QueryRow(`SELECT container FROM runtimes WHERE id=$1`, first.Runtime).Scan(&same); err != nil || same != cid {
+		t.Fatalf("repeated EnsureRuntime changed the container: %q != %q, %v", same, cid, err)
+	}
 	for _, path := range []string{"/var/tmp/config.yaml", "/var/tmp/.env", "/var/tmp/.op.env"} {
 		if _, err := ExecDocker(cid, "sh", "-c", `exec 3>>"$1"`, "sh", path); err == nil {
 			t.Fatalf("Hermes can write its launch policy at %s", path)
@@ -47,7 +65,6 @@ func TestHermesPinnedProcess(t *testing.T) {
 	badDigest := "sha256:" + strings.Repeat("a", 64)
 	c := SpawnClient(t, scope)
 	db := AdminDB(t, "spawn_controller")
-	service := TaskServiceSpawnClient(t, scope.Space)
 	for _, image := range []string{tag, tag + "@" + badDigest, badDigest} {
 		doc, err := json.Marshal(map[string]any{"stack": map[string]string{"image": image}})
 		if err != nil {
@@ -62,6 +79,97 @@ func TestHermesPinnedProcess(t *testing.T) {
 		}
 		ready, err := service.EnsureRuntime(context.Background(), sv1.EnsureRuntimeReq{Space: scope.Space})
 		testkit.Deny(t, "sys.harness-pinned", !ready.Ready && herrors.CodeOf(err) == herrors.CodeInvalid)
+	}
+}
+
+func assertRuntimeEnv(t *testing.T, cid string) {
+	t.Helper()
+	actual := runtimeProcessEnv(t, cid)
+	assertExactEnv(t, "adapter", actual["adapter"], map[string]string{
+		"HHUB_SUB": "harness-runtime", "HHUB_CONFIG": "/etc/hhub/render/config.json",
+		"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": "/var/tmp", "HOSTNAME": "<runtime>",
+	})
+	assertExactEnv(t, "hermes", actual["hermes"], map[string]string{
+		"PATH": "/opt/hermes/bin:/opt/hermes/.venv/bin:/usr/local/bin:/usr/bin:/bin",
+		"HOME": "/var/tmp", "HERMES_HOME": "/var/tmp", "HERMES_ENABLE_PROJECT_PLUGINS": "0",
+		"HERMES_WRITE_SAFE_ROOT": "/var/tmp/workspace", "PYTHONDONTWRITEBYTECODE": "1",
+		"PYTHONNOUSERSITE": "1", "PYTHONUNBUFFERED": "1", "XDG_RUNTIME_DIR": "/tmp/hermes-runtime",
+		"API_SERVER_ENABLED": "true", "API_SERVER_HOST": "127.0.0.1", "API_SERVER_KEY": "<secret>",
+	})
+}
+
+func runtimeProcessEnv(t *testing.T, cid string) map[string]map[string]string {
+	t.Helper()
+	script := `import os,json
+out={}
+for pid in os.listdir("/proc"):
+    if not pid.isdigit(): continue
+    try:
+        cmd=open("/proc/"+pid+"/cmdline","rb").read().split(b"\0")
+        env=open("/proc/"+pid+"/environ","rb").read().decode().split("\0")
+    except (OSError,UnicodeDecodeError): continue
+    kind=""
+    if cmd and cmd[0]==b"/hhub-adapter": kind="adapter"
+    if any(b"hermes_cli.main" in part for part in cmd): kind="hermes"
+    if kind and kind not in out: out[kind]=[x for x in env if x]
+print(json.dumps(out))`
+	raw, err := ExecDocker(cid, "/usr/bin/python3", "-c", script)
+	if err != nil {
+		t.Fatalf("read runtime process environment: %v: %s", err, raw)
+	}
+	var listed map[string][]string
+	if err := json.Unmarshal(raw, &listed); err != nil {
+		t.Fatalf("decode runtime process environment: %v", err)
+	}
+	out := map[string]map[string]string{}
+	for kind, entries := range listed {
+		out[kind] = map[string]string{}
+		for _, entry := range entries {
+			key, value, _ := strings.Cut(entry, "=")
+			out[kind][key] = value
+		}
+	}
+	return out
+}
+
+func envKeys(env map[string]string) []string {
+	out := make([]string, 0, len(env))
+	for key := range env {
+		out = append(out, key)
+	}
+	slices.Sort(out)
+	return out
+}
+
+func assertExactEnv(t *testing.T, process string, actual, expected map[string]string) {
+	t.Helper()
+	if len(actual) == 0 {
+		t.Fatalf("%s process environment missing", process)
+	}
+	compare := make(map[string]string, len(actual)+1)
+	for key, value := range actual {
+		compare[key] = value
+	}
+	masked := make(map[string]string, len(expected)+1)
+	for key, value := range expected {
+		masked[key] = value
+	}
+	for _, key := range []string{"HOSTNAME", "API_SERVER_KEY"} {
+		if _, ok := masked[key]; !ok {
+			continue
+		}
+		if compare[key] == "" {
+			t.Fatalf("%s process misses dynamic key %s", process, key)
+		}
+		compare[key], masked[key] = "<dynamic>", "<dynamic>"
+	}
+	if len(compare) != len(masked) {
+		t.Fatalf("%s process environment keys differ: got %v want %v", process, envKeys(compare), envKeys(masked))
+	}
+	for key, want := range masked {
+		if compare[key] != want {
+			t.Fatalf("%s process environment differs at key %s", process, key)
+		}
 	}
 }
 

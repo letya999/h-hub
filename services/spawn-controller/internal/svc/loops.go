@@ -218,13 +218,18 @@ func launchHermes(s *Server, ctx context.Context, name string, sp spaceRow, p Pa
 		}
 	}
 	cid, err := s.deps.Docker.CreateAndStart(ctx, backend.Launch{
-		Name:      name,
-		Image:     p.Stack.Image,
-		Adapter:   adapter,
-		Space:     sp.id,
-		Digest:    sp.digest,
-		UID:       p.Stack.UID,
-		Env:       []string{"HHUB_SUB=harness-runtime", "HHUB_CONFIG=/etc/hhub/render/config.json"},
+		Name:    name,
+		Image:   p.Stack.Image,
+		Adapter: adapter,
+		Space:   sp.id,
+		Digest:  sp.digest,
+		UID:     p.Stack.UID,
+		Env: []string{
+			"HHUB_SUB=harness-runtime",
+			"HHUB_CONFIG=/etc/hhub/render/config.json",
+			"PATH=/usr/local/bin:/usr/bin:/bin",
+			"HOME=/var/tmp",
+		},
 		MemBytes:  memBytes(p.Stack.Mem),
 		NanoCPUs:  nanoCPUs(p.Stack.CPU),
 		Pids:      p.Stack.Pids,
