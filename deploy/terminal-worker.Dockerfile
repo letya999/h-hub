@@ -16,11 +16,11 @@ FROM rust:1-bookworm AS rustcache
 WORKDIR /warm
 RUN printf '[package]\nname = "warm"\nversion = "0.1.0"\nedition = "2021"\n\n[dependencies]\nserde = { version = "1", features = ["derive"] }\nserde_json = "1"\nclap = { version = "4", features = ["derive"] }\nanyhow = "1"\nthiserror = "2"\n' > Cargo.toml \
  && mkdir -p src && printf 'fn main() {}\n' > src/main.rs \
- && cargo fetch -q
+ && cargo build -q --release && rm -rf target
 
 FROM debian:bookworm-slim
 RUN apt-get update \
- && apt-get install -y --no-install-recommends bash coreutils git ripgrep jq python3 python3-venv python3-pip ca-certificates \
+ && apt-get install -y --no-install-recommends bash coreutils git ripgrep jq python3 python3-venv python3-pip ca-certificates gcc libc6-dev \
  && rm -rf /var/lib/apt/lists/* \
  && pip3 install --break-system-packages --no-cache-dir uv \
  && mkdir -p /workspace /run/hhub /cache
@@ -32,10 +32,9 @@ COPY --from=rustcache /usr/local/rustup /usr/local/rustup
 ENV PATH=/usr/local/go/bin:/usr/local/cargo/bin:/usr/local/bin:/usr/bin:/bin \
     RUSTUP_HOME=/usr/local/rustup \
     CARGO_HOME=/usr/local/cargo
-RUN chmod -R a+rX /usr/local/go /usr/local/cargo /usr/local/rustup \
- && mkdir -p /usr/local/cargo/bin \
- && chown -R 65534:65534 /workspace /cache \
- && chmod 700 /run/hhub
+RUN mkdir -p /usr/local/cargo/bin \
+ && chown 65534:65534 /workspace /cache \
+ && chmod 700 /run/hhub /workspace /cache
 USER 65534:65534
 WORKDIR /workspace
 ENTRYPOINT ["/cellinit"]

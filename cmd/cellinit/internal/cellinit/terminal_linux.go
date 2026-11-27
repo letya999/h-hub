@@ -28,7 +28,7 @@ func NewTerminal() *Terminal {
 
 func baseTerminalEnv() map[string]string {
 	return map[string]string{
-		"PATH":                    "/workspace/scripts/.bin:/usr/local/go/bin:/usr/local/cargo/bin:/usr/local/bin:/usr/bin:/bin",
+		"PATH":                    "/workspace/bin:/usr/local/go/bin:/usr/local/cargo/bin:/usr/local/bin:/usr/bin:/bin",
 		"HOME":                    "/tmp",
 		"TMPDIR":                  "/tmp",
 		"USER":                    "worker",
@@ -37,7 +37,8 @@ func baseTerminalEnv() map[string]string {
 		"TERM":                    "xterm-256color",
 		"GOCACHE":                 "/cache/go",
 		"GOMODCACHE":              "/cache/gomod",
-		"CARGO_HOME":              "/usr/local/cargo",
+		"CARGO_HOME":              "/cache/cargo",
+		"RUSTUP_HOME":             "/usr/local/rustup",
 		"CARGO_TARGET_DIR":        "/cache/cargo-target",
 		"UV_CACHE_DIR":            "/cache/uv",
 		"npm_config_cache":        "/cache/npm",
