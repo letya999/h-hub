@@ -3,8 +3,29 @@
 package cellinit
 
 import (
+	"os/exec"
 	"testing"
+
+	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 )
+
+func TestExitedCommandHasCompleteOutput(t *testing.T) {
+	t.Parallel()
+	s := &session{
+		cmd:  exec.CommandContext(t.Context(), "/bin/sh", "-c", "printf one; printf two >&2; printf three"),
+		ring: newRingbuf(64, nil),
+	}
+	if err := wireSessionIO(s, wv1.ExecReq{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.cmd.Run(); err != nil {
+		t.Fatal(err)
+	}
+	out, cursor, _ := s.ring.snapshot(64)
+	if string(out) != "onetwothree" || cursor != uint64(len("onetwothree")) {
+		t.Fatalf("completed output = %q at cursor %d", out, cursor)
+	}
+}
 
 // TestRingCursorResume pins the cursor contract: bytes written to the ring
 // are readable exactly once per monotonic cursor, and a slow reader learns

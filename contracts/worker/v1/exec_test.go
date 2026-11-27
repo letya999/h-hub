@@ -1,12 +1,30 @@
 package v1
 
 import (
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
 
 	herrors "github.com/letya999/h-hub/shared/errors"
 )
+
+func TestExecResponsePreservesEmptyStreams(t *testing.T) {
+	t.Parallel()
+	wire, err := json.Marshal(ExecResp{Status: "exited"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(wire, &fields); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"stdout", "stderr"} {
+		if string(fields[name]) != `""` {
+			t.Errorf("%s = %s, want an empty JSON string", name, fields[name])
+		}
+	}
+}
 
 func TestExecValidation(t *testing.T) {
 	t.Parallel()

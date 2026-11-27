@@ -29,9 +29,6 @@ COPY --from=nodetoolchain /usr/local/bin/node /usr/local/bin/node
 COPY --from=gotoolchain /usr/local/go /usr/local/go
 COPY --from=rustcache /usr/local/cargo /usr/local/cargo
 COPY --from=rustcache /usr/local/rustup /usr/local/rustup
-ENV PATH=/usr/local/go/bin:/usr/local/cargo/bin:/usr/local/bin:/usr/bin:/bin \
-    RUSTUP_HOME=/usr/local/rustup \
-    CARGO_HOME=/usr/local/cargo
 RUN mkdir -p /usr/local/cargo/bin \
  && chown 65534:65534 /workspace /cache \
  && chmod 700 /run/hhub /workspace /cache

@@ -53,8 +53,8 @@ type ExecResp struct {
 	Status    string `json:"status"` // "exited" or "running"
 	Session   string `json:"session,omitempty"`
 	ExitCode  int    `json:"exit_code"`
-	Stdout    string `json:"stdout,omitempty"`
-	Stderr    string `json:"stderr,omitempty"`
+	Stdout    string `json:"stdout"`
+	Stderr    string `json:"stderr"`
 	Output    string `json:"output,omitempty"`
 	Cursor    uint64 `json:"cursor"`
 	Dropped   uint64 `json:"dropped_bytes"`
