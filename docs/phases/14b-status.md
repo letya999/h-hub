@@ -3,6 +3,45 @@
 Branch `phase-14b-terminal`. This file tracks what is done and the exact
 remaining path. Delete it when the phase report replaces it.
 
+## Verified live matrix (2026-11-27, hardened /exec path)
+
+All rows ran in a manually launched hardened worker (network none,
+cap-drop ALL, read-only rootfs, no-new-privileges, uid 65534) against
+image `hhub-terminal-worker:14b`:
+
+- bash pipeline `echo hello | rev` -> `olleh` — yes
+- write /etc, /var — denied (rc 1); /workspace writable (rc 0) — yes
+- `/run/hhub/generation` token unreadable from the child — yes (landlock)
+- `unshare(CLONE_NEWUSER)` — EPERM via seccomp — yes
+- TCP connect out — `Network is unreachable` — yes
+- PTY interactive bash survives ctrl-c and keeps state — yes
+- python script in `/workspace/bin` invoked by name in a pipeline — yes
+- TypeScript via `node --experimental-strip-types` (node 22.23) — yes
+- Go multi-file module with internal package -> `go build` -> bin/ — yes
+- Rust cargo project with anyhow from the offline warmed registry,
+  `cargo build --offline` in 1.2 s, binary in bin/ invoked by name — yes
+- workspace persistence across execs — yes
+- cross-language invocation in one pipeline — yes
+
+Toolchain facts: CARGO_HOME=/cache/cargo (writable) with the registry
+symlinked from the read-only image cache, seeded by cellinit at boot;
+RUSTUP_HOME=/usr/local/rustup resolves the toolchain; gcc added for the
+rust linker; GOCACHE/GOMODCACHE/CARGO_TARGET_DIR/UV_CACHE_DIR live on the
+/cache tmpfs. npm and online pip/uv installs are unavailable by design
+(network none); python stdlib + uv offline, node stdlib, go stdlib and
+the warmed rust crates (serde, serde_json, clap, anyhow, thiserror) are
+the offline ceiling.
+
+## Design change: no script tools
+
+Dedicated script_save/list/remove tools were removed. Research across
+pi, codex, opencode and openclaw shows no harness has script-specific
+tools: agents write code with file tools and run it in the shell.
+The workflow contract moved into the terminal_exec description:
+write sources with the files tools, build/run them in the terminal,
+iterate on compile errors, install executables into workspace bin/
+(first on PATH) for invocation by name.
+
 ## Done and committed
 
 1. **Contract** (`contracts/worker/v1`): `command` (bash string) or `argv`,
