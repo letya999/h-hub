@@ -108,6 +108,7 @@ type workspaceCall struct {
 
 type workspaceStep struct {
 	Expect      string          `yaml:"expect"`
+	FirstCallID string          `yaml:"first_call_id,omitempty"`
 	ToolResult  string          `yaml:"expect_tool_result,omitempty"`
 	SystemHas   []string        `yaml:"expect_system_contains,omitempty"`
 	SystemLacks []string        `yaml:"expect_system_excludes,omitempty"`

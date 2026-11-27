@@ -18,6 +18,7 @@ type toolCall struct {
 }
 type step struct {
 	Expect        string     `yaml:"expect"`
+	FirstCallID   string     `yaml:"first_call_id,omitempty"`
 	ToolResult    string     `yaml:"expect_tool_result"`
 	SystemHas     []string   `yaml:"expect_system_contains"`
 	SystemLacks   []string   `yaml:"expect_system_excludes"`
@@ -207,7 +208,11 @@ func (m *model) scriptCompletion(w http.ResponseWriter, r *http.Request, input s
 	if len(st.ToolCalls) > 0 {
 		calls := make([]map[string]any, 0, len(st.ToolCalls))
 		for i, c := range st.ToolCalls {
-			calls = append(calls, map[string]any{"id": fmt.Sprintf("call_%d", i), "type": "function",
+			id := fmt.Sprintf("call_%d", i)
+			if i == 0 && st.FirstCallID != "" {
+				id = st.FirstCallID
+			}
+			calls = append(calls, map[string]any{"id": id, "type": "function",
 				"function": map[string]string{"name": c.Name, "arguments": c.Arguments}})
 		}
 		msg["tool_calls"] = calls
