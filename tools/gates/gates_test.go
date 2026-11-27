@@ -46,7 +46,7 @@ var broken = map[string][]string{
 	"sql-eol":         {"sql-eol"},
 	"module-ban":      {"module-ban"},
 	"blob-size":       {"blob-size"},
-	"fix-needs-test":  {"fix-needs-test", "fix-needs-test-blind"},
+	"fix-needs-test":  {"fix-needs-test", "fix-needs-test-blind", "fix-needs-test-breaking"},
 	"cron-alert":      {"cron-alert"},
 }
 
