@@ -69,9 +69,10 @@ func workerSpec(installation string, l WorkerLaunch) createReq {
 			NanoCPUs:       l.Profile.CPU,
 			PidsLimit:      l.Profile.PIDs,
 			Tmpfs: map[string]string{
-				"/tmp":      "rw,exec,nosuid,nodev,uid=65534,gid=65534,mode=0700,size=256m",
-				"/cache":    "rw,exec,nosuid,nodev,uid=65534,gid=65534,mode=0700,size=256m",
-				"/run/hhub": "rw,noexec,nosuid,nodev,uid=65534,gid=65534,mode=0700,size=1m",
+				"/tmp":           "rw,exec,nosuid,nodev,uid=65534,gid=65534,mode=0700,size=256m",
+				"/cache":         "rw,exec,nosuid,nodev,uid=65534,gid=65534,mode=0700,size=256m",
+				"/run/hhub":      "rw,noexec,nosuid,nodev,uid=65534,gid=65534,mode=0700,size=1m",
+				"/workspace/bin": "rw,exec,nosuid,nodev,uid=65534,gid=65534,mode=0700,size=64m",
 			},
 			Mounts: append(workspaceMounts(l.RenderVol, l.Workspace), mount{Type: "volume",
 				Source: wv1.SocketVolume(installation), Target: path.Dir(wv1.WorkerSocket),

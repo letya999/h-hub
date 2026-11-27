@@ -90,7 +90,13 @@ func terminalApproval(s *Server, ctx context.Context, c toolCall, call terminalC
 	if skill := call.req.Skill; skill != nil {
 		program, dir = skill.Script, path.Join(skill.Name, skill.Revision)
 	} else {
-		program, dir = call.req.Argv[0], path.Clean(call.req.Workdir)
+		program, dir = call.req.Command, path.Clean(call.req.Workdir)
+		if len(call.req.Argv) > 0 {
+			program = call.req.Argv[0]
+		}
+		if len(program) > 80 {
+			program = program[:80]
+		}
 	}
 	prompt := locale.T(locale.EN, "tool.terminal.approve", "program", program, "path", dir)
 	pending, err := ownerreq.ApproveAction(s.oreq, ctx, c.claims, call.digest, prompt)
