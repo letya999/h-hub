@@ -15,7 +15,7 @@ import (
 	. "github.com/letya999/h-hub/test/e2e/harness"
 )
 
-func TestPhase14Terminal(t *testing.T) {
+func TestTerminalExecInWorkspace(t *testing.T) {
 	t.Parallel()
 	testkit.Req(t, "cap.terminal.exec")
 	f := newWorkspaceProof(t, "terminal_"+Nonce)
@@ -70,7 +70,7 @@ var (
 	}
 )
 
-func TestPhase14TerminalApprovals(t *testing.T) {
+func TestTerminalOwnerApprovalMatrix(t *testing.T) {
 	t.Parallel()
 	testkit.Req(t, "cap.terminal.exec")
 	f := newWorkspaceProof(t, "terminal_approval_"+Nonce)
