@@ -12,13 +12,16 @@ import (
 const agentsMaxLines = 150
 
 var (
-	testRefRe = regexp.MustCompile("`Test[A-Za-z0-9_]+`")
+	// A test reference is a Go test name in backticks or in markdown
+	// link text. The uppercase after Test follows Go's own test-name
+	// rule, so prose like [Tests](...) is not a reference.
+	testRefRe = regexp.MustCompile("`Test[A-Z][A-Za-z0-9_]*`|\\[Test[A-Z][A-Za-z0-9_]*\\]")
 	testDefRe = regexp.MustCompile(`func\s+(Test[A-Za-z0-9_]+)\s*\(`)
 	headingRe = regexp.MustCompile(`^#{1,6}\s+\S`)
 )
 
 // Docs is the docs gate (rule 25): AGENTS.md <= 150 lines, service
-// READMEs follow the template headings, and every `TestX` link in a
+// READMEs follow the template headings, and every test reference in a
 // document resolves to an existing test.
 func Docs(root string) error {
 	if err := agentsLen(root); err != nil {
@@ -56,10 +59,18 @@ func testDefs(root string) (map[string]bool, error) {
 	return defs, err
 }
 
+// testLinks resolves test references against defined tests. Phase
+// files under docs/phases are dated process records — briefs, reports,
+// reviews — that quote the evidence of their commit; a later rename
+// must not force rewriting that history, so they are exempt. Current
+// truth (root docs, adr, READMEs) is always checked.
 func testLinks(root string, defs map[string]bool) error {
 	return findInFiles(root, []string{".md"}, func(rel, line string, n int) error {
+		if strings.HasPrefix(rel, "docs/phases/") {
+			return nil
+		}
 		for _, m := range testRefRe.FindAllString(line, -1) {
-			name := strings.Trim(m, "`")
+			name := strings.Trim(m, "`[]")
 			if !defs[name] {
 				return fmt.Errorf("docs: %s:%d links to %s which does not exist", rel, n, name)
 			}

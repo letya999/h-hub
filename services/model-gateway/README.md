@@ -17,9 +17,9 @@ scripted model in checks, CLIProxyAPI for the real provider
 ## Owns
 
 Its database holds per-day and per-run counters, open reservations and
-the `spend_events` ledger. Route keys live only as files under
-`<HHUB_KEYS>/routes/`; the gateway owns no copy elsewhere
-([TestRouteKeyConfinedToRoutesDir](internal/svc/upstream_test.go)).
+the `spend_events` ledger. Route keys exist only as credential-broker
+leases behind `cred://` refs; the gateway holds no copy
+([TestRouteKeyLeasesFromBroker](internal/svc/upstream_test.go)).
 
 ## Contracts
 
