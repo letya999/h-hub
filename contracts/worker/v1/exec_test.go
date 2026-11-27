@@ -25,7 +25,7 @@ func TestExecValidation(t *testing.T) {
 		{"working directory traversal", "workdir", func(r *ExecReq) { r.Workdir = "project/../space" }},
 		{"absolute working directory", "workdir", func(r *ExecReq) { r.Workdir = "/workspace" }},
 		{"unbounded stdin", "stdin", func(r *ExecReq) { r.Stdin = strings.Repeat("a", 32<<10+1) }},
-		{"unbounded time", "timeout_ms", func(r *ExecReq) { r.TimeoutMS = 1_000_000 }},
+		{"unbounded time", "timeout_ms", func(r *ExecReq) { r.TimeoutMS = 2_000_000 }},
 		{"controller env", "env", func(r *ExecReq) { r.Env = map[string]string{"hhub_dsn": "literal"} }},
 		{"loader env", "env", func(r *ExecReq) { r.Env = map[string]string{"LD_PRELOAD": "literal"} }},
 		{"malformed env key", "env", func(r *ExecReq) { r.Env = map[string]string{"A=B": "literal"} }},

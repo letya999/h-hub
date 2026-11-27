@@ -110,13 +110,18 @@ toolsets:
     provider: terminal
     tools:
       - name: terminal_exec
-        description: Run an argument vector in the space's isolated terminal and return bounded output.
+        description: Run a shell command or argument vector in the space's isolated terminal. Returns the finished result within the yield window, or a running session id to drive with terminal_write and terminal_read.
         capability: terminal.exec
         parameters:
           type: object
           additionalProperties: false
           properties:
-            argv: {type: array, items: {type: string}, maxItems: 64}
+            command: {type: string, description: Shell command string run through bash. Mutually exclusive with argv.}
+            argv: {type: array, items: {type: string}, maxItems: 64, description: Direct argument vector without shell interpretation.}
+            pty: {type: boolean, description: Allocate an interactive terminal. Use with a bare shell command for a persistent interactive session.}
+            yield_ms: {type: integer, minimum: 0, maximum: 60000, description: How long to wait for completion before returning a running session. Default waits up to 60 seconds for non-interactive commands.}
+            cols: {type: integer, minimum: 0, maximum: 512}
+            rows: {type: integer, minimum: 0, maximum: 512}
             skill:
               type: object
               additionalProperties: false
@@ -128,8 +133,81 @@ toolsets:
             workdir: {type: string}
             env: {type: object, additionalProperties: {type: string}}
             stdin: {type: string}
-            timeout_ms: {type: integer, minimum: 1, maximum: 60000}
-          required: [argv, timeout_ms]
+            timeout_ms: {type: integer, minimum: 0, maximum: 1800000, description: Hard kill deadline. Zero with pty means no deadline.}
+          required: []
+      - name: terminal_write
+        description: Write input or a control key into a running terminal session and collect new output.
+        capability: terminal.exec
+        parameters:
+          type: object
+          additionalProperties: false
+          properties:
+            session: {type: string}
+            data: {type: string, description: Raw input bytes.}
+            key: {type: string, enum: [ctrl-c, ctrl-d, enter, esc, tab], description: Control key instead of data.}
+            yield_ms: {type: integer, minimum: 0, maximum: 60000}
+            since: {type: integer, minimum: 0, description: Output cursor from a previous response.}
+          required: [session]
+      - name: terminal_read
+        description: Read output from a terminal session starting at a cursor, or a ranged read of its spill file.
+        capability: terminal.exec
+        parameters:
+          type: object
+          additionalProperties: false
+          properties:
+            session: {type: string}
+            since: {type: integer, minimum: 0}
+            max_bytes: {type: integer, minimum: 0, maximum: 262144}
+            spill: {type: boolean, description: Read the full spill file instead of the ring buffer.}
+            offset: {type: integer, minimum: 0, description: Spill file byte offset.}
+          required: [session]
+      - name: terminal_close
+        description: Signal or terminate a terminal session's process group.
+        capability: terminal.exec
+        parameters:
+          type: object
+          additionalProperties: false
+          properties:
+            session: {type: string}
+            signal: {type: string, enum: [int, term, kill]}
+          required: [session]
+      - name: terminal_sessions
+        description: List live and recently finished terminal sessions of this space's worker.
+        capability: terminal.exec
+        parameters:
+          type: object
+          additionalProperties: false
+          properties: {}
+          required: []
+      - name: script_save
+        description: Save a single-file script in go, ts, python or rust into the space's scripts, validate or compile it in the worker and install it into the terminal PATH. Run it later by name in terminal_exec, including inside pipelines.
+        capability: terminal.exec
+        parameters:
+          type: object
+          additionalProperties: false
+          properties:
+            name: {type: string, pattern: "^[a-z][a-z0-9-]{0,31}$"}
+            language: {type: string, enum: [go, ts, python, rust]}
+            source: {type: string, description: Complete script source.}
+            description: {type: string}
+          required: [name, language, source]
+      - name: script_list
+        description: List saved scripts of this space.
+        capability: terminal.exec
+        parameters:
+          type: object
+          additionalProperties: false
+          properties: {}
+          required: []
+      - name: script_remove
+        description: Remove a saved script and its PATH shim.
+        capability: terminal.exec
+        parameters:
+          type: object
+          additionalProperties: false
+          properties:
+            name: {type: string}
+          required: [name]
   - name: files
     provider: files
     tools:

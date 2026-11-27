@@ -19,10 +19,7 @@ import (
 	herrors "github.com/letya999/h-hub/shared/errors"
 )
 
-const (
-	workspace = "/workspace"
-	grace     = 250 * time.Millisecond
-)
+const grace = 250 * time.Millisecond
 
 // ErrUnclean tells the caller to shut down the isolated cell.
 var ErrUnclean = errors.New("worker process tree did not exit")

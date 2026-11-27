@@ -59,6 +59,14 @@ func (w Record) OwnsGeneration(generation string) bool {
 
 func (w Record) Ready() bool { return w.State == leased }
 
+// Deadline returns the machine's current deadline, zero when unset.
+func (w Record) Deadline() time.Time {
+	if !w.deadline.Valid {
+		return time.Time{}
+	}
+	return w.deadline.Time
+}
+
 func (w Record) holdsLease() bool { return w.State == starting || w.Ready() }
 
 type Registry struct {

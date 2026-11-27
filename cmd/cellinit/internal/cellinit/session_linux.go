@@ -1,0 +1,329 @@
+//go:build linux
+
+package cellinit
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
+)
+
+const (
+	maxSessions  = 32
+	keptFinished = 8
+	ringCapacity = 1 << 20
+	sessionGrace = 500 * time.Millisecond
+	workspace    = "/workspace"
+)
+
+// session is one managed process tree: a one-shot command still inside
+// its yield window or a long-lived interactive shell.
+type session struct {
+	id       string
+	cmd      *exec.Cmd
+	pgid     int
+	pty      bool
+	master   *os.File
+	stdin    io.WriteCloser
+	ring     *ringbuf
+	spill    *spillWriter
+	done     chan struct{}
+	mu       sync.Mutex
+	running  bool
+	exitCode int
+	command  string
+	started  time.Time
+	closers  []io.Closer
+}
+
+func newSessionID() string {
+	raw := make([]byte, 8)
+	if _, err := rand.Read(raw); err != nil {
+		panic(err)
+	}
+	return "s-" + hex.EncodeToString(raw)
+}
+
+// sessions is the worker's registry of live and finished sessions.
+type sessions struct {
+	mu   sync.Mutex
+	byID map[string]*session
+}
+
+func newSessions() *sessions {
+	return &sessions{byID: make(map[string]*session)}
+}
+
+func (s *sessions) get(id string) *session {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.byID[id]
+}
+
+func (s *sessions) list() []wv1.SessionView {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]wv1.SessionView, 0, len(s.byID))
+	for _, sess := range s.byID {
+		out = append(out, sess.view())
+	}
+	return out
+}
+
+func (sess *session) view() wv1.SessionView {
+	sess.mu.Lock()
+	running := sess.running
+	code := sess.exitCode
+	sess.mu.Unlock()
+	_, cursor, dropped := sess.ring.snapshot(0)
+	return wv1.SessionView{ID: sess.id, Running: running, ExitCode: code,
+		Pty: sess.pty, Cursor: cursor, Dropped: dropped, StartedAt: sess.started.Unix(), Command: sess.command}
+}
+
+func (s *sessions) register(sess *session) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	running := 0
+	for _, other := range s.byID {
+		if other.isRunning() {
+			running++
+		}
+	}
+	if running >= maxSessions {
+		return errors.New("worker session capacity")
+	}
+	s.byID[sess.id] = sess
+	s.evictLocked()
+	return nil
+}
+
+// evictLocked drops the oldest finished sessions past the retention cap.
+func (s *sessions) evictLocked() {
+	finished := []*session{}
+	for _, sess := range s.byID {
+		if !sess.isRunning() {
+			finished = append(finished, sess)
+		}
+	}
+	for len(finished) > keptFinished {
+		oldest := finished[0]
+		for _, cand := range finished {
+			if cand.started.Before(oldest.started) {
+				oldest = cand
+			}
+		}
+		delete(s.byID, oldest.id)
+		oldest.spillClose()
+		finished = removeSession(finished, oldest)
+	}
+}
+
+func removeSession(list []*session, target *session) []*session {
+	out := list[:0]
+	for _, sess := range list {
+		if sess != target {
+			out = append(out, sess)
+		}
+	}
+	return out
+}
+
+func (s *session) isRunning() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.running
+}
+
+func (s *session) spillClose() {
+	if s.spill != nil {
+		s.spill.close() //nolint:errcheck // best-effort close
+	}
+}
+
+// spawnSession builds the hardened child through the shim in its own
+// process group, wires pipes or a PTY and pumps output into the ring.
+func spawnSession(ctx context.Context, req wv1.ExecReq, dir string, env []string) (*session, error) {
+	argv := req.ShellArgv()
+	shimmed := append([]string{"shim"}, argv...)
+	cmd := exec.CommandContext(context.WithoutCancel(ctx), "/proc/self/exe", shimmed...)
+	cmd.Dir = dir
+	cmd.Env = env
+	sess := &session{id: newSessionID(), cmd: cmd, ring: newRingbuf(ringCapacity, nil),
+		done: make(chan struct{}), running: true, started: time.Now(), pty: req.Pty,
+		command: strings.Join(argv, " "), exitCode: -1}
+	sess.spill = newSpillWriter(sess.id)
+	if sess.spill != nil {
+		sess.ring.spill = sess.spill
+	}
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := wireSessionIO(sess, req); err != nil {
+		return nil, err
+	}
+	cmd.Cancel = func() error {
+		if cmd.Process == nil {
+			return nil
+		}
+		if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+			return fmt.Errorf("kill session group: %w", err)
+		}
+		return nil
+	}
+	cmd.WaitDelay = 3 * sessionGrace
+	if err := cmd.Start(); err != nil {
+		sess.closeIO()
+		return nil, fmt.Errorf("start hardened command: %w", err)
+	}
+	sess.pgid = cmd.Process.Pid
+	go sess.reap()
+	if req.TimeoutMS > 0 {
+		time.AfterFunc(time.Duration(req.TimeoutMS)*time.Millisecond, func() {
+			if sess.isRunning() {
+				sess.mu.Lock()
+				sess.exitCode = -1
+				sess.mu.Unlock()
+				killSessionGroup(sess, syscall.SIGKILL) //nolint:errcheck // the group may already be gone
+			}
+		})
+	}
+	return sess, nil
+}
+
+func wireSessionIO(sess *session, req wv1.ExecReq) error {
+	if req.Pty {
+		master, slave, err := openPTY(req.Cols, req.Rows)
+		if err != nil {
+			return err
+		}
+		sess.master = master
+		sess.cmd.Stdin = slave
+		sess.cmd.Stdout = slave
+		sess.cmd.Stderr = slave
+		sess.cmd.SysProcAttr.Setctty = true
+		sess.closers = append(sess.closers, slave)
+		go pumpIO(sess, master)
+		return nil
+	}
+	stdin, err := sess.cmd.StdinPipe()
+	if err != nil {
+		return fmt.Errorf("wire command stdin: %w", err)
+	}
+	sess.stdin = stdin
+	stdout, err := sess.cmd.StdoutPipe()
+	if err != nil {
+		return fmt.Errorf("wire command stdout: %w", err)
+	}
+	stderr, err := sess.cmd.StderrPipe()
+	if err != nil {
+		return fmt.Errorf("wire command stderr: %w", err)
+	}
+	go pumpIO(sess, stdout)
+	go pumpIO(sess, stderr)
+	if req.Stdin != "" {
+		go func() {
+			io.WriteString(stdin, req.Stdin) //nolint:errcheck // best-effort initial input
+			stdin.Close()                    //nolint:errcheck // best-effort close
+		}()
+	}
+	return nil
+}
+
+func pumpIO(sess *session, src io.Reader) {
+	buf := make([]byte, 8192)
+	for {
+		n, err := src.Read(buf)
+		if n > 0 {
+			sess.ring.Write(buf[:n]) //nolint:errcheck // the ring never rejects
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+func (s *session) reap() {
+	err := s.cmd.Wait()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.running = false
+	if err == nil && s.cmd.ProcessState != nil {
+		s.exitCode = s.cmd.ProcessState.ExitCode()
+	} else if s.cmd.ProcessState != nil {
+		s.exitCode = s.cmd.ProcessState.ExitCode()
+	}
+	s.closeIO()
+	close(s.done)
+}
+
+func (s *session) closeIO() {
+	for _, c := range s.closers {
+		c.Close() //nolint:errcheck // best-effort close
+	}
+	if s.master != nil {
+		s.master.Close() //nolint:errcheck // best-effort close
+	}
+}
+
+func killSessionGroup(sess *session, sig syscall.Signal) error {
+	pgid := sess.pgid
+	if pgid <= 0 {
+		return errors.New("session has no process group")
+	}
+	if err := syscall.Kill(-pgid, sig); err != nil && !errors.Is(err, syscall.ESRCH) {
+		return fmt.Errorf("signal session group: %w", err)
+	}
+	return nil
+}
+
+// input writes bytes into a live session through the pty master or pipe.
+func (s *session) input(data []byte) error {
+	if !s.isRunning() {
+		return errors.New("session is finished")
+	}
+	if s.pty {
+		if s.master == nil {
+			return errors.New("session pty is gone")
+		}
+		if _, err := s.master.Write(data); err != nil {
+			return fmt.Errorf("write session pty: %w", err)
+		}
+		return nil
+	}
+	if s.stdin == nil {
+		return errors.New("session stdin is closed")
+	}
+	if _, err := s.stdin.Write(data); err != nil {
+		return fmt.Errorf("write session stdin: %w", err)
+	}
+	return nil
+}
+
+// ReapZombies is the PID 1 duty loop: orphans of dead session leaders
+// are reaped worker-wide so the process table never fills with zombies.
+func ReapZombies(ctx context.Context) {
+	tick := time.NewTicker(200 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+		for {
+			pid, err := syscall.Wait4(-1, nil, syscall.WNOHANG, nil)
+			if pid <= 0 || err != nil {
+				break
+			}
+		}
+	}
+}
