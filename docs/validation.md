@@ -1,0 +1,63 @@
+# Validation and evidence
+
+## What counts as evidence
+
+- Unit and database tests prove code behavior at their boundary only.
+  A fake or fixture is never a live peer.
+- Contract fakes prove conformance of both transports, never a live
+  service.
+- The e2e suite proves system behavior: the mock channel, the scripted
+  model, real containers, no LLM anywhere (rule 19). A red e2e blocks
+  merge.
+- Live evidence means the real stack with a recorded artifact, and it
+  is recorded per release: the phase report names the tested commit
+  and the CI run.
+
+"Verified" without naming the artifact means fixtures only.
+
+## The capability triple
+
+Every capability, toolset and tool carries a mandatory e2e on the mock
+channel with the scripted model: a granted call passes end to end, the
+ungranted tool is absent from the projection, and a direct call
+without admission is refused. `TestCapabilityTriples` generates the
+set from the same catalog file grant validation resolves against, so a
+new catalog entry grows its own checks; `TestGrantRevocation`
+exercises revocation taking effect on the next call.
+
+## The scripted model
+
+`test/scripted-model` is an OpenAI-compatible test container.
+Scenarios are hand-written YAML `expect -> respond` steps; a
+mismatched expect or an unused step fails the test. There is no fuzzy
+matching and no LLM in any gate — model behavior in tests is
+deterministic, so a red test names a code defect, never model noise.
+
+## Traceability
+
+Three ID classes: `adr.<slug>.<invariant>`, `cap.<name>`, `sys.<name>`
+(rule 29). Tests link one way, test -> ID, through `testkit.Req` and
+`testkit.Deny` markers. The trace gate fails on an ID without an
+executed check and on a link to an unknown ID. The register with
+statuses and owning services is `docs/invariants.md`.
+
+## Standing unproven boundary
+
+The boundary of what nobody must assume working is machine-checked,
+not a prose list here: every `deferred` row in `docs/invariants.md` is
+an open claim, and a partial test does not make a deferred claim
+proved. When a phase moves a claim to proved, the phase report names
+the tested commit, the CI run and the scenario that now rejects the
+forbidden path.
+
+The current concentration of open claims is phase 14c (terminal
+hardening, freeze-vs-reclaim admission, workspace durability across
+restore, consistent-release recovery) — see the deferred rows before
+relying on any of them.
+
+## Test shape and cost
+
+Tests run in parallel, without `time.Sleep`, without env dependencies,
+without `t.Skip` (rule 20). The mock channel replaces Telegram in
+e2e. Test hygiene is enforced by the `tools/gates` testhygiene gate,
+not by review.
