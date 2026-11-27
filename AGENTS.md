@@ -80,7 +80,7 @@ an owner-only change in its own commit (CODEOWNERS).
 22. Coverage percentage is not a goal.
 - Test names describe the behaviour they prove, never a phase, epic or
   issue number: `TestTerminalOwnerApprovalMatrix`, not
-  `TestPhase14TerminalApprovals`.
+  TestPhase14TerminalApprovals.
 
 ## Process
 23. All checks run with one command, `just check`, locally and in CI. A

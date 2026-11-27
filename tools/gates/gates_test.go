@@ -39,7 +39,7 @@ var broken = map[string][]string{
 	"env-no-secrets":  {"env-secrets-compose", "env-secrets-file"},
 	"passport-schema": {"passport-schema"},
 	"capabilities":    {"capabilities", "capabilities-grants", "toolset-capability"},
-	"docs":            {"docs-agents", "docs-testlink"},
+	"docs":            {"docs-agents", "docs-testlink", "docs-testlink-bracket"},
 	"trace":           {"trace", "trace-invariant"},
 	"test-hygiene":    {"test-hygiene"},
 	"miglint":         {"miglint-drop", "miglint-state"},
