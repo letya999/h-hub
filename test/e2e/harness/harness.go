@@ -330,6 +330,11 @@ func PostScenario(t *testing.T, body string, want int) {
 // service token through identity-hub, the same edge the runtime uses.
 func TaskServiceSpawnClient(t *testing.T, space string) *sv1.Client {
 	t.Helper()
+	return &sv1.Client{T: sv1.HTTP{C: httpapi.NewClient(SpawnURL, TaskServiceSpawnToken(t, space))}}
+}
+
+func TaskServiceSpawnToken(t *testing.T, space string) string {
+	t.Helper()
 	key, err := auth.LoadPrivateKey("/etc/hhub/services/task-engine/service.key")
 	if err != nil {
 		t.Fatal(err)
@@ -340,7 +345,7 @@ func TaskServiceSpawnClient(t *testing.T, space string) *sv1.Client {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &sv1.Client{T: sv1.HTTP{C: httpapi.NewClient(SpawnURL, tok.Token)}}
+	return tok.Token
 }
 
 func WorkerControlClient(t *testing.T) *sv1.Client {

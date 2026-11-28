@@ -7,6 +7,12 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
+	"net"
+	"os/exec"
+	"strings"
+	"testing"
+	"time"
+
 	cv1 "github.com/letya999/h-hub/contracts/channel/v1"
 	mv1 "github.com/letya999/h-hub/contracts/model/v1"
 	tv1 "github.com/letya999/h-hub/contracts/task/v1"
@@ -14,10 +20,6 @@ import (
 	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/testkit"
 	. "github.com/letya999/h-hub/test/e2e/harness"
-	"os/exec"
-	"strings"
-	"testing"
-	"time"
 )
 
 // ExecDocker runs a probe inside a live container via the mounted
@@ -156,12 +158,12 @@ func TestModelChannelCommands(t *testing.T) {
 	WaitMock(t, owner, cursor, "answer: still routed", 3*time.Minute)
 }
 
-// TestSpaceReachesOnlyModelGateway execs probes inside the live
-// runtime: the gateway answers, every other name fails to resolve on
-// the space-zone network.
+// TestSpaceTCPMatchesDescriptorMatrix execs TCP probes inside the live
+// runtime: declared space-bridge peers connect, while running control
+// services outside that network refuse or time out.
 //
 // req: sys.space-egress
-func TestSpaceReachesOnlyModelGateway(t *testing.T) {
+func TestSpaceTCPMatchesDescriptorMatrix(t *testing.T) {
 	t.Parallel()
 	testkit.Req(t, "sys.space-egress")
 	owner := "eg_" + Nonce
@@ -178,17 +180,26 @@ func TestSpaceReachesOnlyModelGateway(t *testing.T) {
 		return spawnDB.QueryRowContext(context.Background(), `SELECT container FROM Runtimes
 			WHERE space=$1 AND container<>'' ORDER BY created DESC LIMIT 1`, space).Scan(&container) == nil
 	})
-	probe := func(host string) error {
-		_, err := ExecDocker(container, "curl", "-fsS", "--max-time", "3",
-			"-o", "/dev/null", "http://"+host+"/healthz")
+	probe := func(hostport string) error {
+		_, err := ExecDocker(container, "bash", "-c", "timeout 3 bash -c 'exec 3<>/dev/tcp/"+strings.Replace(hostport, ":", "/", 1)+"'")
 		return err
 	}
-	if err := probe("model-gateway:9000"); err != nil {
-		t.Fatalf("runtime cannot reach model-gateway: %v", err)
+	for _, peer := range []string{"model-gateway:9000", "task-engine:9000",
+		"tool-hub:9000", "spawn-controller:9000"} {
+		if err := probe(peer); err != nil {
+			t.Fatalf("runtime cannot reach declared peer %s: %v", peer, err)
+		}
 	}
 	refused := 0
 	for _, denied := range []string{"postgres:5432", "identity-hub:9000",
-		"channel-hub:9000", "cliproxy:8317"} {
+		"channel-hub:9000", "credential-broker:9000"} {
+		conn, err := (&net.Dialer{Timeout: 3 * time.Second}).DialContext(t.Context(), "tcp", denied)
+		if err != nil {
+			t.Fatalf("control endpoint %s is down: %v", denied, err)
+		}
+		if err := conn.Close(); err != nil {
+			t.Fatalf("close control connection to %s: %v", denied, err)
+		}
 		if err := probe(denied); err == nil {
 			t.Fatalf("space runtime reached %s", denied)
 		}

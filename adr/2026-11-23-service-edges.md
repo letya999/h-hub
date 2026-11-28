@@ -32,6 +32,6 @@ token. Operator operations verify that token and its declared edge.
 ## Invariants
 
 - adr.service-edges.forged-rejected — `TestForgedToken` (e2e)
-- adr.service-edges.edge-required — `TestServiceEdge` (e2e)
+- adr.service-edges.edge-required — `TestServiceEdgeMatrix` (e2e)
 - adr.service-edges.rendered-table — `TestRenderEdges` (keydist)
 - adr.service-edges.operator-audited — `TestActAsBindsAndAudits` (DB)
