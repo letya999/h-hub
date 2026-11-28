@@ -14,17 +14,33 @@ import (
 )
 
 type reviewedSetting struct {
-	path             string
-	minimum, maximum float64
+	path    string
+	minimum float64
 }
 
 var reviewedSettings = map[string]reviewedSetting{
-	"timeout_ms": {path: "config.timeout_ms", minimum: 1000, maximum: 300000},
+	"timeout_ms": {path: "config.timeout_ms", minimum: 1000},
+}
+
+// maximum is the platform ceiling for a tunable leaf. The platform
+// layer is the one writer of that ceiling; the editor must not keep a
+// second copy.
+func (setting reviewedSetting) maximum() float64 {
+	docs, err := layerDocs("platform/layer")
+	if err != nil {
+		panic("platform layer: " + err.Error())
+	}
+	v, ok := leafValue(docs, setting.path)
+	n, numeric := v.(float64)
+	if !ok || !numeric || n <= 0 {
+		panic("platform layer lacks numeric " + setting.path)
+	}
+	return n
 }
 
 func (setting reviewedSetting) validate(value any) error {
 	n, ok := value.(float64)
-	if !ok || n != math.Trunc(n) || n < setting.minimum || n > setting.maximum {
+	if !ok || n != math.Trunc(n) || n < setting.minimum || n > setting.maximum() {
 		return herrors.New(herrors.CodeInvalid, "err.config-value").With("leaf", setting.path) //nolint:wrapcheck // shared error form
 	}
 	return nil
