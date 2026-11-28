@@ -20,6 +20,23 @@ jobs:
         with:
           path: ~/.cache/hhub
           key: hhub-dev-${{ hashFiles('go.sum', 'deploy/dev.Dockerfile', 'deploy/sqlcipher-base.ref') }}
+      - name: Configure worker cgroups
+        run: |
+          sudo python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          path = Path("/etc/docker/daemon.json")
+          settings = json.loads(path.read_text()) if path.exists() else {}
+          opts = settings.get("exec-opts", [])
+          settings["exec-opts"] = [
+              opt for opt in opts if not opt.startswith("native.cgroupdriver=")
+          ] + ["native.cgroupdriver=cgroupfs"]
+          path.parent.mkdir(parents=True, exist_ok=True)
+          path.write_text(json.dumps(settings) + "\n")
+          PY
+          sudo systemctl restart docker
+          test "$(docker info --format '{{.CgroupDriver}} {{.CgroupVersion}}')" = 'cgroupfs 2'
       - name: GHCR login
         env:
           GHCR_TOKEN: ${{ github.token }}
