@@ -4,33 +4,52 @@ package svc
 
 import (
 	"encoding/json"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"path"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/letya999/h-hub/shared/httpapi"
+	"github.com/letya999/h-hub/shared/testkit"
 )
 
 type telegramReplyCall struct {
 	method, text string
 	messageID    int64
+	threadID     int64
 }
 
 func TestTelegramSuccessLeavesOnePlainAnswer(t *testing.T) {
 	t.Parallel()
-	for _, order := range []string{"progress first", "answer first"} {
-		t.Run(order, func(t *testing.T) {
+	testkit.Req(t, "adr.channel-delivery.terminal-progress")
+	scenarios := []struct {
+		name, language, progress string
+		progressFirst            bool
+	}{
+		{name: "progress first in English", language: "en", progress: "Working…", progressFirst: true},
+		{name: "answer first in English", language: "en"},
+		{name: "progress first in Russian", language: "ru", progress: "Выполняю…", progressFirst: true},
+		{name: "answer first in Russian", language: "ru"},
+	}
+	lateProgressDenied := make([]bool, len(scenarios))
+	t.Cleanup(func() {
+		testkit.Deny(t, "adr.channel-delivery.terminal-progress", !slices.Contains(lateProgressDenied, false))
+	})
+	for index, scenario := range scenarios {
+		t.Run(scenario.name, func(t *testing.T) {
 			t.Parallel()
 			const answer = "I'm here: <name> & literal &lt;"
 			calls := make(chan telegramReplyCall, 10)
 			s := telegramReplyServer(t, calls)
-			r := waitingTelegramIntake(t, s)
-			if order == "progress first" {
+			r := waitingTelegramIntake(t, s, scenario.language)
+			if scenario.progressFirst {
 				sendReplyDeliveries(t, s, r.id)
 			}
+			s = New(s.sub, s.db, s.deps)
 			if err := s.completeText(t.Context(), r, answer); err != nil {
 				t.Fatal(err)
 			}
@@ -41,19 +60,187 @@ func TestTelegramSuccessLeavesOnePlainAnswer(t *testing.T) {
 			}
 			sendReplyDeliveries(t, s, r.id)
 			sendReplyDeliveries(t, s, r.id)
-			close(calls)
-			var got []telegramReplyCall
-			for call := range calls {
-				got = append(got, call)
+			callsBeforeLateProgress := len(calls)
+			later := s.now().Add(tgStatusThrottle)
+			s.deps.Now = func() time.Time { return later }
+			if err := s.tg.tgStatusPass(t.Context(), r, phaseKey("running")); err != nil {
+				t.Fatal(err)
 			}
-			want := []telegramReplyCall{{"sendMessage", answer, 0}}
-			if order == "progress first" {
-				want = []telegramReplyCall{{"sendMessage", "Working…", 0}, {"editMessageText", answer, 71}}
+			lateProgressDenied[index] = len(calls) == callsBeforeLateProgress
+			want := []telegramReplyCall{{method: "sendMessage", text: answer, threadID: 12}}
+			if scenario.progressFirst {
+				want = []telegramReplyCall{{method: "sendMessage", text: scenario.progress, threadID: 12},
+					{method: "editMessageText", text: answer, messageID: 71}}
 			}
-			if !slices.Equal(got, want) {
-				t.Fatalf("Bot API deliveries: got %+v, want %+v", got, want)
-			}
+			assertTelegramCalls(t, calls, want)
 		})
+	}
+}
+
+func TestTelegramProgressThrottleSurvivesRestart(t *testing.T) {
+	t.Parallel()
+	calls := make(chan telegramReplyCall, 10)
+	s := telegramReplyServer(t, calls)
+	now := time.Now()
+	s.deps.Now = func() time.Time { return now }
+	r := waitingTelegramIntake(t, s, "en")
+	sendReplyDeliveries(t, s, r.id)
+	s = New(s.sub, s.db, s.deps)
+
+	now = now.Add(tgStatusThrottle - time.Second)
+	const uncertain = "channel.phase.uncertain"
+	if err := s.tg.tgStatusPass(t.Context(), r, uncertain); err != nil {
+		t.Fatal(err)
+	}
+	if len(calls) != 1 {
+		t.Fatalf("edit during throttle: %d calls, want one post", len(calls))
+	}
+	now = now.Add(time.Second)
+	if err := s.tg.tgStatusPass(t.Context(), r, uncertain); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(tgStatusThrottle)
+	if err := s.tg.tgStatusPass(t.Context(), r, uncertain); err != nil {
+		t.Fatal(err)
+	}
+	assertTelegramCalls(t, calls, []telegramReplyCall{
+		{method: "sendMessage", text: "Working…", threadID: 12},
+		{method: "editMessageText", text: "Outcome uncertain; the answer may arrive later.", messageID: 71},
+	})
+}
+
+func TestTelegramProgressBackfillUsesWaitTransition(t *testing.T) {
+	t.Parallel()
+	s := telegramReplyServer(t, make(chan telegramReplyCall, 1))
+	r := waitingTelegramIntake(t, s, "ru")
+	if err := s.completeText(t.Context(), r, "failure", phaseKey("failed")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(t.Context(), `UPDATE deliveries SET progress=false WHERE intake_id=$1`, r.id); err != nil {
+		t.Fatal(err)
+	}
+	migration, err := fs.ReadFile(Migrations(), "migrations/0006_telegram_progress.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, backfill, ok := strings.Cut(string(migration), ";")
+	if !ok {
+		t.Fatal("progress backfill statement missing")
+	}
+	if _, err := s.db.ExecContext(t.Context(), backfill); err != nil {
+		t.Fatal(err)
+	}
+	var progressText string
+	if err := s.db.QueryRowContext(t.Context(), `SELECT string_agg(body, ' | ') FROM deliveries
+		WHERE intake_id=$1 AND progress`, r.id).Scan(&progressText); err != nil {
+		t.Fatal(err)
+	}
+	if progressText != "Выполняю…" {
+		t.Fatalf("backfilled progress deliveries: %q", progressText)
+	}
+}
+
+func TestTelegramLostPostReceiptDoesNotResend(t *testing.T) {
+	t.Parallel()
+	const answer = "answer sent once"
+	calls := make(chan telegramReplyCall, 10)
+	s := telegramReplyServer(t, calls)
+	r := waitingTelegramIntake(t, s, "en")
+	id := completeTelegramReply(t, s, r, answer)
+	failStatusReceipt(t, s, "INSERT")
+	assertFailedTelegramReceipt(t, s, id)
+	clearStatusReceiptFailure(t, s)
+
+	s = New(s.sub, s.db, s.deps)
+	sendReplyDeliveries(t, s, r.id)
+	if len(calls) != 1 {
+		t.Fatalf("fresh post executed %d times after restart, want one", len(calls))
+	}
+	if expired, err := s.delivery.SweepRow(t.Context(), s.db, id, s.now().Add(2*time.Minute), nil); err != nil || !expired {
+		t.Fatalf("expire unconfirmed Telegram post: expired=%v, %v", expired, err)
+	}
+	state, err := s.delivery.State(t.Context(), s.db, id)
+	if err != nil || state != "ambiguous" {
+		t.Fatalf("delivery after lost receipt: got %q, %v", state, err)
+	}
+	sendReplyDeliveries(t, s, r.id)
+	assertTelegramCalls(t, calls, []telegramReplyCall{{method: "sendMessage", text: answer, threadID: 12}})
+}
+
+func TestTelegramLostEditReceiptRestoresKnownMessage(t *testing.T) {
+	t.Parallel()
+	const answer = "answer after restart"
+	calls := make(chan telegramReplyCall, 10)
+	s := telegramReplyServer(t, calls)
+	r := waitingTelegramIntake(t, s, "en")
+	sendReplyDeliveries(t, s, r.id)
+	id := completeTelegramReply(t, s, r, answer)
+	failStatusReceipt(t, s, "UPDATE")
+	assertFailedTelegramReceipt(t, s, id)
+	clearStatusReceiptFailure(t, s)
+
+	s = New(s.sub, s.db, s.deps)
+	sendReplyDeliveries(t, s, r.id)
+	sendReplyDeliveries(t, s, r.id)
+	state, err := s.delivery.State(t.Context(), s.db, id)
+	if err != nil || state != "sent" {
+		t.Fatalf("delivery after edit replay: got %q, %v", state, err)
+	}
+	edit := telegramReplyCall{method: "editMessageText", text: answer, messageID: 71}
+	assertTelegramCalls(t, calls, []telegramReplyCall{
+		{method: "sendMessage", text: "Working…", threadID: 12}, edit, edit,
+	})
+}
+
+func assertTelegramCalls(t *testing.T, calls chan telegramReplyCall, want []telegramReplyCall) {
+	t.Helper()
+	close(calls)
+	var got []telegramReplyCall
+	for call := range calls {
+		got = append(got, call)
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("Bot API deliveries: got %+v, want %+v", got, want)
+	}
+}
+
+func completeTelegramReply(t *testing.T, s *Server, r inputRow, answer string) string {
+	t.Helper()
+	if err := s.completeText(t.Context(), r, answer); err != nil {
+		t.Fatal(err)
+	}
+	var id string
+	if err := s.db.QueryRowContext(t.Context(), `SELECT id FROM deliveries
+		WHERE intake_id=$1 AND kind='answer'`, r.id).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func failStatusReceipt(t *testing.T, s *Server, operation string) {
+	t.Helper()
+	if _, err := s.db.ExecContext(t.Context(), `CREATE FUNCTION fail_status_receipt() RETURNS trigger
+		LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'test receipt write interrupted'; END $$`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.ExecContext(t.Context(), `CREATE TRIGGER interrupted_receipt BEFORE `+operation+
+		` ON tg_status FOR EACH ROW EXECUTE FUNCTION fail_status_receipt()`); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func clearStatusReceiptFailure(t *testing.T, s *Server) {
+	t.Helper()
+	if _, err := s.db.ExecContext(t.Context(), `DROP TRIGGER interrupted_receipt ON tg_status`); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func assertFailedTelegramReceipt(t *testing.T, s *Server, id string) {
+	t.Helper()
+	done, err := s.send(t.Context(), id)
+	if done || err == nil || !strings.Contains(err.Error(), "test receipt write interrupted") {
+		t.Fatalf("interrupted receipt: got done=%v, %v", done, err)
 	}
 }
 
@@ -63,12 +250,13 @@ func telegramReplyServer(t *testing.T, calls chan<- telegramReplyCall) *Server {
 		var msg struct {
 			Text      string
 			MessageID int64  `json:"message_id"`
+			ThreadID  int64  `json:"message_thread_id"`
 			ParseMode string `json:"parse_mode"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&msg); err != nil || msg.ParseMode != "" {
 			t.Errorf("plain Telegram message: parse mode %q, error %v", msg.ParseMode, err)
 		}
-		calls <- telegramReplyCall{path.Base(r.URL.Path), msg.Text, msg.MessageID}
+		calls <- telegramReplyCall{path.Base(r.URL.Path), msg.Text, msg.MessageID, msg.ThreadID}
 		httpapi.WriteJSON(w, map[string]any{"ok": true, "result": map[string]int{"message_id": 71}})
 	}))
 	t.Cleanup(api.Close)
@@ -77,10 +265,15 @@ func telegramReplyServer(t *testing.T, calls chan<- telegramReplyCall) *Server {
 		TG: NewTGAPI(api.URL), SelfKey: key, Now: time.Now})
 }
 
-func waitingTelegramIntake(t *testing.T, s *Server) inputRow {
+func waitingTelegramIntake(t *testing.T, s *Server, language string) inputRow {
 	t.Helper()
 	ctx := t.Context()
-	if err := s.tg.admitUpdate(ctx, normalizeUpdate(rawText(9301, 81, 81, "hello"))); err != nil {
+	update := rawText(9301, 81, 81, "hello")
+	update.Message.From.LanguageCode = language
+	update.Message.Chat.IsForum = true
+	threadID := int64(12)
+	update.Message.MessageThreadID = &threadID
+	if err := s.tg.admitUpdate(ctx, normalizeUpdate(update)); err != nil {
 		t.Fatal(err)
 	}
 	var id string

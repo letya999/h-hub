@@ -144,6 +144,7 @@ func normalizeUpdate(u tgRawUpdate) tgUpdate {
 		out.ReplyTo = m.ReplyToMessage.MessageID
 	}
 	out.FromID = m.From.ID
+	out.Language = m.From.LanguageCode
 	out.ChatID = m.Chat.ID
 	out.Topic = messageTopic(m)
 	switch {
@@ -218,8 +219,8 @@ func (ad *tgAdapter) admitUpdate(ctx context.Context, u tgUpdate) error {
 		return fmt.Errorf("tg intake begin: %w", err)
 	}
 	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
-	payload := fmt.Sprintf(`{"message_id":%d,"file_id":%q,"file_size":%d,"reply_to":%d}`,
-		u.MessageID, u.FileID, u.FileSize, u.ReplyTo)
+	payload := fmt.Sprintf(`{"message_id":%d,"file_id":%q,"file_size":%d,"reply_to":%d,"language":%q}`,
+		u.MessageID, u.FileID, u.FileSize, u.ReplyTo, telegramLanguage(u.Language))
 	if u.Kind == "answer" {
 		payload = fmt.Sprintf(`{"request":%q,"choice":%d,"reply_to":%d}`,
 			u.RequestID, u.Choice, u.ReplyTo)

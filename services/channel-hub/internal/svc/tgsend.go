@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	credv1 "github.com/letya999/h-hub/contracts/cred/v1"
@@ -29,6 +30,7 @@ type tgPayload struct {
 	MessageID int64  `json:"message_id"`
 	FileID    string `json:"file_id"`
 	FileSize  int64  `json:"file_size"`
+	Language  string `json:"language"`
 }
 
 func tgPayloadOf(raw string) tgPayload {
@@ -37,6 +39,17 @@ func tgPayloadOf(raw string) tgPayload {
 		return tgPayload{}
 	}
 	return p
+}
+
+func telegramLanguage(code string) locale.Lang {
+	if language, _, _ := strings.Cut(code, "-"); strings.EqualFold(language, string(locale.RU)) {
+		return locale.RU
+	}
+	return locale.EN
+}
+
+func (r inputRow) telegramLanguage() locale.Lang {
+	return telegramLanguage(tgPayloadOf(r.payload).Language)
 }
 
 // tgToken fetches the live bot token for a provider call — same
@@ -66,47 +79,108 @@ func (ad *tgAdapter) chatCredentials(ctx context.Context, id string) (string, in
 	return tok, chat, err
 }
 
-// sendTelegram is the "send" effect for channel=telegram: one
-// provider call, then the delivery machine acks or turns ambiguous
-// on its own deadline.
+// sendTelegram records a fresh post before calling Telegram. Only
+// edits of a known message can be replayed after losing the response.
 func (ad *tgAdapter) sendTelegram(ctx context.Context, id string) (bool, error) {
 	tx, err := ad.s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, fmt.Errorf("tg send begin: %w", err)
 	}
 	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
-	var d deliveryRow
-	err = tx.QueryRowContext(ctx, `SELECT m.state, d.id, d.kind, d.body, d.chat_id, d.topic, d.intake_id
-		FROM fsm.machines m JOIN deliveries d ON d.id=m.id
-		WHERE m.kind='delivery' AND m.id=$1 FOR UPDATE OF m`, id).
-		Scan(&d.state, &d.id, &d.kind, &d.body, &d.chat, &d.topic, &d.intake)
+	d, err := lockTelegramDelivery(ctx, tx, id)
 	if err != nil {
-		return false, fmt.Errorf("tg delivery read: %w", err)
+		return false, err
 	}
-	if d.state == "sent" {
+	if ad.s.delivery.Terminal(d.state) || d.state == "posting" {
 		return true, nil
 	}
 	if d.state != "sending" {
 		return false, herrors.New(herrors.CodeConflict, "err.machine-state")
 	}
+	skip, err := d.statusTarget(ctx, tx)
+	if err != nil {
+		return false, err
+	}
+	if skip {
+		err := ad.commitDelivery(ctx, tx, id, "ack")
+		return err == nil, err
+	}
 	tok, chat, err := ad.chatCredentials(ctx, d.chat)
 	if err != nil {
 		return false, err
 	}
+	if d.messageID > 0 {
+		return ad.finishTelegram(ctx, tx, tok, d, chat)
+	}
+	if err := ad.commitDelivery(ctx, tx, id, "post"); err != nil {
+		return false, err
+	}
+	return ad.postTelegram(ctx, id, tok, chat)
+}
+
+func (ad *tgAdapter) postTelegram(ctx context.Context, id, tok string, chat int64) (bool, error) {
+	tx, err := ad.s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, fmt.Errorf("tg post begin: %w", err)
+	}
+	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
+	d, err := lockTelegramDelivery(ctx, tx, id)
+	if err != nil {
+		return false, err
+	}
+	if ad.s.delivery.Terminal(d.state) {
+		return true, nil
+	}
+	if d.state != "posting" {
+		return false, herrors.New(herrors.CodeConflict, "err.machine-state")
+	}
+	skip, err := d.statusTarget(ctx, tx)
+	if err != nil {
+		return false, err
+	}
+	if skip {
+		err := ad.commitDelivery(ctx, tx, id, "ack")
+		return err == nil, err
+	}
+	return ad.finishTelegram(ctx, tx, tok, d, chat)
+}
+
+func (ad *tgAdapter) finishTelegram(ctx context.Context, tx *sql.Tx, tok string, d deliveryRow, chat int64) (bool, error) {
 	if err := ad.tgSendByKind(ctx, tx, tok, d, chat); err != nil {
 		return false, err
 	}
-	if err := ad.s.delivery.Transition(ctx, tx, fsm.Request{
-		ID: id, Event: "ack", Actor: "telegram"}, nil); err != nil {
-		return false, fmt.Errorf("tg delivery ack: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return false, fmt.Errorf("tg send commit: %w", err)
-	}
-	return true, nil
+	err := ad.commitDelivery(ctx, tx, d.id, "ack")
+	return err == nil, err
 }
 
-type deliveryRow struct{ state, id, kind, body, chat, topic, intake string }
+func (ad *tgAdapter) commitDelivery(ctx context.Context, tx *sql.Tx, id, event string) error {
+	if err := ad.s.delivery.Transition(ctx, tx, fsm.Request{
+		ID: id, Event: event, Actor: "telegram", At: ad.s.now()}, nil); err != nil {
+		return fmt.Errorf("tg delivery %s: %w", event, err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("tg delivery commit: %w", err)
+	}
+	return nil
+}
+
+type deliveryRow struct {
+	state, id, kind, body, chat, topic, intake string
+	progress                                   bool
+	messageID                                  int64
+}
+
+func lockTelegramDelivery(ctx context.Context, tx *sql.Tx, id string) (deliveryRow, error) {
+	var d deliveryRow
+	err := tx.QueryRowContext(ctx, `SELECT m.state, d.id, d.kind, d.body, d.chat_id, d.topic, d.intake_id, d.progress
+		FROM fsm.machines m JOIN deliveries d ON d.id=m.id
+		WHERE m.kind='delivery' AND m.id=$1 FOR UPDATE OF m`, id).
+		Scan(&d.state, &d.id, &d.kind, &d.body, &d.chat, &d.topic, &d.intake, &d.progress)
+	if err != nil {
+		return d, fmt.Errorf("tg delivery read: %w", err)
+	}
+	return d, nil
+}
 
 // tgSendByKind performs the provider call for one delivery. A status
 // delivery edits the already-posted phase message when the intake
@@ -156,38 +230,48 @@ func (ad *tgAdapter) tgSendRequest(ctx context.Context, tx *sql.Tx, tok string, 
 	return nil
 }
 
-// The first answer replaces the progress message. A delayed working
-// delivery must never create or overwrite a message after completion.
-func (ad *tgAdapter) tgSendStatus(ctx context.Context, tx *sql.Tx, tok string, d deliveryRow, chat int64) error {
+// statusTarget serializes progress and the final edit against the intake.
+func (d *deliveryRow) statusTarget(ctx context.Context, tx *sql.Tx) (bool, error) {
+	if d.kind != "status" && d.kind != "answer" {
+		return false, nil
+	}
 	waiting, err := lockWaitingIntake(ctx, tx, d.intake)
 	if err != nil {
-		return err
+		return false, err
 	}
-	if !waiting && d.kind == "status" && d.body == locale.T(locale.EN, "channel.phase.working") {
-		return nil
+	if d.progress && !waiting {
+		return true, nil
 	}
-	var msg int64
 	err = tx.QueryRowContext(ctx,
-		`SELECT message_id FROM tg_status WHERE intake_id=$1`, d.intake).Scan(&msg)
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
+		`SELECT message_id FROM tg_status WHERE intake_id=$1`, d.intake).Scan(&d.messageID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return false, fmt.Errorf("tg status read: %w", err)
+	}
+	return false, nil
+}
+
+func (ad *tgAdapter) tgSendStatus(ctx context.Context, tx *sql.Tx, tok string, d deliveryRow, chat int64) error {
+	msg := d.messageID
+	var err error
+	if msg <= 0 {
 		msg, err = ad.api.sendMessage(ctx, tok, chat, d.topic, d.body)
-	case err == nil:
+	} else {
 		err = ad.api.editMessageText(ctx, tok, chat, msg, d.body)
-	default:
-		return fmt.Errorf("tg status read: %w", err)
 	}
 	if err != nil {
 		return err
 	}
-	phase := d.body
-	if d.kind == "answer" {
-		phase = locale.T(locale.EN, "channel.phase.done")
+	if msg <= 0 {
+		return fmt.Errorf("telegram status receipt is missing")
+	}
+	phase := ""
+	if d.kind == "status" {
+		phase = d.body
 	}
 	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO tg_status(intake_id,message_id,phase) VALUES($1,$2,$3)
-		 ON CONFLICT(intake_id) DO UPDATE SET phase=$3, updated_at=now()`,
-		d.intake, msg, phase); err != nil {
+		`INSERT INTO tg_status(intake_id,message_id,phase,updated_at) VALUES($1,$2,$3,$4)
+		 ON CONFLICT(intake_id) DO UPDATE SET message_id=$2, phase=$3, updated_at=$4`,
+		d.intake, msg, phase, ad.s.now()); err != nil {
 		return fmt.Errorf("tg status write: %w", err)
 	}
 	return nil
@@ -203,7 +287,7 @@ func lockWaitingIntake(ctx context.Context, tx *sql.Tx, intake string) (bool, er
 }
 
 // Intermediate edits share the intake lock with the final delivery.
-func (ad *tgAdapter) tgStatusPass(ctx context.Context, r inputRow, phase string) error {
+func (ad *tgAdapter) tgStatusPass(ctx context.Context, r inputRow, phaseKey string) error {
 	tx, err := ad.s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("tg progress begin: %w", err)
@@ -213,10 +297,12 @@ func (ad *tgAdapter) tgStatusPass(ctx context.Context, r inputRow, phase string)
 	if err != nil || !waiting {
 		return err
 	}
+	text := locale.T(r.telegramLanguage(), phaseKey)
+	now := ad.s.now()
 	var msg int64
 	err = tx.QueryRowContext(ctx, `SELECT message_id FROM tg_status
-		WHERE intake_id=$1 AND phase<>$2 AND updated_at<=$3`, r.id, phase,
-		ad.s.now().Add(-tgStatusThrottle)).Scan(&msg)
+		WHERE intake_id=$1 AND phase<>$2 AND updated_at<=$3`, r.id, text,
+		now.Add(-tgStatusThrottle)).Scan(&msg)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -227,12 +313,12 @@ func (ad *tgAdapter) tgStatusPass(ctx context.Context, r inputRow, phase string)
 	if err != nil {
 		return err
 	}
-	if err := ad.api.editMessageText(ctx, tok, chat, msg, phase); err != nil {
+	if err := ad.api.editMessageText(ctx, tok, chat, msg, text); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx,
-		`UPDATE tg_status SET phase=$2, updated_at=now() WHERE intake_id=$1`,
-		r.id, phase); err != nil {
+		`UPDATE tg_status SET phase=$2, updated_at=$3 WHERE intake_id=$1`,
+		r.id, text, now); err != nil {
 		return fmt.Errorf("tg progress write: %w", err)
 	}
 	if err := tx.Commit(); err != nil {

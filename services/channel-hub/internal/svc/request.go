@@ -238,7 +238,7 @@ func (o *requestOps) retireDelivery(ctx context.Context, tx *sql.Tx, id string) 
 		WHERE kind='delivery' AND id=$1`, id).Scan(&state); err != nil {
 		return fmt.Errorf("retract delivery: %w", err)
 	}
-	if state != "queued" && state != "sending" {
+	if o.delivery.Terminal(state) {
 		return nil
 	}
 	if err := o.delivery.Transition(ctx, tx, fsm.Request{

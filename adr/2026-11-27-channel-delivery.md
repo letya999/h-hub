@@ -10,9 +10,9 @@ A provider update, a job and a displayed message have different identifiers and 
 
 Channel-hub normalizes input, deduplicates provider updates, resolves the verified channel binding and maps to a stable conversation. Mock keys by external handle. Telegram keys by chat and topic. A new conversation rotates the handle for that key. Task-engine owns job state and execution order. Channel-hub owns the durable delivery records, provider message IDs and retries. Preserve topic and attachment association across jobs. Bound photos and resolve the effective route's vision capability before forwarding. Refuse unsupported attachments explicitly at the adapter boundary.
 
-Render status from authoritative job state and a per-intake delivery record. Late working events cannot replace a final answer. Reuse the visible Telegram message for edits and tolerate already-applied edits. A fresh provider send followed by a failed local transaction is an ambiguous external effect. Local deduplication alone does not establish exactly-once delivery to Telegram. Establish the duplicate policy and test both delivery orders, restart and lost acknowledgement.
+Render status from authoritative job and intake state and a per-intake delivery receipt. Late working events cannot replace a final answer. Reuse the visible Telegram message for edits and tolerate already-applied edits. Record fresh posts in the delivery machine before calling Telegram. When the receipt is lost, the delivery expires as ambiguous and the outbox cannot send it again.
 
-Keep ru/en text in the shared catalog and select the recipient's language. Current status and several photo/error paths pass `locale.EN` directly. Phase 14c should exercise two languages on the same state transitions. Use semantic state for ordering and terminality, independent of its translated rendering.
+Keep ru/en text in the shared catalog. Telegram progress renders in the language stored with the intake. Use semantic state for ordering and terminality, independent of its translated rendering.
 
 ## Rejected
 
@@ -20,7 +20,7 @@ A timer or the translated status text is a poor source of truth about job comple
 
 ## Invariants
 
-Acceptance is deferred to phase 14c. See the [proof register](../docs/invariants.md).
+See the [proof register](../docs/invariants.md).
 
 - `adr.channel-delivery.terminal-progress` — Restart and delayed status delivery must preserve the final answer in the correct topic and recipient language.
 

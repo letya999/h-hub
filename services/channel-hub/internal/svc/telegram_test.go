@@ -33,9 +33,7 @@ func rawText(id, from, chat int64, text string) tgRawUpdate {
 	var u tgRawUpdate
 	u.UpdateID = id
 	u.Message = &tgRawMessage{MessageID: id * 10, Text: text,
-		From: &struct {
-			ID int64 `json:"id"`
-		}{ID: from}}
+		From: &tgRawUser{ID: from}}
 	u.Message.Chat.ID = chat
 	return u
 }

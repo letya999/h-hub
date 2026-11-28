@@ -30,13 +30,17 @@ func deliveryMachine() *fsm.Machine {
 	m, err := fsm.New(fsm.Spec{Kind: "delivery", Final: []string{"sent", "failed", "ambiguous", "undeliverable"},
 		Edges: []fsm.Edge{{From: "queued", Event: "send", To: "sending"},
 			{From: "queued", Event: "timeout", To: "failed"},
+			{From: "sending", Event: "post", To: "posting"},
 			{From: "sending", Event: "ack", To: "sent"},
 			{From: "sending", Event: "uncertain", To: "ambiguous"},
 			{From: "sending", Event: "reject", To: "undeliverable"},
-			{From: "sending", Event: "timeout", To: "ambiguous"}},
+			{From: "sending", Event: "timeout", To: "ambiguous"},
+			{From: "posting", Event: "ack", To: "sent"},
+			{From: "posting", Event: "timeout", To: "ambiguous"}},
 		Deadlines: map[string]fsm.Deadline{
 			"queued":  {Event: "timeout", Actor: "channel-hub", TTL: time.Minute},
-			"sending": {Event: "timeout", Actor: "channel-hub", TTL: time.Minute}}})
+			"sending": {Event: "timeout", Actor: "channel-hub", TTL: time.Minute},
+			"posting": {Event: "timeout", Actor: "channel-hub", TTL: time.Minute}}})
 	if err != nil {
 		panic(err)
 	}

@@ -29,14 +29,18 @@ Implements `contracts/channel/v1` (`Inject`, `ReadOutbox`) and consumes
 Task-engine owns job execution. Model execution, token issuance and tool
 execution belong to their respective services. On a successful Telegram turn
 the channel edits its progress message into the first answer part, or sends
-the answer directly when it is ready first. Telegram receives plain text.
-[Telegram delivery and replay](internal/svc/telegram_reply_db_test.go).
+the answer directly when it is ready first. Progress uses the intake state
+and the stored Telegram message ID. Telegram receives plain text and ru/en
+progress. [Telegram delivery and replay](internal/svc/telegram_reply_db_test.go#TestTelegramSuccessLeavesOnePlainAnswer).
 
 ## Machines
 
 `intake`: queued → processing → waiting → completed or failed. `delivery`:
 queued → sending → sent, failed, ambiguous or undeliverable. Both have
-deadlines and are swept by channel-hub. `mock_thread` is long-lived and
+deadlines and are swept by channel-hub. A fresh Telegram post enters
+`posting` before the Bot API call and expires as `ambiguous` if its
+receipt is lost. [Lost post receipt](internal/svc/telegram_reply_db_test.go#TestTelegramLostPostReceiptDoesNotResend).
+`mock_thread` is long-lived and
 changes on `/new` ([TestInjectDedupAndIsolation](internal/svc/intake_db_test.go)).
 
 ## Config

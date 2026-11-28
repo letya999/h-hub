@@ -39,6 +39,7 @@ type tgUpdate struct {
 	Topic     string // "thr:<id>" for forum threads, "dm:<id>" for DM topics, "" otherwise
 	Kind      string // text | photo | secret | answer | ignore
 	Text      string
+	Language  string
 	FileID    string
 	FileSize  int64
 	RequestID string // answer kind: the request its button carried
@@ -126,15 +127,18 @@ type tgRawMessage struct {
 	DirectMessagesTopic *struct {
 		TopicID int64 `json:"topic_id"`
 	} `json:"direct_messages_topic"`
-	From *struct {
-		ID int64 `json:"id"`
-	} `json:"from"`
+	From *tgRawUser `json:"from"`
 	Chat struct {
 		ID      int64  `json:"id"`
 		Type    string `json:"type"`
 		IsForum bool   `json:"is_forum"`
 	} `json:"chat"`
 	Photo []tgRawPhoto `json:"photo"`
+}
+
+type tgRawUser struct {
+	ID           int64  `json:"id"`
+	LanguageCode string `json:"language_code"`
 }
 
 // tgRawPhoto is one resolution variant of a photo update.
