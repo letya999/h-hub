@@ -42,20 +42,21 @@ func New(sock, network string) *Docker {
 
 // Launch describes one hardened runtime container.
 type Launch struct {
-	Name      string // container name == runtime endpoint host
-	Image     string // pinned name@sha256
-	Adapter   string // immutable h-hub image containing /svc
-	Space     string
-	Digest    string   // effective passport at launch
-	UID       string   // non-root uid:gid
-	Env       []string // exact allowlist, nothing else
-	MemBytes  int64
-	NanoCPUs  int64
-	Pids      int64
-	Network   string // single internal network
-	RenderVol string // volume mounted ro at /etc/hhub/render
-	ConfigDir string // directory inside RenderVol with config.json
-	Workspace []WorkspaceMount
+	Name         string // container name == runtime endpoint host
+	Image        string // pinned name@sha256
+	Adapter      string // immutable h-hub image containing /svc
+	Space        string
+	Digest       string   // effective passport at launch
+	UID          string   // non-root uid:gid
+	Env          []string // exact allowlist, nothing else
+	MemBytes     int64
+	NanoCPUs     int64
+	Pids         int64
+	Network      string // single internal network
+	RenderVol    string // volume mounted ro at /etc/hhub/render
+	ConfigDir    string // directory inside RenderVol with config.json
+	WorkspaceVol string
+	Workspace    []WorkspaceMount
 }
 
 type WorkspaceMount struct {
@@ -214,7 +215,7 @@ func runtimeSpec(l Launch) createReq {
 				{Type: "image", Source: l.Adapter, Target: "/var/tmp/.env", ReadOnly: true, ImageOptions: &mountPath{"hhub-empty-env"}},
 				{Type: "image", Source: l.Adapter, Target: "/var/tmp/.op.env", ReadOnly: true, ImageOptions: &mountPath{"hhub-empty-env"}},
 				{Type: "volume", Source: l.RenderVol, Target: "/etc/hhub/render", ReadOnly: true, VolumeOptions: &mountPath{l.ConfigDir}},
-			}, workspaceMounts(l.RenderVol, l.Workspace)...),
+			}, workspaceMounts(l.WorkspaceVol, l.Workspace)...),
 			SecurityOpt: []string{"no-new-privileges"},
 		},
 		Healthcheck: healthCheck{

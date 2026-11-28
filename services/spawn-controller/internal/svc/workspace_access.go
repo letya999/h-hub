@@ -69,7 +69,7 @@ func workspaceScope(s *Server, ctx context.Context, req sv1.SkillInventoryReq) (
 	if err != nil {
 		return "", out, err
 	}
-	return filepath.Join(s.deps.RenderDir, workspaceStorage, space.id), p.Workspace, nil
+	return filepath.Join(s.deps.Storage.Workspace.Path, workspaceStorage, space.id), p.Workspace, nil
 }
 
 func runWorkspaceAction(dir string, w WorkspacePassport, req sv1.WorkspaceReq) (sv1.WorkspaceResp, error) {

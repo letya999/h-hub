@@ -146,6 +146,11 @@ restore-drill:
       -v {{ gocache }}:/go -v {{ rootcache }}:/root/.cache \
       {{ img }} sh /src/tools/backup/restore-drill.sh
 
+# Move the workspace while its runtime, worker and service writers are stopped.
+workspace-transfer mode:
+    {{ run }}-v /var/run/docker.sock:/var/run/docker.sock \
+      {{ img }} sh /src/tools/upgrade/workspace-transfer.sh {{ mode }}
+
 # live-install upgrade: drain runtimes, activate new images, smoke,
 # roll back to the previous pins on failure
 upgrade:

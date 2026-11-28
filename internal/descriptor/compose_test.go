@@ -6,16 +6,19 @@ import (
 	"testing"
 )
 
-func TestComposeDerivesEndpointsAndRenderMount(t *testing.T) {
+func TestComposeDerivesEndpointsAndStorageMounts(t *testing.T) {
 	t.Parallel()
 	f := &File{
 		Postgres: Postgres{Image: "postgres", Mem: "128m", CPU: 1, Pids: 100, Volume: "postgres-data"},
-		Volumes:  []Volume{{Name: "postgres-data"}, {Name: "hhub-render"}},
+		Volumes:  []Volume{{Name: "postgres-data"}, {Name: "hhub-render"}, {Name: "hhub-workspace"}},
 		Services: []Service{{
 			Name: "spawn-controller", Zone: "control", Deploy: true, Database: "postgres",
 			Endpoint: "http://broker-side-spawn:9000", Mem: "128m", CPU: 1, Pids: 100,
-			Env:     []string{"HHUB_SUB", "HHUB_ENDPOINTS", "HHUB_WORKER_POLICY", "HHUB_RENDER_VOL", "HHUB_RENDER_DIR"},
-			Volumes: []Mount{{Name: "hhub-render", Path: "/var/lib/hhub/render", RW: true}},
+			Env: []string{"HHUB_SUB", "HHUB_ENDPOINTS", "HHUB_WORKER_POLICY", "HHUB_STORAGE"},
+			Volumes: []Mount{
+				{Name: "hhub-render", Path: "/var/lib/hhub/render", RW: true},
+				{Name: "hhub-workspace", Path: "/var/lib/hhub/files", RW: true},
+			},
 		}},
 	}
 	out, err := f.Compose()
@@ -26,8 +29,9 @@ func TestComposeDerivesEndpointsAndRenderMount(t *testing.T) {
 	for _, want := range []string{
 		"HHUB_ENDPOINTS: spawn-controller=http://broker-side-spawn:9000",
 		"HHUB_WORKER_POLICY: /etc/hhub/worker-policy.json",
-		"HHUB_RENDER_DIR: /var/lib/hhub/render",
+		"HHUB_STORAGE: hhub_hhub-render:/var/lib/hhub/render hhub_hhub-workspace:/var/lib/hhub/files",
 		"hhub-render:/var/lib/hhub/render",
+		"hhub-workspace:/var/lib/hhub/files",
 		"aliases: [broker-side-spawn]",
 	} {
 		if !strings.Contains(text, want) {

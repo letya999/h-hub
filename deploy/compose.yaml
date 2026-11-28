@@ -49,12 +49,12 @@ services:
       HHUB_DOCKER_SOCK: /var/run/docker.sock
       HHUB_ENDPOINTS: channel-hub=http://channel-hub:9000 credential-broker=http://credential-broker:9000 identity-hub=http://identity-hub:9000 model-gateway=http://model-gateway:9000 spawn-controller=http://spawn-controller:9000 task-engine=http://task-engine:9000 tool-hub=http://tool-hub:9000
       HHUB_WORKER_POLICY: /etc/hhub/worker-policy.json
-      HHUB_RENDER_VOL: hhub_hhub-render
-      HHUB_RENDER_DIR: /render
+      HHUB_STORAGE: hhub_hhub-render:/render hhub_hhub-workspace:/workspace-data
       HHUB_NETWORK: hhub-space
     volumes:
       - keys-spawn-controller:/etc/hhub:ro
       - hhub-render:/render
+      - hhub-workspace:/workspace-data
       - /var/run/docker.sock:/var/run/docker.sock
       - hhub-space-worker-sockets:/run/hhub-worker-slots:ro
       - /sys/fs/cgroup/docker:/run/hhub-cgroup/docker
@@ -244,6 +244,7 @@ volumes:
   broker-data:
   memory-vault:
   hhub-render:
+  hhub-workspace:
   hhub-space-worker-sockets:
   cliproxy-auth:
   keys-identity-hub:

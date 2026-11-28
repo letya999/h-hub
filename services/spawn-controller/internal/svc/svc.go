@@ -15,6 +15,7 @@ import (
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 	"github.com/letya999/h-hub/services/spawn-controller/internal/backend"
+	"github.com/letya999/h-hub/services/spawn-controller/internal/config"
 	"github.com/letya999/h-hub/services/spawn-controller/internal/worker"
 	"github.com/letya999/h-hub/shared/edges"
 	"github.com/letya999/h-hub/shared/fsm"
@@ -37,8 +38,7 @@ type Deps struct {
 	TaskURL      string
 	BrokerURL    string
 	ToolURL      string
-	RenderVol    string // volume name mounted ro into runtimes
-	RenderDir    string // local path where configs are rendered
+	Storage      config.Storage
 	Network      string // internal network for runtimes
 	Issuer       ed25519.PublicKey
 	SelfKey      ed25519.PrivateKey

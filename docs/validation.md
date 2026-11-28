@@ -57,6 +57,24 @@ hardening, freeze-vs-reclaim admission, workspace durability across
 restore, consistent-release recovery) — see the deferred rows before
 relying on any of them.
 
+## Workspace storage transfer
+
+Before switching an existing installation, keep its current Compose file
+and image pins. Quiesce job intake, drain runtimes and workers, remove the
+drained containers, and stop the services mounting the old render or new
+workspace volumes. Run `just workspace-transfer forward` with the new
+descriptor and verify the result before starting the new Compose stack.
+The command compares both trees and keeps the source available.
+
+For rollback, stop the writers again and run
+`just workspace-transfer rollback` before starting the saved installation.
+Rollback requires identical trees and preserves the newer volume if they
+differ. The copy and rollback, including a refused live transfer and a
+refused rollback after a new write, run in
+[TestWorkspaceStorageTransfer](../test/e2e/lifecycle/workspace_transfer_test.go#TestWorkspaceStorageTransfer).
+The backup drill restores the workspace into a disposable volume and
+checks a file through the restored runtime alongside the Hermes session.
+
 ## Test shape and cost
 
 Tests run in parallel, without `time.Sleep`, without env dependencies,

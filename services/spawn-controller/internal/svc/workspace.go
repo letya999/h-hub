@@ -10,10 +10,11 @@ import (
 
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	"github.com/letya999/h-hub/services/spawn-controller/internal/backend"
+	"github.com/letya999/h-hub/services/spawn-controller/internal/config"
 	herrors "github.com/letya999/h-hub/shared/errors"
 )
 
-const workspaceStorage = "workspaces"
+const workspaceStorage = config.WorkspaceSubtree
 
 var reservedWorkspaceRoots = []string{"/config", "/inbox", "/vault", ownSkillRoot}
 

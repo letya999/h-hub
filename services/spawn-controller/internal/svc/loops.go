@@ -126,7 +126,7 @@ func resetSpace(s *Server, ctx context.Context, f fsm.OutEffect) error {
 	if err := json.Unmarshal(f.Payload, &e); err != nil {
 		return fmt.Errorf("reset payload: %w", err)
 	}
-	dir := filepath.Join(s.deps.RenderDir, e.Space)
+	dir := filepath.Join(s.deps.Storage.Render.Path, e.Space)
 	if f.Topic == "remove-sessions" {
 		live, err := s.workers.SpaceHasLive(ctx, e.Space)
 		if err != nil {
@@ -138,7 +138,7 @@ func resetSpace(s *Server, ctx context.Context, f fsm.OutEffect) error {
 		if err := s.deps.Docker.RemoveSessions(ctx, e.Space); err != nil {
 			return fmt.Errorf("remove space sessions: %w", err)
 		}
-		dir = filepath.Join(s.deps.RenderDir, workspaceStorage, e.Space)
+		dir = filepath.Join(s.deps.Storage.Workspace.Path, workspaceStorage, e.Space)
 	}
 	if err := os.RemoveAll(dir); err != nil {
 		return fmt.Errorf("clear space storage: %w", err)
@@ -207,12 +207,12 @@ func launchHermes(s *Server, ctx context.Context, name string, sp spaceRow, p Pa
 	if err := s.renderConfig(sp, p, tools); err != nil {
 		return "", err
 	}
-	workspace, err := prepareWorkspace(s.deps.RenderDir, sp.id, p.Workspace)
+	workspace, err := prepareWorkspace(s.deps.Storage.Workspace.Path, sp.id, p.Workspace)
 	if err != nil {
 		return "", err
 	}
 	if skillMountPresent(p.Workspace) {
-		dir := filepath.Join(s.deps.RenderDir, workspaceStorage, sp.id)
+		dir := filepath.Join(s.deps.Storage.Workspace.Path, workspaceStorage, sp.id)
 		if err := ensureSkillStore(s, ctx, skillSpace{id: sp.id, dir: dir}); err != nil {
 			return "", err
 		}
@@ -230,13 +230,14 @@ func launchHermes(s *Server, ctx context.Context, name string, sp spaceRow, p Pa
 			"PATH=/usr/local/bin:/usr/bin:/bin",
 			"HOME=/var/tmp",
 		},
-		MemBytes:  memBytes(p.Stack.Mem),
-		NanoCPUs:  nanoCPUs(p.Stack.CPU),
-		Pids:      p.Stack.Pids,
-		Network:   s.deps.Network,
-		RenderVol: s.deps.RenderVol,
-		ConfigDir: dir,
-		Workspace: workspace,
+		MemBytes:     memBytes(p.Stack.Mem),
+		NanoCPUs:     nanoCPUs(p.Stack.CPU),
+		Pids:         p.Stack.Pids,
+		Network:      s.deps.Network,
+		RenderVol:    s.deps.Storage.Render.Volume,
+		ConfigDir:    dir,
+		WorkspaceVol: s.deps.Storage.Workspace.Volume,
+		Workspace:    workspace,
 	})
 	if err != nil {
 		return "", fmt.Errorf("docker create: %w", err)
@@ -248,7 +249,7 @@ func launchHermes(s *Server, ctx context.Context, name string, sp spaceRow, p Pa
 // issuer public key into the shared render volume; runtimes mount
 // the directory read-only.
 func (s *Server) renderConfig(sp spaceRow, p Passports, tools thv1.ProjectionResp) error {
-	dir := filepath.Join(s.deps.RenderDir, sp.id, sp.digest)
+	dir := filepath.Join(s.deps.Storage.Render.Path, sp.id, sp.digest)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("render dir: %w", err)
 	}

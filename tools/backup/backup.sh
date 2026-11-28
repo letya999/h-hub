@@ -7,6 +7,10 @@ dest="/backup/.$stamp"
 mkdir "$dest"
 mkdir "$dest/db" "$dest/conf" "$dest/sessions"
 . /src/tools/backup/sessions.sh
+. /src/tools/backup/workspace.sh
+storage=$(go run ./tools/descriptor storage)
+workspace_pair=${storage#* }
+workspace_volume=${workspace_pair%%:*}
 
 source_hubctl() {
   docker run --rm --network hhub -v hhub-conf:/etc/hhub:ro hhub-hubctl:local "$@"
@@ -26,6 +30,9 @@ seed_session_probe() {
     answer=$(source_hubctl chat "$probe" "remember marker $marker")
     case "$answer" in *"answer: remember marker $marker"*) ;; *) echo 'backup probe turn failed' >&2; exit 1 ;; esac
   done
+  runtime=$(workspace_probe_container hhub-space "$2")
+  docker exec "$runtime" sh -ec 'test ! -e "$1"; test ! -L "$1"; printf "%s" "$2" > "$1"' \
+    sh "$workspace_probe_file" "$probe"
   source_hubctl user runtime-drain "$probe" "$2" >/dev/null
   printf '%s %s\n' "$probe" "$2" > "$dest/session-probe"
 }
@@ -64,6 +71,8 @@ for volume in $volumes; do
   session_archive capture "$volume" > "$dest/sessions/$space.tar.gz"
   printf '%s\n' "$space"
 done > "$dest/session-volumes"
+workspace_archive capture "$workspace_volume" > "$dest/workspace.tar.gz"
+printf '1\n' > "$dest/workspace-format"
 if test -s "$dest/session-probe"; then
   read -r probe space < "$dest/session-probe"
   if ! grep -Fxq "$space" "$dest/session-volumes"; then
@@ -73,7 +82,8 @@ if test -s "$dest/session-probe"; then
 fi
 (
   cd "$dest"
-  sha256sum db/*.dump seal-kek broker-db-key globals.sql broker-snapshot.db broker-connections.txt session-volumes session-probe
+  sha256sum db/*.dump seal-kek broker-db-key globals.sql broker-snapshot.db broker-connections.txt \
+    session-volumes session-probe workspace-format workspace.tar.gz
   while IFS= read -r space; do sha256sum "sessions/$space.tar.gz"; done < session-volumes
 ) > "$dest/SHA256SUMS"
 published="/backup/$stamp"
