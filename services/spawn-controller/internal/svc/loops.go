@@ -252,14 +252,19 @@ func (s *Server) renderConfig(sp spaceRow, p Passports, tools thv1.ProjectionRes
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("render dir: %w", err)
 	}
-	if err := writeHermesConfig(dir, tools); err != nil {
-		return err
+	projection, err := json.Marshal(tools)
+	if err != nil {
+		return fmt.Errorf("render tool projection: %w", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "projection.json"), projection, 0o644); err != nil {
+		return fmt.Errorf("render tool projection: %w", err)
 	}
 	data, err := json.Marshal(struct {
 		ConfigPassport
-		Space string      `json:"space"`
-		Edges edges.Table `json:"edges,omitempty"`
-	}{p.Config, sp.id, s.deps.RuntimeEdges})
+		Space  string      `json:"space"`
+		Digest string      `json:"digest"`
+		Edges  edges.Table `json:"edges,omitempty"`
+	}{p.Config, sp.id, sp.digest, s.deps.RuntimeEdges})
 	if err != nil {
 		return fmt.Errorf("render config: %w", err)
 	}

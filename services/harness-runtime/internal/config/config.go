@@ -25,7 +25,7 @@ type C struct {
 
 // Tools reads the controller's projection from the same read-only render mount.
 func (c C) Tools() (thv1.ProjectionResp, error) {
-	data, err := os.ReadFile(filepath.Join(filepath.Dir(c.Config), "tools.json"))
+	data, err := os.ReadFile(filepath.Join(filepath.Dir(c.Config), "projection.json"))
 	if err != nil {
 		return thv1.ProjectionResp{}, fmt.Errorf("read launch projection: %w", err)
 	}
@@ -43,6 +43,7 @@ func (c C) Tools() (thv1.ProjectionResp, error) {
 // mounts read-only.
 type Rendered struct {
 	Space        string      `json:"space"`
+	Digest       string      `json:"digest,omitempty"`
 	Sub          string      `json:"sub"`
 	TaskURL      string      `json:"task_url"`
 	ModelURL     string      `json:"model_url"`

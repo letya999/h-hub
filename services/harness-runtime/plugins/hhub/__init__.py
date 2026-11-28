@@ -59,7 +59,7 @@ def invoke(name, args, **_):
 
 
 def register(ctx):
-    with open("/etc/hhub/render/tools.json", encoding="utf-8") as source:
+    with open("/var/tmp/tools.json", encoding="utf-8") as source:
         projection = json.load(source)
     tools = projection.get("catalog") or []
     native = projection.get("native") or []

@@ -16,15 +16,7 @@ func validateExecutors(tools ToolsPassport) error {
 				continue
 			}
 		case "harness":
-			i := slices.IndexFunc(hermesTools, func(tool hermesTool) bool { return tool.Name == name })
-			if i >= 0 {
-				effect := hermesTools[i].Effect
-				if effect == "nothing" || effect == "workspace" || choice.AcceptNativeLimits {
-					continue
-				}
-				return herrors.New(herrors.CodeInvalid, "err.native-limits"). //nolint:wrapcheck // shared error form
-												With("tool", name).With("effect", effect)
-			}
+			continue
 		}
 		return herrors.New(herrors.CodeInvalid, "err.invalid-arg"). //nolint:wrapcheck // shared error form
 										With("tool", name).With("executor", choice.Executor)

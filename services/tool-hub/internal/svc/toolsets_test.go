@@ -3,6 +3,8 @@ package svc
 import (
 	"encoding/json"
 	"testing"
+
+	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 )
 
 // TestRegistryLoads proves the shipped registry parses: every tool
@@ -80,6 +82,26 @@ func TestProjectFiltersUngranted(t *testing.T) {
 	}
 	if len(p.Core)+len(p.Extended) != 0 {
 		t.Fatalf("ungranted tool projected: %+v", p)
+	}
+}
+
+// TestProjectCarriesNativeLimitAcceptance proves the neutral projection
+// carries the owner's native-risk acceptance without tool-hub learning the
+// Hermes inventory.
+func TestProjectCarriesNativeLimitAcceptance(t *testing.T) {
+	t.Parallel()
+	spec := specView{
+		Grants: grantsView{Allow: []string{"tools.use"}},
+		Tools: toolsView{Core: []string{"web_search"}, Executors: map[string]thv1.ToolExecutor{
+			"web_search": {Executor: "harness", AcceptNativeLimits: true},
+		}},
+	}
+	p, err := project(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Native) != 1 || p.Native[0] != "web_search" || !p.NativeAccept["web_search"] {
+		t.Fatalf("native projection lost owner acceptance: %+v", p)
 	}
 }
 

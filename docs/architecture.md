@@ -72,7 +72,10 @@ tool-hub (`TestWorkerClaimAndDestroy`). `keydist` renders the single
 worker-policy entry in the descriptor into the key volumes of both
 consumers (`TestWorkerPolicyDistributedToBothConsumers`). The Hermes image pin is
 verified against the official release before the stack builds
-(`tools/hermes/verify-pin.sh`).
+(`tools/hermes/verify-pin.sh`). Spawn-controller renders only the neutral
+tool projection and its passport digest; harness-runtime owns the pinned
+Hermes schema and inventory and translates that projection before starting
+the upstream process (`TestWriteConfigTranslatesNeutralProjection`).
 
 ## The end-to-end path
 
