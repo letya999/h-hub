@@ -76,6 +76,11 @@ func TestOwnerRequestEventWaitsJob(t *testing.T) {
 	if err := s.rep.applyEvent(ctx, runID, tv1.RunEvent{Seq: 3, Kind: "progress"}); err != nil {
 		t.Fatal(err)
 	}
+	next := tv1.RunEvent{Seq: 4, Kind: "owner-request",
+		Data: `{"request":"oqr-y","deadline":` + jsonInt(deadline+30) + `}`}
+	if err := s.rep.applyEvent(ctx, runID, next); err != nil {
+		t.Fatal(err)
+	}
 	var req string
 	var dl time.Time
 	if err := db.QueryRowContext(ctx, `SELECT j.owner_request, m.deadline_at FROM jobs j
@@ -83,7 +88,7 @@ func TestOwnerRequestEventWaitsJob(t *testing.T) {
 		Scan(&req, &dl); err != nil {
 		t.Fatal(err)
 	}
-	if req != "oqr-x" {
+	if req != "oqr-y" {
 		t.Fatalf("bound request %q", req)
 	}
 	if dl.Unix() != deadline {

@@ -168,19 +168,12 @@ func (rep *runReporter) waitOwner(ctx context.Context, tx *sql.Tx, runID string,
 	if err != nil {
 		return err
 	}
-	var at time.Time
-	if err := tx.QueryRowContext(ctx, `SELECT LEAST(deadline_at,$2) FROM fsm.machines
-		WHERE kind='job' AND id=$1 FOR UPDATE`, job, time.Unix(w.Deadline, 0)).Scan(&at); err != nil {
-		return fmt.Errorf("waiting deadline: %w", err)
-	}
 	hook := func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
-		if err := bindRequest(ctx, tx, job, w.Request); err != nil {
-			return err
-		}
-		return armJobDeadline(ctx, tx, job, at)
+		return bindRequest(ctx, tx, job, w.Request)
 	}
 	err = rep.s.jobM.Transition(ctx, tx, fsm.Request{
-		ID: job, Event: "wait-owner", Actor: "runtime", At: rep.s.deps.Now()}, hook)
+		ID: job, Event: "wait-owner", Actor: "runtime", At: rep.s.deps.Now(),
+		DeadlineLimit: time.Unix(w.Deadline, 0)}, hook)
 	if errors.Is(err, fsm.ErrBadTransition) {
 		return nil
 	}

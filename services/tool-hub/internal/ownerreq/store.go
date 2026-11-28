@@ -84,14 +84,3 @@ func (s *Server) setDelivery(ctx context.Context, id, delivery string) error {
 	}
 	return nil
 }
-
-// armDeadline re-arms the machine deadline to the request's own TTL
-// inside the create transaction.
-func armDeadline(ctx context.Context, tx *sql.Tx, id string, at time.Time) error {
-	_, err := tx.ExecContext(ctx, `UPDATE fsm.machines SET deadline_at=$2
-		WHERE kind='owner_request' AND id=$1 AND state='pending'`, id, at)
-	if err != nil {
-		return fmt.Errorf("request deadline: %w", err)
-	}
-	return nil
-}

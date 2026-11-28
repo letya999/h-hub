@@ -156,12 +156,9 @@ func (s *Server) commitRequest(ctx context.Context, rec request,
 	}
 	defer tx.Rollback() //nolint:errcheck // best-effort close
 	if err := s.m.Create(ctx, tx, clock{s.deps.Now},
-		fsm.CreateReq{ID: rec.id, Initial: "pending", Actor: "owner_request"}); err != nil {
+		fsm.CreateReq{ID: rec.id, Initial: "pending", Actor: "owner_request",
+			Deadline: now.Add(time.Duration(ttlSec) * time.Second)}); err != nil {
 		return "", fmt.Errorf("request create: %w", err)
-	}
-	if err := armDeadline(ctx, tx, rec.id,
-		now.Add(time.Duration(ttlSec)*time.Second)); err != nil {
-		return "", err
 	}
 	if err := insert(ctx, tx, rec); err != nil {
 		return "", err
