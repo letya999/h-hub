@@ -25,6 +25,19 @@ worker_sockets="hhub_$net-worker-sockets"
 operator_conf="hhub-restore-conf-$id"
 restore_probe_space=
 services="identity-hub task-engine channel-hub spawn-controller model-gateway tool-hub credential-broker"
+endpoint_table=$(go run ./tools/descriptor endpoints)
+render_path=$(go run ./tools/descriptor render-path)
+endpoint_url() {
+  for item in $endpoint_table; do
+    case "$item" in "$1="*) printf '%s' "${item#*=}"; return 0 ;; esac
+  done
+  echo "missing endpoint $1" >&2; return 1
+}
+endpoint_host() {
+  url=$(endpoint_url "$1")
+  host=${url#http://}
+  printf '%s' "${host%%:*}"
+}
 . /src/tools/backup/sessions.sh
 while IFS= read -r space; do
   valid_session_space "$space"
@@ -120,59 +133,47 @@ docker create --name "$operator_conf" -v "$operator_conf:/etc/hhub" \
   --entrypoint /bin/true hhub-hubctl:local >/dev/null
 docker cp "$dir/conf/." "$operator_conf:/etc/hhub/"
 docker rm "$operator_conf" >/dev/null
+docker run --rm -e "HHUB_ENDPOINTS=$endpoint_table" -v "$operator_conf:/etc/hhub" \
+  --entrypoint /bin/sh hhub-hubctl:local -c 'printf "%s\n" "$HHUB_ENDPOINTS" > /etc/hhub/endpoints' >/dev/null
 docker run -d --rm --name "$model" --network "$net" --network-alias scripted-model \
   hhub-scripted-model:local >/dev/null
-docker create --name "$issuer" --network "$net" --network-alias identity-hub \
+docker create --name "$issuer" --network "$net" --network-alias "$(endpoint_host identity-hub)" \
   -e HHUB_SUB=identity-hub -e 'HHUB_DSN=postgres://identity_hub@postgres:5432/identity_hub?sslmode=disable' \
   -e HHUB_KEYS=/etc/hhub -e HHUB_KEK_PATH=/tmp/seal-kek \
   -v "hhub-restore-keys-identity-hub-$id:/etc/hhub:ro" "$issuer_image" >/dev/null
 docker cp "$dir/seal-kek" "$issuer:/tmp/seal-kek"
 docker start "$issuer" >/dev/null
-docker run -d --rm --name "$task" --network "$net" --network-alias task-engine \
+docker run -d --rm --name "$task" --network "$net" --network-alias "$(endpoint_host task-engine)" \
   -e HHUB_SUB=task-engine -e 'HHUB_DSN=postgres://task_engine@postgres:5432/task_engine?sslmode=disable' \
-  -e HHUB_KEYS=/etc/hhub -e HHUB_IDENTITY_URL=http://identity-hub:9000 \
-  -e HHUB_SPAWN_URL=http://spawn-controller:9000 \
-  -e HHUB_CHANNEL_URL=http://channel-hub:9000 \
-  -e HHUB_TOOL_URL=http://tool-hub:9000 \
+  -e HHUB_KEYS=/etc/hhub -e "HHUB_ENDPOINTS=$endpoint_table" \
   -v "hhub-restore-keys-task-engine-$id:/etc/hhub:ro" hhub-task-engine:local >/dev/null
-docker run -d --rm --name "$channel" --network "$net" --network-alias channel-hub \
+docker run -d --rm --name "$channel" --network "$net" --network-alias "$(endpoint_host channel-hub)" \
   -e HHUB_SUB=channel-hub -e 'HHUB_DSN=postgres://channel_hub@postgres:5432/channel_hub?sslmode=disable' \
-  -e HHUB_KEYS=/etc/hhub -e HHUB_IDENTITY_URL=http://identity-hub:9000 \
-  -e HHUB_TASK_URL=http://task-engine:9000 \
-  -e HHUB_SPAWN_URL=http://spawn-controller:9000 \
-  -e HHUB_MODEL_URL=http://model-gateway:9000 \
-  -e HHUB_BROKER_URL=http://credential-broker:9000 \
-  -e HHUB_TOOL_URL=http://tool-hub:9000 \
+  -e HHUB_KEYS=/etc/hhub -e "HHUB_ENDPOINTS=$endpoint_table" \
   -v "hhub-restore-keys-channel-hub-$id:/etc/hhub:ro" hhub-channel-hub:local >/dev/null
-docker run -d --rm --name "$gateway" --network "$net" --network-alias model-gateway \
+docker run -d --rm --name "$gateway" --network "$net" --network-alias "$(endpoint_host model-gateway)" \
   -e HHUB_SUB=model-gateway -e 'HHUB_DSN=postgres://model_gateway@postgres:5432/model_gateway?sslmode=disable' \
-  -e HHUB_KEYS=/etc/hhub -e HHUB_IDENTITY_URL=http://identity-hub:9000 \
-  -e HHUB_SPAWN_URL=http://spawn-controller:9000 \
-  -e HHUB_BROKER_URL=http://credential-broker:9000 \
+  -e HHUB_KEYS=/etc/hhub -e "HHUB_ENDPOINTS=$endpoint_table" \
   -v "hhub-restore-keys-model-gateway-$id:/etc/hhub:ro" hhub-model-gateway:local >/dev/null
 # The backend confines Docker inspect, remove and orphan scans to this network.
-docker run -d --rm --name "$spawn" --network "$net" --network-alias spawn-controller \
+docker run -d --rm --name "$spawn" --network "$net" --network-alias "$(endpoint_host spawn-controller)" \
   -e HHUB_SUB=spawn-controller -e 'HHUB_DSN=postgres://spawn_controller@postgres:5432/spawn_controller?sslmode=disable' \
   -e HHUB_KEYS=/etc/hhub -e HHUB_RUNTIME_IMAGE=hhub-harness-runtime:local \
-  -e HHUB_DOCKER_SOCK=/var/run/docker.sock -e HHUB_TASK_URL=http://task-engine:9000 \
-  -e HHUB_MODEL_URL=http://model-gateway:9000 -e "HHUB_RENDER_VOL=$render" \
-  -e HHUB_RENDER_DIR=/render -e HHUB_IDENTITY_URL=http://identity-hub:9000 -e "HHUB_NETWORK=$net" \
-  -v "hhub-restore-keys-spawn-controller-$id:/etc/hhub:ro" -v "$render:/render" \
+  -e HHUB_DOCKER_SOCK=/var/run/docker.sock -e "HHUB_ENDPOINTS=$endpoint_table" \
+  -e "HHUB_RENDER_VOL=$render" -e "HHUB_RENDER_DIR=$render_path" -e "HHUB_NETWORK=$net" \
+  -v "hhub-restore-keys-spawn-controller-$id:/etc/hhub:ro" -v "$render:$render_path" \
   -v /var/run/docker.sock:/var/run/docker.sock \
   hhub-spawn-controller:local >/dev/null
-docker run -d --rm --name "$toolhub" --network "$net" --network-alias tool-hub \
+docker run -d --rm --name "$toolhub" --network "$net" --network-alias "$(endpoint_host tool-hub)" \
   -e HHUB_SUB=tool-hub -e 'HHUB_DSN=postgres://tool_hub@postgres:5432/tool_hub?sslmode=disable' \
-  -e HHUB_KEYS=/etc/hhub -e HHUB_IDENTITY_URL=http://identity-hub:9000 \
-  -e HHUB_SPAWN_URL=http://spawn-controller:9000 \
-  -e HHUB_CHANNEL_URL=http://channel-hub:9000 \
-  -e HHUB_TASK_URL=http://task-engine:9000 \
+  -e HHUB_KEYS=/etc/hhub -e "HHUB_ENDPOINTS=$endpoint_table" \
   -v "hhub-restore-keys-tool-hub-$id:/etc/hhub:ro" \
   -v "$worker_sockets:/run/hhub-worker-slots" hhub-tool-hub:local >/dev/null
 # credential-broker boots only after its key opens the restored
 # snapshot and PRAGMA cipher_version answers (open.go), so a green
 # healthz is the cipher+open proof; the listing diff below is the
 # content proof. The key travels via docker cp, never a mount.
-docker create --name "$broker" --network "$net" --network-alias credential-broker \
+docker create --name "$broker" --network "$net" --network-alias "$(endpoint_host credential-broker)" \
   -e HHUB_SUB=credential-broker -e HHUB_KEYS=/etc/hhub \
   -e HHUB_DB_PATH=/data/broker.db -e HHUB_DB_KEY=/tmp/broker-db-key \
   -e HHUB_KEK_PATH=/tmp/seal-kek \
@@ -186,8 +187,9 @@ for pair in "identity-hub:$issuer" "task-engine:$task" "channel-hub:$channel" "s
   container=${pair#*:}
   ready=0
   for n in $(seq 1 30); do
+    url=$(endpoint_url "$host")
     if docker run --rm --network "$net" --entrypoint /bin/sh "$issuer_image" \
-        -c "wget -qO- http://$host:9000/healthz" 2>/dev/null | grep -q '"ok"'; then
+        -c "wget -qO- $url/healthz" 2>/dev/null | grep -q '"ok"'; then
       ready=1
       break
     fi

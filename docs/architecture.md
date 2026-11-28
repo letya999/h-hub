@@ -39,6 +39,10 @@ and receive no database credentials (`TestSpaceNoDB`).
 - The edge inventory is data: descriptor edges render the grants each
   service key receives (`TestRenderEdges`). A new inter-service
   operation starts with an edge in the descriptor (rule 31).
+- Endpoint addresses are data too: each deployed service declares its
+  endpoint in the descriptor. Compose renders `HHUB_ENDPOINTS`, install
+  materializes `/etc/hhub/endpoints`, and service config plus `hubctl`
+  resolve names only from that table.
 - No shared files, no foreign databases, no identity from headers. The
   single exception is the SELECT-only `watchdog_ro` role on the `fsm`
   schema.
@@ -58,7 +62,9 @@ stack restart without reopening (`TestStackRestart`).
 ## Containers
 
 spawn-controller is the only service that touches the Docker Engine
-API; nothing else gets the Docker socket (rule 11). Runtimes launch
+API; nothing else gets the Docker socket (rule 11). Its render-volume
+mount path is declared on the volume and delivered as `HHUB_RENDER_DIR`;
+restore uses the same declaration rather than a second path. Runtimes launch
 from pinned digests (`TestSpecDigestBindsImage`,
 `TestHermesPinnedProcess`) and never without a committed intent row.
 Terminal workers are separate per-profile containers claimed through

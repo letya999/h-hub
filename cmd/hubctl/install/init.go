@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"os"
 	"path/filepath"
 
 	"github.com/letya999/h-hub/internal/descriptor"
@@ -54,6 +55,9 @@ func provisionFiles(dir, kekDir string, f *descriptor.File) error {
 	}
 	if err := mkdir(filepath.Join(dir, dirDB)); err != nil {
 		return err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "endpoints"), []byte(f.Endpoints().String()+"\n"), 0o644); err != nil {
+		return fmt.Errorf("write endpoint table: %w", err)
 	}
 	for _, s := range f.Services {
 		if err := provisionServiceFiles(dir, kekDir, s); err != nil {

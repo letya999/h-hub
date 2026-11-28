@@ -42,7 +42,7 @@ or converted to estimated spend by the stale-reservation sweep
 
 ## Config
 
-`HHUB_SUB`, `HHUB_DSN`, `HHUB_KEYS`, `HHUB_IDENTITY_URL`, `HHUB_SPAWN_URL`;
+`HHUB_SUB`, `HHUB_DSN`, `HHUB_KEYS` and `HHUB_ENDPOINTS`;
 loaded once in `internal/config`.
 
 ## Runbook

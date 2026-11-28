@@ -22,7 +22,7 @@ var environRe = regexp.MustCompile(`\bos\.Environ\s*\(`)
 // code is declared in its descriptor env list (enforcement.md 3).
 func EnvDeclared(root string) error {
 	used, err := usedEnv(root)
-	if err != nil || len(used) == 0 {
+	if err != nil {
 		return err
 	}
 	f, err := descriptor.Load(filepath.Join(root, "deploy", "descriptor.yaml"))
@@ -37,7 +37,61 @@ func EnvDeclared(root string) error {
 			}
 		}
 	}
+	if err := documentedEnvDeclared(root, declared); err != nil {
+		return err
+	}
+	return noHardcodedServiceURL(root, f)
+}
+
+// documentedEnvDeclared rejects a variable documented for a service but
+// absent from its descriptor env list. Documentation may be narrower than
+// the declaration, never wider.
+func documentedEnvDeclared(root string, declared map[string][]string) error {
+	readmeEnv := regexp.MustCompile(`HHUB_[A-Z0-9_]+`)
+	for svc, vars := range declared {
+		path := filepath.Join(root, "services", svc, "README.md")
+		data, err := os.ReadFile(path)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("env-declared: read %s README: %w", svc, err)
+		}
+		for _, v := range readmeEnv.FindAllString(string(data), -1) {
+			if !slices.Contains(vars, v) {
+				return fmt.Errorf("env-declared: %s README documents %s, not in its descriptor env", svc, v)
+			}
+		}
+	}
 	return nil
+}
+
+// noHardcodedServiceURL rejects a literal internal service URL in
+// application code. Endpoints come from the deployment endpoint table.
+func noHardcodedServiceURL(root string, f *descriptor.File) error {
+	names := map[string]bool{}
+	for _, s := range f.Services {
+		names[s.Name] = true
+	}
+	return walk(root, func(rel string, d fs.DirEntry) error {
+		if d.IsDir() || !hasExt(rel, ".go") || strings.HasSuffix(rel, "_test.go") {
+			return nil
+		}
+		if !strings.HasPrefix(rel, "services/") && !strings.HasPrefix(rel, "cmd/hubctl/") {
+			return nil
+		}
+		data, err := os.ReadFile(filepath.Join(root, rel))
+		if err != nil {
+			return fmt.Errorf("env-declared: read %s: %w", rel, err)
+		}
+		text := string(data)
+		for name := range names {
+			if strings.Contains(text, `"http://`+name+`:`) || strings.Contains(text, `"http://`+name+`"`) {
+				return fmt.Errorf("env-declared: %s hardcodes internal endpoint %s", rel, name)
+			}
+		}
+		return nil
+	})
 }
 
 // usedEnv collects HHUB_* tokens per service dir.

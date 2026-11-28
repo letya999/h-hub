@@ -12,6 +12,8 @@ import (
 
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 	"gopkg.in/yaml.v3"
+
+	"github.com/letya999/h-hub/shared/endpoints"
 )
 
 type File struct {
@@ -37,6 +39,7 @@ type Volume struct {
 type Service struct {
 	Name     string     `yaml:"name"`
 	Zone     string     `yaml:"zone"`
+	Endpoint string     `yaml:"endpoint"`
 	Image    string     `yaml:"image"`
 	Deploy   bool       `yaml:"deploy"`
 	Database string     `yaml:"database"`
@@ -160,17 +163,8 @@ func (s *Service) validate(seen map[string]bool, vol map[string]bool) error {
 		return fmt.Errorf("descriptor: bad or duplicate service %q", s.Name)
 	}
 	seen[s.Name] = true
-	if !zones[s.Zone] {
-		return fmt.Errorf("descriptor: %s: unknown zone %q", s.Name, s.Zone)
-	}
-	if !dbs[s.Database] {
-		return fmt.Errorf("descriptor: %s: database must be postgres|sqlcipher|none", s.Name)
-	}
-	if s.Zone == "space" && s.Database != "none" {
-		return fmt.Errorf("descriptor: %s: space zone never holds a database (sys.space-no-db)", s.Name)
-	}
-	if s.Image != "" && !imageRe.MatchString(s.Image) {
-		return fmt.Errorf("descriptor: %s: image must be digest-pinned", s.Name)
+	if err := s.checkShape(); err != nil {
+		return err
 	}
 	if err := ceiling(s.Name, s.Mem, s.CPU, s.Pids); err != nil {
 		return err
@@ -182,6 +176,38 @@ func (s *Service) validate(seen map[string]bool, vol map[string]bool) error {
 		return err
 	}
 	return s.checkEdges()
+}
+
+func (s *Service) checkShape() error {
+	if !zones[s.Zone] {
+		return fmt.Errorf("descriptor: %s: unknown zone %q", s.Name, s.Zone)
+	}
+	if !dbs[s.Database] {
+		return fmt.Errorf("descriptor: %s: database must be postgres|sqlcipher|none", s.Name)
+	}
+	if err := s.checkEndpoint(); err != nil {
+		return err
+	}
+	if s.Zone == "space" && s.Database != "none" {
+		return fmt.Errorf("descriptor: %s: space zone never holds a database (sys.space-no-db)", s.Name)
+	}
+	if s.Image != "" && !imageRe.MatchString(s.Image) {
+		return fmt.Errorf("descriptor: %s: image must be digest-pinned", s.Name)
+	}
+	return nil
+}
+
+func (s *Service) checkEndpoint() error {
+	if s.Deploy && s.Endpoint == "" {
+		return fmt.Errorf("descriptor: %s: deployed service requires endpoint", s.Name)
+	}
+	if s.Endpoint == "" {
+		return nil
+	}
+	if err := endpoints.Validate(s.Endpoint); err != nil {
+		return fmt.Errorf("descriptor: %s: endpoint: %w", s.Name, err)
+	}
+	return nil
 }
 
 func (s *Service) checkEnv() error {
@@ -338,4 +364,25 @@ func (f *File) AllEnv() map[string][]string {
 		m[s.Name] = slices.Clone(s.Env)
 	}
 	return m
+}
+
+// Endpoints returns the base URL table for deployed services.
+func (f *File) Endpoints() endpoints.Table {
+	out := endpoints.Table{}
+	for _, s := range f.Services {
+		if s.Deploy {
+			out[s.Name] = s.Endpoint
+		}
+	}
+	return out
+}
+
+// RenderMount returns the service mount path for a named volume.
+func (s Service) RenderMount(volume string) string {
+	for _, m := range s.Volumes {
+		if m.Name == volume {
+			return m.Path
+		}
+	}
+	return ""
 }

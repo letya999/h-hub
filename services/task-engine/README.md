@@ -51,8 +51,7 @@ service's own sweeper.
 
 ## Config
 
-`HHUB_SUB`, `HHUB_DSN`, `HHUB_KEYS`, `HHUB_IDENTITY_URL`,
-`HHUB_SPAWN_URL`, `HHUB_CHANNEL_URL` and `HHUB_TOOL_URL`,
+`HHUB_SUB`, `HHUB_DSN`, `HHUB_KEYS` and `HHUB_ENDPOINTS`,
 loaded once in `internal/config`.
 
 ## Runbook

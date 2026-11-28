@@ -35,7 +35,7 @@ var broken = map[string][]string{
 	"banned-words":    {"banned-words"},
 	"windows-paths":   {"windows-paths"},
 	"msys-dirs":       {"msys-dirs"},
-	"env-declared":    {"env-declared", "env-environ"},
+	"env-declared":    {"env-declared", "env-environ", "env-readme", "internal-endpoint"},
 	"env-no-secrets":  {"env-secrets-compose", "env-secrets-file"},
 	"passport-schema": {"passport-schema"},
 	"capabilities":    {"capabilities", "capabilities-grants", "toolset-capability"},

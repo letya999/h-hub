@@ -35,6 +35,8 @@ type Deps struct {
 	Image        string // deployment image containing the h-hub adapter
 	ModelURL     string
 	TaskURL      string
+	BrokerURL    string
+	ToolURL      string
 	RenderVol    string // volume name mounted ro into runtimes
 	RenderDir    string // local path where configs are rendered
 	Network      string // internal network for runtimes

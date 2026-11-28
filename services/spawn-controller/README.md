@@ -70,9 +70,8 @@ assigned. The janitor checks ownership labels for unregistered workers.
 ## Config
 
 `HHUB_SUB`, `HHUB_DSN`, `HHUB_KEYS`, `HHUB_RUNTIME_IMAGE`,
-`HHUB_DOCKER_SOCK`, `HHUB_TASK_URL`, `HHUB_MODEL_URL`,
-`HHUB_RENDER_VOL`, `HHUB_RENDER_DIR`, `HHUB_NETWORK`; loaded once in
-`internal/config`.
+`HHUB_DOCKER_SOCK`, `HHUB_ENDPOINTS`, `HHUB_RENDER_VOL`,
+`HHUB_RENDER_DIR`, `HHUB_NETWORK`; loaded once in `internal/config`.
 
 ## Runbook
 

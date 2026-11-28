@@ -3,17 +3,17 @@ package user
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 
+	"github.com/letya999/h-hub/cmd/hubctl/endpoints"
 	"github.com/letya999/h-hub/cmd/hubctl/operator"
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	"github.com/letya999/h-hub/shared/httpapi"
 )
 
-const identityURL = "http://identity-hub:9000"
-const spawnURL = "http://spawn-controller:9000"
 const operatorKey = "/etc/hhub/keys/operator.key"
 
 func Run(ctx context.Context, args []string, out io.Writer) error {
@@ -55,11 +55,12 @@ func runtimeDrain(ctx context.Context, owner, space string, out io.Writer) error
 	if err != nil {
 		return err
 	}
-	delegated, err := id.ActAs(ctx, idv1.ActAsReq{Owner: owner, Space: space, Aud: "spawn-controller"})
-	if err != nil {
-		return fmt.Errorf("act as: %w", err)
+	delegated, actErr := id.ActAs(ctx, idv1.ActAsReq{Owner: owner, Space: space, Aud: "spawn-controller"})
+	spawnEndpoint, endpointErr := endpoints.URL("spawn-controller")
+	if err := errors.Join(actErr, endpointErr); err != nil {
+		return fmt.Errorf("spawn client: %w", err)
 	}
-	sp := &sv1.Client{T: sv1.HTTP{C: httpapi.NewClient(spawnURL, delegated.Token)}}
+	sp := &sv1.Client{T: sv1.HTTP{C: httpapi.NewClient(spawnEndpoint, delegated.Token)}}
 	res, err := sp.DrainRuntime(ctx, sv1.DrainRuntimeReq{Space: space})
 	if err != nil {
 		return fmt.Errorf("drain runtime: %w", err)
@@ -71,11 +72,12 @@ func runtimeDrain(ctx context.Context, owner, space string, out io.Writer) error
 }
 
 func identityClient(owner, space, target string) (*idv1.Client, error) {
-	tok, err := operator.Token(owner, space, target, "identity-hub", operatorKey)
-	if err != nil {
-		return nil, fmt.Errorf("operator token: %w", err)
+	tok, tokenErr := operator.Token(owner, space, target, "identity-hub", operatorKey)
+	endpoint, endpointErr := endpoints.URL("identity-hub")
+	if err := errors.Join(tokenErr, endpointErr); err != nil {
+		return nil, fmt.Errorf("identity client: %w", err)
 	}
-	return &idv1.Client{T: idv1.HTTP{C: httpapi.NewClient(identityURL, tok)}}, nil
+	return &idv1.Client{T: idv1.HTTP{C: httpapi.NewClient(endpoint, tok)}}, nil
 }
 
 func add(ctx context.Context, id, template string, out io.Writer) error {
@@ -101,11 +103,12 @@ func createSpace(ctx context.Context, id, template string) (sv1.CreateSpaceResp,
 	if err != nil {
 		return sv1.CreateSpaceResp{}, err
 	}
-	delegated, err := idc.ActAs(ctx, idv1.ActAsReq{Owner: id, Aud: "spawn-controller"})
-	if err != nil {
-		return sv1.CreateSpaceResp{}, fmt.Errorf("act as: %w", err)
+	delegated, actErr := idc.ActAs(ctx, idv1.ActAsReq{Owner: id, Aud: "spawn-controller"})
+	spawnEndpoint, endpointErr := endpoints.URL("spawn-controller")
+	if err := errors.Join(actErr, endpointErr); err != nil {
+		return sv1.CreateSpaceResp{}, fmt.Errorf("spawn client: %w", err)
 	}
-	sp := &sv1.Client{T: sv1.HTTP{C: httpapi.NewClient(spawnURL, delegated.Token)}}
+	sp := &sv1.Client{T: sv1.HTTP{C: httpapi.NewClient(spawnEndpoint, delegated.Token)}}
 	space, err := sp.CreateSpace(ctx, sv1.CreateSpaceReq{Name: "home", Template: template})
 	if err != nil {
 		return sv1.CreateSpaceResp{}, fmt.Errorf("create space: %w", err)

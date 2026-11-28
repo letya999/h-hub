@@ -5,18 +5,17 @@ package job
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 
+	"github.com/letya999/h-hub/cmd/hubctl/endpoints"
 	"github.com/letya999/h-hub/cmd/hubctl/operator"
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
 	tv1 "github.com/letya999/h-hub/contracts/task/v1"
 	"github.com/letya999/h-hub/shared/httpapi"
 )
-
-const defaultURL = "http://task-engine:9000"
-const defaultIdentityURL = "http://identity-hub:9000"
 
 type clientFor func(context.Context, string, string) (*tv1.Client, error)
 
@@ -25,8 +24,8 @@ type clientConfig struct{ taskURL, identityURL, keyPath string }
 // Run dispatches `hubctl job <op> [flags]`.
 func Run(ctx context.Context, args []string, out io.Writer) error {
 	fs := flag.NewFlagSet("job", flag.ContinueOnError)
-	url := fs.String("url", defaultURL, "task-engine base URL")
-	identityURL := fs.String("identity-url", defaultIdentityURL, "identity-hub base URL")
+	url := fs.String("url", "", "task-engine base URL")
+	identityURL := fs.String("identity-url", "", "identity-hub base URL")
 	keyPath := fs.String("key", "/etc/hhub/keys/operator.key", "operator private key")
 	if err := fs.Parse(args); err != nil {
 		return fmt.Errorf("job flags: %w", err)
@@ -35,6 +34,12 @@ func Run(ctx context.Context, args []string, out io.Writer) error {
 	if len(args) == 0 {
 		return fmt.Errorf("usage: hubctl job " + usage)
 	}
+	taskEndpoint, taskErr := endpoints.Override(*url, "task-engine")
+	identityEndpoint, identityErr := endpoints.Override(*identityURL, "identity-hub")
+	if err := errors.Join(taskErr, identityErr); err != nil {
+		return fmt.Errorf("job endpoints: %w", err)
+	}
+	*url, *identityURL = taskEndpoint, identityEndpoint
 	cfg := clientConfig{*url, *identityURL, *keyPath}
 	c := func(ctx context.Context, owner, space string) (*tv1.Client, error) {
 		return ownerClient(ctx, owner, space, cfg)

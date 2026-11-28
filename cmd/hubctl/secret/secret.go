@@ -5,17 +5,18 @@ package secret
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"strings"
 
+	"github.com/letya999/h-hub/cmd/hubctl/endpoints"
 	"github.com/letya999/h-hub/cmd/hubctl/operator"
 	credv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	"github.com/letya999/h-hub/shared/httpapi"
 )
 
-const brokerURL = "http://credential-broker:9000"
 const operatorKey = "/etc/hhub/keys/operator.key"
 
 // Run dispatches the secret subcommands. in/out are injectable for
@@ -43,15 +44,23 @@ func Run(ctx context.Context, args []string, in io.Reader, out io.Writer) error 
 	}
 }
 
+func brokerClient(owner, space, operation string) (*credv1.Client, error) {
+	tok, tokenErr := operator.Token(owner, space, operation, "credential-broker", operatorKey)
+	endpoint, endpointErr := endpoints.URL("credential-broker")
+	if err := errors.Join(tokenErr, endpointErr); err != nil {
+		return nil, fmt.Errorf("broker client: %w", err)
+	}
+	return &credv1.Client{T: credv1.HTTP{C: httpapi.NewClient(endpoint, tok)}}, nil
+}
+
 // list prints the registered connections — name, type, ref, newest
 // version — never any value. Backup stores this listing so a restore
 // drill can diff it against what the snapshot answers.
 func list(ctx context.Context, out io.Writer) error {
-	tok, err := operator.Token("", "", "ListConnections", "credential-broker", operatorKey)
+	c, err := brokerClient("", "", "ListConnections")
 	if err != nil {
-		return fmt.Errorf("secret token: %w", err)
+		return err
 	}
-	c := &credv1.Client{T: credv1.HTTP{C: httpapi.NewClient(brokerURL, tok)}}
 	res, err := c.ListConnections(ctx, credv1.ListConnectionsReq{})
 	if err != nil {
 		return fmt.Errorf("broker list: %w", err)
@@ -65,11 +74,10 @@ func list(ctx context.Context, out io.Writer) error {
 // snapshot asks the broker to VACUUM INTO a consistent encrypted copy
 // inside its own volume; the backup job copies the sealed file out.
 func snapshot(ctx context.Context, out io.Writer) error {
-	tok, err := operator.Token("", "", "Snapshot", "credential-broker", operatorKey)
+	c, err := brokerClient("", "", "Snapshot")
 	if err != nil {
-		return fmt.Errorf("secret token: %w", err)
+		return err
 	}
-	c := &credv1.Client{T: credv1.HTTP{C: httpapi.NewClient(brokerURL, tok)}}
 	res, err := c.Snapshot(ctx, credv1.SnapshotReq{})
 	if err != nil {
 		return fmt.Errorf("broker snapshot: %w", err)
@@ -84,11 +92,10 @@ func set(ctx context.Context, args []string, in io.Reader, out io.Writer) error 
 	if err != nil {
 		return err
 	}
-	tok, err := operator.Token("", "", "SetSecret", "credential-broker", operatorKey)
+	c, err := brokerClient("", "", "SetSecret")
 	if err != nil {
-		return fmt.Errorf("secret token: %w", err)
+		return err
 	}
-	c := &credv1.Client{T: credv1.HTTP{C: httpapi.NewClient(brokerURL, tok)}}
 	res, err := c.SetSecret(ctx, credv1.SetSecretReq{Name: name, Value: v})
 	if err != nil {
 		return fmt.Errorf("broker set: %w", err)

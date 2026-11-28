@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
+	"github.com/letya999/h-hub/shared/endpoints"
 )
 
 // C is the service configuration: the declared env list.
@@ -19,10 +20,13 @@ type C struct {
 	DockerSock  string // HHUB_DOCKER_SOCK: engine socket path
 	RuntimeImg  string // HHUB_RUNTIME_IMAGE: pinned harness image
 	HermesImage string // official release packaged with the controller
-	ModelURL    string // HHUB_MODEL_URL: models passport route
-	TaskURL     string // HHUB_TASK_URL: report-back address for runtimes
+	ModelURL    string // model gateway route from HHUB_ENDPOINTS
+	TaskURL     string // task-engine route from HHUB_ENDPOINTS
+	BrokerURL   string // credential-broker route from HHUB_ENDPOINTS
+	ToolURL     string // tool-hub route from HHUB_ENDPOINTS
 	RenderVol   string // HHUB_RENDER_VOL: volume for rendered configs
-	IdentityURL string // HHUB_IDENTITY_URL: service-token issuer
+	RenderDir   string // HHUB_RENDER_DIR: local render-volume mount
+	IdentityURL string // identity-hub route from HHUB_ENDPOINTS
 	NetworkName string // HHUB_NETWORK: internal network for runtimes
 	Workers     wv1.Policy
 }
@@ -36,19 +40,25 @@ func Env() (C, error) {
 		Keys:        os.Getenv("HHUB_KEYS"),
 		DockerSock:  os.Getenv("HHUB_DOCKER_SOCK"),
 		RuntimeImg:  os.Getenv("HHUB_RUNTIME_IMAGE"),
-		ModelURL:    os.Getenv("HHUB_MODEL_URL"),
-		TaskURL:     os.Getenv("HHUB_TASK_URL"),
 		RenderVol:   os.Getenv("HHUB_RENDER_VOL"),
-		IdentityURL: os.Getenv("HHUB_IDENTITY_URL"),
+		RenderDir:   os.Getenv("HHUB_RENDER_DIR"),
 		NetworkName: os.Getenv("HHUB_NETWORK"),
 	}
 	vals := []string{c.Sub, c.DSN, c.Keys, c.DockerSock, c.RuntimeImg,
-		c.ModelURL, c.TaskURL, c.RenderVol, c.IdentityURL, c.NetworkName}
+		c.RenderVol, c.RenderDir, c.NetworkName}
 	for _, v := range vals {
 		if v == "" {
 			return c, fmt.Errorf("config: all declared HHUB_* values are required")
 		}
 	}
+	t, err := endpoints.Required(os.Getenv("HHUB_ENDPOINTS"),
+		"identity-hub", "task-engine", "model-gateway", "credential-broker", "tool-hub")
+	if err != nil {
+		return c, fmt.Errorf("spawn endpoints: %w", err)
+	}
+	c.IdentityURL, c.TaskURL = t["identity-hub"], t["task-engine"]
+	c.ModelURL, c.BrokerURL = t["model-gateway"], t["credential-broker"]
+	c.ToolURL = t["tool-hub"]
 	hermes, err := hermesImage()
 	if err != nil {
 		return c, err

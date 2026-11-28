@@ -47,10 +47,9 @@ services:
       HHUB_KEYS: /etc/hhub
       HHUB_RUNTIME_IMAGE: hhub-harness-runtime:local
       HHUB_DOCKER_SOCK: /var/run/docker.sock
-      HHUB_TASK_URL: http://task-engine:9000
-      HHUB_MODEL_URL: http://model-gateway:9000
+      HHUB_ENDPOINTS: channel-hub=http://channel-hub:9000 credential-broker=http://credential-broker:9000 identity-hub=http://identity-hub:9000 model-gateway=http://model-gateway:9000 spawn-controller=http://spawn-controller:9000 task-engine=http://task-engine:9000 tool-hub=http://tool-hub:9000
       HHUB_RENDER_VOL: hhub_hhub-render
-      HHUB_IDENTITY_URL: http://identity-hub:9000
+      HHUB_RENDER_DIR: /render
       HHUB_NETWORK: hhub-space
     volumes:
       - keys-spawn-controller:/etc/hhub:ro
@@ -61,7 +60,9 @@ services:
     depends_on:
       postgres: {condition: service_healthy}
       keydist: {condition: service_completed_successfully}
-    networks: [hhub, hhub-space]
+    networks:
+      hhub:
+      hhub-space:
   identity-hub:
     image: hhub-identity-hub:local
     container_name: identity-hub
@@ -80,7 +81,8 @@ services:
     depends_on:
       postgres: {condition: service_healthy}
       keydist: {condition: service_completed_successfully}
-    networks: [hhub]
+    networks:
+      hhub:
   task-engine:
     image: hhub-task-engine:local
     container_name: task-engine
@@ -92,16 +94,15 @@ services:
       HHUB_SUB: task-engine
       HHUB_DSN: postgres://task_engine@postgres:5432/task_engine?sslmode=disable
       HHUB_KEYS: /etc/hhub
-      HHUB_IDENTITY_URL: http://identity-hub:9000
-      HHUB_SPAWN_URL: http://spawn-controller:9000
-      HHUB_CHANNEL_URL: http://channel-hub:9000
-      HHUB_TOOL_URL: http://tool-hub:9000
+      HHUB_ENDPOINTS: channel-hub=http://channel-hub:9000 credential-broker=http://credential-broker:9000 identity-hub=http://identity-hub:9000 model-gateway=http://model-gateway:9000 spawn-controller=http://spawn-controller:9000 task-engine=http://task-engine:9000 tool-hub=http://tool-hub:9000
     volumes:
       - keys-task-engine:/etc/hhub:ro
     depends_on:
       postgres: {condition: service_healthy}
       keydist: {condition: service_completed_successfully}
-    networks: [hhub, hhub-space]
+    networks:
+      hhub:
+      hhub-space:
   tool-hub:
     image: hhub-tool-hub:local
     container_name: tool-hub
@@ -113,17 +114,16 @@ services:
       HHUB_SUB: tool-hub
       HHUB_DSN: postgres://tool_hub@postgres:5432/tool_hub?sslmode=disable
       HHUB_KEYS: /etc/hhub
-      HHUB_IDENTITY_URL: http://identity-hub:9000
-      HHUB_SPAWN_URL: http://spawn-controller:9000
-      HHUB_CHANNEL_URL: http://channel-hub:9000
-      HHUB_TASK_URL: http://task-engine:9000
+      HHUB_ENDPOINTS: channel-hub=http://channel-hub:9000 credential-broker=http://credential-broker:9000 identity-hub=http://identity-hub:9000 model-gateway=http://model-gateway:9000 spawn-controller=http://spawn-controller:9000 task-engine=http://task-engine:9000 tool-hub=http://tool-hub:9000
     volumes:
       - keys-tool-hub:/etc/hhub:ro
       - hhub-space-worker-sockets:/run/hhub-worker-slots
     depends_on:
       postgres: {condition: service_healthy}
       keydist: {condition: service_completed_successfully}
-    networks: [hhub, hhub-space]
+    networks:
+      hhub:
+      hhub-space:
   channel-hub:
     image: hhub-channel-hub:local
     container_name: channel-hub
@@ -135,18 +135,15 @@ services:
       HHUB_SUB: channel-hub
       HHUB_DSN: postgres://channel_hub@postgres:5432/channel_hub?sslmode=disable
       HHUB_KEYS: /etc/hhub
-      HHUB_IDENTITY_URL: http://identity-hub:9000
-      HHUB_TASK_URL: http://task-engine:9000
-      HHUB_SPAWN_URL: http://spawn-controller:9000
-      HHUB_MODEL_URL: http://model-gateway:9000
-      HHUB_BROKER_URL: http://credential-broker:9000
-      HHUB_TOOL_URL: http://tool-hub:9000
+      HHUB_ENDPOINTS: channel-hub=http://channel-hub:9000 credential-broker=http://credential-broker:9000 identity-hub=http://identity-hub:9000 model-gateway=http://model-gateway:9000 spawn-controller=http://spawn-controller:9000 task-engine=http://task-engine:9000 tool-hub=http://tool-hub:9000
     volumes:
       - keys-channel-hub:/etc/hhub:ro
     depends_on:
       postgres: {condition: service_healthy}
       keydist: {condition: service_completed_successfully}
-    networks: [hhub, hhub-egress]
+    networks:
+      hhub:
+      hhub-egress:
   credential-broker:
     image: hhub-credential-broker:local
     container_name: credential-broker
@@ -167,7 +164,8 @@ services:
     depends_on:
       postgres: {condition: service_healthy}
       keydist: {condition: service_completed_successfully}
-    networks: [hhub]
+    networks:
+      hhub:
   model-gateway:
     image: hhub-model-gateway:local
     container_name: model-gateway
@@ -179,15 +177,16 @@ services:
       HHUB_SUB: model-gateway
       HHUB_DSN: postgres://model_gateway@postgres:5432/model_gateway?sslmode=disable
       HHUB_KEYS: /etc/hhub
-      HHUB_IDENTITY_URL: http://identity-hub:9000
-      HHUB_SPAWN_URL: http://spawn-controller:9000
-      HHUB_BROKER_URL: http://credential-broker:9000
+      HHUB_ENDPOINTS: channel-hub=http://channel-hub:9000 credential-broker=http://credential-broker:9000 identity-hub=http://identity-hub:9000 model-gateway=http://model-gateway:9000 spawn-controller=http://spawn-controller:9000 task-engine=http://task-engine:9000 tool-hub=http://tool-hub:9000
     volumes:
       - keys-model-gateway:/etc/hhub:ro
     depends_on:
       postgres: {condition: service_healthy}
       keydist: {condition: service_completed_successfully}
-    networks: [hhub, hhub-space, hhub-egress]
+    networks:
+      hhub:
+      hhub-space:
+      hhub-egress:
 volumes:
   # hhub-conf is shared with install-time hubctl runs outside compose;
   # pin the name so the project prefix does not split it in two.

@@ -25,7 +25,7 @@ func TestRestoreDrillRunsToolHub(t *testing.T) {
 		t.Fatal("tool-hub missing from the key-volume service list")
 	}
 	for _, want := range []string{
-		"--network-alias tool-hub",
+		"--network-alias \"$(endpoint_host tool-hub)\"",
 		`"tool-hub:$toolhub"`,
 		"model_gateway tool_hub",
 	} {
@@ -51,7 +51,7 @@ func TestRestoreDrillRunsCredentialBroker(t *testing.T) {
 		t.Fatal("credential-broker missing from the key-volume service list")
 	}
 	for _, want := range []string{
-		"--network-alias credential-broker",
+		"--network-alias \"$(endpoint_host credential-broker)\"",
 		`"credential-broker:$broker"`,
 		"broker-snapshot.db",
 		"broker-db-key",
@@ -124,7 +124,7 @@ func TestRestoreDrillCarriesDeclaredEnv(t *testing.T) {
 func drillRunBlock(lines []string, service string) string {
 	start := -1
 	for i, line := range lines {
-		if strings.Contains(line, "--network-alias "+service) {
+		if strings.Contains(line, "--network-alias \"$(endpoint_host "+service+")\"") {
 			start = i
 			break
 		}

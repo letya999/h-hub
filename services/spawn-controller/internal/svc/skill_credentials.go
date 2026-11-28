@@ -111,7 +111,7 @@ func skillBrokerClient(s *Server, ctx context.Context) (*cv1.Client, error) {
 	if err != nil {
 		return nil, fmt.Errorf("authorize skill credential delivery: %w", err)
 	}
-	return &cv1.Client{T: cv1.HTTP{C: httpapi.NewClient("http://credential-broker:9000", token.Token)}}, nil
+	return &cv1.Client{T: cv1.HTTP{C: httpapi.NewClient(s.deps.BrokerURL, token.Token)}}, nil
 }
 
 func validSkillRecipe(tree skillTree, script string, slots []string) bool {

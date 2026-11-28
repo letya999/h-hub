@@ -39,3 +39,19 @@ func TestEnvRe(t *testing.T) {
 		})
 	}
 }
+
+func TestReadmeOnlyEnvRejected(t *testing.T) {
+	t.Parallel()
+	err := EnvDeclared(filepath.Join(repoRoot(t), brokenPrefix, "env-readme"))
+	if err == nil || !strings.Contains(err.Error(), "README documents HHUB_ONLY_IN_README") {
+		t.Fatalf("unexpected gate result: %v", err)
+	}
+}
+
+func TestHardcodedInternalEndpointRejected(t *testing.T) {
+	t.Parallel()
+	err := EnvDeclared(filepath.Join(repoRoot(t), brokenPrefix, "internal-endpoint"))
+	if err == nil || !strings.Contains(err.Error(), "hardcodes internal endpoint foo") {
+		t.Fatalf("unexpected gate result: %v", err)
+	}
+}
