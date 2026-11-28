@@ -31,11 +31,61 @@ edge, secret, egress, space. `deploy/compose.yaml` is generated from
 the descriptor. Space-zone containers have no route to any database
 and receive no database credentials (`TestSpaceNoDB`).
 
+## Reachability and operation matrix
+
+Docker networks are broad inside the control plane: every deployed
+control, agent, edge, secret and egress service can open TCP to the
+other service endpoints on `hhub`. That reachability is not authority.
+Authority is only the directed descriptor operation shown here. The
+space bridge is narrow: a runtime can open TCP only to the four
+declared space-bridge peers below; the database and unrelated control
+services are running but unreachable
+(`TestSpaceTCPMatchesDescriptorMatrix`). `TestServiceEdgeMatrix` checks
+the positive and negative operation axes with one valid service identity.
+
+| Source -> destination | Expected TCP reachability | Descriptor-authorized operation |
+|---|---|---|
+| harness-runtime (space) -> task-engine | yes on the space bridge | `ReportRun` |
+| harness-runtime (space) -> model-gateway | yes on the space bridge | `Complete` |
+| harness-runtime (space) -> tool-hub | yes on the space bridge | `AdmitCall`, `Projection`, `Invoke`, `SkillPrompt` |
+| harness-runtime (space) -> spawn-controller | yes on the space bridge | none; network membership is bidirectional, but no reverse operation is declared |
+| harness-runtime (space) -> postgres, identity-hub, channel-hub, credential-broker | no | none |
+| identity-hub -> any peer | yes in the control plane | none |
+| credential-broker -> any peer | yes in the control plane | none |
+| spawn-controller -> credential-broker | yes | `AcquireSkill`, `Revoke` |
+| spawn-controller -> tool-hub | yes | `Projection`, `NotifyProjection` |
+| spawn-controller -> harness-runtime | yes on the space bridge | `PrepareRestart` |
+| task-engine -> identity-hub | yes | `MintRunToken` |
+| task-engine -> spawn-controller | yes | `ResolveSpec`, `EnsureRuntime`, `ReleaseRuntime` |
+| task-engine -> channel-hub | yes | `Alert` |
+| task-engine -> harness-runtime | yes on the space bridge | `SubmitRun`, `CancelRun` |
+| task-engine -> tool-hub | yes | `CreateRequest`, `GetRequest`, `BindRequest` |
+| tool-hub -> spawn-controller | yes | `ResolveSpec`, `Workspace`, `EditConfig`, `RestartRequest`, `SkillInventory`, `SkillResource`, `SkillChange`, `ClaimWorker`, `WorkerLease` |
+| tool-hub -> identity-hub | yes | `Resolve` |
+| tool-hub -> channel-hub | yes | `DeliverRequest`, `RetractRequest` |
+| tool-hub -> task-engine | yes | `GetRequestTurn` |
+| channel-hub -> identity-hub | yes | `LinkConfirm`, `Resolve`, `MintLinkToken` |
+| channel-hub -> task-engine | yes | `CreateJob`, `GetJob`, `ListJobs`, `CancelJob` |
+| channel-hub -> spawn-controller | yes | `WatchdogStatus`, `SetModel` |
+| channel-hub -> model-gateway | yes | `Usage`, `Routes` |
+| channel-hub -> credential-broker | yes | `Acquire`, `Revoke` |
+| channel-hub -> tool-hub | yes | `AnswerRequest` |
+| model-gateway -> spawn-controller | yes | `ResolveSpec` |
+| model-gateway -> credential-broker | yes | `Acquire`, `Revoke` |
+| operator -> identity-hub | yes | `ActAs`, `CreatePrincipal`, `DeactivateHuman`, `LinkBegin` |
+| operator -> task-engine | yes | `CreateJob`, `GetJob`, `ListJobs`, `CancelJob`, `RetryJob`, `UnquarantineJob`, `SetHold`, `GetRun` |
+| operator -> spawn-controller | yes | `CreateSpace`, `GetSpace`, `DestroySpace`, `DrainRuntime`, `SubmitLayers`, `Preview`, `Activate`, `Rollback`, `Explain`, `SkillSource` |
+| operator -> channel-hub | yes | `Inject`, `ReadOutbox` |
+| operator -> model-gateway | yes | `Usage`, `Routes` |
+| operator -> credential-broker | yes | `SetSecret`, `ListConnections`, `Snapshot`, `SetSkillCredential`, `BindSkill` |
+| any deployed control-plane service -> identity-hub | yes | `IssueServiceToken` only as proof-of-key bootstrap, not a descriptor edge |
+| task-engine -> spawn-controller `WatchdogStatus` | yes | none; forbidden despite TCP reachability |
+
 ## How services talk
 
 - HTTP contracts with a service token, a timeout and an idempotency
-  key. Undeclared operations are refused (`TestServiceEdge`); forged
-  tokens are refused (`TestForgedToken`).
+  key. Undeclared operations are refused with a valid service identity
+  (`TestServiceEdgeMatrix`); forged tokens are refused (`TestForgedToken`).
 - The edge inventory is data: descriptor edges render the grants each
   service key receives (`TestRenderEdges`). A new inter-service
   operation starts with an edge in the descriptor (rule 31).

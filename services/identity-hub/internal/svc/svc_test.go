@@ -57,6 +57,12 @@ func TestIssueVerifies(t *testing.T) {
 	if _, err := c.IssueServiceToken(context.Background(), "task-engine", "spawn-controller", "n1", otherKey); herrors.CodeOf(err) != herrors.CodeForbidden {
 		t.Fatalf("bad proof: %v", err)
 	}
+	var missing idv1.IssueServiceTokenResp
+	missingErr := httpapi.NewClient(srv.URL, "").Do(context.Background(), "POST", "/v1/IssueServiceToken",
+		idv1.IssueServiceTokenReq{Sub: "task-engine", Aud: "spawn-controller", Nonce: "missing"}, &missing)
+	if herrors.CodeOf(missingErr) != herrors.CodeForbidden {
+		t.Fatalf("missing proof: %v", missingErr)
+	}
 	res, err := c.IssueServiceToken(context.Background(), "task-engine", "spawn-controller", "n1", subKey)
 	if err != nil {
 		t.Fatalf("issue: %v", err)
