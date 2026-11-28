@@ -17,11 +17,12 @@ import (
 )
 
 type File struct {
-	Version  int       `yaml:"version"`
-	Postgres Postgres  `yaml:"postgres"`
-	Volumes  []Volume  `yaml:"volumes"`
-	Services []Service `yaml:"services"`
-	Clients  []Client  `yaml:"clients"`
+	Version        int       `yaml:"version"`
+	Postgres       Postgres  `yaml:"postgres"`
+	Volumes        []Volume  `yaml:"volumes"`
+	Infrastructure []Infra   `yaml:"infrastructure"`
+	Services       []Service `yaml:"services"`
+	Clients        []Client  `yaml:"clients"`
 }
 
 type Postgres struct {
@@ -52,6 +53,22 @@ type Service struct {
 	Workers  wv1.Policy `yaml:"workers,omitempty"`
 }
 
+// Infra is a compose-profiled support container. It is not a product
+// service: it owns no database, keys, contract or service identity.
+type Infra struct {
+	Name        string   `yaml:"name"`
+	Profile     string   `yaml:"profile"`
+	Image       string   `yaml:"image"`
+	Mem         string   `yaml:"mem"`
+	CPU         float64  `yaml:"cpu"`
+	Pids        int      `yaml:"pids"`
+	Privileged  bool     `yaml:"privileged"`
+	Command     []string `yaml:"command"`
+	Healthcheck string   `yaml:"healthcheck"`
+	Networks    []string `yaml:"networks"`
+	Volumes     []Mount  `yaml:"volumes"`
+}
+
 // Client is a non-container principal (hubctl, tests) allowed to hold
 // service edges. It runs no image and owns no database.
 type Client struct {
@@ -71,13 +88,15 @@ type Edge struct {
 }
 
 var (
-	nameRe   = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
-	envRe    = regexp.MustCompile(`^HHUB_[A-Z0-9_]+$`)
-	memRe    = regexp.MustCompile(`^[0-9]+[bkmg]$`)
-	imageRe  = regexp.MustCompile(`^[a-zA-Z0-9./_:-]+@sha256:[0-9a-f]{64}$`)
-	opRe     = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]*$`)
-	spaceEnv = regexp.MustCompile(`DSN|DB|POSTGRES|PG`)
-	zones    = map[string]bool{
+	nameRe       = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+	envRe        = regexp.MustCompile(`^HHUB_[A-Z0-9_]+$`)
+	memRe        = regexp.MustCompile(`^[0-9]+[bkmg]$`)
+	imageRe      = regexp.MustCompile(`^[a-zA-Z0-9./_:-]+@sha256:[0-9a-f]{64}$`)
+	infraImageRe = regexp.MustCompile(`^(hhub-[a-z0-9-]+:local|[a-zA-Z0-9./_:-]+@sha256:[0-9a-f]{64}|\$\{CLIPROXY_IMAGE:-cliproxy-pin-not-set\})$`)
+	profileRe    = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+	opRe         = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]*$`)
+	spaceEnv     = regexp.MustCompile(`DSN|DB|POSTGRES|PG`)
+	zones        = map[string]bool{
 		"control": true, "agent": true, "edge": true,
 		"egress": true, "secret": true, "space": true,
 	}
@@ -131,7 +150,67 @@ func (f *File) Validate() error {
 			return err
 		}
 	}
+	if err := f.checkInfrastructure(seen, vol); err != nil {
+		return err
+	}
 	return f.checkClients()
+}
+
+func (f *File) checkInfrastructure(seen map[string]bool, vol map[string]bool) error {
+	for _, infra := range f.Infrastructure {
+		if err := infra.validate(seen, vol); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (i Infra) validate(seen map[string]bool, vol map[string]bool) error {
+	if err := i.validateName(seen); err != nil {
+		return err
+	}
+	if !profileRe.MatchString(i.Profile) {
+		return fmt.Errorf("descriptor: %s: bad infrastructure profile %q", i.Name, i.Profile)
+	}
+	if !infraImageRe.MatchString(i.Image) {
+		return fmt.Errorf("descriptor: %s: infrastructure image must be local, digest-pinned or the cliproxy pin variable", i.Name)
+	}
+	if err := ceiling(i.Name, i.Mem, i.CPU, i.Pids); err != nil {
+		return err
+	}
+	if err := i.validateNetworks(); err != nil {
+		return err
+	}
+	return i.validateVolumes(vol)
+}
+
+func (i Infra) validateName(seen map[string]bool) error {
+	if !nameRe.MatchString(i.Name) || seen[i.Name] {
+		return fmt.Errorf("descriptor: bad or duplicate infrastructure %q", i.Name)
+	}
+	seen[i.Name] = true
+	return nil
+}
+
+func (i Infra) validateNetworks() error {
+	if len(i.Networks) == 0 {
+		return fmt.Errorf("descriptor: %s: infrastructure requires a network", i.Name)
+	}
+	for _, network := range i.Networks {
+		if network != "hhub" && network != "hhub-space" && network != "hhub-egress" {
+			return fmt.Errorf("descriptor: %s: unknown infrastructure network %q", i.Name, network)
+		}
+	}
+	return nil
+}
+
+func (i Infra) validateVolumes(vol map[string]bool) error {
+	for _, m := range i.Volumes {
+		if !vol[m.Name] || !strings.HasPrefix(m.Path, "/") {
+			return fmt.Errorf("descriptor: %s: bad infrastructure volume mount %q", i.Name, m.Name)
+		}
+	}
+	return nil
 }
 
 func (s Service) checkWorkers() error {

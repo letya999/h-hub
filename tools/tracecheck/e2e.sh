@@ -21,7 +21,8 @@ run_group() {
 control='^Test(ForgedRunTokenRefused|OwnerApprovalOutcomes|OwnerRequestSelfAnswer|OwnerAnswerSingleUse|OwnerRequestExpiry'
 control="$control|ForgedToken|ServiceEdge|MissingConfigRefused|HermesSessionArchiveIncludesCommittedWAL|OperatorAlert|OrphanRuntimeRemoved|OrphanWorkerRemoved|WorkerClaimAndDestroy|WorkerStopQuarantine"
 control="$control|PassportNarrowRefusal|PassportConfirmStaleRefused|PassportRollbackRestoresDigest"
-control="$control|StoreMissingDatabaseRefusesStartup|StaleSpawnTickRefusesHealth|SweepLagOperatorAlert|CellinitBootInDocker)$"
+control="$control|StoreMissingDatabaseRefusesStartup|StaleSpawnTickRefusesHealth|SweepLagOperatorAlert|CellinitBootInDocker"
+control="$control|ProductDockerSocketOnlySpawnController)$"
 run_group control "$@" -run "$control" \
   ./test/e2e/channel ./test/e2e/lifecycle ./services/spawn-controller/internal/backend > "$reports/control" &
 control_pid=$!

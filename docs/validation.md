@@ -27,11 +27,13 @@ exercises revocation taking effect on the next call.
 
 ## The scripted model
 
-`test/scripted-model` is an OpenAI-compatible test container.
-Scenarios are hand-written YAML `expect -> respond` steps; a
-mismatched expect or an unused step fails the test. There is no fuzzy
-matching and no LLM in any gate — model behavior in tests is
-deterministic, so a red test names a code defect, never model noise.
+`test/scripted-model` is an OpenAI-compatible test container. Compose
+starts it only in the explicit `test` profile (`just stack-test`), never
+in the product stack. Scenarios are hand-written YAML
+`expect -> respond` steps; a mismatched expect or an unused step fails
+the test. There is no fuzzy matching and no LLM in any gate — model
+behavior in tests is deterministic, so a red test names a code defect,
+never model noise.
 
 ## Traceability
 

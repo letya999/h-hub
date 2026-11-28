@@ -11,13 +11,14 @@ import (
 	"time"
 
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
+	"github.com/letya999/h-hub/shared/testkit"
 )
 
 func TestCellinitBootInDocker(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
-	d := New("/var/run/docker.sock", "hhub-cellinit-probe-"+rand.Text())
+	d := New(testkit.Env("HHUB_TEST_DOCKER_SOCK", "/run/hhub-test-docker/docker.sock"), "hhub-cellinit-probe-"+rand.Text())
 	ref := WorkerRef{Key: rand.Text(), Generation: rand.Text()}
 	cl := wv1.Profile{Image: "hhub-terminal-worker:local", Entrypoint: "/cellinit", Memory: 128 << 20, CPU: 1e9, PIDs: 64}
 	active, err := d.ActivateWorkerProfiles(ctx, wv1.Policy{Profiles: map[string]wv1.Profile{"terminal": cl}})

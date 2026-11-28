@@ -62,7 +62,10 @@ stack restart without reopening (`TestStackRestart`).
 ## Containers
 
 spawn-controller is the only service that touches the Docker Engine
-API; nothing else gets the Docker socket (rule 11). Its render-volume
+API; nothing else gets the Docker socket (rule 11), checked against the
+running mount table in `TestProductDockerSocketOnlySpawnController`.
+Self-contained container creation tests use the isolated daemon in the
+compose `test` profile rather than the host engine. Its render-volume
 mount path is declared on the volume and delivered as `HHUB_RENDER_DIR`;
 restore uses the same declaration rather than a second path. Runtimes launch
 from pinned digests (`TestSpecDigestBindsImage`,

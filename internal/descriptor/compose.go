@@ -4,15 +4,31 @@ import (
 	"bytes"
 	"fmt"
 	"net/url"
+	"strconv"
 	"text/template"
 )
 
 // composeView is the flattened data the template renders.
 type composeView struct {
-	Postgres Postgres
-	Volumes  []Volume
-	Services []svcView
-	Keys     []string // keys-* volumes keydist populates
+	Postgres       Postgres
+	Volumes        []Volume
+	Services       []svcView
+	Infrastructure []infraView
+	Keys           []string // keys-* volumes keydist populates
+}
+
+type infraView struct {
+	Name        string
+	Profile     string
+	Image       string
+	Mem         string
+	CPU         float64
+	Pids        int
+	Privileged  bool
+	Command     []string
+	Healthcheck string
+	Networks    []string
+	Mounts      []string
 }
 
 type svcView struct {
@@ -37,7 +53,9 @@ const (
 	keysPref = "keys-"
 )
 
-var composeTpl = template.Must(template.New("compose").Parse(`# GENERATED from deploy/descriptor.yaml by tools/descriptor - do not edit.
+var composeTpl = template.Must(template.New("compose").Funcs(template.FuncMap{
+	"quote": strconv.Quote,
+}).Parse(`# GENERATED from deploy/descriptor.yaml by tools/descriptor - do not edit.
 name: hhub
 services:
   postgres:
@@ -98,6 +116,41 @@ services:
 {{- end }}
 {{- end }}
 {{- end }}
+{{- range .Infrastructure }}
+  {{ .Name }}:
+    image: {{ .Image }}
+    restart: unless-stopped
+    profiles: [{{ .Profile }}]
+    mem_limit: {{ .Mem }}
+    cpus: {{ .CPU }}
+    pids_limit: {{ .Pids }}
+{{- if .Privileged }}
+    privileged: true
+{{- end }}
+{{- if .Command }}
+    command:
+{{- range .Command }}
+      - {{ quote . }}
+{{- end }}
+{{- end }}
+{{- if .Healthcheck }}
+    healthcheck:
+      test: ["CMD-SHELL", {{ quote .Healthcheck }}]
+      interval: 1s
+      timeout: 2s
+      retries: 30
+{{- end }}
+{{- if .Mounts }}
+    volumes:
+{{- range .Mounts }}
+      - {{ . }}
+{{- end }}
+{{- end }}
+    networks:
+{{- range .Networks }}
+      - {{ . }}
+{{- end }}
+{{- end }}
 volumes:
   # hhub-conf is shared with install-time hubctl runs outside compose;
   # pin the name so the project prefix does not split it in two.
@@ -151,6 +204,9 @@ func (f *File) composeView() (composeView, error) {
 		}
 		v.Services = append(v.Services, sv)
 	}
+	for _, infra := range f.Infrastructure {
+		v.Infrastructure = append(v.Infrastructure, infra.view())
+	}
 	for _, vol := range f.Volumes {
 		if len(vol.Name) > len(keysPref) && vol.Name[:len(keysPref)] == keysPref {
 			v.Keys = append(v.Keys, vol.Name)
@@ -171,6 +227,22 @@ func (s Service) view(spaceTarget bool, endpointTable string) (svcView, error) {
 	v.Mounts = s.mounts()
 	v.Networks = s.networks(spaceTarget)
 	return v, nil
+}
+
+func (i Infra) view() infraView {
+	v := infraView{
+		Name: i.Name, Profile: i.Profile, Image: i.Image,
+		Mem: i.Mem, CPU: i.CPU, Pids: i.Pids, Privileged: i.Privileged,
+		Command: i.Command, Healthcheck: i.Healthcheck, Networks: i.Networks,
+	}
+	for _, m := range i.Volumes {
+		mount := m.Name + ":" + m.Path + ":ro"
+		if m.RW {
+			mount = m.Name + ":" + m.Path
+		}
+		v.Mounts = append(v.Mounts, mount)
+	}
+	return v
 }
 
 // spaceTargets names the services a space-zone edge may reach: they

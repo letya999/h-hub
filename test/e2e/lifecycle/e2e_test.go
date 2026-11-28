@@ -2,8 +2,8 @@
 
 // Package e2e is the phase-3 acceptance suite: task -> answer through
 // CreateJob with real containers and the scripted model, plus the
-// system invariants. Requires the running stack (just stack) and a
-// docker socket.
+// system invariants. Requires the running stack (just stack-test) and
+// access to the host plus isolated test engine sockets.
 package lifecycle
 
 import (
