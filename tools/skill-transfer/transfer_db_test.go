@@ -53,12 +53,11 @@ func TestTransferRefusesConnectedWriterAndRollsBackPartialCopy(t *testing.T) {
 	t.Parallel()
 	source, target := registryFixture(t)
 	peer := openRegistryDB(t, source.name)
+	t.Cleanup(func() { closeRegistry(t, peer) })
 	if _, err := transfer(t.Context(), source, target, cutoverMode); err == nil || !strings.Contains(err.Error(), "clients stopped") {
 		t.Fatalf("connected writer should prevent transfer: %v", err)
 	}
-	if err := peer.Close(); err != nil {
-		t.Fatal(err)
-	}
+	stopRegistryPeer(t, source.pool, peer)
 	execRegistry(t, target.pool, `ALTER TABLE skill_choices ADD CONSTRAINT refuse_seed CHECK (name <> 'alpha')`)
 	if _, err := transfer(t.Context(), source, target, cutoverMode); err == nil || !strings.Contains(err.Error(), "skill_choices") {
 		t.Fatalf("target constraint should abort transfer: %v", err)
@@ -70,6 +69,25 @@ func TestTransferRefusesConnectedWriterAndRollsBackPartialCopy(t *testing.T) {
 	assertRegistryValue(t, target.pool, `SELECT count(*)::text FROM fsm.outbox
 		WHERE topic='deliver-request'`, "1")
 	assertRegistryValue(t, target.pool, `SELECT count(*)::text FROM skill_registry_cutover`, "0")
+}
+
+func stopRegistryPeer(t *testing.T, observer, peer *sql.DB) {
+	t.Helper()
+	var pid int
+	if err := peer.QueryRowContext(t.Context(), "SELECT pg_backend_pid()").Scan(&pid); err != nil {
+		t.Fatal(err)
+	}
+	if err := peer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	testkit.Poll(t, 5*time.Second, 10*time.Millisecond, func() bool {
+		var gone bool
+		if err := observer.QueryRowContext(t.Context(),
+			"SELECT NOT EXISTS (SELECT 1 FROM pg_stat_activity WHERE pid=$1)", pid).Scan(&gone); err != nil {
+			t.Fatal(err)
+		}
+		return gone
+	})
 }
 
 func TestCutoverRecordsOnlyVerifiedRegistry(t *testing.T) {
