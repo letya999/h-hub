@@ -70,8 +70,10 @@ assigned. The janitor checks ownership labels for unregistered workers.
 ## Config
 
 `HHUB_SUB`, `HHUB_DSN`, `HHUB_KEYS`, `HHUB_RUNTIME_IMAGE`,
-`HHUB_DOCKER_SOCK`, `HHUB_ENDPOINTS`, `HHUB_RENDER_VOL`,
-`HHUB_RENDER_DIR`, `HHUB_NETWORK`; loaded once in `internal/config`.
+`HHUB_DOCKER_SOCK`, `HHUB_ENDPOINTS`, `HHUB_WORKER_POLICY`,
+`HHUB_RENDER_VOL`, `HHUB_RENDER_DIR`, `HHUB_NETWORK`; loaded once in
+`internal/config`. The policy file is rendered by `keydist` from the
+single worker entry in the deployment descriptor.
 
 ## Runbook
 

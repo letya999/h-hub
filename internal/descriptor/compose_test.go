@@ -13,7 +13,7 @@ func TestComposeDerivesEndpointsAndRenderMount(t *testing.T) {
 		Services: []Service{{
 			Name: "spawn-controller", Zone: "control", Deploy: true, Database: "postgres",
 			Endpoint: "http://broker-side-spawn:9000", Mem: "128m", CPU: 1, Pids: 100,
-			Env:     []string{"HHUB_SUB", "HHUB_ENDPOINTS", "HHUB_RENDER_VOL", "HHUB_RENDER_DIR"},
+			Env:     []string{"HHUB_SUB", "HHUB_ENDPOINTS", "HHUB_WORKER_POLICY", "HHUB_RENDER_VOL", "HHUB_RENDER_DIR"},
 			Volumes: []Mount{{Name: "hhub-render", Path: "/var/lib/hhub/render", RW: true}},
 		}},
 	}
@@ -24,6 +24,7 @@ func TestComposeDerivesEndpointsAndRenderMount(t *testing.T) {
 	text := string(out)
 	for _, want := range []string{
 		"HHUB_ENDPOINTS: spawn-controller=http://broker-side-spawn:9000",
+		"HHUB_WORKER_POLICY: /etc/hhub/worker-policy.json",
 		"HHUB_RENDER_DIR: /var/lib/hhub/render",
 		"hhub-render:/var/lib/hhub/render",
 		"aliases: [broker-side-spawn]",

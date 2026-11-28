@@ -160,6 +160,7 @@ docker run -d --rm --name "$spawn" --network "$net" --network-alias "$(endpoint_
   -e HHUB_SUB=spawn-controller -e 'HHUB_DSN=postgres://spawn_controller@postgres:5432/spawn_controller?sslmode=disable' \
   -e HHUB_KEYS=/etc/hhub -e HHUB_RUNTIME_IMAGE=hhub-harness-runtime:local \
   -e HHUB_DOCKER_SOCK=/var/run/docker.sock -e "HHUB_ENDPOINTS=$endpoint_table" \
+  -e HHUB_WORKER_POLICY=/etc/hhub/worker-policy.json \
   -e "HHUB_RENDER_VOL=$render" -e "HHUB_RENDER_DIR=$render_path" -e "HHUB_NETWORK=$net" \
   -v "hhub-restore-keys-spawn-controller-$id:/etc/hhub:ro" -v "$render:$render_path" \
   -v /var/run/docker.sock:/var/run/docker.sock \
@@ -167,6 +168,7 @@ docker run -d --rm --name "$spawn" --network "$net" --network-alias "$(endpoint_
 docker run -d --rm --name "$toolhub" --network "$net" --network-alias "$(endpoint_host tool-hub)" \
   -e HHUB_SUB=tool-hub -e 'HHUB_DSN=postgres://tool_hub@postgres:5432/tool_hub?sslmode=disable' \
   -e HHUB_KEYS=/etc/hhub -e "HHUB_ENDPOINTS=$endpoint_table" \
+  -e HHUB_WORKER_POLICY=/etc/hhub/worker-policy.json \
   -v "hhub-restore-keys-tool-hub-$id:/etc/hhub:ro" \
   -v "$worker_sockets:/run/hhub-worker-slots" hhub-tool-hub:local >/dev/null
 # credential-broker boots only after its key opens the restored

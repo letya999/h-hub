@@ -29,10 +29,26 @@ func Env() (C, error) {
 	}
 	c.IdentityURL, c.SpawnURL = t["identity-hub"], t["spawn-controller"]
 	c.ChannelURL, c.TaskURL = t["channel-hub"], t["task-engine"]
-	policy, err := wv1.ReadPolicy()
+	slots, err := readWorkerSlots()
 	if err != nil {
-		return c, fmt.Errorf("load worker policy: %w", err)
+		return c, err
 	}
-	c.WorkerSlots = policy.MaxTotal
+	c.WorkerSlots = slots
 	return c, nil
+}
+
+func readWorkerSlots() (int, error) {
+	policyPath := os.Getenv("HHUB_WORKER_POLICY")
+	if policyPath == "" {
+		return 0, fmt.Errorf("worker policy: HHUB_WORKER_POLICY required")
+	}
+	raw, err := os.ReadFile(policyPath)
+	if err != nil {
+		return 0, fmt.Errorf("worker policy: %w", err)
+	}
+	policy, err := wv1.ParsePolicy(raw)
+	if err != nil {
+		return 0, fmt.Errorf("worker policy: %w", err)
+	}
+	return policy.MaxTotal, nil
 }

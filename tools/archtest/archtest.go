@@ -91,6 +91,48 @@ func (t *typeInfo) check() error {
 	return nil
 }
 
+var contractFileIO = map[string]bool{
+	"Create": true, "CreateTemp": true, "Lstat": true, "Mkdir": true,
+	"MkdirAll": true, "Open": true, "OpenFile": true, "ReadDir": true,
+	"ReadFile": true, "Stat": true, "WriteFile": true,
+}
+
+// checkContractIO keeps wire contracts free of filesystem input. Unix
+// socket setup is transport code; ordinary files are deployment input
+// and belong in service config loaders.
+func checkContractIO(path, dir string, f *ast.File) error {
+	if !strings.HasPrefix(dir, "contracts/") {
+		return nil
+	}
+	var found string
+	ast.Inspect(f, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok || found != "" {
+			return true
+		}
+		if name := osFileInput(call); name != "" {
+			found = name
+		}
+		return true
+	})
+	if found != "" {
+		return fmt.Errorf("archtest: contract file %s uses filesystem input %s", path, found)
+	}
+	return nil
+}
+
+func osFileInput(call *ast.CallExpr) string {
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || !contractFileIO[sel.Sel.Name] {
+		return ""
+	}
+	id, ok := sel.X.(*ast.Ident)
+	if !ok || id.Name != "os" {
+		return ""
+	}
+	return "os." + sel.Sel.Name
+}
+
 // collect parses one file and accumulates method/field counts. Types
 // are keyed by directory so same-named types in different packages are
 // counted separately — the rule is per-type, not per-identifier.
@@ -98,6 +140,9 @@ func collect(fset *token.FileSet, path, dir string, types map[string]*typeInfo) 
 	f, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
 	if err != nil {
 		return fmt.Errorf("archtest parse %s: %w", path, err)
+	}
+	if err := checkContractIO(path, dir, f); err != nil {
+		return err
 	}
 	for _, decl := range f.Decls {
 		switch d := decl.(type) {

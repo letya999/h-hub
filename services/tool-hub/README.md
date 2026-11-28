@@ -66,8 +66,8 @@ The interrupted call returns `uncertain` with retries disabled.
 
 ## Config
 
-`HHUB_SUB`, `HHUB_DSN`, `HHUB_KEYS` and `HHUB_ENDPOINTS`,
-loaded once in `internal/config`.
+`HHUB_SUB`, `HHUB_DSN`, `HHUB_KEYS`, `HHUB_ENDPOINTS` and
+`HHUB_WORKER_POLICY`, loaded once in `internal/config`.
 
 ## Runbook
 

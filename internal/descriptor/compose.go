@@ -246,6 +246,7 @@ var envFixed = map[string]string{
 	"HHUB_KEYS":          keysPath,
 	"HHUB_KEK_PATH":      "/run/hhub-secrets/seal-kek",
 	"HHUB_CONFIG":        keysPath + "/config.json",
+	"HHUB_WORKER_POLICY": keysPath + "/worker-policy.json",
 	"HHUB_RUNTIME_IMAGE": "hhub-harness-runtime:local",
 	"HHUB_DOCKER_SOCK":   "/var/run/docker.sock",
 	"HHUB_DB_PATH":       "/data/broker.db",

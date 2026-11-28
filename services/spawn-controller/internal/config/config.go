@@ -64,11 +64,28 @@ func Env() (C, error) {
 		return c, err
 	}
 	c.HermesImage = hermes
-	c.Workers, err = wv1.ReadPolicy()
+	workers, err := readWorkerPolicy()
 	if err != nil {
-		return c, fmt.Errorf("load worker policy: %w", err)
+		return c, err
 	}
+	c.Workers = workers
 	return c, nil
+}
+
+func readWorkerPolicy() (wv1.Policy, error) {
+	policyPath := os.Getenv("HHUB_WORKER_POLICY")
+	if policyPath == "" {
+		return wv1.Policy{}, fmt.Errorf("worker policy: HHUB_WORKER_POLICY required")
+	}
+	raw, err := os.ReadFile(policyPath)
+	if err != nil {
+		return wv1.Policy{}, fmt.Errorf("worker policy: %w", err)
+	}
+	workers, err := wv1.ParsePolicy(raw)
+	if err != nil {
+		return wv1.Policy{}, fmt.Errorf("worker policy: %w", err)
+	}
+	return workers, nil
 }
 
 func hermesImage() (string, error) {

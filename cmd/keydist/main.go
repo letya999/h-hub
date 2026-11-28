@@ -5,6 +5,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 	"github.com/letya999/h-hub/internal/descriptor"
 	"github.com/letya999/h-hub/shared/edges"
 )
@@ -83,6 +85,36 @@ func distribute(conf, dst, name string, f *descriptor.File, rendered string) err
 	}
 	if err := os.WriteFile(filepath.Join(dst, "edges"), []byte(rendered), 0o644); err != nil {
 		return fmt.Errorf("keydist: edges: %w", err)
+	}
+	return writeWorkerPolicy(dst, name, f)
+}
+
+func workerPolicy(f *descriptor.File) (wv1.Policy, error) {
+	for _, s := range f.Services {
+		if s.Name == "spawn-controller" {
+			return s.Workers, nil
+		}
+	}
+	return wv1.Policy{}, fmt.Errorf("keydist: descriptor has no spawn-controller worker policy")
+}
+
+func writeWorkerPolicy(dst, name string, f *descriptor.File) error {
+	if name != "spawn-controller" && name != "tool-hub" {
+		return nil
+	}
+	policy, err := workerPolicy(f)
+	if err != nil {
+		return err
+	}
+	if err := policy.Validate(); err != nil {
+		return fmt.Errorf("keydist: worker policy: %w", err)
+	}
+	data, err := json.Marshal(policy)
+	if err != nil {
+		return fmt.Errorf("keydist: worker policy: %w", err)
+	}
+	if err := os.WriteFile(filepath.Join(dst, "worker-policy.json"), data, 0o644); err != nil {
+		return fmt.Errorf("keydist: worker policy: %w", err)
 	}
 	return nil
 }
