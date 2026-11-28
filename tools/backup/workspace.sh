@@ -7,8 +7,8 @@ workspace_archive() (
   docker volume inspect "$volume" >/dev/null
   mount="type=volume,source=$volume,target=/workspace-storage"
   case "$mode" in
-    capture|manifest) mount="$mount,readonly" ;;
-    restore) ;;
+    capture|manifest|user-capture|projection-capture|projection-manifest|projection-target) mount="$mount,readonly" ;;
+    restore|user-restore|projection-restore|projection-mark) ;;
     *) echo 'invalid workspace archive operation' >&2; exit 1 ;;
   esac
   docker run --rm -i --network none --read-only --cap-drop ALL \

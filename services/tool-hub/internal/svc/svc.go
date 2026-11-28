@@ -33,29 +33,31 @@ func Migrations() fs.FS { return migrations }
 
 // Deps are the hub's collaborators and key material.
 type Deps struct {
-	IdentityURL string
-	SpawnURL    string
-	ChannelURL  string
-	TaskURL     string
-	Issuer      ed25519.PublicKey
-	SelfKey     ed25519.PrivateKey
-	Edges       edges.Table
-	Now         func() time.Time
+	IdentityURL  string
+	SpawnURL     string
+	ChannelURL   string
+	TaskURL      string
+	WorkspaceDir string
+	Issuer       ed25519.PublicKey
+	SelfKey      ed25519.PrivateKey
+	Edges        edges.Table
+	Now          func() time.Time
 }
 
 // Server owns the operation table.
 type Server struct {
-	sub  string
-	db   *sql.DB
-	deps Deps
-	toks *tokenSource
-	oreq *ownerreq.Server
-	l    *log.L
+	sub       string
+	db        *sql.DB
+	deps      Deps
+	toks      *tokenSource
+	oreq      *ownerreq.Server
+	l         *log.L
+	workspace workspaceStorage
 }
 
 // New builds the server and its owner-request module.
 func New(sub string, db *sql.DB, deps Deps, l *log.L) *Server {
-	s := &Server{sub: sub, db: db, deps: deps, l: l,
+	s := &Server{sub: sub, db: db, deps: deps, l: l, workspace: workspaceStorage{dir: deps.WorkspaceDir},
 		toks: &tokenSource{url: deps.IdentityURL, key: deps.SelfKey,
 			sub: sub, now: deps.Now, cache: map[string]cached{}}}
 	s.oreq = ownerreq.New(db, ownerreq.Deps{
@@ -143,6 +145,7 @@ func (s *Server) Mux() *http.ServeMux {
 			}))
 	}
 	mux.HandleFunc("/healthz", s.healthz)
+	mountWorkspace(s, mux, svcVer)
 	return mux
 }
 

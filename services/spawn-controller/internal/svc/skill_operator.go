@@ -8,17 +8,20 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"os"
 	"path"
 	"slices"
 
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
+	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 )
 
 func ownerSkillChange(s *Server, ctx context.Context, space skillSpace, r sv1.SkillSourceReq) (sv1.SkillSourceResp, error) {
 	var out sv1.SkillSourceResp
 	if r.Edit == nil || !editableSkillName(r.Edit.Name) || !validSkillChangeKey(r.Key) {
 		return out, fileRefusal("err.invalid-arg")
+	}
+	if err := bindSkillWorkspace(s, ctx, &space, r.Edit.Action); err != nil {
+		return out, err
 	}
 	err := withSkillSourceTx(s, ctx, func(tx *sql.Tx) error {
 		change, err := changeSkillOnce(ctx, tx, space, sv1.SkillChangeReq{SkillEdit: *r.Edit, Expected: r.Revision, Key: r.Key})
@@ -59,32 +62,11 @@ func exportSkill(ctx context.Context, tx *sql.Tx, space skillSpace, req sv1.Skil
 	if err != nil {
 		return out, err
 	}
-	dir, err := openWorkspaceNode(space.dir, "files")
-	if err != nil {
-		return out, err
-	}
-	defer dir.Close() //nolint:errcheck // read-only directory handle
 	filename := req.Name + "-" + item.entry.Revision[:12] + ".zip"
-	if err := writeSkillExport(dir, filename, data); err != nil {
-		return out, err
+	if _, err := space.files.SkillWorkspaceWrite(ctx, thv1.SkillWorkspaceWriteReq{
+		Space: space.id, Filename: filename, Key: req.Key, Archive: data,
+	}); err != nil {
+		return out, fmt.Errorf("write workspace skill: %w", err)
 	}
 	return sv1.SkillChangeResp{Applied: true, Revision: item.entry.Revision, Path: "files/" + filename}, nil
-}
-
-func writeSkillExport(dir *os.Root, path string, data []byte) (retErr error) {
-	temp := "." + newID("hhub-export")
-	defer func() {
-		if retErr != nil {
-			if err := dir.Remove(temp); err != nil && !errors.Is(err, os.ErrNotExist) {
-				retErr = errors.Join(retErr, err)
-			}
-		}
-	}()
-	if err := dir.WriteFile(temp, data, 0o644); err != nil {
-		return workspaceIO(err)
-	}
-	if err := dir.Rename(temp, path); err != nil {
-		return workspaceIO(err)
-	}
-	return nil
 }

@@ -10,7 +10,8 @@ import (
 
 // Storage contains the declared render and workspace volume mounts.
 type Storage struct {
-	Render, Workspace VolumeMount
+	Render, Workspace, Projections VolumeMount
+	RequireTransfer                bool
 }
 
 // VolumeMount names a Docker volume and its local mount point.
@@ -35,6 +36,20 @@ func parseStorage(raw string) (Storage, error) {
 		return out, fmt.Errorf("HHUB_STORAGE requires separate volumes and mount paths")
 	}
 	return Storage{Render: render, Workspace: workspace}, nil
+}
+
+func (storage *Storage) setProjections(raw string) error {
+	mount, err := parseVolumeMount(raw)
+	if err != nil {
+		return err
+	}
+	for _, other := range []VolumeMount{storage.Render, storage.Workspace} {
+		if mount.Volume == other.Volume || pathsOverlap(mount.Path, other.Path) {
+			return fmt.Errorf("HHUB_SKILL_PROJECTIONS requires independent storage")
+		}
+	}
+	storage.Projections = mount
+	return nil
 }
 
 func parseVolumeMount(pair string) (VolumeMount, error) {

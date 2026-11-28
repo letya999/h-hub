@@ -73,17 +73,20 @@ assigned. The janitor checks ownership labels for unregistered workers.
 
 `HHUB_SUB`, `HHUB_DSN`, `HHUB_KEYS`, `HHUB_RUNTIME_IMAGE`,
 `HHUB_DOCKER_SOCK`, `HHUB_ENDPOINTS`, `HHUB_WORKER_POLICY`,
-`HHUB_STORAGE`, `HHUB_NETWORK`; loaded once in
+`HHUB_STORAGE`, `HHUB_SKILL_PROJECTIONS`, `HHUB_NETWORK`; loaded once in
 `internal/config`. The policy file is rendered by `keydist` from the
 single worker entry in the deployment descriptor. The descriptor supplies
 `HHUB_STORAGE` as the render and workspace `volume:path` pairs in that order.
+Tool-hub prepares the durable workspace and spawn-controller attaches the
+authorized subpaths. The controller mounts the generated projections volume
+declared by `HHUB_SKILL_PROJECTIONS`.
 
 ## Runbook
 
 Starts with `just stack`; needs the Docker socket. Healthy = `/healthz`
 with a fresh watchdog age. An existing render-volume workspace requires
-a completed transfer before startup
-([TestWorkspaceStorageRefusesIncompleteTransfer](internal/config/storage_test.go)).
+a completed transfer before mounting a runtime or worker
+([TestWorkspacePrepareRequiresPublishedTransfer](../tool-hub/internal/svc/workspace_ops_test.go#TestWorkspacePrepareRequiresPublishedTransfer)).
 If `EnsureRuntime` never reports `ready`,
 inspect `fsm.machines` for a runtime wedged in `starting` and the
 container logs of `hhub-rt-*`; check `intents` for the last action.

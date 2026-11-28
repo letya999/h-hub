@@ -51,7 +51,7 @@ func skillWorkerTree(s *Server, ctx context.Context, w worker.Record, mounts []b
 		}
 	}
 	rel := path.Join(workspaceStorage, w.Space, ".hhub-skill-workers", w.ID)
-	root, err := os.OpenRoot(s.deps.Storage.Workspace.Path)
+	root, err := os.OpenRoot(s.deps.Storage.Projections.Path)
 	if err != nil {
 		return nil, workspaceIO(err)
 	}
@@ -59,7 +59,8 @@ func skillWorkerTree(s *Server, ctx context.Context, w worker.Record, mounts []b
 	if err := publishSkillTree(root, rel, item.tree, item.entry.Revision); err != nil {
 		return nil, err
 	}
-	return append(mounts, backend.WorkspaceMount{Subpath: rel, Path: path.Join(ownSkillRoot, skill.Name), ReadOnly: true}), nil
+	return append(mounts, backend.WorkspaceMount{Subpath: rel, Path: path.Join(ownSkillRoot, skill.Name),
+		ReadOnly: true, Volume: s.deps.Storage.Projections.Volume}), nil
 }
 
 func skillWorkerMounts(doc Passports, scope string, mounts []backend.WorkspaceMount) []backend.WorkspaceMount {
@@ -81,7 +82,7 @@ func clearSkillWorkerTree(s *Server, ctx context.Context, w worker.Record) error
 	if err := ctx.Err(); err != nil {
 		return fmt.Errorf("remove skill worker tree: %w", err)
 	}
-	target := filepath.Join(s.deps.Storage.Workspace.Path, workspaceStorage, w.Space, ".hhub-skill-workers", w.ID)
+	target := filepath.Join(s.deps.Storage.Projections.Path, workspaceStorage, w.Space, ".hhub-skill-workers", w.ID)
 	if err := os.RemoveAll(target); err != nil {
 		return workspaceIO(err)
 	}

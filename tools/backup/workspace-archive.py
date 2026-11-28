@@ -15,6 +15,8 @@ from pathlib import Path
 
 
 SUBTREE = "workspaces"
+PROJECTION_MARKER = ".hhub-skill-projections-migrated"
+RESERVED_PROJECTIONS = {"skills", ".hhub-skill-workers"}
 DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 KINDS = {
     tarfile.DIRTYPE: "directory",
@@ -38,16 +40,18 @@ def require_same_inode(expected, opened):
         raise ValueError("workspace entry changed during capture")
 
 
-def directory_entries(directory, name, hardlinks):
+def directory_entries(directory, name, hardlinks, user_only=False):
     yield header(name, os.fstat(directory), tarfile.DIRTYPE), None
     for child in sorted(os.listdir(directory)):
+        if user_only and name.count("/") == 1 and child in RESERVED_PROJECTIONS:
+            continue
         info = os.stat(child, dir_fd=directory, follow_symlinks=False)
         rel = name + "/" + child
         if stat.S_ISDIR(info.st_mode):
             fd = os.open(child, DIRECTORY_FLAGS, dir_fd=directory)
             try:
                 require_same_inode(info, os.fstat(fd))
-                yield from directory_entries(fd, rel, hardlinks)
+                yield from directory_entries(fd, rel, hardlinks, user_only)
             finally:
                 os.close(fd)
         elif stat.S_ISLNK(info.st_mode):
@@ -82,7 +86,31 @@ def file_entry(directory, name, relative, info, hardlinks):
         hardlinks[key] = relative
 
 
-def workspace_entries(root):
+def projection_entries(directory):
+    yield header(SUBTREE, os.fstat(directory), tarfile.DIRTYPE), None
+    hardlinks = {}
+    for space in sorted(os.listdir(directory)):
+        info = os.stat(space, dir_fd=directory, follow_symlinks=False)
+        if not stat.S_ISDIR(info.st_mode):
+            continue
+        parent = os.open(space, DIRECTORY_FLAGS, dir_fd=directory)
+        try:
+            require_same_inode(info, os.fstat(parent))
+            try:
+                skills = os.open("skills", DIRECTORY_FLAGS, dir_fd=parent)
+            except FileNotFoundError:
+                continue
+            try:
+                name = SUBTREE + "/" + space
+                yield header(name, info, tarfile.DIRTYPE), None
+                yield from directory_entries(skills, name + "/skills", hardlinks)
+            finally:
+                os.close(skills)
+        finally:
+            os.close(parent)
+
+
+def workspace_entries(root, subset="all"):
     volume = os.open(root, DIRECTORY_FLAGS)
     try:
         try:
@@ -93,18 +121,22 @@ def workspace_entries(root):
             yield empty, None
             return
         try:
-            yield from directory_entries(directory, SUBTREE, {})
+            if subset == "projections":
+                yield from projection_entries(directory)
+            else:
+                yield from directory_entries(directory, SUBTREE, {}, subset == "user")
         finally:
             os.close(directory)
     finally:
         os.close(volume)
 
 
-def validate_entry(entry, seen):
+def validate_entry(entry, seen, subset="all"):
     name = entry.name
     parts = name.split("/")
     if parts[0] != SUBTREE or any(part in ("", ".", "..") for part in parts) or "\x00" in name:
         raise ValueError(f"invalid workspace archive path: {name!r}")
+    validate_subset(entry, parts, subset)
     if name in seen or entry.type not in KINDS or entry.sparse is not None:
         raise ValueError(f"duplicate or unsupported workspace archive member: {name!r}")
     if name == SUBTREE:
@@ -127,23 +159,31 @@ def validate_entry(entry, seen):
     seen[name] = entry
 
 
+def validate_subset(entry, parts, subset):
+    if subset == "user" and len(parts) > 2 and parts[2] in RESERVED_PROJECTIONS:
+        raise ValueError(f"reserved projection in user workspace archive: {entry.name!r}")
+    if subset == "projections":
+        if (len(parts) < 4 and not entry.isdir()) or (len(parts) > 2 and parts[2] != "skills"):
+            raise ValueError(f"entry is outside skill projections: {entry.name!r}")
+
+
 def attributes(entry):
     stamp = entry.pax_headers.get("mtime", entry.mtime)
     return entry.uid, entry.gid, entry.mode, int(Decimal(str(stamp)).scaleb(9))
 
 
-def capture(root):
+def capture(root, subset="all"):
     seen = {}
     with tarfile.open(fileobj=sys.stdout.buffer, mode="w|gz", format=tarfile.PAX_FORMAT) as archive:
-        for entry, source in workspace_entries(root):
-            validate_entry(entry, seen)
+        for entry, source in workspace_entries(root, subset):
+            validate_entry(entry, seen, subset)
             archive.addfile(entry, source)
 
 
-def manifest(root):
+def manifest(root, subset="all"):
     seen = {}
-    for entry, source in workspace_entries(root):
-        validate_entry(entry, seen)
+    for entry, source in workspace_entries(root, subset):
+        validate_entry(entry, seen, subset)
         row = [entry.name, KINDS[entry.type], entry.uid, entry.gid, entry.mode]
         if source is not None:
             row.append(hashlib.file_digest(source, "sha256").hexdigest())
@@ -177,12 +217,12 @@ def extract_entry(archive, entry, staging):
             os.fsync(output.fileno())
 
 
-def unpack(staging):
+def unpack(staging, subset):
     seen = {}
     with gzip.GzipFile(fileobj=sys.stdin.buffer, mode="rb") as payload:
         with tarfile.open(fileobj=payload, mode="r|") as archive:
             for entry in archive:
-                validate_entry(entry, seen)
+                validate_entry(entry, seen, subset)
                 extract_entry(archive, entry, staging)
         while payload.read(128 << 10):
             pass  # Verify the gzip trailer before publishing the subtree.
@@ -199,7 +239,7 @@ def unpack(staging):
                 os.close(fd)
 
 
-def restore(root):
+def restore(root, subset="all"):
     volume = os.open(root, DIRECTORY_FLAGS)
     destination = root / SUBTREE
     try:
@@ -208,7 +248,7 @@ def restore(root):
             raise FileExistsError("workspace restore target already exists")
         with tempfile.TemporaryDirectory(prefix=".workspace-restore-", dir=root) as tmp:
             staging = Path(tmp)
-            unpack(staging)
+            unpack(staging, subset)
             if os.path.lexists(destination):
                 raise FileExistsError("workspace restore target appeared during copy")
             (staging / SUBTREE).rename(destination)
@@ -217,6 +257,68 @@ def restore(root):
         os.close(volume)
 
 
+def projection_capture(root):
+    capture(root, "projections")
+
+
+def projection_manifest(root):
+    manifest(root, "projections")
+
+
+def projection_restore(root):
+    restore(root, "projections")
+
+
+def user_capture(root):
+    capture(root, "user")
+
+
+def user_restore(root):
+    restore(root, "user")
+
+
+def projection_target(root):
+    entries = os.listdir(root)
+    if not entries:
+        print("empty")
+    elif entries == [SUBTREE] and stat.S_ISDIR((root / SUBTREE).lstat().st_mode):
+        print("present")
+    else:
+        raise ValueError("unexpected entries in projection target volume")
+
+
+def projection_mark(root):
+    volume = os.open(root, DIRECTORY_FLAGS)
+    try:
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+        try:
+            marker = os.open(PROJECTION_MARKER, flags, 0o600, dir_fd=volume)
+        except FileExistsError:
+            info = os.stat(PROJECTION_MARKER, dir_fd=volume, follow_symlinks=False)
+            if not stat.S_ISREG(info.st_mode):
+                raise ValueError("projection migration marker must be a regular file")
+        else:
+            try:
+                os.fsync(marker)
+            finally:
+                os.close(marker)
+        os.fsync(volume)
+    finally:
+        os.close(volume)
+
+
 if __name__ == "__main__":
     os.umask(0o077)
-    {"capture": capture, "restore": restore, "manifest": manifest}[sys.argv[1]](Path("/workspace-storage"))
+    operations = {
+        "capture": capture,
+        "restore": restore,
+        "manifest": manifest,
+        "projection-capture": projection_capture,
+        "projection-manifest": projection_manifest,
+        "projection-restore": projection_restore,
+        "projection-target": projection_target,
+        "projection-mark": projection_mark,
+        "user-capture": user_capture,
+        "user-restore": user_restore,
+    }
+    operations[sys.argv[1]](Path("/workspace-storage"))

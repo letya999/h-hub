@@ -30,6 +30,7 @@ func TestWorkspaceFileAccess(t *testing.T) {
 	f.activate("platform", `{"tools":{"core":["files","config","probe"]}}`)
 	f.activate("user", `{"config":{"approvals":{"mode":"auto"}}}`)
 	f.autoFiles()
+	f.checkWorkspaceMounts()
 	f.refuseUnsafePaths()
 	f.askBeforeWriting()
 	f.revokeGrants()
@@ -99,6 +100,33 @@ func (f *workspaceProof) container() string {
 		f.t.Fatalf("expected one active workspace runtime, got %q", id)
 	}
 	return id
+}
+
+func (f *workspaceProof) checkWorkspaceMounts() {
+	f.t.Helper()
+	var mounts []struct {
+		Name, Destination string
+		RW                bool
+	}
+	if err := json.Unmarshal(DockerOutput(f.t, "inspect", "--format", "{{json .Mounts}}", f.container()), &mounts); err != nil {
+		f.t.Fatal(err)
+	}
+	found := map[string]bool{}
+	for _, m := range mounts {
+		switch m.Destination {
+		case "/workspace/files":
+			found[m.Destination] = m.Name == "hhub_hhub-workspace" && m.RW
+		case "/workspace/skills":
+			found[m.Destination] = m.Name == "hhub_hhub-skill-projections" && !m.RW
+		case "/etc/hhub/render":
+			found[m.Destination] = m.Name == "hhub_hhub-render" && !m.RW
+		}
+	}
+	for _, dst := range []string{"/workspace/files", "/workspace/skills", "/etc/hhub/render"} {
+		if !found[dst] {
+			f.t.Fatalf("unexpected storage mount for %s: %+v", dst, mounts)
+		}
+	}
 }
 
 type workspaceCall struct {

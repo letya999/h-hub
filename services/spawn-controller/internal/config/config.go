@@ -51,7 +51,11 @@ func Env() (C, error) {
 	if err != nil {
 		return c, err
 	}
-	if err := storage.ready(); err != nil {
+	if err := storage.setProjections(os.Getenv("HHUB_SKILL_PROJECTIONS")); err != nil {
+		return c, err
+	}
+	storage.RequireTransfer, err = previousWorkspace(storage.Render.Path)
+	if err != nil {
 		return c, err
 	}
 	c.Storage = storage

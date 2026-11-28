@@ -36,14 +36,11 @@ func (s *Server) invokeFiles(ctx context.Context, c toolCall) (json.RawMessage, 
 			return pending, err
 		}
 	}
-	cl, err := s.spawnClient(ctx)
+	nodes, err := workspaceScope(s, ctx, c)
 	if err != nil {
 		return nil, err
 	}
-	result, err := cl.Workspace(ctx, sv1.WorkspaceReq{
-		Owner: c.claims.Owner, Space: c.claims.Space, Digest: c.specDigest, Key: c.receipt.ID,
-		Operation: op, Path: a.Path, Text: a.Text, Before: a.Before, Query: a.Query,
-	})
+	result, err := s.workspace.runWorkspaceAction(c.claims.Space, nodes, workspaceRequest{Operation: op, fileArguments: a})
 	if err != nil {
 		return nil, fmt.Errorf("workspace %s: %w", op, err)
 	}
@@ -52,6 +49,26 @@ func (s *Server) invokeFiles(ctx context.Context, c toolCall) (json.RawMessage, 
 		return nil, fmt.Errorf("workspace result: %w", err)
 	}
 	return raw, nil
+}
+
+func workspaceScope(s *Server, ctx context.Context, c toolCall) ([]sv1.WorkspaceNode, error) {
+	if c.receipt.ID == "" || c.claims.Owner == "" || c.specDigest == "" || !sv1.ValidWorkspaceSpace(c.claims.Space) {
+		return nil, herrors.New(herrors.CodeInvalid, "err.missing-input")
+	}
+	spec, digest, err := s.spec(ctx, c.claims.Space)
+	if err != nil {
+		return nil, err
+	}
+	if spec.owner != c.claims.Owner {
+		return nil, herrors.New(herrors.CodeNotFound, "err.not-found")
+	}
+	if digest != c.specDigest {
+		return nil, herrors.ErrStale
+	}
+	if err := spec.Workspace.Validate(); err != nil {
+		return nil, fmt.Errorf("workspace policy: %w", err)
+	}
+	return sv1.EffectiveWorkspaceNodes(spec.Workspace.Layout.Nodes, spec.Workspace.Writable), nil
 }
 
 func decodeFileArguments(raw json.RawMessage) (fileArguments, error) {

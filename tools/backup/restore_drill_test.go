@@ -16,11 +16,7 @@ import (
 // must carry every service a rendered config can name.
 func TestRestoreDrillRunsToolHub(t *testing.T) {
 	t.Parallel()
-	data, err := os.ReadFile("restore-drill.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	script := string(data)
+	script := scriptContents(t, "restore-drill.sh")
 	if !regexp.MustCompile(`services="[^"]*tool-hub`).MatchString(script) {
 		t.Fatal("tool-hub missing from the key-volume service list")
 	}
@@ -42,11 +38,7 @@ func TestRestoreDrillRunsToolHub(t *testing.T) {
 // the listing the backup recorded. Secret values are never read.
 func TestRestoreDrillRunsCredentialBroker(t *testing.T) {
 	t.Parallel()
-	data, err := os.ReadFile("restore-drill.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	script := string(data)
+	script := scriptContents(t, "restore-drill.sh")
 	if !regexp.MustCompile(`services="[^"]*credential-broker`).MatchString(script) {
 		t.Fatal("credential-broker missing from the key-volume service list")
 	}
@@ -68,14 +60,55 @@ func TestRestoreDrillRunsCredentialBroker(t *testing.T) {
 // the listing next to the snapshot.
 func TestBackupRecordsConnectionListing(t *testing.T) {
 	t.Parallel()
-	data, err := os.ReadFile("backup.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
-	script := string(data)
+	script := scriptContents(t, "backup.sh")
 	for _, want := range []string{"secret list", "broker-connections.txt"} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("backup.sh missing %q", want)
+		}
+	}
+}
+
+func TestRestoreDrillKeepsWorkspaceAndProjectionsWithTheirOwners(t *testing.T) {
+	t.Parallel()
+	script := scriptContents(t, "restore-drill.sh")
+	lines := strings.Split(script, "\n")
+	const workspaceMount = `-v "$workspace:$workspace_path"`
+	const projectionMount = `-v "$projections:$projection_path"`
+	spawn := drillRunBlock(lines, "spawn-controller")
+	toolHub := drillRunBlock(lines, "tool-hub")
+	if !strings.Contains(spawn, projectionMount) || strings.Contains(spawn, workspaceMount) {
+		t.Fatalf("spawn-controller restore mounts: %q", spawn)
+	}
+	if !strings.Contains(toolHub, workspaceMount) || strings.Contains(toolHub, projectionMount) {
+		t.Fatalf("tool-hub restore mounts: %q", toolHub)
+	}
+	split := strings.Index(script, `sh /src/tools/upgrade/skill-projections-transfer.sh "$workspace" "$projections"`)
+	boot := strings.Index(script, `--name "$toolhub" --network "$net"`)
+	if split < 0 || boot < 0 || split >= boot {
+		t.Fatal("co-stored projections must be transferred before tool-hub starts")
+	}
+}
+
+func TestBackupChecksumsUserAndProjectionArchives(t *testing.T) {
+	t.Parallel()
+	backup := scriptContents(t, "backup.sh")
+	for _, want := range []string{
+		`workspace_archive user-capture "$workspace_volume" > "$dest/workspace.tar.gz"`,
+		`workspace_archive projection-capture "$projection_volume" > "$dest/skill-projections.tar.gz"`,
+		"workspace-format workspace.tar.gz skill-projections.tar.gz",
+	} {
+		if !strings.Contains(backup, want) {
+			t.Fatalf("backup.sh missing %q", want)
+		}
+	}
+	restore := scriptContents(t, "restore-drill.sh")
+	for _, want := range []string{
+		"2) verify_workspace_member skill-projections.tar.gz",
+		`workspace_archive user-restore "$workspace" < "$dir/workspace.tar.gz"`,
+		`workspace_archive projection-restore "$projections" < "$dir/skill-projections.tar.gz"`,
+	} {
+		if !strings.Contains(restore, want) {
+			t.Fatalf("restore-drill.sh missing %q", want)
 		}
 	}
 }
@@ -140,4 +173,13 @@ func drillRunBlock(lines []string, service string) string {
 		}
 	}
 	return b.String()
+}
+
+func scriptContents(t *testing.T, name string) string {
+	t.Helper()
+	data, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
 }

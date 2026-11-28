@@ -15,12 +15,16 @@ import (
 	"strings"
 
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
+	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 )
 
 const platformSkill = "hhub-platform"
 
-type skillSpace struct{ id, dir string }
+type skillSpace struct {
+	id, dir string
+	files   thv1.SkillWorkspaceClient
+}
 
 type storedSkill struct {
 	entry sv1.SkillEntry
@@ -265,36 +269,6 @@ func readSkillResource(item storedSkill, req sv1.SkillResourceReq) (sv1.SkillRes
 		out.NextOffset = end
 	}
 	return out, nil
-}
-
-func treeAtPath(root *os.Root, source string) (skillTree, error) {
-	if err := refuseLinks(root, source); err != nil {
-		return nil, err
-	}
-	info, err := root.Lstat(source)
-	if err != nil {
-		return nil, workspaceIO(err)
-	}
-	if info.IsDir() {
-		return readSkillDirectory(root, source)
-	}
-	if !info.Mode().IsRegular() || !strings.HasSuffix(source, ".zip") {
-		return nil, fileRefusal("err.skill-format")
-	}
-	raw, err := skillReadFile(root, source, maxSkillTree+1)
-	if err != nil {
-		return nil, err
-	}
-	return unzipSkill(raw)
-}
-
-func readSkillDirectory(root *os.Root, source string) (skillTree, error) {
-	pack, err := root.OpenRoot(source)
-	if err != nil {
-		return nil, workspaceIO(err)
-	}
-	defer pack.Close() //nolint:errcheck // read-only directory handle
-	return readSkillTree(pack)
 }
 
 func skillStoreScope(s *Server, ctx context.Context, scope sv1.SkillInventoryReq) (skillSpace, error) {

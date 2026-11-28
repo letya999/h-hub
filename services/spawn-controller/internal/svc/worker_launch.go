@@ -67,7 +67,7 @@ func workerLaunch(s *Server, ctx context.Context, w worker.Record) (backend.Work
 	p.Memory = min(p.Memory, memBytes(doc.Stack.Mem))
 	p.CPU = min(p.CPU, nanoCPUs(doc.Stack.CPU))
 	p.PIDs = min(p.PIDs, doc.Stack.Pids)
-	mounts, err := prepareWorkspace(s.deps.Storage.Workspace.Path, sp.id, doc.Workspace)
+	mounts, err := prepareWorkspaceMounts(s, ctx, sp, doc)
 	if err != nil {
 		return out, err
 	}

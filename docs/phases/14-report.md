@@ -29,7 +29,7 @@
   owns paths in the space. Mount preparation refuses symlinks before
   Docker sees the workspace path.
   [Revision test](../../services/spawn-controller/internal/svc/worker_db_test.go#TestRuntimeWaitsForOlderWorkerMounts).
-  [Symlink test](../../services/spawn-controller/internal/svc/workspace_test.go#TestWorkspaceMountRefusesAnotherSpacesSymlink).
+  [Symlink test](../../services/tool-hub/internal/svc/workspace_ops_test.go#TestWorkspaceMountRefusesAnotherSpacesSymlink).
 - The terminal tool uses the effective grant and approvals mode. It
   records a stable call ID before dispatch. A missing response leaves
   an uncertain outcome, and a repeated call ID cannot dispatch twice.

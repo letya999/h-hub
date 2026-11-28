@@ -11,6 +11,8 @@ mkdir "$dest/db" "$dest/conf" "$dest/sessions"
 storage=$(go run ./tools/descriptor storage)
 workspace_pair=${storage#* }
 workspace_volume=${workspace_pair%%:*}
+projection_pair=$(go run ./tools/descriptor skill-projections)
+projection_volume=${projection_pair%%:*}
 
 source_hubctl() {
   docker run --rm --network hhub -v hhub-conf:/etc/hhub:ro hhub-hubctl:local "$@"
@@ -71,8 +73,9 @@ for volume in $volumes; do
   session_archive capture "$volume" > "$dest/sessions/$space.tar.gz"
   printf '%s\n' "$space"
 done > "$dest/session-volumes"
-workspace_archive capture "$workspace_volume" > "$dest/workspace.tar.gz"
-printf '1\n' > "$dest/workspace-format"
+workspace_archive user-capture "$workspace_volume" > "$dest/workspace.tar.gz"
+workspace_archive projection-capture "$projection_volume" > "$dest/skill-projections.tar.gz"
+printf '2\n' > "$dest/workspace-format"
 if test -s "$dest/session-probe"; then
   read -r probe space < "$dest/session-probe"
   if ! grep -Fxq "$space" "$dest/session-volumes"; then
@@ -83,7 +86,7 @@ fi
 (
   cd "$dest"
   sha256sum db/*.dump seal-kek broker-db-key globals.sql broker-snapshot.db broker-connections.txt \
-    session-volumes session-probe workspace-format workspace.tar.gz
+    session-volumes session-probe workspace-format workspace.tar.gz skill-projections.tar.gz
   while IFS= read -r space; do sha256sum "sessions/$space.tar.gz"; done < session-volumes
 ) > "$dest/SHA256SUMS"
 published="/backup/$stamp"

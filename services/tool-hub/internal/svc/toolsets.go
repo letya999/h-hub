@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
+	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"gopkg.in/yaml.v3"
@@ -84,9 +85,11 @@ func checkTool(t *toolDef, names map[string]bool) {
 // effective spec owned by spawn-controller. The hub resolves it per
 // request — no local policy copy is kept (rules 3-4).
 type specView struct {
-	Grants grantsView `json:"grants"`
-	Tools  toolsView  `json:"tools"`
-	Config configView `json:"config"`
+	Grants    grantsView          `json:"grants"`
+	Tools     toolsView           `json:"tools"`
+	Config    configView          `json:"config"`
+	Workspace sv1.WorkspacePolicy `json:"workspace"`
+	owner     string
 }
 
 type grantsView struct {

@@ -26,6 +26,7 @@ func (s *Server) spec(ctx context.Context, space string) (specView, string, erro
 	if err := json.Unmarshal([]byte(res.Spec), &v); err != nil {
 		return specView{}, "", fmt.Errorf("spec decode: %w", err)
 	}
+	v.owner = res.Owner
 	return v, res.Digest, nil
 }
 

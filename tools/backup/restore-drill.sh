@@ -8,15 +8,21 @@ test -n "$dir"
 for f in broker-db-key broker-snapshot.db broker-connections.txt session-volumes session-probe; do
   if test ! -f "$dir/$f"; then echo "backup misses $f" >&2; exit 1; fi
 done
-has_workspace=0
-if test -e "$dir/workspace-format" || test -e "$dir/workspace.tar.gz"; then
-  test "$(cat "$dir/workspace-format")" = 1
-  for f in workspace-format workspace.tar.gz; do
-    test -f "$dir/$f"
-    hash_line=$(sha256sum "$dir/$f")
-    grep -Fxq "${hash_line%% *}  $f" "$dir/SHA256SUMS"
-  done
-  has_workspace=1
+verify_workspace_member() {
+  test -f "$dir/$1"
+  hash_line=$(sha256sum "$dir/$1")
+  grep -Fxq "${hash_line%% *}  $1" "$dir/SHA256SUMS"
+}
+workspace_format=0
+if test -e "$dir/workspace-format" || test -e "$dir/workspace.tar.gz" || test -e "$dir/skill-projections.tar.gz"; then
+  verify_workspace_member workspace-format
+  verify_workspace_member workspace.tar.gz
+  workspace_format=$(cat "$dir/workspace-format")
+  case "$workspace_format" in
+    1) test ! -e "$dir/skill-projections.tar.gz" ;;
+    2) verify_workspace_member skill-projections.tar.gz ;;
+    *) echo 'restore drill: unsupported workspace backup format' >&2; exit 1 ;;
+  esac
 else
   echo 'restore drill: pre-workspace backup, user files cannot be verified' >&2
 fi
@@ -34,6 +40,7 @@ broker="hhub-restore-broker-$id"
 brokerdata="hhub-restore-broker-data-$id"
 render="hhub-restore-render-$id"
 workspace="hhub-restore-workspace-$id"
+projections="hhub-restore-skill-projections-$id"
 worker_sockets="hhub_$net-worker-sockets"
 operator_conf="hhub-restore-conf-$id"
 restore_probe_space=
@@ -44,6 +51,8 @@ render_pair=${storage%% *}
 workspace_pair=${storage#* }
 render_path=${render_pair#*:}
 workspace_path=${workspace_pair#*:}
+projection_pair=$(go run ./tools/descriptor skill-projections)
+projection_path=${projection_pair#*:}
 endpoint_url() {
   for item in $endpoint_table; do
     case "$item" in "$1="*) printf '%s' "${item#*=}"; return 0 ;; esac
@@ -73,6 +82,7 @@ cleanup() {
   docker volume rm "$brokerdata" >/dev/null 2>&1 || true
   docker volume rm "$render" >/dev/null 2>&1 || true
   docker volume rm "$workspace" >/dev/null 2>&1 || true
+  docker volume rm "$projections" >/dev/null 2>&1 || true
   docker volume rm "$worker_sockets" >/dev/null 2>&1 || true
   docker rm -f "$operator_conf" >/dev/null 2>&1 || true
   docker volume rm "$operator_conf" >/dev/null 2>&1 || true
@@ -143,9 +153,17 @@ for service in $services; do
 done
 docker volume create "$render" >/dev/null
 docker volume create "$workspace" >/dev/null
-if test "$has_workspace" = 1; then
-  workspace_archive restore "$workspace" < "$dir/workspace.tar.gz"
-fi
+docker volume create "$projections" >/dev/null
+case "$workspace_format" in
+  1)
+    workspace_archive restore "$workspace" < "$dir/workspace.tar.gz"
+    sh /src/tools/upgrade/skill-projections-transfer.sh "$workspace" "$projections"
+    ;;
+  2)
+    workspace_archive user-restore "$workspace" < "$dir/workspace.tar.gz"
+    workspace_archive projection-restore "$projections" < "$dir/skill-projections.tar.gz"
+    ;;
+esac
 docker volume create "$brokerdata" >/dev/null
 docker create --name "$brokerdata" -v "$brokerdata:/data" \
   --entrypoint /bin/true "$issuer_image" >/dev/null
@@ -185,15 +203,18 @@ docker run -d --rm --name "$spawn" --network "$net" --network-alias "$(endpoint_
   -e HHUB_DOCKER_SOCK=/var/run/docker.sock -e "HHUB_ENDPOINTS=$endpoint_table" \
   -e HHUB_WORKER_POLICY=/etc/hhub/worker-policy.json \
   -e "HHUB_STORAGE=$render:$render_path $workspace:$workspace_path" -e "HHUB_NETWORK=$net" \
+  -e "HHUB_SKILL_PROJECTIONS=$projections:$projection_path" \
   -v "hhub-restore-keys-spawn-controller-$id:/etc/hhub:ro" \
-  -v "$render:$render_path" -v "$workspace:$workspace_path" \
+  -v "$render:$render_path" -v "$projections:$projection_path" \
   -v /var/run/docker.sock:/var/run/docker.sock \
   hhub-spawn-controller:local >/dev/null
 docker run -d --rm --name "$toolhub" --network "$net" --network-alias "$(endpoint_host tool-hub)" \
   -e HHUB_SUB=tool-hub -e 'HHUB_DSN=postgres://tool_hub@postgres:5432/tool_hub?sslmode=disable' \
   -e HHUB_KEYS=/etc/hhub -e "HHUB_ENDPOINTS=$endpoint_table" \
   -e HHUB_WORKER_POLICY=/etc/hhub/worker-policy.json \
+  -e "HHUB_WORKSPACE_DIR=$workspace_path" \
   -v "hhub-restore-keys-tool-hub-$id:/etc/hhub:ro" \
+  -v "$workspace:$workspace_path" \
   -v "$worker_sockets:/run/hhub-worker-slots" hhub-tool-hub:local >/dev/null
 # credential-broker boots only after its key opens the restored
 # snapshot and PRAGMA cipher_version answers (open.go), so a green
@@ -237,7 +258,7 @@ if test -s "$dir/session-probe"; then
     *"answer: markers one-$probe/two-$probe"*) echo 'restore drill: conversation resumed with both saved markers' ;;
     *) echo 'restore drill: restored Hermes did not recall both markers' >&2; exit 1 ;;
   esac
-  if test "$has_workspace" = 1; then
+  if test "$workspace_format" != 0; then
     runtime=$(workspace_probe_container "$net" "$space")
     contents=$(docker exec "$runtime" sh -ec 'test ! -L "$1"; cat "$1"' sh "$workspace_probe_file")
     if test "$contents" != "$probe"; then

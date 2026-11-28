@@ -2,45 +2,15 @@ package svc
 
 import (
 	"errors"
-	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	"io"
 	"io/fs"
 	"os"
 	"path"
-	"strings"
 
 	"syscall"
 )
 
 const skillRevisionFile = ".hhub-revision"
-
-func readSkillTree(root *os.Root) (skillTree, error) {
-	tree := skillTree{}
-	total := 0
-	err := fs.WalkDir(root.FS(), ".", func(p string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		read, err := skillPackageFile(p, d, len(tree))
-		if err != nil || !read {
-			return err
-		}
-		raw, err := skillReadFile(root, p, maxSkillFile+1)
-		if err != nil {
-			return err
-		}
-		total += len(raw)
-		if len(raw) > maxSkillFile || total > maxSkillTree {
-			return fileRefusal("err.skill-limit")
-		}
-		tree[p] = raw
-		return nil
-	})
-	if err != nil {
-		return nil, workspaceIO(err)
-	}
-	return tree, nil
-}
 
 func skillReadFile(root *os.Root, p string, bound int) ([]byte, error) {
 	if err := refuseLinks(root, p); err != nil {
@@ -119,22 +89,6 @@ func exchangeSkill(root *os.Root, stage, slot string) error {
 		return workspaceIO(err)
 	}
 	return nil
-}
-
-func skillPackageFile(p string, d fs.DirEntry, count int) (bool, error) {
-	if p == "." {
-		return false, nil
-	}
-	if !sv1.ValidSkillPath(p) || strings.Count(p, "/") > 12 || (!d.IsDir() && !d.Type().IsRegular()) {
-		return false, fileRefusal("err.skill-format")
-	}
-	if d.IsDir() {
-		return false, nil
-	}
-	if count >= maxSkillFiles {
-		return false, fileRefusal("err.skill-limit")
-	}
-	return true, nil
 }
 
 func singleLinkSkillFile(info fs.FileInfo, stat *syscall.Stat_t, valid bool) bool {

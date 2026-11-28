@@ -69,14 +69,15 @@ func run(ctx context.Context, l *log.L) error {
 		return fmt.Errorf("edge table: %w", err)
 	}
 	s := svc.New(cfg.Sub, db, svc.Deps{
-		IdentityURL: cfg.IdentityURL,
-		SpawnURL:    cfg.SpawnURL,
-		ChannelURL:  cfg.ChannelURL,
-		TaskURL:     cfg.TaskURL,
-		Issuer:      issuer,
-		SelfKey:     key,
-		Edges:       tab.For(cfg.Sub),
-		Now:         time.Now,
+		IdentityURL:  cfg.IdentityURL,
+		SpawnURL:     cfg.SpawnURL,
+		ChannelURL:   cfg.ChannelURL,
+		TaskURL:      cfg.TaskURL,
+		WorkspaceDir: cfg.WorkspaceDir,
+		Issuer:       issuer,
+		SelfKey:      key,
+		Edges:        tab.For(cfg.Sub),
+		Now:          time.Now,
 	}, l)
 	sctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()

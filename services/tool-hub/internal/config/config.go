@@ -4,6 +4,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"path"
 
 	"github.com/letya999/h-hub/shared/endpoints"
 
@@ -12,6 +13,7 @@ import (
 
 type C struct {
 	Sub, DSN, Keys, IdentityURL, SpawnURL, ChannelURL, TaskURL string
+	WorkspaceDir                                               string
 	WorkerSlots                                                int
 }
 
@@ -21,6 +23,10 @@ func Env() (C, error) {
 		if v == "" {
 			return c, fmt.Errorf("tool config: HHUB_SUB, HHUB_DSN and HHUB_KEYS required")
 		}
+	}
+	c.WorkspaceDir = os.Getenv("HHUB_WORKSPACE_DIR")
+	if err := checkWorkspaceMount(c.WorkspaceDir); err != nil {
+		return c, err
 	}
 	t, err := endpoints.Required(os.Getenv("HHUB_ENDPOINTS"),
 		"identity-hub", "spawn-controller", "channel-hub", "task-engine")
@@ -36,6 +42,27 @@ func Env() (C, error) {
 	c.WorkerSlots = slots
 	return c, nil
 }
+
+func checkWorkspaceMount(dir string) error {
+	if !validMountPath(dir) {
+		return fmt.Errorf("HHUB_WORKSPACE_DIR requires an absolute workspace mount")
+	}
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return fmt.Errorf("workspace mount: %w", err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("workspace mount is not a directory")
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return fmt.Errorf("open workspace mount: %w", err)
+	}
+	defer root.Close() //nolint:errcheck // directory handle
+	return checkSkillTransfer(root)
+}
+
+func validMountPath(dir string) bool { return path.IsAbs(dir) && dir != "/" && path.Clean(dir) == dir }
 
 func readWorkerSlots() (int, error) {
 	policyPath := os.Getenv("HHUB_WORKER_POLICY")

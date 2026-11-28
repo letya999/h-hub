@@ -40,7 +40,7 @@ func ownerSkillSpace(s *Server, ctx context.Context, requested string) (skillSpa
 	if !skillMountPresent(doc.Workspace) {
 		return skillSpace{}, fileRefusal("err.workspace-outside")
 	}
-	return skillSpace{id: sp.id, dir: filepath.Join(s.deps.Storage.Workspace.Path, workspaceStorage, sp.id)}, nil
+	return skillSpace{id: sp.id, dir: filepath.Join(s.deps.Storage.Projections.Path, workspaceStorage, sp.id)}, nil
 }
 
 func skillSource(s *Server, ctx context.Context, r sv1.SkillSourceReq) (sv1.SkillSourceResp, error) {
