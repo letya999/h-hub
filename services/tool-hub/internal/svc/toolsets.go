@@ -122,9 +122,11 @@ func project(spec specView) (thv1.ProjectionResp, error) {
 		Extended: projectSection(spec.Tools.Extended, selected, grants),
 	}
 	if grants["tools.use"] {
+		out.NativeAccept = map[string]bool{}
 		for _, name := range spec.Tools.Names() {
 			if spec.Tools.Executor(name) == "harness" {
 				out.Native = append(out.Native, name)
+				out.NativeAccept[name] = spec.Tools.Executors[name].AcceptNativeLimits
 			}
 		}
 	}

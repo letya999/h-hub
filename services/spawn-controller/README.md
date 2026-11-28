@@ -20,8 +20,9 @@ Cross-owner space reads and destroys are refused
 
 `spaces`, effective-spec digests, `runtimes` and the `intents`
 worker-intent registry in its own database; the Docker socket (the
-only holder); the Runtime FSM; rendered harness configs under the
-`hhub-render` volume; the watchdog tick row in `fsm`.
+only holder); the Runtime FSM; neutral rendered launch data under the
+`hhub-render` volume; the watchdog tick row in `fsm`. Harness-specific
+schema and inventory stay in harness-runtime.
 
 The controller validates complete Agent Skills packages, owns published
 revisions and projects selected packages into the read-only skills

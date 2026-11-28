@@ -56,7 +56,7 @@ func TestHermesPinnedProcess(t *testing.T) {
 	if err := AdminDB(t, "spawn_controller").QueryRow(`SELECT container FROM runtimes WHERE id=$1`, first.Runtime).Scan(&same); err != nil || same != cid {
 		t.Fatalf("repeated EnsureRuntime changed the container: %q != %q, %v", same, cid, err)
 	}
-	for _, path := range []string{"/var/tmp/config.yaml", "/var/tmp/.env", "/var/tmp/.op.env"} {
+	for _, path := range []string{"/var/tmp/config.yaml", "/var/tmp/tools.json", "/var/tmp/.env", "/var/tmp/.op.env"} {
 		if _, err := ExecDocker(cid, "sh", "-c", `exec 3>>"$1"`, "sh", path); err == nil {
 			t.Fatalf("Hermes can write its launch policy at %s", path)
 		}
@@ -175,7 +175,7 @@ func assertExactEnv(t *testing.T, process string, actual, expected map[string]st
 
 func TestHermesPassportTools(t *testing.T) {
 	t.Parallel()
-	testkit.Req(t, "sys.harness-tool-list")
+	testkit.Req(t, "sys.harness-tool-list", "adr.harness-boundary.adapter-ownership")
 	owner := "hermes_tools_" + Nonce
 	space, code := AddUser(t, owner)
 	scope := OwnerSpace{Owner: owner, Space: space}
@@ -208,7 +208,7 @@ func TestHermesPassportTools(t *testing.T) {
 		if cid == "" || cid == previous {
 			t.Fatalf("expected a new runtime for %v, got %q", selected, cid)
 		}
-		rejectToolMismatch(t, scope.Space, digest, cid, len(selected) == 0)
+		rejectStartupFault(t, scope.Space, digest, cid, len(selected) == 0)
 		previous = cid
 	}
 }
@@ -228,32 +228,30 @@ func activateToolsets(t *testing.T, scope OwnerSpace, names []string) string {
 	return act.Digest
 }
 
-func rejectToolMismatch(t *testing.T, space, digest, cid string, extra bool) {
+func rejectStartupFault(t *testing.T, space, digest, cid string, digestFault bool) {
 	t.Helper()
-	raw, err := ExecDocker(cid, "cat", "/etc/hhub/render/config.yaml")
+	raw, err := ExecDocker(cid, "cat", "/etc/hhub/render/projection.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var cfg map[string]any
-	if err := json.Unmarshal(raw, &cfg); err != nil {
+	var projection map[string]any
+	if err := json.Unmarshal(raw, &projection); err != nil {
 		t.Fatal(err)
 	}
-	actual := []string{}
-	reason := "missing a projected tool"
-	if extra {
-		actual = append(actual, "todo")
-		reason = "unexpected Hermes tool"
+	reason := "unknown native Hermes tool"
+	if digestFault {
+		projection["digest"] = "sha256:" + strings.Repeat("a", 64)
+		reason = "digest does not match"
+	} else {
+		projection["native"] = []string{"not-a-hermes-tool"}
 	}
-	cfg["platform_toolsets"] = map[string][]string{"api_server": actual}
-	cfg["known_plugin_toolsets"] = map[string][]string{"api_server": {"hhub"}}
-	cfg["agent"] = map[string][]string{"disabled_toolsets": {}}
-	corrupt, err := json.Marshal(cfg)
+	corrupt, err := json.Marshal(projection)
 	if err != nil {
 		t.Fatal(err)
 	}
 	write := func(value []byte) error {
 		_, err := ExecDocker("spawn-controller", "sh", "-c", `printf %s "$1" > "$2"`, "sh",
-			string(value), "/render/"+space+"/"+digest+"/config.yaml")
+			string(value), "/render/"+space+"/"+digest+"/projection.json")
 		return err
 	}
 	if err := write(corrupt); err != nil {
@@ -261,7 +259,7 @@ func rejectToolMismatch(t *testing.T, space, digest, cid string, extra bool) {
 	}
 	t.Cleanup(func() {
 		if err := write(raw); err != nil {
-			t.Errorf("restore the disposable space's config: %v", err)
+			t.Errorf("restore the disposable space's projection: %v", err)
 		}
 	})
 	DockerOutput(t, "restart", cid)

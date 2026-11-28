@@ -21,7 +21,11 @@ includes the conversation's budgeted catalog in the system prompt.
 ## Owns
 
 The in-memory admission table binds each run to its owner and context.
-The controller renders the adapter configuration and mounts it read-only.
+The adapter owns the pinned Hermes schema, native-tool inventory, masks,
+context parameters, loopback addresses, plugin selection and plugin timeout.
+Spawn-controller supplies only the neutral projection and passport digest on
+the read-only render mount; the adapter translates them into the applied
+Hermes files and seals them read-only before starting Hermes.
 [Pinned runtime](../../test/e2e/lifecycle/hermes_test.go).
 
 ## Contracts
