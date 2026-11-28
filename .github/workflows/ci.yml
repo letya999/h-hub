@@ -48,4 +48,5 @@ jobs:
         run: |
           export PATH="$RUNNER_TEMP:$PATH"
           "$RUNNER_TEMP/just" backup with-session
+          "$RUNNER_TEMP/just" restore-drill
           "$RUNNER_TEMP/just" nminus1-smoke

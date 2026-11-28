@@ -153,6 +153,9 @@ func (f *File) Validate() error {
 	if err := f.checkInfrastructure(seen, vol); err != nil {
 		return err
 	}
+	if err := checkStorageBoundaries(f); err != nil {
+		return err
+	}
 	return f.checkClients()
 }
 
@@ -181,7 +184,7 @@ func (i Infra) validate(seen map[string]bool, vol map[string]bool) error {
 	if err := i.validateNetworks(); err != nil {
 		return err
 	}
-	return i.validateVolumes(vol)
+	return checkDeclaredMounts(i.Name, i.Volumes, vol)
 }
 
 func (i Infra) validateName(seen map[string]bool) error {
@@ -199,15 +202,6 @@ func (i Infra) validateNetworks() error {
 	for _, network := range i.Networks {
 		if network != "hhub" && network != "hhub-space" && network != "hhub-egress" {
 			return fmt.Errorf("descriptor: %s: unknown infrastructure network %q", i.Name, network)
-		}
-	}
-	return nil
-}
-
-func (i Infra) validateVolumes(vol map[string]bool) error {
-	for _, m := range i.Volumes {
-		if !vol[m.Name] || !strings.HasPrefix(m.Path, "/") {
-			return fmt.Errorf("descriptor: %s: bad infrastructure volume mount %q", i.Name, m.Name)
 		}
 	}
 	return nil
@@ -251,7 +245,7 @@ func (s *Service) validate(seen map[string]bool, vol map[string]bool) error {
 	if err := s.checkEnv(); err != nil {
 		return err
 	}
-	if err := s.checkMounts(vol); err != nil {
+	if err := checkDeclaredMounts(s.Name, s.Volumes, vol); err != nil {
 		return err
 	}
 	return s.checkEdges()
@@ -299,15 +293,6 @@ func (s *Service) checkEnv() error {
 		}
 		if s.Zone == "space" && spaceEnv.MatchString(e) {
 			return fmt.Errorf("descriptor: %s: space zone may not carry database env %q", s.Name, e)
-		}
-	}
-	return nil
-}
-
-func (s *Service) checkMounts(vol map[string]bool) error {
-	for _, m := range s.Volumes {
-		if !vol[m.Name] || !strings.HasPrefix(m.Path, "/") {
-			return fmt.Errorf("descriptor: %s: bad volume mount %q", s.Name, m.Name)
 		}
 	}
 	return nil
