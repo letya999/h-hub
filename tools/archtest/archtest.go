@@ -17,7 +17,7 @@ import (
 const (
 	maxMethods      = 20
 	maxFields       = 20
-	maxServiceLines = 8500
+	maxServiceLines = 8000
 	brokenPrefix    = "testdata/broken"
 )
 
