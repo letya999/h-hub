@@ -68,6 +68,7 @@ func addMachine(s *Server, ctx context.Context, id, state string) error {
 
 func TestOwnerAdmissionCeiling(t *testing.T) {
 	t.Parallel()
+	testkit.Req(t, "sys.task-admission-owner-ceiling")
 	s, ctx := admissionFixture(t)
 	addLiveJobs(t, s, ctx, "full", maxOwnerLive)
 	_, _, err := s.ops.idemReplay(ctx, idv1.OwnerClaims{Owner: "full", Space: "s"},
