@@ -21,6 +21,7 @@ type Gate struct {
 // All is the gate registry; `just check` runs every entry on the repo.
 var All = []Gate{
 	{"json-state", NoStateJSON},
+	{"fsm-writes", NoServiceFSMUpdates},
 	{"banned-words", NoBannedWords},
 	{"windows-paths", NoWindowsPaths},
 	{"msys-dirs", NoMSYSDirs},

@@ -28,9 +28,10 @@ type Clock interface {
 
 // CreateReq describes a new machine row.
 type CreateReq struct {
-	ID      string
-	Initial string
-	Actor   string
+	ID       string
+	Initial  string
+	Actor    string
+	Deadline time.Time // explicit deadline for the initial state
 }
 
 // Create inserts a machine row in the caller's transaction and records
@@ -41,6 +42,12 @@ func (m *Machine) Create(ctx context.Context, tx *sql.Tx, clk Clock, r CreateReq
 		return specErr("state", r.Initial, "unknown initial")
 	}
 	d := m.deadlineFor(r.Initial, clk.Now())
+	if !r.Deadline.IsZero() {
+		if d.at == nil {
+			return specErr("state", r.Initial, "no deadline to override")
+		}
+		d.at = &r.Deadline
+	}
 	_, err := tx.ExecContext(ctx, `INSERT INTO `+m.table("machines")+`
 		(kind, id, state, deadline_at, deadline_event, deadline_actor, actor)
 		VALUES ($1,$2,$3,$4,$5,$6,$7)`,
@@ -89,7 +96,8 @@ func (m *Machine) Transition(ctx context.Context, tx *sql.Tx, r Request, hook Ho
 	if now.IsZero() {
 		now = time.Now().UTC()
 	}
-	return m.commitTransition(ctx, tx, commit{version: version, chg: chg, hook: hook, at: now})
+	return m.commitTransition(ctx, tx, commit{
+		version: version, chg: chg, hook: hook, at: now, limit: r.DeadlineLimit})
 }
 
 // readRow reads without a lock: the CAS update in commitTransition is
@@ -118,15 +126,22 @@ type commit struct {
 	chg     Change
 	hook    Hook
 	at      time.Time
+	limit   time.Time
 }
 
 func (m *Machine) commitTransition(ctx context.Context, tx *sql.Tx, c commit) error {
 	d := m.deadlineFor(c.chg.To, c.at)
+	limit := sql.NullTime{Time: c.limit, Valid: !c.limit.IsZero()}
+	if limit.Valid && d.at == nil {
+		return specErr("state", c.chg.To, "no deadline to limit")
+	}
 	res, err := tx.ExecContext(ctx, `UPDATE `+m.table("machines")+` SET
-		state=$1, deadline_at=$2, deadline_event=$3, deadline_actor=$4,
+		state=$1, deadline_at=CASE WHEN $10::timestamptz IS NULL THEN $2::timestamptz
+			ELSE LEAST($2, deadline_at, $10) END,
+		deadline_event=$3, deadline_actor=$4,
 		actor=$5, version=version+1, updated_at=now()
 		WHERE kind=$6 AND id=$7 AND state=$8 AND version=$9`,
-		c.chg.To, d.at, d.event, d.actor, c.chg.Actor, m.kind, c.chg.ID, c.chg.From, c.version)
+		c.chg.To, d.at, d.event, d.actor, c.chg.Actor, m.kind, c.chg.ID, c.chg.From, c.version, limit)
 	if err != nil {
 		return fmt.Errorf("cas update: %w", err)
 	}

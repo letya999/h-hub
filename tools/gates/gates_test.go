@@ -32,6 +32,7 @@ func TestRepo(t *testing.T) {
 // violation under testdata/broken/<gate> that must fail it.
 var broken = map[string][]string{
 	"json-state":      {"json-state"},
+	"fsm-writes":      {"fsm-writes"},
 	"banned-words":    {"banned-words"},
 	"windows-paths":   {"windows-paths"},
 	"msys-dirs":       {"msys-dirs"},

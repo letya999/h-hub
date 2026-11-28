@@ -185,12 +185,15 @@ func checkSchema(name string) error {
 // Request is one transition attempt: the edge event, the acting
 // identity, and the outbox effects to commit with it. At overrides the
 // clock used to arm the next deadline (zero means the wall clock).
+// A nonzero DeadlineLimit caps the next deadline at the earlier of
+// the limit and any previous deadline.
 type Request struct {
-	ID      string
-	Event   string
-	Actor   string
-	At      time.Time
-	Effects []Effect
+	ID            string
+	Event         string
+	Actor         string
+	At            time.Time
+	DeadlineLimit time.Time
+	Effects       []Effect
 }
 
 // Change describes a committed transition for hooks.
