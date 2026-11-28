@@ -12,6 +12,7 @@ volumes:
   - name: broker-data
   - name: memory-vault
   - name: hhub-render
+  - name: hhub-workspace
   - name: hhub-space-worker-sockets
   - name: cliproxy-auth
   - name: keys-identity-hub
@@ -81,14 +82,16 @@ services:
       - HHUB_DOCKER_SOCK
       - HHUB_ENDPOINTS
       - HHUB_WORKER_POLICY
-      - HHUB_RENDER_VOL
-      - HHUB_RENDER_DIR
+      - HHUB_STORAGE
       - HHUB_NETWORK
     volumes:
       - name: keys-spawn-controller
         path: /etc/hhub
       - name: hhub-render
         path: /render
+        rw: true
+      - name: hhub-workspace
+        path: /workspace-data
         rw: true
     edges:
       - to: credential-broker

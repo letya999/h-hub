@@ -67,7 +67,7 @@ func workerLaunch(s *Server, ctx context.Context, w worker.Record) (backend.Work
 	p.Memory = min(p.Memory, memBytes(doc.Stack.Mem))
 	p.CPU = min(p.CPU, nanoCPUs(doc.Stack.CPU))
 	p.PIDs = min(p.PIDs, doc.Stack.Pids)
-	mounts, err := prepareWorkspace(s.deps.RenderDir, sp.id, doc.Workspace)
+	mounts, err := prepareWorkspace(s.deps.Storage.Workspace.Path, sp.id, doc.Workspace)
 	if err != nil {
 		return out, err
 	}
@@ -76,7 +76,7 @@ func workerLaunch(s *Server, ctx context.Context, w worker.Record) (backend.Work
 		return out, err
 	}
 	return backend.WorkerLaunch{Ref: backend.WorkerRef{Key: w.ID, Generation: w.Generation},
-		Profile: p, RenderVol: s.deps.RenderVol, Workspace: mounts, Slot: w.Slot}, nil
+		Profile: p, WorkspaceVol: s.deps.Storage.Workspace.Volume, Workspace: mounts, Slot: w.Slot}, nil
 }
 
 func workerToken(key []byte, generation string) string {

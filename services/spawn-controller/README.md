@@ -21,7 +21,8 @@ Cross-owner space reads and destroys are refused
 `spaces`, effective-spec digests, `runtimes` and the `intents`
 worker-intent registry in its own database; the Docker socket (the
 only holder); the Runtime FSM; neutral rendered launch data under the
-`hhub-render` volume; the watchdog tick row in `fsm`. Harness-specific
+`hhub-render` volume; workspace data under `workspaces/<space>` in the
+`hhub-workspace` volume; the watchdog tick row in `fsm`. Harness-specific
 schema and inventory stay in harness-runtime.
 
 The controller validates complete Agent Skills packages, owns published
@@ -72,14 +73,18 @@ assigned. The janitor checks ownership labels for unregistered workers.
 
 `HHUB_SUB`, `HHUB_DSN`, `HHUB_KEYS`, `HHUB_RUNTIME_IMAGE`,
 `HHUB_DOCKER_SOCK`, `HHUB_ENDPOINTS`, `HHUB_WORKER_POLICY`,
-`HHUB_RENDER_VOL`, `HHUB_RENDER_DIR`, `HHUB_NETWORK`; loaded once in
+`HHUB_STORAGE`, `HHUB_NETWORK`; loaded once in
 `internal/config`. The policy file is rendered by `keydist` from the
-single worker entry in the deployment descriptor.
+single worker entry in the deployment descriptor. The descriptor supplies
+`HHUB_STORAGE` as the render and workspace `volume:path` pairs in that order.
 
 ## Runbook
 
 Starts with `just stack`; needs the Docker socket. Healthy = `/healthz`
-with a fresh watchdog age. If `EnsureRuntime` never reports `ready`,
+with a fresh watchdog age. An existing render-volume workspace requires
+a completed transfer before startup
+([TestWorkspaceStorageRefusesIncompleteTransfer](internal/config/storage_test.go)).
+If `EnsureRuntime` never reports `ready`,
 inspect `fsm.machines` for a runtime wedged in `starting` and the
 container logs of `hhub-rt-*`; check `intents` for the last action.
 `hubctl user runtime-drain <owner> <space>` requests removal without

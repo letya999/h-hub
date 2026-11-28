@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"strconv"
+	"strings"
 	"text/template"
 )
 
@@ -49,14 +50,15 @@ type networkView struct {
 type envKV struct{ K, V string }
 
 const (
-	keysPath = "/etc/hhub"
-	keysPref = "keys-"
+	keysPath       = "/etc/hhub"
+	keysPref       = "keys-"
+	composeProject = "hhub"
 )
 
 var composeTpl = template.Must(template.New("compose").Funcs(template.FuncMap{
 	"quote": strconv.Quote,
 }).Parse(`# GENERATED from deploy/descriptor.yaml by tools/descriptor - do not edit.
-name: hhub
+name: ` + composeProject + `
 services:
   postgres:
     image: {{ .Postgres.Image }}
@@ -334,14 +336,8 @@ func (s Service) envValue(e, endpointTable string) (string, error) {
 	if e == "HHUB_ENDPOINTS" {
 		return endpointTable, nil
 	}
-	if e == "HHUB_RENDER_VOL" {
-		return "hhub_hhub-render", nil
-	}
-	if e == "HHUB_RENDER_DIR" {
-		if path := s.RenderMount("hhub-render"); path != "" {
-			return path, nil
-		}
-		return "", fmt.Errorf("descriptor: %s: no hhub-render mount", s.Name)
+	if e == "HHUB_STORAGE" {
+		return s.Storage()
 	}
 	if e == "HHUB_DSN" {
 		db := dbIdent(s.Name)
@@ -354,6 +350,19 @@ func (s Service) envValue(e, endpointTable string) (string, error) {
 		return v, nil
 	}
 	return "", fmt.Errorf("descriptor: %s: no compose value for env %q", s.Name, e)
+}
+
+// Storage returns the render and workspace volume/path pairs in that order.
+func (s Service) Storage() (string, error) {
+	var storage []string
+	for _, name := range []string{"hhub-render", "hhub-workspace"} {
+		m := s.volumeMount(name)
+		if m.Path == "" || !m.RW {
+			return "", fmt.Errorf("descriptor: %s: writable %s mount required", s.Name, name)
+		}
+		storage = append(storage, composeProject+"_"+m.Name+":"+m.Path)
+	}
+	return strings.Join(storage, " "), nil
 }
 
 func dbIdent(name string) string {

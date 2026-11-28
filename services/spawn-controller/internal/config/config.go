@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
@@ -14,20 +15,19 @@ import (
 
 // C is the service configuration: the declared env list.
 type C struct {
-	Sub         string // HHUB_SUB
-	DSN         string // HHUB_DSN
-	Keys        string // HHUB_KEYS: service.key, pubs/, edges
-	DockerSock  string // HHUB_DOCKER_SOCK: engine socket path
-	RuntimeImg  string // HHUB_RUNTIME_IMAGE: pinned harness image
-	HermesImage string // official release packaged with the controller
-	ModelURL    string // model gateway route from HHUB_ENDPOINTS
-	TaskURL     string // task-engine route from HHUB_ENDPOINTS
-	BrokerURL   string // credential-broker route from HHUB_ENDPOINTS
-	ToolURL     string // tool-hub route from HHUB_ENDPOINTS
-	RenderVol   string // HHUB_RENDER_VOL: volume for rendered configs
-	RenderDir   string // HHUB_RENDER_DIR: local render-volume mount
-	IdentityURL string // identity-hub route from HHUB_ENDPOINTS
-	NetworkName string // HHUB_NETWORK: internal network for runtimes
+	Sub         string  // HHUB_SUB
+	DSN         string  // HHUB_DSN
+	Keys        string  // HHUB_KEYS: service.key, pubs/, edges
+	DockerSock  string  // HHUB_DOCKER_SOCK: engine socket path
+	RuntimeImg  string  // HHUB_RUNTIME_IMAGE: pinned harness image
+	HermesImage string  // official release packaged with the controller
+	ModelURL    string  // model gateway route from HHUB_ENDPOINTS
+	TaskURL     string  // task-engine route from HHUB_ENDPOINTS
+	BrokerURL   string  // credential-broker route from HHUB_ENDPOINTS
+	ToolURL     string  // tool-hub route from HHUB_ENDPOINTS
+	Storage     Storage // HHUB_STORAGE: render and workspace volume mappings
+	IdentityURL string  // identity-hub route from HHUB_ENDPOINTS
+	NetworkName string  // HHUB_NETWORK: internal network for runtimes
 	Workers     wv1.Policy
 }
 
@@ -40,17 +40,21 @@ func Env() (C, error) {
 		Keys:        os.Getenv("HHUB_KEYS"),
 		DockerSock:  os.Getenv("HHUB_DOCKER_SOCK"),
 		RuntimeImg:  os.Getenv("HHUB_RUNTIME_IMAGE"),
-		RenderVol:   os.Getenv("HHUB_RENDER_VOL"),
-		RenderDir:   os.Getenv("HHUB_RENDER_DIR"),
 		NetworkName: os.Getenv("HHUB_NETWORK"),
 	}
 	vals := []string{c.Sub, c.DSN, c.Keys, c.DockerSock, c.RuntimeImg,
-		c.RenderVol, c.RenderDir, c.NetworkName}
-	for _, v := range vals {
-		if v == "" {
-			return c, fmt.Errorf("config: all declared HHUB_* values are required")
-		}
+		c.NetworkName}
+	if slices.Contains(vals, "") {
+		return c, fmt.Errorf("config: all declared HHUB_* values are required")
 	}
+	storage, err := parseStorage(os.Getenv("HHUB_STORAGE"))
+	if err != nil {
+		return c, err
+	}
+	if err := storage.ready(); err != nil {
+		return c, err
+	}
+	c.Storage = storage
 	t, err := endpoints.Required(os.Getenv("HHUB_ENDPOINTS"),
 		"identity-hub", "task-engine", "model-gateway", "credential-broker", "tool-hub")
 	if err != nil {

@@ -115,9 +115,10 @@ spawn-controller is the only service that touches the Docker Engine
 API; nothing else gets the Docker socket (rule 11), checked against the
 running mount table in `TestProductDockerSocketOnlySpawnController`.
 Self-contained container creation tests use the isolated daemon in the
-compose `test` profile rather than the host engine. Its render-volume
-mount path is declared on the volume and delivered as `HHUB_RENDER_DIR`;
-restore uses the same declaration rather than a second path. Runtimes launch
+compose `test` profile rather than the host engine. The descriptor
+supplies separate render and durable workspace volume mappings in
+`HHUB_STORAGE`. Runtime and worker workspaces mount subpaths of the durable
+volume (`TestContainerSpecsSeparateWorkspaceFromRender`). Runtimes launch
 from pinned digests (`TestSpecDigestBindsImage`,
 `TestHermesPinnedProcess`) and never without a committed intent row.
 Terminal workers are separate per-profile containers claimed through

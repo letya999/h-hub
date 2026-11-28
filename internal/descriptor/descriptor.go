@@ -456,12 +456,11 @@ func (f *File) Endpoints() endpoints.Table {
 	return out
 }
 
-// RenderMount returns the service mount path for a named volume.
-func (s Service) RenderMount(volume string) string {
+func (s Service) volumeMount(volume string) Mount {
 	for _, m := range s.Volumes {
 		if m.Name == volume {
-			return m.Path
+			return m
 		}
 	}
-	return ""
+	return Mount{}
 }

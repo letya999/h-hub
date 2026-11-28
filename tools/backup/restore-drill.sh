@@ -8,6 +8,18 @@ test -n "$dir"
 for f in broker-db-key broker-snapshot.db broker-connections.txt session-volumes session-probe; do
   if test ! -f "$dir/$f"; then echo "backup misses $f" >&2; exit 1; fi
 done
+has_workspace=0
+if test -e "$dir/workspace-format" || test -e "$dir/workspace.tar.gz"; then
+  test "$(cat "$dir/workspace-format")" = 1
+  for f in workspace-format workspace.tar.gz; do
+    test -f "$dir/$f"
+    hash_line=$(sha256sum "$dir/$f")
+    grep -Fxq "${hash_line%% *}  $f" "$dir/SHA256SUMS"
+  done
+  has_workspace=1
+else
+  echo 'restore drill: pre-workspace backup, user files cannot be verified' >&2
+fi
 id="$(date -u +%s)-$$"
 net="hhub-restore-$id"
 pg="hhub-restore-pg-$id"
@@ -21,12 +33,17 @@ toolhub="hhub-restore-toolhub-$id"
 broker="hhub-restore-broker-$id"
 brokerdata="hhub-restore-broker-data-$id"
 render="hhub-restore-render-$id"
+workspace="hhub-restore-workspace-$id"
 worker_sockets="hhub_$net-worker-sockets"
 operator_conf="hhub-restore-conf-$id"
 restore_probe_space=
 services="identity-hub task-engine channel-hub spawn-controller model-gateway tool-hub credential-broker"
 endpoint_table=$(go run ./tools/descriptor endpoints)
-render_path=$(go run ./tools/descriptor render-path)
+storage=$(go run ./tools/descriptor storage)
+render_pair=${storage%% *}
+workspace_pair=${storage#* }
+render_path=${render_pair#*:}
+workspace_path=${workspace_pair#*:}
 endpoint_url() {
   for item in $endpoint_table; do
     case "$item" in "$1="*) printf '%s' "${item#*=}"; return 0 ;; esac
@@ -39,6 +56,7 @@ endpoint_host() {
   printf '%s' "${host%%:*}"
 }
 . /src/tools/backup/sessions.sh
+. /src/tools/backup/workspace.sh
 while IFS= read -r space; do
   valid_session_space "$space"
   grep -Eq "^[[:xdigit:]]{64}  sessions/$space\\.tar\\.gz$" "$dir/SHA256SUMS"
@@ -54,6 +72,7 @@ cleanup() {
   done
   docker volume rm "$brokerdata" >/dev/null 2>&1 || true
   docker volume rm "$render" >/dev/null 2>&1 || true
+  docker volume rm "$workspace" >/dev/null 2>&1 || true
   docker volume rm "$worker_sockets" >/dev/null 2>&1 || true
   docker rm -f "$operator_conf" >/dev/null 2>&1 || true
   docker volume rm "$operator_conf" >/dev/null 2>&1 || true
@@ -123,6 +142,10 @@ for service in $services; do
   docker rm "$holder" >/dev/null
 done
 docker volume create "$render" >/dev/null
+docker volume create "$workspace" >/dev/null
+if test "$has_workspace" = 1; then
+  workspace_archive restore "$workspace" < "$dir/workspace.tar.gz"
+fi
 docker volume create "$brokerdata" >/dev/null
 docker create --name "$brokerdata" -v "$brokerdata:/data" \
   --entrypoint /bin/true "$issuer_image" >/dev/null
@@ -161,8 +184,9 @@ docker run -d --rm --name "$spawn" --network "$net" --network-alias "$(endpoint_
   -e HHUB_KEYS=/etc/hhub -e HHUB_RUNTIME_IMAGE=hhub-harness-runtime:local \
   -e HHUB_DOCKER_SOCK=/var/run/docker.sock -e "HHUB_ENDPOINTS=$endpoint_table" \
   -e HHUB_WORKER_POLICY=/etc/hhub/worker-policy.json \
-  -e "HHUB_RENDER_VOL=$render" -e "HHUB_RENDER_DIR=$render_path" -e "HHUB_NETWORK=$net" \
-  -v "hhub-restore-keys-spawn-controller-$id:/etc/hhub:ro" -v "$render:$render_path" \
+  -e "HHUB_STORAGE=$render:$render_path $workspace:$workspace_path" -e "HHUB_NETWORK=$net" \
+  -v "hhub-restore-keys-spawn-controller-$id:/etc/hhub:ro" \
+  -v "$render:$render_path" -v "$workspace:$workspace_path" \
   -v /var/run/docker.sock:/var/run/docker.sock \
   hhub-spawn-controller:local >/dev/null
 docker run -d --rm --name "$toolhub" --network "$net" --network-alias "$(endpoint_host tool-hub)" \
@@ -213,6 +237,15 @@ if test -s "$dir/session-probe"; then
     *"answer: markers one-$probe/two-$probe"*) echo 'restore drill: conversation resumed with both saved markers' ;;
     *) echo 'restore drill: restored Hermes did not recall both markers' >&2; exit 1 ;;
   esac
+  if test "$has_workspace" = 1; then
+    runtime=$(workspace_probe_container "$net" "$space")
+    contents=$(docker exec "$runtime" sh -ec 'test ! -L "$1"; cat "$1"' sh "$workspace_probe_file")
+    if test "$contents" != "$probe"; then
+      echo 'restore drill: pre-backup workspace probe has changed' >&2
+      exit 1
+    fi
+    echo 'restore drill: pre-backup workspace file recovered through restored runtime'
+  fi
 fi
 probe="restoreprobe-$id"
 registration=$(docker run --rm --network "$net" -v "$operator_conf:/etc/hhub:ro" \

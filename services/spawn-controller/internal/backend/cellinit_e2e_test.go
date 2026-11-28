@@ -26,7 +26,7 @@ func TestCellinitBootInDocker(t *testing.T) {
 		t.Fatal(err)
 	}
 	prepareProbeSlot(t, ctx, d)
-	launch := WorkerLaunch{Ref: ref, Profile: active.Profiles["terminal"], RenderVol: "hhub_hhub-render", Slot: 1}
+	launch := WorkerLaunch{Ref: ref, Profile: active.Profiles["terminal"], WorkspaceVol: "hhub_hhub-workspace", Slot: 1}
 	began := time.Now()
 	id, err := d.CreateAndStartWorker(ctx, launch)
 	if err != nil {

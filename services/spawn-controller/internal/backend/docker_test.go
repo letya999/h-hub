@@ -6,9 +6,31 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 )
+
+func TestContainerSpecsSeparateWorkspaceFromRender(t *testing.T) {
+	t.Parallel()
+	nodes := []WorkspaceMount{{Path: "/files", Subpath: "workspaces/space-1/files"}}
+	runtime := runtimeSpec(Launch{RenderVol: "render", ConfigDir: "space-1/spec", WorkspaceVol: "workspace", Workspace: nodes})
+	worker := workerSpec("hhub", WorkerLaunch{WorkspaceVol: "workspace", Workspace: nodes, Slot: 1})
+	find := func(mounts []mount, target, volume, subpath string, readOnly bool) bool {
+		return slices.ContainsFunc(mounts, func(m mount) bool {
+			return m.Type == "volume" && m.Target == target && m.Source == volume && m.ReadOnly == readOnly &&
+				m.VolumeOptions != nil && m.VolumeOptions.Subpath == subpath
+		})
+	}
+	if !find(runtime.HostConfig.Mounts, "/etc/hhub/render", "render", "space-1/spec", true) {
+		t.Fatalf("runtime config mount: %+v", runtime.HostConfig.Mounts)
+	}
+	for _, config := range []hostConfig{runtime.HostConfig, worker.HostConfig} {
+		if !find(config.Mounts, "/workspace/files", "workspace", "workspaces/space-1/files", false) {
+			t.Fatalf("workspace files mount: %+v", config.Mounts)
+		}
+	}
+}
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
 

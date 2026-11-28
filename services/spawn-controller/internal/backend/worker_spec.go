@@ -11,11 +11,11 @@ import (
 
 // WorkerLaunch contains controller-derived paths and a locally approved image.
 type WorkerLaunch struct {
-	Ref       WorkerRef
-	Profile   wv1.Profile
-	RenderVol string
-	Workspace []WorkspaceMount
-	Slot      int
+	Ref          WorkerRef
+	Profile      wv1.Profile
+	WorkspaceVol string
+	Workspace    []WorkspaceMount
+	Slot         int
 }
 
 var imageID = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
@@ -48,7 +48,7 @@ func (d *Docker) CreateAndStartWorker(ctx context.Context, l WorkerLaunch) (stri
 
 func validWorkerResources(l WorkerLaunch) bool {
 	p := l.Profile
-	return imageID.MatchString(p.Image) && p.Entrypoint != "" && l.RenderVol != "" &&
+	return imageID.MatchString(p.Image) && p.Entrypoint != "" && l.WorkspaceVol != "" &&
 		l.Slot > 0 && p.Memory > 0 && p.CPU > 0 && p.PIDs > 0
 }
 
@@ -74,7 +74,7 @@ func workerSpec(installation string, l WorkerLaunch) createReq {
 				"/run/hhub":      "rw,noexec,nosuid,nodev,uid=65534,gid=65534,mode=0700,size=1m",
 				"/workspace/bin": "rw,exec,nosuid,nodev,uid=65534,gid=65534,mode=0700,size=64m",
 			},
-			Mounts: append(workspaceMounts(l.RenderVol, l.Workspace), mount{Type: "volume",
+			Mounts: append(workspaceMounts(l.WorkspaceVol, l.Workspace), mount{Type: "volume",
 				Source: wv1.SocketVolume(installation), Target: path.Dir(wv1.WorkerSocket),
 				VolumeOptions: &mountPath{Subpath: wv1.SlotDirectory(l.Slot)}}),
 		},
