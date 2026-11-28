@@ -6,7 +6,12 @@
 set -eu
 export MSYS_NO_PATHCONV=1
 
-services="identity-hub task-engine channel-hub spawn-controller model-gateway credential-broker"
+if ! docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' tool-hub \
+    | grep -q '^HHUB_SKILL_PROJECTIONS_DIR='; then
+  echo 'Upgrade across the skill writer switch requires the offline skill cutover.' >&2
+  exit 1
+fi
+services="identity-hub task-engine channel-hub spawn-controller model-gateway tool-hub credential-broker"
 prev="$(mktemp)"
 trap 'rm -f "$prev"' EXIT
 for s in $services; do

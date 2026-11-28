@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"strings"
 
-	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
+	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 )
 
@@ -24,23 +24,15 @@ SELECT name, description, revision, origin, count(*) OVER ()
 FROM matched ORDER BY priority, rank DESC, name LIMIT $3 OFFSET $4
 `
 
-func skillInventory(s *Server, ctx context.Context, r sv1.SkillInventoryReq) (sv1.SkillInventoryResp, error) {
-	if _, err := skillStoreScope(s, ctx, r); err != nil {
-		return sv1.SkillInventoryResp{}, err
+func registrySkillInventory(s *Server, ctx context.Context, r thv1.SkillInventoryReq) (thv1.SkillInventoryResp, error) {
+	if _, err := registrySkillScope(s, ctx, r); err != nil {
+		return thv1.SkillInventoryResp{}, err
 	}
 	return querySkillInventory(ctx, s.db, r)
 }
 
-func skillCapabilities() map[string]string {
-	summaries := make(map[string]string, len(catalog))
-	for name, entry := range catalog {
-		summaries[name] = entry.Summary
-	}
-	return summaries
-}
-
-func querySkillInventory(ctx context.Context, db *sql.DB, r sv1.SkillInventoryReq) (sv1.SkillInventoryResp, error) {
-	var out sv1.SkillInventoryResp
+func querySkillInventory(ctx context.Context, db *sql.DB, r thv1.SkillInventoryReq) (thv1.SkillInventoryResp, error) {
+	var out thv1.SkillInventoryResp
 	limit, err := skillPageLimit(r)
 	if err != nil {
 		return out, err
@@ -74,11 +66,11 @@ func querySkillInventory(ctx context.Context, db *sql.DB, r sv1.SkillInventoryRe
 	return out, nil
 }
 
-func readSkillMetadata(rows *sql.Rows) ([]sv1.SkillEntry, int, error) {
-	entries := []sv1.SkillEntry{}
+func readSkillMetadata(rows *sql.Rows) ([]thv1.SkillEntry, int, error) {
+	entries := []thv1.SkillEntry{}
 	total := 0
 	for rows.Next() {
-		var item sv1.SkillEntry
+		var item thv1.SkillEntry
 		if err := rows.Scan(&item.Name, &item.Description, &item.Revision, &item.Origin, &total); err != nil {
 			return nil, 0, fmt.Errorf("scan skill metadata: %w", err)
 		}
@@ -99,7 +91,7 @@ func visibleSkillRevision(ctx context.Context, tx *sql.Tx, space string) (string
 	return revision, nil
 }
 
-func skillPageLimit(r sv1.SkillInventoryReq) (int, error) {
+func skillPageLimit(r thv1.SkillInventoryReq) (int, error) {
 	if len(r.Query) > 256 || r.Offset < 0 || r.Offset > 10000 || r.Limit < 0 || r.Limit > 100 {
 		return 0, fileRefusal("err.invalid-arg")
 	}

@@ -73,14 +73,16 @@ type EnsureRuntimeResp struct {
 
 // ResolveSpecReq compiles (or reads the persisted) effective spec.
 type ResolveSpecReq struct {
-	Space string `json:"space"`
+	Space               string `json:"space"`
+	IncludeCapabilities bool   `json:"include_capabilities,omitempty"`
 }
 
 // ResolveSpecResp carries the spec bytes and their digest.
 type ResolveSpecResp struct {
-	Spec   string `json:"spec"`
-	Digest string `json:"digest"`
-	Owner  string `json:"owner"`
+	Spec         string            `json:"spec"`
+	Digest       string            `json:"digest"`
+	Owner        string            `json:"owner"`
+	Capabilities map[string]string `json:"capabilities,omitempty"`
 }
 
 // ReleaseRuntimeReq marks a runtime free after a run settles.
@@ -237,7 +239,6 @@ type Handlers struct {
 	Activate       func(context.Context, ActivateReq) (ActivateResp, error)
 	Rollback       func(context.Context, RollbackReq) (RollbackResp, error)
 	Explain        func(context.Context, ExplainReq) (ExplainResp, error)
-	Skills         SkillHandlers
 	EditConfig     func(context.Context, EditConfigReq) (ActivateResp, error)
 	RestartRequest func(context.Context, RestartReq) (RestartResp, error)
 	Workers        WorkerHandlers
@@ -260,10 +261,6 @@ func Ops(h Handlers) map[string]httpapi.Handler {
 		"Activate":       op(h.Activate),
 		"Rollback":       op(h.Rollback),
 		"Explain":        op(h.Explain),
-		"SkillInventory": op(h.Skills.Inventory),
-		"SkillResource":  op(h.Skills.Resource),
-		"SkillChange":    op(h.Skills.Change),
-		"SkillSource":    op(h.Skills.Source),
 		"EditConfig":     op(h.EditConfig),
 		"RestartRequest": op(h.RestartRequest),
 		"ClaimWorker":    op(h.Workers.Claim),
@@ -284,12 +281,4 @@ func op[Req, Resp any](fn func(context.Context, Req) (Resp, error)) httpapi.Hand
 		httpapi.WriteJSON(w, resp)
 		return nil
 	}
-}
-
-// SkillHandlers groups the package operations owned by spawn-controller.
-type SkillHandlers struct {
-	Inventory func(context.Context, SkillInventoryReq) (SkillInventoryResp, error)
-	Resource  func(context.Context, SkillResourceReq) (SkillResourceResp, error)
-	Change    func(context.Context, SkillChangeReq) (SkillChangeResp, error)
-	Source    func(context.Context, SkillSourceReq) (SkillSourceResp, error)
 }

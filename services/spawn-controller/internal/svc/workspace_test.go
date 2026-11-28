@@ -1,11 +1,10 @@
 package svc
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
 
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
+	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 )
 
@@ -30,39 +29,32 @@ func TestWorkspaceMountModesDriveExplain(t *testing.T) {
 		{Path: "/docs/inbox", Mode: "rw"},
 		{Path: "/docs/out", Mode: "rw"},
 	}}, Writable: []string{"/docs/out"}}
-	dir := t.TempDir()
-	mounts, err := prepareWorkspace(dir, "space-1", w)
-	if err != nil {
-		t.Fatal(err)
+	plan := []thv1.WorkspaceMount{
+		{Path: "/docs/inbox", Subpath: "workspaces/space-1/docs/inbox", ReadOnly: true},
+		{Path: "/docs/out", Subpath: "workspaces/space-1/docs/out"},
 	}
-	if len(mounts) != 2 || !mounts[0].ReadOnly || mounts[1].ReadOnly {
-		t.Fatalf("unexpected workspace mounts: %+v", mounts)
-	}
-	for _, mount := range mounts {
-		info, err := os.Stat(filepath.Join(dir, mount.Subpath))
-		if err != nil || !info.IsDir() {
-			t.Fatalf("mount directory missing for %s: %v", mount.Path, err)
-		}
+	mounts, err := acceptWorkspaceMounts("space-1", w.mountNodes(), plan, "projections")
+	if err != nil || len(mounts) != 2 || !mounts[0].ReadOnly || mounts[1].ReadOnly {
+		t.Fatalf("unexpected workspace mounts: %+v, %v", mounts, err)
 	}
 	checkWorkspaceTree(t, w.tree())
 }
 
-func TestWorkspaceMountRefusesAnotherSpacesSymlink(t *testing.T) {
+func TestWorkspaceMountRejectsForeignOrWritableSkillProjection(t *testing.T) {
 	t.Parallel()
-	root := t.TempDir()
-	owned := filepath.Join(root, workspaceStorage, "space-owned")
-	foreign := filepath.Join(root, workspaceStorage, "space-foreign", "files")
-	for _, dir := range []string{owned, foreign} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			t.Fatal(err)
+	nodes := []sv1.WorkspaceNode{{Path: "/skills", Mode: "ro"}}
+	m := thv1.WorkspaceMount{Path: "/skills", Subpath: "workspaces/space-owned/skills", ReadOnly: true}
+	mounts, err := acceptWorkspaceMounts("space-owned", nodes, []thv1.WorkspaceMount{m}, "projections")
+	if err != nil || len(mounts) != 1 || mounts[0].Volume != "projections" {
+		t.Fatalf("skill projection plan: %+v, %v", mounts, err)
+	}
+	for _, invalid := range []thv1.WorkspaceMount{
+		{Path: m.Path, Subpath: "workspaces/space-foreign/skills", ReadOnly: true},
+		{Path: m.Path, Subpath: m.Subpath, ReadOnly: false},
+	} {
+		if _, err := acceptWorkspaceMounts("space-owned", nodes, []thv1.WorkspaceMount{invalid}, "projections"); err == nil {
+			t.Fatalf("invalid skill mount accepted: %+v", invalid)
 		}
-	}
-	if err := os.Symlink(filepath.Join("..", "space-foreign", "files"), filepath.Join(owned, "files")); err != nil {
-		t.Fatal(err)
-	}
-	w := WorkspacePassport{Layout: WorkspaceLayout{Nodes: []sv1.WorkspaceNode{{Path: "/files"}}}}
-	if _, err := prepareWorkspace(root, "space-owned", w); err == nil {
-		t.Fatal("worker mounted another space through a workspace symlink")
 	}
 }
 

@@ -15,7 +15,7 @@ service (rules 7-9). Details and owned state in each service README.
 | task-engine | control | postgres | jobs, runs, conversation queues |
 | spawn-controller | control | postgres | spaces, runtimes, workers, passports; the only Docker socket |
 | channel-hub | edge | postgres | channel intake, outbox, delivery |
-| tool-hub | agent | postgres | tool admission, owner requests, terminal sessions, skills registry |
+| tool-hub | agent | postgres | tool admission, owner requests, terminal sessions, workspace files, skill registry and projections |
 | model-gateway | egress | postgres | model routes, spend reservations |
 | credential-broker | secret | sqlcipher | secrets at rest, leases |
 | harness-runtime | space | none | the adapter over pinned Hermes, inside spawned containers |
@@ -53,14 +53,14 @@ the positive and negative operation axes with one valid service identity.
 | identity-hub -> any peer | yes in the control plane | none |
 | credential-broker -> any peer | yes in the control plane | none |
 | spawn-controller -> credential-broker | yes | `AcquireSkill`, `Revoke` |
-| spawn-controller -> tool-hub | yes | `Projection`, `NotifyProjection`, `PrepareWorkspace`, `PurgeWorkspace`, `SkillWorkspaceRead`, `SkillWorkspaceWrite` |
+| spawn-controller -> tool-hub | yes | `Projection`, `NotifyProjection`, `PrepareWorkspace`, `PurgeWorkspace`, `PrepareSkillWorker`, `PurgeSkillWorker` |
 | spawn-controller -> harness-runtime | yes on the space bridge | `PrepareRestart` |
 | task-engine -> identity-hub | yes | `MintRunToken` |
 | task-engine -> spawn-controller | yes | `ResolveSpec`, `EnsureRuntime`, `ReleaseRuntime` |
 | task-engine -> channel-hub | yes | `Alert` |
 | task-engine -> harness-runtime | yes on the space bridge | `SubmitRun`, `CancelRun` |
 | task-engine -> tool-hub | yes | `CreateRequest`, `GetRequest`, `BindRequest` |
-| tool-hub -> spawn-controller | yes | `ResolveSpec`, `EditConfig`, `RestartRequest`, `SkillInventory`, `SkillResource`, `SkillChange`, `ClaimWorker`, `WorkerLease` |
+| tool-hub -> spawn-controller | yes | `ResolveSpec`, `EditConfig`, `RestartRequest`, `SkillImage`, `ClaimWorker`, `WorkerLease` |
 | tool-hub -> identity-hub | yes | `Resolve` |
 | tool-hub -> channel-hub | yes | `DeliverRequest`, `RetractRequest` |
 | tool-hub -> task-engine | yes | `GetRequestTurn` |
@@ -74,7 +74,8 @@ the positive and negative operation axes with one valid service identity.
 | model-gateway -> credential-broker | yes | `Acquire`, `Revoke` |
 | operator -> identity-hub | yes | `ActAs`, `CreatePrincipal`, `DeactivateHuman`, `LinkBegin` |
 | operator -> task-engine | yes | `CreateJob`, `GetJob`, `ListJobs`, `CancelJob`, `RetryJob`, `UnquarantineJob`, `SetHold`, `GetRun` |
-| operator -> spawn-controller | yes | `CreateSpace`, `GetSpace`, `DestroySpace`, `DrainRuntime`, `SubmitLayers`, `Preview`, `Activate`, `Rollback`, `Explain`, `SkillSource` |
+| operator -> spawn-controller | yes | `CreateSpace`, `GetSpace`, `DestroySpace`, `DrainRuntime`, `SubmitLayers`, `Preview`, `Activate`, `Rollback`, `Explain` |
+| operator -> tool-hub | yes | `SkillSource` |
 | operator -> channel-hub | yes | `Inject`, `ReadOutbox` |
 | operator -> model-gateway | yes | `Usage`, `Routes` |
 | operator -> credential-broker | yes | `SetSecret`, `ListConnections`, `Snapshot`, `SetSkillCredential`, `BindSkill` |
@@ -116,9 +117,12 @@ API; nothing else gets the Docker socket (rule 11), checked against the
 running mount table in `TestProductDockerSocketOnlySpawnController`.
 Self-contained container creation tests use the isolated daemon in the
 compose `test` profile rather than the host engine. The descriptor
-supplies separate render and durable workspace volume mappings in
-`HHUB_STORAGE`. Runtime and worker workspaces mount subpaths of the durable
-volume (`TestContainerSpecsSeparateWorkspaceFromRender`). Runtimes launch
+provides the render volume to spawn-controller and the durable workspace
+and projection volumes to tool-hub. Tool-hub prepares space-scoped paths
+for Docker to attach. The selected skill directory and pinned worker
+revision are read-only
+(`TestWorkspaceFileAccess`, `TestSkillsLiveCatalog`,
+`TestSkillExecutionCredentials`). Runtimes launch
 from pinned digests (`TestSpecDigestBindsImage`,
 `TestHermesPinnedProcess`) and never without a committed intent row.
 Terminal workers are separate per-profile containers claimed through

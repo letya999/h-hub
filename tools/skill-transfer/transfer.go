@@ -25,22 +25,26 @@ type registryDB struct {
 	pool *sql.DB
 }
 
-func transfer(ctx context.Context, source, target registryDB) (int, error) {
+func transfer(ctx context.Context, source, target registryDB, mode transferMode) (int, error) {
 	if source.name == target.name {
 		return 0, errors.New("skill transfer requires separate source and target databases")
 	}
-	from, err := lockRegistry(ctx, source)
+	hasRegistry, err := sourceRegistry(ctx, source.pool, mode)
+	if err != nil {
+		return 0, err
+	}
+	from, err := lockRegistry(ctx, source, hasRegistry)
 	if err != nil {
 		return 0, err
 	}
 	defer from.Rollback() //nolint:errcheck // source is never committed
-	to, err := lockRegistry(ctx, target)
+	to, err := lockRegistry(ctx, target, true)
 	if err != nil {
 		return 0, err
 	}
 	defer to.Rollback() //nolint:errcheck // transaction is closed by commit
 
-	spaces, err := compareAndCopy(ctx, from, to)
+	spaces, err := transferRows(ctx, from, to, hasRegistry, mode)
 	if err != nil {
 		return 0, err
 	}
@@ -49,6 +53,23 @@ func transfer(ctx context.Context, source, target registryDB) (int, error) {
 	}
 	if err := to.Commit(); err != nil {
 		return 0, fmt.Errorf("commit skill transfer: %w", err)
+	}
+	return spaces, nil
+}
+
+func transferRows(ctx context.Context, from, to *sql.Tx, hasRegistry bool, mode transferMode) (int, error) {
+	var spaces int
+	var err error
+	if hasRegistry {
+		spaces, err = compareAndCopy(ctx, from, to)
+	} else {
+		err = requireEmptyTarget(ctx, to)
+	}
+	if err != nil || mode == compareMode {
+		return spaces, err
+	}
+	if _, err := to.ExecContext(ctx, "INSERT INTO skill_registry_cutover VALUES (true)"); err != nil {
+		return 0, fmt.Errorf("record skill registry cutover: %w", err)
 	}
 	return spaces, nil
 }
@@ -96,13 +117,16 @@ func requireStopped(ctx context.Context, db queryRow, name string) error {
 	return nil
 }
 
-func lockRegistry(ctx context.Context, db registryDB) (*sql.Tx, error) {
+func lockRegistry(ctx context.Context, db registryDB, hasRegistry bool) (*sql.Tx, error) {
 	if err := requireStopped(ctx, db.pool, db.name); err != nil {
 		return nil, err
 	}
 	tx, err := db.pool.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, fmt.Errorf("begin %s snapshot: %w", db.name, err)
+	}
+	if !hasRegistry {
+		return tx, nil
 	}
 	var tables []string
 	for _, t := range registryTables {

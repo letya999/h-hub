@@ -1,6 +1,20 @@
 package v1
 
-import "context"
+import (
+	"context"
+
+	"github.com/letya999/h-hub/shared/httpapi"
+)
+
+func SkillSourceOp(handle func(context.Context, SkillSourceReq) (SkillSourceResp, error)) httpapi.Handler {
+	return op(handle)
+}
+
+func ChangeSkillSource(c *Client, ctx context.Context, req SkillSourceReq) (SkillSourceResp, error) {
+	var out SkillSourceResp
+	err := c.call(ctx, "SkillSource", req, &out)
+	return out, err
+}
 
 const (
 	SkillFile      = "SKILL.md"
@@ -89,24 +103,6 @@ type SkillChangeResp struct {
 	Path     string   `json:"path,omitempty"`
 }
 
-func (c *Client) SkillInventory(ctx context.Context, req SkillInventoryReq) (SkillInventoryResp, error) {
-	var out SkillInventoryResp
-	err := call(c, ctx, "SkillInventory", req, &out)
-	return out, err
-}
-
-func ReadSkillResource(c *Client, ctx context.Context, req SkillResourceReq) (SkillResourceResp, error) {
-	var out SkillResourceResp
-	err := call(c, ctx, "SkillResource", req, &out)
-	return out, err
-}
-
-func SkillChange(c *Client, ctx context.Context, req SkillChangeReq) (SkillChangeResp, error) {
-	var out SkillChangeResp
-	err := call(c, ctx, "SkillChange", req, &out)
-	return out, err
-}
-
 type SkillSourceReq struct {
 	Space    string     `json:"space"`
 	Action   string     `json:"action"`
@@ -128,10 +124,4 @@ type SkillSourceResp struct {
 	Candidates []SkillCandidate `json:"candidates,omitempty"`
 	Rejected   []string         `json:"rejected,omitempty"`
 	Change     *SkillChangeResp `json:"change,omitempty"`
-}
-
-func ChangeSkillSource(c *Client, ctx context.Context, req SkillSourceReq) (SkillSourceResp, error) {
-	var out SkillSourceResp
-	err := call(c, ctx, "SkillSource", req, &out)
-	return out, err
 }

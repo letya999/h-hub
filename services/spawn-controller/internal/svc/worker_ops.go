@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
+	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 	"github.com/letya999/h-hub/services/spawn-controller/internal/backend"
 	"github.com/letya999/h-hub/services/spawn-controller/internal/worker"
 	herrors "github.com/letya999/h-hub/shared/errors"
@@ -105,7 +106,13 @@ func workerSpace(ctx context.Context, tx *sql.Tx, req sv1.ClaimWorkerReq) error 
 		return herrors.ErrStale
 	}
 	if req.Skill != nil {
-		return authorizeSkillWorker(ctx, tx, sp, *req.Skill)
+		doc, err := specPassports(sp)
+		if err != nil {
+			return err
+		}
+		if err := wv1.ValidateSkillGrants(doc.Grants.Allow, false); err != nil {
+			return fmt.Errorf("skill worker grants: %w", err)
+		}
 	}
 	return nil
 }

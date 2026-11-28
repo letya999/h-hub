@@ -3,12 +3,15 @@
 package cellinit
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path"
+	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 	"unsafe"
@@ -32,6 +35,9 @@ const (
 	accessFSReadFile  = 1 << 2
 	accessFSWriteFile = 1 << 1
 	maxLandlockRights = 0x7fff // abi1 bits 0-12, refer 13, truncate 14
+	firstChildFile    = 3
+	sysCloseRange     = 436
+	closeRangeCloexec = 1 << 2
 )
 
 var systemRO = []string{"/usr", "/lib", "/lib64", "/bin", "/sbin", "/etc", "/opt", "/proc", "/workspace"}
@@ -99,7 +105,7 @@ func landlockRights() (ro, rw uint64) {
 
 // applyLandlock restricts the calling process to the policy paths.
 // Every failure is fatal to the caller: there is no degraded mode.
-func applyLandlock(p hardeningPolicy) error {
+func applyLandlock(p hardeningPolicy, credentialFiles int) error {
 	if abi := landlockABI(); abi < landlockABIMin {
 		return errors.New("kernel landlock is unavailable")
 	}
@@ -123,6 +129,13 @@ func applyLandlock(p hardeningPolicy) error {
 	if err := landlockAllow(int(fd), accessFSReadFile, "/dev/urandom", "/dev/zero"); err != nil {
 		return err
 	}
+	// Reopening /proc/self/fd/N must work for the slots passed to this child.
+	// Grant only the unlinked credential files, keeping /run/hhub private.
+	for slot := firstChildFile; slot < firstChildFile+credentialFiles; slot++ {
+		if err := addLandlockRule(int(fd), slot, accessFSReadFile); err != nil {
+			return fmt.Errorf("landlock credential descriptor: %w", err)
+		}
+	}
 	if _, _, errno := syscall.Syscall6(syscall.SYS_PRCTL, 38, 1, 0, 0, 0, 0); errno != 0 { // prSetNoNewPrivs
 		return fmt.Errorf("landlock no-new-privs: %w", errno)
 	}
@@ -143,48 +156,77 @@ func landlockAllow(ruleset int, access uint64, dirs ...string) error {
 		if err != nil {
 			continue // absent system paths are fine; workspace paths exist by construction
 		}
-		pb := llPathBeneath{allowedAccess: access, parentFD: int32(fd)}
-		_, _, errno := syscall.Syscall6(sysAddRule, uintptr(ruleset), rulePathBeneath, uintptr(unsafe.Pointer(&pb)), 0, 0, 0)
+		err = addLandlockRule(ruleset, fd, access)
 		syscall.Close(fd) //nolint:errcheck // best-effort close
-		if errno != 0 {
-			return fmt.Errorf("landlock rule %s: %w", dir, errno)
+		if err != nil {
+			return fmt.Errorf("landlock rule %s: %w", dir, err)
 		}
 	}
 	return nil
 }
 
+func addLandlockRule(ruleset, fd int, access uint64) error {
+	pb := llPathBeneath{allowedAccess: access, parentFD: int32(fd)}
+	_, _, errno := syscall.Syscall6(sysAddRule, uintptr(ruleset), rulePathBeneath, uintptr(unsafe.Pointer(&pb)), 0, 0, 0)
+	if errno != 0 {
+		return fmt.Errorf("add path access rule: %w", errno)
+	}
+	return nil
+}
+
+func hardenedCommand(ctx context.Context, argv []string, credentialFiles int) *exec.Cmd {
+	args := append([]string{"shim", strconv.Itoa(credentialFiles)}, argv...)
+	return exec.CommandContext(ctx, "/proc/self/exe", args...)
+}
+
 // Shim is the pre-exec hardening entry: it never returns on success.
 func Shim(argv []string) {
-	if len(argv) == 0 || argv[0] == "" {
-		fmt.Fprintln(os.Stderr, "shim: missing target")
-		os.Exit(125)
+	code, err := execHardened(argv, LoadHardening)
+	fmt.Fprintln(os.Stderr, "shim:", err)
+	os.Exit(code)
+}
+
+func execHardened(args []string, loadPolicy func() (hardeningPolicy, error)) (int, error) {
+	if len(args) < 2 || args[1] == "" {
+		return 125, errors.New("missing target")
 	}
-	policy, err := LoadHardening()
+	files, err := strconv.ParseUint(args[0], 10, 31)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "shim:", err)
-		os.Exit(125)
+		return 125, errors.New("invalid credential descriptor count")
 	}
-	if err := raiseOOMScore(); err != nil {
-		fmt.Fprintln(os.Stderr, "shim:", err)
-		os.Exit(125)
+	argv := args[1:]
+	policy, err := loadPolicy()
+	if err != nil {
+		return 125, err
 	}
-	if err := applyLandlock(policy); err != nil {
-		fmt.Fprintln(os.Stderr, "shim:", err)
-		os.Exit(125)
-	}
-	if err := installSeccomp(); err != nil {
-		fmt.Fprintln(os.Stderr, "shim:", err)
-		os.Exit(125)
+	// Landlock and seccomp apply to the calling thread and survive exec.
+	runtime.LockOSThread()
+	if err := hardenChild(policy, int(files)); err != nil {
+		return 125, err
 	}
 	binary, err := lookShimBinary(argv[0])
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "shim:", err)
-		os.Exit(127)
+		return 127, err
 	}
-	if err := syscall.Exec(binary, argv, os.Environ()); err != nil {
-		fmt.Fprintln(os.Stderr, "shim: exec:", err)
-		os.Exit(127)
+	return 127, fmt.Errorf("exec target: %w", syscall.Exec(binary, argv, os.Environ()))
+}
+
+func hardenChild(policy hardeningPolicy, credentialFiles int) error {
+	if err := raiseOOMScore(); err != nil {
+		return err
 	}
+	if err := applyLandlock(policy, credentialFiles); err != nil {
+		return err
+	}
+	if err := installSeccomp(); err != nil {
+		return err
+	}
+	// Mark incidental descriptors for closure by exec without disturbing the
+	// Go runtime's use of its own descriptors while the shim is still running.
+	if _, _, errno := syscall.Syscall(sysCloseRange, uintptr(firstChildFile+credentialFiles), 0xffffffff, closeRangeCloexec); errno != 0 {
+		return fmt.Errorf("scrub child descriptors: %w", errno)
+	}
+	return nil
 }
 
 func raiseOOMScore() error {

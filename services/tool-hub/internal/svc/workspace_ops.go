@@ -2,7 +2,9 @@ package svc
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path"
@@ -17,8 +19,21 @@ import (
 
 func mountWorkspace(s *Server, mux *http.ServeMux, verify httpapi.Verifier) {
 	verify = workspaceVerifier(verify)
-	mountWorkspaceSkills(s, mux, verify)
-	for name, op := range thv1.WorkspaceOps(s.workspace.prepareWorkspace, s.workspace.purgeWorkspace) {
+	ops := thv1.WorkspaceOps(
+		func(ctx context.Context, req thv1.PrepareWorkspaceReq) (thv1.PrepareWorkspaceResp, error) {
+			return prepareWorkspace(s, ctx, req)
+		},
+		func(ctx context.Context, req thv1.PurgeWorkspaceReq) error {
+			return purgeWorkspace(s, ctx, req)
+		},
+	)
+	maps.Copy(ops, thv1.SkillWorkerOps(
+		func(ctx context.Context, req thv1.PrepareSkillWorkerReq) (thv1.PrepareSkillWorkerResp, error) {
+			return prepareSkillWorker(s, ctx, req)
+		},
+		func(ctx context.Context, req thv1.PurgeSkillWorkerReq) error { return purgeSkillWorker(s, ctx, req) },
+	))
+	for name, op := range ops {
 		mux.Handle("POST /v1/"+name, httpapi.HandleAuth(verify,
 			func(w http.ResponseWriter, req *http.Request, _ httpapi.Principal) error {
 				return s.opErr(w, req, name, op)
@@ -48,7 +63,7 @@ func checkWorkspaceRequest(space, key string) error {
 
 func validWorkspaceKey(key string) bool { return key != "" && len(key) <= 256 }
 
-func (w *workspaceStorage) prepareWorkspace(_ context.Context, req thv1.PrepareWorkspaceReq) (thv1.PrepareWorkspaceResp, error) {
+func prepareWorkspace(s *Server, ctx context.Context, req thv1.PrepareWorkspaceReq) (thv1.PrepareWorkspaceResp, error) {
 	var out thv1.PrepareWorkspaceResp
 	if err := checkWorkspaceRequest(req.Space, req.Key); err != nil {
 		return out, err
@@ -59,6 +74,53 @@ func (w *workspaceStorage) prepareWorkspace(_ context.Context, req thv1.PrepareW
 	if err := sv1.ValidateWorkspaceNodes(req.Nodes); err != nil {
 		return out, fmt.Errorf("workspace policy: %w", err)
 	}
+	nodes, skills, err := workspaceMountNodes(req.Nodes)
+	if err != nil {
+		return out, err
+	}
+	out, err = s.workspace.prepareWorkspaceFiles(req, nodes)
+	if err != nil || len(skills) == 0 {
+		return out, err
+	}
+	projected, err := prepareSkillMounts(s, ctx, req.Space, skills)
+	if err != nil {
+		return thv1.PrepareWorkspaceResp{}, err
+	}
+	return mergeWorkspaceMounts(req.Nodes, out.Mounts, projected.Mounts), nil
+}
+
+func workspaceMountNodes(nodes []sv1.WorkspaceNode) (files, skills []sv1.WorkspaceNode, err error) {
+	for _, node := range nodes {
+		if !skillWorkspaceMount(node.Path) {
+			files = append(files, node)
+			continue
+		}
+		if !thv1.ValidSkillPath(strings.TrimPrefix(node.Path, "/")) {
+			return nil, nil, fileRefusal("err.workspace-path")
+		}
+		skills = append(skills, node)
+	}
+	return files, skills, nil
+}
+
+func skillWorkspaceMount(path string) bool {
+	return sv1.WorkspaceContains(sv1.WorkspaceSkillRoot, path)
+}
+
+func mergeWorkspaceMounts(nodes []sv1.WorkspaceNode, files, skills []thv1.WorkspaceMount) thv1.PrepareWorkspaceResp {
+	out := thv1.PrepareWorkspaceResp{Mounts: make([]thv1.WorkspaceMount, 0, len(nodes))}
+	for _, node := range nodes {
+		if skillWorkspaceMount(node.Path) {
+			out.Mounts, skills = append(out.Mounts, skills[0]), skills[1:]
+		} else {
+			out.Mounts, files = append(out.Mounts, files[0]), files[1:]
+		}
+	}
+	return out
+}
+
+func (w *workspaceStorage) prepareWorkspaceFiles(req thv1.PrepareWorkspaceReq, nodes []sv1.WorkspaceNode) (thv1.PrepareWorkspaceResp, error) {
+	var out thv1.PrepareWorkspaceResp
 	w.write.Lock()
 	defer w.write.Unlock()
 	root, err := w.workspaceRoot()
@@ -72,26 +134,27 @@ func (w *workspaceStorage) prepareWorkspace(_ context.Context, req thv1.PrepareW
 		}
 	}
 	base := path.Join(sv1.WorkspaceSubtree, req.Space)
-	if err := refuseWorkspaceLinks(root, base); err != nil {
-		return out, err
-	}
-	if err := root.MkdirAll(base, 0o755); err != nil {
-		return out, workspaceIO(err)
-	}
-	child, err := openWorkspaceNode(root, base)
+	child, err := makeWorkspaceSpace(root, base)
 	if err != nil {
 		return out, err
 	}
 	defer child.Close() //nolint:errcheck // directory handle
-	return prepareWorkspaceNodes(child, base, req.Nodes)
+	return prepareWorkspaceNodes(child, base, nodes)
+}
+
+func makeWorkspaceSpace(root *os.Root, base string) (*os.Root, error) {
+	if err := refuseWorkspaceLinks(root, base); err != nil {
+		return nil, err
+	}
+	if err := root.MkdirAll(base, 0o755); err != nil {
+		return nil, workspaceIO(err)
+	}
+	return openWorkspaceNode(root, base)
 }
 
 func prepareWorkspaceNodes(root *os.Root, base string, nodes []sv1.WorkspaceNode) (thv1.PrepareWorkspaceResp, error) {
 	var out thv1.PrepareWorkspaceResp
 	for _, node := range nodes {
-		if sv1.WorkspaceContains(sv1.WorkspaceSkillRoot, node.Path) {
-			continue
-		}
 		rel := strings.TrimPrefix(node.Path, "/")
 		if err := refuseWorkspaceLinks(root, rel); err != nil {
 			return out, err
@@ -110,10 +173,23 @@ func prepareWorkspaceNodes(root *os.Root, base string, nodes []sv1.WorkspaceNode
 	return out, nil
 }
 
-func (w *workspaceStorage) purgeWorkspace(_ context.Context, req thv1.PurgeWorkspaceReq) error {
+func purgeWorkspace(s *Server, ctx context.Context, req thv1.PurgeWorkspaceReq) error {
 	if err := checkWorkspaceRequest(req.Space, req.Key); err != nil {
 		return err
 	}
+	space := path.Join(sv1.WorkspaceSubtree, req.Space)
+	if err := s.workspace.purgeWorkspaceFiles(space); err != nil {
+		return err
+	}
+	if err := withSkillSourceTx(s, ctx, func(tx *sql.Tx) error {
+		return purgeRegistrySpace(ctx, tx, req.Space)
+	}); err != nil {
+		return err
+	}
+	return removeRegistryProjection(s, ctx, space)
+}
+
+func (w *workspaceStorage) purgeWorkspaceFiles(space string) error {
 	w.write.Lock()
 	defer w.write.Unlock()
 	root, err := w.workspaceRoot()
@@ -121,7 +197,10 @@ func (w *workspaceStorage) purgeWorkspace(_ context.Context, req thv1.PurgeWorks
 		return err
 	}
 	defer root.Close() //nolint:errcheck // directory handle
-	space := path.Join(sv1.WorkspaceSubtree, req.Space)
+	return removeWorkspaceTree(root, space)
+}
+
+func removeWorkspaceTree(root *os.Root, space string) error {
 	if err := refuseWorkspaceLinks(root, space); err != nil {
 		return err
 	}

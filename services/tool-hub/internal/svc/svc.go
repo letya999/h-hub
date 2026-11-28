@@ -33,15 +33,16 @@ func Migrations() fs.FS { return migrations }
 
 // Deps are the hub's collaborators and key material.
 type Deps struct {
-	IdentityURL  string
-	SpawnURL     string
-	ChannelURL   string
-	TaskURL      string
-	WorkspaceDir string
-	Issuer       ed25519.PublicKey
-	SelfKey      ed25519.PrivateKey
-	Edges        edges.Table
-	Now          func() time.Time
+	IdentityURL         string
+	SpawnURL            string
+	ChannelURL          string
+	TaskURL             string
+	WorkspaceDir        string
+	SkillProjectionsDir string
+	Issuer              ed25519.PublicKey
+	SelfKey             ed25519.PrivateKey
+	Edges               edges.Table
+	Now                 func() time.Time
 }
 
 // Server owns the operation table.
@@ -146,12 +147,14 @@ func (s *Server) Mux() *http.ServeMux {
 	}
 	mux.HandleFunc("/healthz", s.healthz)
 	mountWorkspace(s, mux, svcVer)
+	mountRegistry(s, mux)
 	return mux
 }
 
-// Loops runs the owner-request module's outbox executor and sweeper.
+// Loops runs tool-hub's effect executors and sweepers.
 func (s *Server) Loops(ctx context.Context, l *log.L) {
 	go sweepTerminals(s, ctx, l)
+	go registryPublicationLoop(s, ctx, l)
 	s.oreq.Loops(ctx, l)
 }
 

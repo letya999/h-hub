@@ -83,3 +83,11 @@ var docSections = map[string]bool{
 	"stack": true, "config": true, "models": true,
 	"workspace": true, "tools": true, "grants": true,
 }
+
+func capabilitySummaries() map[string]string {
+	summaries := make(map[string]string, len(catalog))
+	for name, entry := range catalog {
+		summaries[name] = entry.Summary
+	}
+	return summaries
+}

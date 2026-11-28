@@ -10,24 +10,20 @@ import (
 	"slices"
 	"strings"
 
-	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 )
 
-func skillChange(s *Server, ctx context.Context, req sv1.SkillChangeReq) (sv1.SkillChangeResp, error) {
-	var out sv1.SkillChangeResp
+func registrySkillChange(s *Server, ctx context.Context, req thv1.SkillChangeReq) (thv1.SkillChangeResp, error) {
+	var out thv1.SkillChangeResp
 	if !editableSkillName(req.Name) || !validSkillChangeKey(req.Key) {
 		return out, fileRefusal("err.invalid-arg")
 	}
-	space, err := skillStoreScope(s, ctx, req.SkillInventoryReq)
-	if err != nil {
+	if _, err := registrySkillScope(s, ctx, req.SkillInventoryReq); err != nil {
 		return out, err
 	}
-	if err := bindSkillWorkspace(s, ctx, &space, req.Action); err != nil {
-		return out, err
-	}
-	err = withSkillSourceTx(s, ctx, func(tx *sql.Tx) error {
+	space := skillSpace{id: req.Space, files: &s.workspace}
+	err := withRegistryMutation(s, ctx, space.id, func(tx *sql.Tx) error {
 		change, err := changeSkillOnce(ctx, tx, space, req)
 		out = change
 		return err
@@ -35,8 +31,8 @@ func skillChange(s *Server, ctx context.Context, req sv1.SkillChangeReq) (sv1.Sk
 	return out, err
 }
 
-func changeOwnSkill(ctx context.Context, tx *sql.Tx, space skillSpace, req sv1.SkillChangeReq) (sv1.SkillChangeResp, error) {
-	var out sv1.SkillChangeResp
+func changeOwnSkill(ctx context.Context, tx *sql.Tx, space skillSpace, req thv1.SkillChangeReq) (thv1.SkillChangeResp, error) {
+	var out thv1.SkillChangeResp
 	if req.Action == "export" {
 		return exportSkill(ctx, tx, space, req)
 	}
@@ -73,14 +69,14 @@ func changeOwnSkill(ctx context.Context, tx *sql.Tx, space skillSpace, req sv1.S
 	return out, nil
 }
 
-func archiveOwnSkill(ctx context.Context, tx *sql.Tx, space skillSpace, change sv1.SkillChangeReq) (sv1.SkillChangeResp, error) {
+func archiveOwnSkill(ctx context.Context, tx *sql.Tx, space skillSpace, change thv1.SkillChangeReq) (thv1.SkillChangeResp, error) {
 	if change.BaseRevision == "" {
-		return sv1.SkillChangeResp{}, herrors.New(herrors.CodeNotFound, "err.not-found")
+		return thv1.SkillChangeResp{}, herrors.New(herrors.CodeNotFound, "err.not-found")
 	}
 	if _, err := tx.ExecContext(ctx, `DELETE FROM skill_selections WHERE space=$1 AND name=$2 AND origin='own'`, space.id, change.Name); err != nil {
-		return sv1.SkillChangeResp{}, fmt.Errorf("archive own skill: %w", err)
+		return thv1.SkillChangeResp{}, fmt.Errorf("archive own skill: %w", err)
 	}
-	return sv1.SkillChangeResp{Applied: true}, projectSelectedSkill(ctx, tx, space, change.Name)
+	return thv1.SkillChangeResp{Applied: true}, projectSelectedSkill(ctx, tx, space, change.Name)
 }
 
 func ownSkillRevision(ctx context.Context, tx *sql.Tx, space, name string) (string, error) {
@@ -97,7 +93,7 @@ func storedOwnSkill(ctx context.Context, tx *sql.Tx, space, name string, rev str
         WHERE space=$1 AND name=$2 AND origin='own' AND revision=$3`, space, name, rev))
 }
 
-func planSkillChange(ctx context.Context, tx *sql.Tx, space skillSpace, req sv1.SkillChangeReq) (storedSkill, error) {
+func planSkillChange(ctx context.Context, tx *sql.Tx, space skillSpace, req thv1.SkillChangeReq) (storedSkill, error) {
 	var out storedSkill
 	var tree skillTree
 	switch req.Action {
@@ -113,7 +109,7 @@ func planSkillChange(ctx context.Context, tx *sql.Tx, space skillSpace, req sv1.
 		if req.Content == nil || req.BaseRevision != "" {
 			return out, fileRefusal("err.invalid-arg")
 		}
-		tree = skillTree{sv1.SkillFile: []byte(*req.Content)}
+		tree = skillTree{thv1.SkillFile: []byte(*req.Content)}
 	case "write", "edit", "remove", "move":
 		base, err := storedOwnSkill(ctx, tx, space.id, req.Name, req.BaseRevision)
 		if err != nil {
@@ -129,8 +125,8 @@ func planSkillChange(ctx context.Context, tx *sql.Tx, space skillSpace, req sv1.
 	return newStoredSkill(req.Name, "own", tree)
 }
 
-func importWorkspaceSkill(ctx context.Context, space skillSpace, req sv1.SkillChangeReq) (skillTree, error) {
-	out, err := space.files.SkillWorkspaceRead(ctx, thv1.SkillWorkspaceReadReq{
+func importWorkspaceSkill(ctx context.Context, space skillSpace, req thv1.SkillChangeReq) (skillTree, error) {
+	out, err := space.files.skillWorkspaceRead(ctx, skillWorkspaceReadReq{
 		Space: space.id, Path: req.SkillEdit.Source, Name: req.Name, Key: req.Key})
 	if err != nil {
 		return nil, fmt.Errorf("read workspace skill: %w", err)
@@ -141,20 +137,8 @@ func importWorkspaceSkill(ctx context.Context, space skillSpace, req sv1.SkillCh
 	return skillTree(out.Files), nil
 }
 
-func bindSkillWorkspace(s *Server, ctx context.Context, space *skillSpace, action string) error {
-	if action != "install" && action != "export" {
-		return nil
-	}
-	peer, err := restartPeer(s, ctx, "tool-hub", s.deps.ToolURL)
-	if err != nil {
-		return err
-	}
-	space.files = thv1.SkillWorkspaceClient{C: peer}
-	return nil
-}
-
-func editSkillTree(tree skillTree, change sv1.SkillEdit) error {
-	if !sv1.ValidSkillPath(change.Path) {
+func editSkillTree(tree skillTree, change thv1.SkillEdit) error {
+	if !thv1.ValidSkillPath(change.Path) {
 		return fileRefusal("err.invalid-arg")
 	}
 	old, exists := tree[change.Path]
@@ -165,7 +149,7 @@ func editSkillTree(tree skillTree, change sv1.SkillEdit) error {
 		}
 		delete(tree, change.Path)
 	case "move":
-		if _, taken := tree[change.Source]; !exists || taken || !sv1.ValidSkillPath(change.Source) {
+		if _, taken := tree[change.Source]; !exists || taken || !thv1.ValidSkillPath(change.Source) {
 			return fileRefusal("err.invalid-arg")
 		}
 		tree[change.Source] = old
@@ -185,7 +169,7 @@ func editSkillTree(tree skillTree, change sv1.SkillEdit) error {
 	return nil
 }
 
-func replaceSkillText(tree skillTree, change sv1.SkillEdit) error {
+func replaceSkillText(tree skillTree, change thv1.SkillEdit) error {
 	old := string(tree[change.Path])
 	if change.Content == nil || change.Before == "" || strings.Count(old, change.Before) != 1 {
 		return fileRefusal("err.workspace-edit")
@@ -194,7 +178,7 @@ func replaceSkillText(tree skillTree, change sv1.SkillEdit) error {
 	return nil
 }
 
-func skillEditContent(change sv1.SkillEdit) ([]byte, error) {
+func skillEditContent(change thv1.SkillEdit) ([]byte, error) {
 	if change.Encoding == "" || change.Encoding == "text" {
 		return []byte(*change.Content), nil
 	}
@@ -251,5 +235,5 @@ func diffSkillFiles(before, after skillTree) []string {
 func validSkillChangeKey(key string) bool { return key != "" && len(key) <= 256 }
 
 func editableSkillName(name string) bool {
-	return name != platformSkill && sv1.ValidSkillName(name)
+	return name != platformSkill && thv1.ValidSkillName(name)
 }

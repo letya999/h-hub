@@ -3,11 +3,11 @@ package svc
 import (
 	"fmt"
 
-	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
+	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 )
 
 func unzipSkill(raw []byte) (skillTree, error) {
-	name, tree, err := sv1.DecodeSkillZIP(raw)
+	name, tree, err := thv1.DecodeSkillZIP(raw)
 	if err != nil {
 		return nil, fmt.Errorf("decode skill package archive: %w", err)
 	}

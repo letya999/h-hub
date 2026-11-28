@@ -192,6 +192,7 @@ func deleteSpace(ctx context.Context, tx *sql.Tx, id string) error {
 			return fmt.Errorf("delete %s: %w", t, err)
 		}
 	}
+	// The source skill tables retain their space foreign keys until the next release.
 	if _, err := tx.ExecContext(ctx, "DELETE FROM skill_selections WHERE space=$1", id); err != nil {
 		return fmt.Errorf("delete skill selections: %w", err)
 	}

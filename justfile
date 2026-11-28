@@ -100,6 +100,7 @@ images: hermes-image
 stack: images
     docker compose -f deploy/compose.yaml up -d --wait postgres
     just init
+    {{ run }}--network hhub -e HHUB_ADMIN_DSN={{ dsn }} {{ img }} go run ./tools/skill-transfer bootstrap
     docker compose -f deploy/compose.yaml up -d --wait
     # Reload the approved local executor image when only that image changed.
     docker compose -f deploy/compose.yaml up -d --wait --no-deps --force-recreate spawn-controller
@@ -141,8 +142,8 @@ backup mode="plain":
 
 # restore the latest backup into fresh, isolated Docker resources
 restore-drill:
-    docker run --rm --network hhub -v /var/run/docker.sock:/var/run/docker.sock \
-      -v {{ src }}:/src:ro -v {{ data }}/backups:/backup \
+    docker run --rm --network none -v /var/run/docker.sock:/var/run/docker.sock \
+      -v {{ src }}:/src:ro -v {{ data }}/backups:/backup:ro \
       -v {{ gocache }}:/go -v {{ rootcache }}:/root/.cache \
       {{ img }} sh /src/tools/backup/restore-drill.sh
 
@@ -155,6 +156,10 @@ workspace-transfer mode:
 skill-projections-transfer:
     {{ run }}-v /var/run/docker.sock:/var/run/docker.sock \
       {{ img }} sh /src/tools/upgrade/skill-projections-transfer.sh
+
+# Switch registry ownership with both database writers stopped.
+skill-cutover:
+    {{ run }}--network hhub -e HHUB_ADMIN_DSN={{ dsn }} {{ img }} go run ./tools/skill-transfer cutover
 
 # live-install upgrade: drain runtimes, activate new images, smoke,
 # roll back to the previous pins on failure
@@ -187,7 +192,7 @@ chat-real user='manual' msg='say hello in one short sentence':
 nminus1-smoke:
     docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
       -e GHCR_TOKEN \
-      -v {{ src }}:/src:ro -v {{ data }}/backups:/backup \
+      -v {{ src }}:/src:ro -v {{ data }}/backups:/backup:ro \
       -v {{ gocache }}:/go -v {{ rootcache }}:/root/.cache \
       {{ img }} sh /src/tools/backup/nminus1-smoke.sh
 

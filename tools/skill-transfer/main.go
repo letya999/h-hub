@@ -23,49 +23,57 @@ const (
 )
 
 func main() {
-	if len(os.Args) != 1 {
-		fmt.Fprintln(os.Stderr, "usage: skill-transfer (with HHUB_ADMIN_DSN and both writers stopped)")
+	mode, ok := readMode(os.Args[1:])
+	if !ok {
+		fmt.Fprintln(os.Stderr, "usage: skill-transfer [cutover|bootstrap] (with HHUB_ADMIN_DSN)")
 		os.Exit(2)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	dsn := os.Getenv("HHUB_ADMIN_DSN") //nolint:forbidigo // offline operator command shares the install DSN
-	spaces, err := moveRegistry(ctx, dsn)
+	spaces, err := moveRegistry(ctx, dsn, mode)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
-	if _, err := fmt.Fprintf(os.Stdout, "skill registry verified for %d spaces\n", spaces); err != nil {
+	result := "skill registry cutover confirmed"
+	if mode == compareMode {
+		result = fmt.Sprintf("skill registry verified for %d spaces", spaces)
+	}
+	if _, err := fmt.Fprintln(os.Stdout, result); err != nil {
 		fmt.Fprintln(os.Stderr, "write transfer result:", err)
 		os.Exit(1)
 	}
 }
 
-func moveRegistry(ctx context.Context, adminDSN string) (int, error) {
+func moveRegistry(ctx context.Context, adminDSN string, mode transferMode) (int, error) {
 	base, err := url.Parse(adminDSN)
 	if err != nil || base.Host == "" || (base.Scheme != "postgres" && base.Scheme != "postgresql") {
 		return 0, errors.New("skill transfer requires HHUB_ADMIN_DSN as a Postgres URL")
+	}
+	target, err := database(ctx, *base, toolhubDB, toolhubDB)
+	if err != nil {
+		return 0, err
+	}
+	defer target.Close() //nolint:errcheck // connection is already idle at return
+	if mode != compareMode {
+		done, err := cutoverRecorded(ctx, target)
+		if err != nil || done {
+			return 0, err
+		}
 	}
 	source, err := database(ctx, *base, spawnDB, "")
 	if err != nil {
 		return 0, err
 	}
 	defer source.Close() //nolint:errcheck // connection is already idle at return
-	target, err := database(ctx, *base, toolhubDB, toolhubDB)
-	if err != nil {
-		return 0, err
-	}
-	defer target.Close() //nolint:errcheck // connection is already idle at return
-	if err := requireStopped(ctx, source, spawnDB); err != nil {
-		return 0, err
-	}
-	if err := requireStopped(ctx, target, toolhubDB); err != nil {
+	if err := errors.Join(requireStopped(ctx, source, spawnDB), requireStopped(ctx, target, toolhubDB)); err != nil {
 		return 0, err
 	}
 	if err := prepareTarget(ctx, target); err != nil {
 		return 0, err
 	}
-	return transfer(ctx, registryDB{spawnDB, source}, registryDB{toolhubDB, target})
+	return transfer(ctx, registryDB{spawnDB, source}, registryDB{toolhubDB, target}, mode)
 }
 
 func database(ctx context.Context, base url.URL, name, role string) (*sql.DB, error) {

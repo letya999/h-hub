@@ -16,7 +16,7 @@ import (
 // must carry every service a rendered config can name.
 func TestRestoreDrillRunsToolHub(t *testing.T) {
 	t.Parallel()
-	script := scriptContents(t, "restore-drill.sh")
+	script := readBackupScript(t, "restore-drill.sh")
 	if !regexp.MustCompile(`services="[^"]*tool-hub`).MatchString(script) {
 		t.Fatal("tool-hub missing from the key-volume service list")
 	}
@@ -38,7 +38,7 @@ func TestRestoreDrillRunsToolHub(t *testing.T) {
 // the listing the backup recorded. Secret values are never read.
 func TestRestoreDrillRunsCredentialBroker(t *testing.T) {
 	t.Parallel()
-	script := scriptContents(t, "restore-drill.sh")
+	script := readBackupScript(t, "restore-drill.sh")
 	if !regexp.MustCompile(`services="[^"]*credential-broker`).MatchString(script) {
 		t.Fatal("credential-broker missing from the key-volume service list")
 	}
@@ -60,7 +60,7 @@ func TestRestoreDrillRunsCredentialBroker(t *testing.T) {
 // the listing next to the snapshot.
 func TestBackupRecordsConnectionListing(t *testing.T) {
 	t.Parallel()
-	script := scriptContents(t, "backup.sh")
+	script := readBackupScript(t, "backup.sh")
 	for _, want := range []string{"secret list", "broker-connections.txt"} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("backup.sh missing %q", want)
@@ -70,16 +70,16 @@ func TestBackupRecordsConnectionListing(t *testing.T) {
 
 func TestRestoreDrillKeepsWorkspaceAndProjectionsWithTheirOwners(t *testing.T) {
 	t.Parallel()
-	script := scriptContents(t, "restore-drill.sh")
+	script := readBackupScript(t, "restore-drill.sh")
 	lines := strings.Split(script, "\n")
 	const workspaceMount = `-v "$workspace:$workspace_path"`
 	const projectionMount = `-v "$projections:$projection_path"`
 	spawn := drillRunBlock(lines, "spawn-controller")
 	toolHub := drillRunBlock(lines, "tool-hub")
-	if !strings.Contains(spawn, projectionMount) || strings.Contains(spawn, workspaceMount) {
+	if strings.Contains(spawn, projectionMount) || strings.Contains(spawn, workspaceMount) {
 		t.Fatalf("spawn-controller restore mounts: %q", spawn)
 	}
-	if !strings.Contains(toolHub, workspaceMount) || strings.Contains(toolHub, projectionMount) {
+	if !strings.Contains(toolHub, workspaceMount) || !strings.Contains(toolHub, projectionMount) {
 		t.Fatalf("tool-hub restore mounts: %q", toolHub)
 	}
 	split := strings.Index(script, `sh /src/tools/upgrade/skill-projections-transfer.sh "$workspace" "$projections"`)
@@ -91,7 +91,7 @@ func TestRestoreDrillKeepsWorkspaceAndProjectionsWithTheirOwners(t *testing.T) {
 
 func TestBackupChecksumsUserAndProjectionArchives(t *testing.T) {
 	t.Parallel()
-	backup := scriptContents(t, "backup.sh")
+	backup := readBackupScript(t, "backup.sh")
 	for _, want := range []string{
 		`workspace_archive user-capture "$workspace_volume" > "$dest/workspace.tar.gz"`,
 		`workspace_archive projection-capture "$projection_volume" > "$dest/skill-projections.tar.gz"`,
@@ -101,15 +101,36 @@ func TestBackupChecksumsUserAndProjectionArchives(t *testing.T) {
 			t.Fatalf("backup.sh missing %q", want)
 		}
 	}
-	restore := scriptContents(t, "restore-drill.sh")
+	restore := readBackupScript(t, "restore-drill.sh")
 	for _, want := range []string{
-		"2) verify_workspace_member skill-projections.tar.gz",
+		"2) verify_backup_member skill-projections.tar.gz",
 		`workspace_archive user-restore "$workspace" < "$dir/workspace.tar.gz"`,
 		`workspace_archive projection-restore "$projections" < "$dir/skill-projections.tar.gz"`,
 	} {
 		if !strings.Contains(restore, want) {
 			t.Fatalf("restore-drill.sh missing %q", want)
 		}
+	}
+}
+
+func TestRestoreDrillVerifiesDumpsAndCompletesOfflineRegistryCutover(t *testing.T) {
+	t.Parallel()
+	script := readBackupScript(t, "restore-drill.sh")
+	last := -1
+	for _, step := range []string{
+		`verify_backup_member "db/$db.dump"`,
+		`pg_restore -U postgres`,
+		`workspace_archive projection-restore "$projections"`,
+		`--entrypoint /src/skill-transfer "hhub-dev@$(cat /src/deploy/dev-image.ref)" cutover`,
+		`test "$(docker inspect -f '{{.State.ExitCode}}' "$registry_tool")" = 0`,
+		`--name "$spawn" --network "$net"`,
+		`--name "$toolhub" --network "$net"`,
+	} {
+		index := strings.Index(script, step)
+		if index <= last {
+			t.Fatalf("missing or out-of-order restore step %q", step)
+		}
+		last = index
 	}
 }
 
@@ -122,10 +143,7 @@ func TestBackupChecksumsUserAndProjectionArchives(t *testing.T) {
 // boots the N-1 image with the previous release's requirements.
 func TestRestoreDrillCarriesDeclaredEnv(t *testing.T) {
 	t.Parallel()
-	data, err := os.ReadFile("restore-drill.sh")
-	if err != nil {
-		t.Fatal(err)
-	}
+	script := readBackupScript(t, "restore-drill.sh")
 	desc, err := descriptor.Load(filepath.Join("..", "..", "deploy", "descriptor.yaml"))
 	if err != nil {
 		t.Fatal(err)
@@ -134,7 +152,7 @@ func TestRestoreDrillCarriesDeclaredEnv(t *testing.T) {
 	for _, svc := range desc.Services {
 		declared[svc.Name] = svc.Env
 	}
-	lines := strings.Split(string(data), "\n")
+	lines := strings.Split(script, "\n")
 	for _, svc := range []string{
 		"task-engine", "channel-hub", "model-gateway",
 		"spawn-controller", "tool-hub", "credential-broker",
@@ -149,6 +167,15 @@ func TestRestoreDrillCarriesDeclaredEnv(t *testing.T) {
 			}
 		}
 	}
+}
+
+func readBackupScript(t *testing.T, name string) string {
+	t.Helper()
+	data, err := os.ReadFile(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
 }
 
 // drillRunBlock extracts the docker run or create command that carries

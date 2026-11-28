@@ -21,13 +21,13 @@ Cross-owner space reads and destroys are refused
 `spaces`, effective-spec digests, `runtimes` and the `intents`
 worker-intent registry in its own database; the Docker socket (the
 only holder); the Runtime FSM; neutral rendered launch data under the
-`hhub-render` volume; workspace data under `workspaces/<space>` in the
-`hhub-workspace` volume; the watchdog tick row in `fsm`. Harness-specific
-schema and inventory stay in harness-runtime.
+`hhub-render` volume; and the watchdog tick row in `fsm`. Tool-hub owns
+workspace files and skill projections, and harness-runtime owns the
+harness-specific schema and inventory.
 
-The controller validates complete Agent Skills packages, owns published
-revisions and projects selected packages into the read-only skills
-mount. [Skill boundary tests](internal/svc/skills_test.go).
+The controller streams the approved skill directories from the pinned
+Hermes image to tool-hub through `SkillImage`.
+[Bundled skill scenario](../../test/e2e/channel/skill_sources_test.go).
 
 Worker claims bind the authenticated tenant, space, profile and
 passport digest. Launch reads the installed image ID pinned at controller
@@ -39,8 +39,9 @@ startup and the workspace layout from the owned passport.
 Implements `contracts/spawn/v1` (`CreateSpace`, `DestroySpace`,
 `GetSpace`, `ResolveSpec`, `EnsureRuntime`, `ReleaseRuntime`). Fake at
 `contracts/spawn/v1/fake.go`.
-Tool-hub reads the workspace skill inventory through `SkillInventory`.
-[Skill scenario](../../test/e2e/channel/skills_test.go).
+The controller requests workspace and pinned skill mounts from tool-hub
+through `PrepareWorkspace` and `PrepareSkillWorker`.
+[Mount checks](internal/svc/workspace_test.go).
 
 Tool-hub claims a worker through `ClaimWorker` and changes its lease
 through `WorkerLease`. Cellinit serves the direct command call on its
@@ -77,9 +78,9 @@ assigned. The janitor checks ownership labels for unregistered workers.
 `internal/config`. The policy file is rendered by `keydist` from the
 single worker entry in the deployment descriptor. The descriptor supplies
 `HHUB_STORAGE` as the render and workspace `volume:path` pairs in that order.
-Tool-hub prepares the durable workspace and spawn-controller attaches the
-authorized subpaths. The controller mounts the generated projections volume
-declared by `HHUB_SKILL_PROJECTIONS`.
+The controller attaches authorized workspace and skill subpaths directly
+to runtimes and workers. `HHUB_SKILL_PROJECTIONS` names the projection
+volume for these child mounts.
 
 ## Runbook
 

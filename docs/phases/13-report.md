@@ -6,9 +6,9 @@ Release `v0.0.13`.
 
 | Item | Implementation and evidence |
 | --- | --- |
-| Read-only showcase | Spawn-controller compiles `workspace.skills` from the platform and user layers. The parent keeps its names. The adapter requires the rendered showcase at startup. [Layer compiler test](../../services/spawn-controller/internal/svc/skills_test.go) · [Startup test](../../services/harness-runtime/internal/config/config_test.go) |
-| Own skills | The `files` toolset offers skill mutations under `persona.edit_own`. Agent skills are Markdown files under `skills/`. The controller mounts this root read-only and writes through the workspace boundary. [File boundary tests](../../services/spawn-controller/internal/svc/skills_test.go) |
-| Content scanner | One deterministic scanner checks layer documents and the complete bodies produced by file writes and edits. It reports a file, line and rule for secret-like text, hidden controls or instruction overrides. A refused edit leaves the original unchanged. [Scanner tests](../../services/spawn-controller/internal/svc/skills_test.go) |
+| Read-only showcase | Spawn-controller compiles `workspace.skills` from the platform and user layers. The parent keeps its names. The adapter requires the rendered showcase at startup. [Layer compiler test](../../services/tool-hub/internal/svc/registry_package_test.go) · [Startup test](../../services/harness-runtime/internal/config/config_test.go) |
+| Own skills | The `files` toolset offers skill mutations under `persona.edit_own`. Agent skills are Markdown files under `skills/`. The controller mounts this root read-only and writes through the workspace boundary. [File boundary tests](../../services/tool-hub/internal/svc/registry_package_test.go) |
+| Content scanner | One deterministic scanner checks layer documents and the complete bodies produced by file writes and edits. It reports a file, line and rule for secret-like text, hidden controls or instruction overrides. A refused edit leaves the original unchanged. [Scanner tests](../../services/tool-hub/internal/svc/registry_package_test.go) |
 | Catalog and guide | Tool-hub pins the catalog in Postgres to the task-engine conversation key. Its system prompt budget is 4,096 bytes. Overflow retains all names and adds a search hint. The guide uses capability summaries and the current tool projection. [Budget and guide tests](../../services/tool-hub/internal/svc/skills_test.go) |
 
 Select `files` and `skills` in the tools passport to expose their

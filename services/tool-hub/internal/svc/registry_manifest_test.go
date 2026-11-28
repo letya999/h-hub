@@ -5,12 +5,12 @@ import (
 	"strings"
 	"testing"
 
-	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
+	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 )
 
 func TestSkillRevisionIncludesNestedAssets(t *testing.T) {
 	t.Parallel()
-	a := skillTree{sv1.SkillFile: []byte(sampleSkill), "assets/images/icon.bin": {0xff, 0}}
+	a := skillTree{thv1.SkillFile: []byte(sampleSkill), "assets/images/icon.bin": {0xff, 0}}
 	first := fixtureSkillRevision(t, a)
 	a["assets/images/icon.bin"] = []byte{0xfe, 0}
 	if fixtureSkillRevision(t, a) == first {
@@ -49,12 +49,12 @@ func TestHarnessMetadataAdapterPreservesPackageDocument(t *testing.T) {
 	t.Parallel()
 	doc := strings.Replace(sampleSkill, "  version: \"1.0\"", "  hermes:\n    tags: [notes, weekly]", 1)
 	original := []byte(doc)
-	tree := skillTree{sv1.SkillFile: original}
+	tree := skillTree{thv1.SkillFile: original}
 	item, err := newStoredSkill("notes", "harness-bundled", tree)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(item.tree[sv1.SkillFile]) != doc {
+	if string(item.tree[thv1.SkillFile]) != doc {
 		t.Fatal("vendor package was rewritten")
 	}
 }

@@ -13,17 +13,16 @@ import (
 	"sync"
 	"unicode/utf8"
 
-	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
+	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"gopkg.in/yaml.v3"
 )
 
 const (
-	maxSkillFiles = sv1.MaxSkillFiles
-	maxSkillFile  = sv1.MaxSkillFile
-	maxSkillTree  = sv1.MaxSkillTree
+	maxSkillFiles = thv1.MaxSkillFiles
+	maxSkillFile  = thv1.MaxSkillFile
+	maxSkillTree  = thv1.MaxSkillTree
 	maxSkillDoc   = 64 << 10
-	ownSkillRoot  = "/skills"
 )
 
 type skillTree map[string][]byte
@@ -50,7 +49,7 @@ func (s *skillSources) UnmarshalJSON(raw []byte) error {
 			if err != nil {
 				return err
 			}
-			files = map[string]string{sv1.SkillFile: doc}
+			files = map[string]string{thv1.SkillFile: doc}
 		}
 		out[name] = files
 	}
@@ -67,7 +66,7 @@ func wrapSkillText(name, body string) (string, error) {
 			break
 		}
 	}
-	head, err := yaml.Marshal(sv1.SkillMetadata{Name: name, Description: description})
+	head, err := yaml.Marshal(thv1.SkillMetadata{Name: name, Description: description})
 	if err != nil {
 		return "", fmt.Errorf("encode skill frontmatter: %w", err)
 	}
@@ -82,13 +81,13 @@ func sourceTree(files map[string]string) skillTree {
 	return tree
 }
 
-func skillEntry(name string, tree skillTree) (sv1.SkillEntry, error) {
+func skillEntry(name string, tree skillTree) (thv1.SkillEntry, error) {
 	return skillEntryFrom(name, tree, false)
 }
 
-func skillEntryFrom(name string, tree skillTree, harness bool) (sv1.SkillEntry, error) {
-	var entry sv1.SkillEntry
-	meta, err := parseSkillDoc(name, tree[sv1.SkillFile], harness)
+func skillEntryFrom(name string, tree skillTree, harness bool) (thv1.SkillEntry, error) {
+	var entry thv1.SkillEntry
+	meta, err := parseSkillDoc(name, tree[thv1.SkillFile], harness)
 	if err != nil {
 		return entry, err
 	}
@@ -102,19 +101,19 @@ func skillEntryFrom(name string, tree skillTree, harness bool) (sv1.SkillEntry, 
 	if err != nil {
 		return entry, fmt.Errorf("encode skill revision: %w", err)
 	}
-	return sv1.SkillEntry{SkillMetadata: meta, Revision: fmt.Sprintf("%x", sha256.Sum256(raw))}, nil
+	return thv1.SkillEntry{SkillMetadata: meta, Revision: fmt.Sprintf("%x", sha256.Sum256(raw))}, nil
 }
 
-func parseSkillDoc(name string, raw []byte, harness bool) (sv1.SkillMetadata, error) {
-	var meta sv1.SkillMetadata
-	if !sv1.ValidSkillName(name) || len(raw) > maxSkillDoc || !utf8.Valid(raw) {
+func parseSkillDoc(name string, raw []byte, harness bool) (thv1.SkillMetadata, error) {
+	var meta thv1.SkillMetadata
+	if !thv1.ValidSkillName(name) || len(raw) > maxSkillDoc || !utf8.Valid(raw) {
 		return meta, fileRefusal("err.skill-format")
 	}
-	front := sv1.SkillFrontmatter(raw)
+	front := thv1.SkillFrontmatter(raw)
 	if err := decodeSkillMetadata(front, &meta, harness); err != nil {
 		return meta, fileRefusal("err.skill-format")
 	}
-	if !sv1.ValidSkillMetadata(name, meta) {
+	if !thv1.ValidSkillMetadata(name, meta) {
 		return meta, fileRefusal("err.skill-format")
 	}
 	return meta, nil
@@ -128,7 +127,7 @@ func validateSkillTree(tree skillTree) error {
 	for _, p := range slices.Sorted(maps.Keys(tree)) {
 		body := tree[p]
 		total += len(body)
-		if !sv1.ValidSkillPath(p) || len(body) > maxSkillFile || total > maxSkillTree {
+		if !thv1.ValidSkillPath(p) || len(body) > maxSkillFile || total > maxSkillTree {
 			return fileRefusal("err.skill-limit")
 		}
 		for parent := path.Dir(p); parent != "."; parent = path.Dir(parent) {
@@ -155,7 +154,7 @@ var skillRules = []struct {
 func scanSkillFile(file string, body []byte) error {
 	body = bytes.TrimPrefix(body, []byte{0xef, 0xbb, 0xbf})
 	text := utf8.Valid(body) && !bytes.ContainsRune(body, 0)
-	if !text && (file == sv1.SkillFile || strings.HasPrefix(file, "scripts/")) {
+	if !text && (file == thv1.SkillFile || strings.HasPrefix(file, "scripts/")) {
 		return fileRefusal("err.skill-format")
 	}
 	line := 0
@@ -169,7 +168,7 @@ func scanSkillFile(file string, body []byte) error {
 	return nil
 }
 
-func decodeSkillMetadata(head []byte, meta *sv1.SkillMetadata, harness bool) error {
+func decodeSkillMetadata(head []byte, meta *thv1.SkillMetadata, harness bool) error {
 	if !harness {
 		if err := yaml.Unmarshal(head, meta); err != nil {
 			return fmt.Errorf("decode skill metadata: %w", err)

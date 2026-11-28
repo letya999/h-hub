@@ -1,46 +1,25 @@
 package svc
 
 import (
+	"crypto/rand"
 	"errors"
-	"io"
-	"io/fs"
 	"os"
 	"path"
-
 	"syscall"
+
+	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 )
 
 const skillRevisionFile = ".hhub-revision"
-
-func skillReadFile(root *os.Root, p string, bound int) ([]byte, error) {
-	if err := refuseLinks(root, p); err != nil {
-		return nil, err
-	}
-	f, err := root.OpenFile(p, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
-	if err != nil {
-		return nil, workspaceIO(err)
-	}
-	defer f.Close() //nolint:errcheck // read-only handle
-	info, err := f.Stat()
-	if err != nil {
-		return nil, workspaceIO(err)
-	}
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !singleLinkSkillFile(info, stat, ok) {
-		return nil, fileRefusal("err.skill-format")
-	}
-	raw, err := io.ReadAll(io.LimitReader(f, int64(bound)))
-	if err != nil {
-		return nil, workspaceIO(err)
-	}
-	return raw, nil
-}
 
 func writeSkillDirectory(root *os.Root, destination string, tree skillTree, revision string) error {
 	if err := root.MkdirAll(destination, 0o755); err != nil {
 		return workspaceIO(err)
 	}
 	for p, data := range tree {
+		if !thv1.ValidSkillPath(p) {
+			return fileRefusal("err.skill-format")
+		}
 		target := path.Join(destination, p)
 		if err := root.MkdirAll(path.Dir(target), 0o755); err != nil {
 			return workspaceIO(err)
@@ -56,7 +35,7 @@ func writeSkillDirectory(root *os.Root, destination string, tree skillTree, revi
 }
 
 func publishSkillTree(root *os.Root, slot string, tree skillTree, revision string) (retErr error) {
-	stage := ".hhub-stage-" + newID("skill")
+	stage := ".hhub-stage-" + rand.Text()
 	defer func() {
 		if err := root.RemoveAll(stage); err != nil {
 			retErr = errors.Join(retErr, workspaceIO(err))
@@ -78,7 +57,7 @@ func publishSkillTree(root *os.Root, slot string, tree skillTree, revision strin
 }
 
 func exchangeSkill(root *os.Root, stage, slot string) error {
-	backup := ".hhub-stage-" + newID("skill")
+	backup := ".hhub-stage-" + rand.Text()
 	if err := root.Rename(slot, backup); err != nil {
 		return workspaceIO(err)
 	}
@@ -89,8 +68,4 @@ func exchangeSkill(root *os.Root, stage, slot string) error {
 		return workspaceIO(err)
 	}
 	return nil
-}
-
-func singleLinkSkillFile(info fs.FileInfo, stat *syscall.Stat_t, valid bool) bool {
-	return info.Mode().IsRegular() && valid && stat.Nlink == 1
 }

@@ -4,6 +4,9 @@ import (
 	"io/fs"
 	"path"
 	"regexp"
+	"slices"
+
+	herrors "github.com/letya999/h-hub/shared/errors"
 	"strings"
 )
 
@@ -38,4 +41,12 @@ func (s SkillRun) Interpreter() string {
 	default:
 		return ""
 	}
+}
+
+func ValidateSkillGrants(grants []string, needsCredentials bool) error {
+	if slices.Contains(grants, "terminal.exec") && slices.Contains(grants, "skills.read") &&
+		(!needsCredentials || slices.Contains(grants, "skills.use_credentials")) {
+		return nil
+	}
+	return herrors.New(herrors.CodeForbidden, "err.tool-denied")
 }

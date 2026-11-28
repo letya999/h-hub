@@ -18,7 +18,7 @@ func (s *Server) spec(ctx context.Context, space string) (specView, string, erro
 	if err != nil {
 		return specView{}, "", err
 	}
-	res, err := sc.ResolveSpec(ctx, sv1.ResolveSpecReq{Space: space})
+	res, err := sc.ResolveSpec(ctx, sv1.ResolveSpecReq{Space: space, IncludeCapabilities: true})
 	if err != nil {
 		return specView{}, "", fmt.Errorf("resolve spec: %w", err)
 	}
@@ -27,6 +27,7 @@ func (s *Server) spec(ctx context.Context, space string) (specView, string, erro
 		return specView{}, "", fmt.Errorf("spec decode: %w", err)
 	}
 	v.owner = res.Owner
+	v.capabilities = res.Capabilities
 	return v, res.Digest, nil
 }
 

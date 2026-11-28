@@ -42,5 +42,5 @@ func ImageSkillArchive(d *Docker, ctx context.Context, image, root string, read 
 	if res.StatusCode != http.StatusOK {
 		return fmt.Errorf("skill archive path unavailable: %s", res.Status)
 	}
-	return read(io.LimitReader(res.Body, 64<<20))
+	return read(res.Body)
 }

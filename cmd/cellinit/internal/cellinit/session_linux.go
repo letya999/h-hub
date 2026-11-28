@@ -205,8 +205,7 @@ func (s *session) spillClose() {
 // process group, wires pipes or a PTY and pumps output into the ring.
 func spawnSession(ctx context.Context, req wv1.ExecReq, dir string, env []string) (*session, error) {
 	argv := req.ShellArgv()
-	shimmed := append([]string{"shim"}, argv...)
-	cmd := exec.CommandContext(context.WithoutCancel(ctx), "/proc/self/exe", shimmed...)
+	cmd := hardenedCommand(context.WithoutCancel(ctx), argv, 0)
 	cmd.Dir = dir
 	cmd.Env = env
 	sess := &session{id: newSessionID(), cmd: cmd, ring: newRingbuf(ringCapacity, nil),

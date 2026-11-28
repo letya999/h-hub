@@ -4,54 +4,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"slices"
 	"testing"
 
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 )
-
-func TestWorkspacePrepareAndPurgeAreSpaceScoped(t *testing.T) {
-	t.Parallel()
-	dir, client := workspaceEndpoint(t, "PrepareWorkspace", "PurgeWorkspace")
-	spawn := thv1.Client{T: thv1.HTTP{C: client("spawn-controller")}}
-	nodes := []sv1.WorkspaceNode{
-		{Path: "/files", Mode: "rw"}, {Path: "/inbox"}, {Path: "/skills/derived"},
-	}
-	req := workspacePrepareRequest()
-	req.Nodes = nodes
-	want := []thv1.WorkspaceMount{
-		{Subpath: "workspaces/space-1/files", Path: "/files"},
-		{Subpath: "workspaces/space-1/inbox", Path: "/inbox", ReadOnly: true},
-	}
-	for range 2 {
-		res, err := spawn.PrepareWorkspace(t.Context(), req)
-		if err != nil || !slices.Equal(res.Mounts, want) {
-			t.Fatalf("prepared mounts = %v, err = %v", res.Mounts, err)
-		}
-	}
-	base := filepath.Join(dir, sv1.WorkspaceSubtree, req.Space)
-	info, err := os.Stat(filepath.Join(base, "files"))
-	if err != nil || !info.IsDir() || info.Mode().Perm() != 0o777 {
-		t.Fatalf("writable filesystem mount info = %v, err = %v", info, err)
-	}
-	assertPathAbsent(t, filepath.Join(base, "skills"))
-	other := filepath.Join(dir, sv1.WorkspaceSubtree, "other-space")
-	if err := os.Mkdir(other, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	purge := thv1.PurgeWorkspaceReq{Space: req.Space, Key: "purge-1"}
-	for range 2 {
-		if err := spawn.PurgeWorkspace(t.Context(), purge); err != nil {
-			t.Fatal(err)
-		}
-	}
-	assertPathAbsent(t, base)
-	if _, err := os.Stat(other); err != nil {
-		t.Fatalf("purge touched the other workspace: %v", err)
-	}
-}
 
 func TestWorkspaceOperationsRefuseUnauthorizedOrInvalidRequests(t *testing.T) {
 	t.Parallel()
@@ -70,6 +28,7 @@ func TestWorkspaceOperationsRefuseUnauthorizedOrInvalidRequests(t *testing.T) {
 		{{Path: "/files/../outside", Mode: "rw"}},
 		{{Path: "/files", Mode: "rw"}, {Path: "/files/child"}},
 		{{Path: "/inbox", Mode: "rw"}},
+		{{Path: "/skills/.hhub-private"}},
 	} {
 		invalid := req
 		invalid.Nodes = nodes

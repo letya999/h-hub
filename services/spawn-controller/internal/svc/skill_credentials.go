@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
-	"slices"
 	"time"
 
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
@@ -16,61 +14,7 @@ import (
 	"github.com/letya999/h-hub/services/spawn-controller/internal/worker"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
-	"gopkg.in/yaml.v3"
 )
-
-type skillCredentialManifest struct {
-	Scripts map[string]struct {
-		Credentials []string `yaml:"credentials"`
-	} `yaml:"scripts"`
-}
-
-func skillSlots(tree skillTree, entry string) ([]string, error) {
-	body, exists := tree["hhub.skill.yaml"]
-	if !exists {
-		return nil, nil
-	}
-	var manifest skillCredentialManifest
-	if err := yaml.Unmarshal(body, &manifest); err != nil {
-		return nil, fileRefusal("err.skill-format")
-	}
-	for script, recipe := range manifest.Scripts {
-		if !validSkillRecipe(tree, script, recipe.Credentials) {
-			return nil, fileRefusal("err.skill-format")
-		}
-	}
-	return manifest.Scripts[entry].Credentials, nil
-}
-
-func workerSkillCredentials(s *Server, ctx context.Context, w worker.Record, ref backend.WorkerRef) error {
-	if w.Scope == "" {
-		return nil
-	}
-	skill, err := readWorkerSkill(w.Scope)
-	if err != nil {
-		return err
-	}
-	item, err := selectedWorkerSkill(ctx, s.db, w.Space, skill)
-	if err != nil {
-		return err
-	}
-	slots, err := skillSlots(item.tree, skill.Script)
-	if err != nil || len(slots) == 0 {
-		return err
-	}
-	doc, err := getSpace(ctx, s.db, w.Owner, w.Space)
-	if err != nil {
-		return err
-	}
-	passports, err := specPassports(doc)
-	if err != nil {
-		return err
-	}
-	if staleDigest(w.Digest, doc.digest) || !slices.Contains(passports.Grants.Allow, "skills.use_credentials") {
-		return herrors.New(herrors.CodeForbidden, "err.tool-denied")
-	}
-	return deliverSkillCredentials(s, ctx, w, ref, skillLease{skill: skill, slots: slots})
-}
 
 type skillLease struct {
 	skill wv1.SkillRun
@@ -78,6 +22,9 @@ type skillLease struct {
 }
 
 func deliverSkillCredentials(s *Server, ctx context.Context, w worker.Record, ref backend.WorkerRef, input skillLease) (retErr error) {
+	if err := recheckSkillWorkerGrants(s, ctx, w); err != nil {
+		return err
+	}
 	client, err := skillBrokerClient(s, ctx)
 	if err != nil {
 		return err
@@ -114,16 +61,20 @@ func skillBrokerClient(s *Server, ctx context.Context) (*cv1.Client, error) {
 	return &cv1.Client{T: cv1.HTTP{C: httpapi.NewClient(s.deps.BrokerURL, token.Token)}}, nil
 }
 
-func validSkillRecipe(tree skillTree, script string, slots []string) bool {
-	if !sv1.ValidSkillPath(script) || len(tree[script]) == 0 || len(slots) > 16 {
-		return false
+func recheckSkillWorkerGrants(s *Server, ctx context.Context, w worker.Record) error {
+	space, err := getSpace(ctx, s.db, w.Owner, w.Space)
+	if err != nil {
+		return err
 	}
-	seen := map[string]bool{}
-	for _, slot := range slots {
-		if !cv1.ValidSkillSlot(slot) || seen[slot] {
-			return false
-		}
-		seen[slot] = true
+	if staleDigest(w.Digest, space.digest) {
+		return herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
-	return true
+	passports, err := specPassports(space)
+	if err != nil {
+		return err
+	}
+	if err := wv1.ValidateSkillGrants(passports.Grants.Allow, true); err != nil {
+		return fmt.Errorf("skill credential grants: %w", err)
+	}
+	return nil
 }

@@ -38,10 +38,7 @@ func Run(ctx context.Context, req wv1.ExecReq) (_ wv1.ExecResp, retErr error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(req.TimeoutMS)*time.Millisecond)
 	defer cancel()
 	var stdout, stderr stream
-	cmd := exec.CommandContext(ctx, req.Argv[0], req.Argv[1:]...)
-	cmd.Dir = fmt.Sprintf("/proc/self/fd/%d", dir.Fd())
-	cmd.Env = environment(req.Env)
-	cmd.Stdin = strings.NewReader(req.Stdin)
+	cmd := skillCommand(ctx, req, dir)
 	defer func() { retErr = errors.Join(retErr, closeSkillDescriptors(cmd)) }()
 	if err := setCommandStreams(cmd, req.Credentials, &stdout, &stderr); err != nil {
 		return wv1.ExecResp{}, err
@@ -65,6 +62,14 @@ func Run(ctx context.Context, req wv1.ExecReq) (_ wv1.ExecResp, retErr error) {
 		ExitCode: cmd.ProcessState.ExitCode(), Stdout: string(stdout.buf), Stderr: string(stderr.buf),
 		Truncated: stdout.truncated || stderr.truncated, TimedOut: errors.Is(ctx.Err(), context.DeadlineExceeded),
 	}, nil
+}
+
+func skillCommand(ctx context.Context, req wv1.ExecReq, dir *os.File) *exec.Cmd {
+	cmd := hardenedCommand(ctx, req.Argv, len(req.Credentials.Fields))
+	cmd.Dir = fmt.Sprintf("/proc/self/fd/%d", dir.Fd())
+	cmd.Env = environment(req.Env)
+	cmd.Stdin = strings.NewReader(req.Stdin)
+	return cmd
 }
 
 func openWorkdir(rel string) (*os.File, error) {
@@ -162,7 +167,7 @@ func setCommandStreams(cmd *exec.Cmd, credentials wv1.SkillCredentials, stdout, 
 		cmd.Stdout, cmd.Stderr = stdout, stderr
 		return nil
 	}
-	return passSkillCredentials(cmd, credentials)
+	return passSkillCredentials(cmd, credentials, credentialDirectory)
 }
 
 func validateAndResolveCommand(command *wv1.ExecReq) error {

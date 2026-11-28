@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
+	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 )
 
@@ -15,17 +15,17 @@ const sampleSkill = "---\nname: notes\ndescription: Help with the weekly report\
 
 func TestSkillPackageResources(t *testing.T) {
 	t.Parallel()
-	tree := skillTree{sv1.SkillFile: []byte(sampleSkill), "references/nested/note.md": []byte("guide"),
+	tree := skillTree{thv1.SkillFile: []byte(sampleSkill), "references/nested/note.md": []byte("guide"),
 		"scripts/render.py": []byte("print(1)"), "templates/asset.bin": {0xff, 0, 1}}
 	item, err := newStoredSkill("notes", "own", tree)
 	if err != nil {
 		t.Fatal(err)
 	}
-	activation, err := readSkillResource(item, sv1.SkillResourceReq{})
+	activation, err := readSkillResource(item, thv1.SkillResourceReq{})
 	if err != nil || len(activation.Files) != 4 || string(activation.Data) != sampleSkill || activation.Entry.AllowedTools != "Read" {
 		t.Fatalf("activation = %+v, %v", activation, err)
 	}
-	req := sv1.SkillResourceReq{SkillResource: sv1.SkillResource{Name: "notes", Path: "templates/asset.bin", Revision: item.entry.Revision}}
+	req := thv1.SkillResourceReq{SkillResource: thv1.SkillResource{Name: "notes", Path: "templates/asset.bin", Revision: item.entry.Revision}}
 	file, err := readSkillResource(item, req)
 	if err != nil || !bytes.Equal(file.Data, tree[req.Path]) {
 		t.Fatalf("binary resource = %v, %v", file.Data, err)
@@ -45,7 +45,7 @@ func TestSkillScanReportsOnlyFindingCoordinates(t *testing.T) {
 	} {
 		t.Run(tc.rule, func(t *testing.T) {
 			t.Parallel()
-			_, err := newStoredSkill("notes", "own", skillTree{sv1.SkillFile: []byte(sampleSkill), "references/note.md": []byte("note\n" + tc.line)})
+			_, err := newStoredSkill("notes", "own", skillTree{thv1.SkillFile: []byte(sampleSkill), "references/note.md": []byte("note\n" + tc.line)})
 			var refusal *herrors.Error
 			if !errors.As(err, &refusal) || refusal.Key != "err.skill-scan" {
 				t.Fatalf("scan = %v", err)

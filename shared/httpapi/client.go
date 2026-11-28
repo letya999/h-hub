@@ -59,13 +59,22 @@ func (c *Client) Do(ctx context.Context, method, path string, req, resp any) err
 
 // DoLimit is Do with an explicit response size limit.
 func (c *Client) DoLimit(ctx context.Context, call Call) error {
-	body, err := marshal(call.Req)
+	res, err := c.open(ctx, call)
 	if err != nil {
 		return err
 	}
+	defer res.Body.Close() //nolint:errcheck // best-effort close
+	return c.readResult(res, call.Resp, call.Limit)
+}
+
+func (c *Client) open(ctx context.Context, call Call) (*http.Response, error) {
+	body, err := marshal(call.Req)
+	if err != nil {
+		return nil, err
+	}
 	r, err := http.NewRequestWithContext(ctx, call.Method, c.base+call.Path, bytes.NewReader(body))
 	if err != nil {
-		return fmt.Errorf("request: %w", err)
+		return nil, fmt.Errorf("request: %w", err)
 	}
 	r.Header.Set("Authorization", "Bearer "+c.token)
 	r.Header.Set("Content-Type", "application/json")
@@ -74,10 +83,9 @@ func (c *Client) DoLimit(ctx context.Context, call Call) error {
 	}
 	res, err := c.hc.Do(r)
 	if err != nil {
-		return herrors.Wrap(herrors.CodeUnavailable, "err.unavailable", err)
+		return nil, herrors.Wrap(herrors.CodeUnavailable, "err.unavailable", err)
 	}
-	defer res.Body.Close() //nolint:errcheck // best-effort close
-	return c.readResult(res, call.Resp, call.Limit)
+	return res, nil
 }
 
 func marshal(req any) ([]byte, error) {

@@ -5,20 +5,19 @@ import (
 	"strings"
 	"testing"
 
-	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	"github.com/letya999/h-hub/shared/locale"
 )
 
 func TestSkillCatalogOverflowDoesNotRejectLargeCatalog(t *testing.T) {
 	t.Parallel()
-	var entries []sv1.SkillEntry
+	var entries []thv1.SkillEntry
 	for n := range 250 {
-		entries = append(entries, sv1.SkillEntry{SkillMetadata: sv1.SkillMetadata{
+		entries = append(entries, thv1.SkillEntry{SkillMetadata: thv1.SkillMetadata{
 			Name: fmt.Sprintf("skill-%03d", n), Description: strings.Repeat("description ", 10),
 		}})
 	}
-	prompt, err := renderSkillPrompt(sv1.SkillInventoryResp{Packages: entries, Total: len(entries)})
+	prompt, err := renderSkillPrompt(thv1.SkillInventoryResp{Packages: entries, Total: len(entries)})
 	if err != nil || len(prompt) > skillPromptBytes || !strings.Contains(prompt, "skill-000") ||
 		!strings.Contains(prompt, locale.T(locale.EN, "tool.skills.search-hint")) {
 		t.Fatalf("oversized catalog = %d bytes, %v", len(prompt), err)
