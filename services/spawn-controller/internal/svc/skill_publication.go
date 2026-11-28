@@ -44,7 +44,7 @@ func applySkillProjection(s *Server, ctx context.Context, e fsm.OutEffect) error
 		}
 		return err
 	}
-	dir := filepath.Join(s.deps.Storage.Workspace.Path, workspaceStorage, e.MachineID)
+	dir := filepath.Join(s.deps.Storage.Projections.Path, workspaceStorage, e.MachineID)
 	return syncSkillProjection(ctx, s.db, skillSpace{id: e.MachineID, dir: dir}, payload.Name)
 }
 

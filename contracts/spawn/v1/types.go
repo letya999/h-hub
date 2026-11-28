@@ -237,7 +237,6 @@ type Handlers struct {
 	Activate       func(context.Context, ActivateReq) (ActivateResp, error)
 	Rollback       func(context.Context, RollbackReq) (RollbackResp, error)
 	Explain        func(context.Context, ExplainReq) (ExplainResp, error)
-	Workspace      func(context.Context, WorkspaceReq) (WorkspaceResp, error)
 	Skills         SkillHandlers
 	EditConfig     func(context.Context, EditConfigReq) (ActivateResp, error)
 	RestartRequest func(context.Context, RestartReq) (RestartResp, error)
@@ -261,7 +260,6 @@ func Ops(h Handlers) map[string]httpapi.Handler {
 		"Activate":       op(h.Activate),
 		"Rollback":       op(h.Rollback),
 		"Explain":        op(h.Explain),
-		"Workspace":      op(h.Workspace),
 		"SkillInventory": op(h.Skills.Inventory),
 		"SkillResource":  op(h.Skills.Resource),
 		"SkillChange":    op(h.Skills.Change),

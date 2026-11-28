@@ -1,6 +1,7 @@
 package svc
 
 import (
+	"context"
 	"fmt"
 	"io/fs"
 	"os"
@@ -9,55 +10,15 @@ import (
 	"strings"
 
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
+	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	"github.com/letya999/h-hub/services/spawn-controller/internal/backend"
-	"github.com/letya999/h-hub/services/spawn-controller/internal/config"
 	herrors "github.com/letya999/h-hub/shared/errors"
 )
 
-const workspaceStorage = config.WorkspaceSubtree
-
-var reservedWorkspaceRoots = []string{"/config", "/inbox", "/vault", ownSkillRoot}
-
-func workspaceContains(root, file string) bool {
-	return file == root || strings.HasPrefix(file, root+"/")
-}
-
-func workspaceReadOnly(file string) bool {
-	return slices.ContainsFunc(reservedWorkspaceRoots, func(root string) bool {
-		return workspaceContains(root, file)
-	})
-}
+const workspaceStorage = sv1.WorkspaceSubtree
 
 func (w WorkspacePassport) validateLayout() error {
-	for i, node := range w.Layout.Nodes {
-		if !validWorkspaceNode(node) || slices.ContainsFunc(w.Layout.Nodes[:i], func(other sv1.WorkspaceNode) bool {
-			return workspaceContains(other.Path, node.Path) || workspaceContains(node.Path, other.Path)
-		}) {
-			return invalidWorkspaceNode(node.Path)
-		}
-	}
-	for _, writable := range w.Writable {
-		if !slices.ContainsFunc(w.Layout.Nodes, func(node sv1.WorkspaceNode) bool {
-			return node.Path == writable && node.Mode == "rw"
-		}) {
-			return invalidWorkspaceNode(writable)
-		}
-	}
-	return nil
-}
-
-func validWorkspaceNode(node sv1.WorkspaceNode) bool {
-	rel, absolute := strings.CutPrefix(node.Path, "/")
-	if !absolute || rel == "." || !fs.ValidPath(rel) || strings.ContainsAny(rel, "\\\x00:") {
-		return false
-	}
-	switch node.Mode {
-	case "", "ro":
-		return true
-	case "rw":
-		return !workspaceReadOnly(node.Path)
-	}
-	return false
+	return (sv1.WorkspacePolicy{Layout: w.Layout, Writable: w.Writable}).Validate() //nolint:wrapcheck // contract error
 }
 
 func invalidWorkspaceNode(node string) error {
@@ -66,14 +27,71 @@ func invalidWorkspaceNode(node string) error {
 
 // mountNodes resolves modes once for the container, explain and files.
 func (w WorkspacePassport) mountNodes() []sv1.WorkspaceNode {
-	nodes := slices.Clone(w.Layout.Nodes)
-	for i, node := range nodes {
-		if node.Mode != "rw" || !slices.Contains(w.Writable, node.Path) || workspaceReadOnly(node.Path) {
-			nodes[i].Mode = "ro"
-		}
+	return sv1.EffectiveWorkspaceNodes(w.Layout.Nodes, w.Writable)
+}
+
+func prepareWorkspaceMounts(s *Server, ctx context.Context, sp spaceRow, p Passports) ([]backend.WorkspaceMount, error) {
+	client, err := workspaceClient(s, ctx)
+	if err != nil {
+		return nil, err
 	}
-	slices.SortFunc(nodes, func(a, b sv1.WorkspaceNode) int { return strings.Compare(a.Path, b.Path) })
-	return nodes
+	nodes := p.Workspace.mountNodes()
+	plan, err := client.PrepareWorkspace(ctx, thv1.PrepareWorkspaceReq{
+		Owner: sp.owner, Space: sp.id, Digest: sp.digest, Key: sp.id + "/" + sp.digest,
+		Nodes: nodes, RequireTransfer: s.deps.Storage.RequireTransfer,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("prepare workspace: %w", err)
+	}
+	files := slices.DeleteFunc(slices.Clone(nodes), isSkillMount)
+	mounts, err := acceptWorkspaceMounts(sp.id, files, plan.Mounts)
+	if err != nil {
+		return nil, err
+	}
+	return appendSkillMounts(s, sp.id, nodes, mounts)
+}
+
+func isSkillMount(node sv1.WorkspaceNode) bool {
+	return sv1.WorkspaceContains(sv1.WorkspaceSkillRoot, node.Path)
+}
+
+func acceptWorkspaceMounts(space string, nodes []sv1.WorkspaceNode, plan []thv1.WorkspaceMount) ([]backend.WorkspaceMount, error) {
+	if len(nodes) != len(plan) {
+		return nil, fmt.Errorf("workspace mount plan does not match the passport")
+	}
+	mounts := make([]backend.WorkspaceMount, 0, len(nodes))
+	for i, node := range nodes {
+		subpath := path.Join(workspaceStorage, space, strings.TrimPrefix(node.Path, "/"))
+		m := plan[i]
+		if m.Subpath != subpath || m.Path != node.Path || m.ReadOnly != (node.Mode != "rw") {
+			return nil, fmt.Errorf("workspace mount plan does not match %s", node.Path)
+		}
+		mounts = append(mounts, backend.WorkspaceMount{Subpath: m.Subpath, Path: m.Path, ReadOnly: m.ReadOnly})
+	}
+	return mounts, nil
+}
+
+func appendSkillMounts(s *Server, space string, nodes []sv1.WorkspaceNode, mounts []backend.WorkspaceMount) ([]backend.WorkspaceMount, error) {
+	selected := slices.DeleteFunc(slices.Clone(nodes), func(node sv1.WorkspaceNode) bool { return !isSkillMount(node) })
+	if len(selected) == 0 {
+		return mounts, nil
+	}
+	skills, err := prepareWorkspace(s.deps.Storage.Projections.Path, space, WorkspacePassport{Layout: WorkspaceLayout{Nodes: selected}})
+	if err != nil {
+		return nil, err
+	}
+	for i := range skills {
+		skills[i].Volume = s.deps.Storage.Projections.Volume
+	}
+	return append(mounts, skills...), nil
+}
+
+func workspaceClient(s *Server, ctx context.Context) (*thv1.Client, error) {
+	client, err := restartPeer(s, ctx, "tool-hub", s.deps.ToolURL)
+	if err != nil {
+		return nil, err
+	}
+	return &thv1.Client{T: thv1.HTTP{C: client}}, nil
 }
 
 func (w WorkspacePassport) tree() []sv1.WorkspaceBranch {

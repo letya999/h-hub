@@ -75,6 +75,20 @@ refused rollback after a new write, run in
 The backup drill restores the workspace into a disposable volume and
 checks a file through the restored runtime alongside the Hermes session.
 
+## Workspace file ownership
+
+After the workspace transfer, keep runtimes, workers, spawn-controller and
+tool-hub stopped while running `just skill-projections-transfer`. It
+separates the generated skill directories from user files and verifies the
+copy. The backup drill accepts both workspace archive formats and restores
+generated projections into their own volume.
+
+[TestWorkspacePrepareAndPurgeAreSpaceScoped](../services/tool-hub/internal/svc/workspace_ops_test.go#TestWorkspacePrepareAndPurgeAreSpaceScoped)
+exercises mount preparation and deletion. The concurrent edit and read-only
+cases are covered by
+[TestWorkspaceSerializesConcurrentEdits](../services/tool-hub/internal/svc/workspace_files_test.go#TestWorkspaceSerializesConcurrentEdits)
+and the [channel workspace checks](../test/e2e/channel/workspace_test.go).
+
 ## Test shape and cost
 
 Tests run in parallel, without `time.Sleep`, without env dependencies,

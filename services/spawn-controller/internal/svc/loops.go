@@ -126,22 +126,37 @@ func resetSpace(s *Server, ctx context.Context, f fsm.OutEffect) error {
 	if err := json.Unmarshal(f.Payload, &e); err != nil {
 		return fmt.Errorf("reset payload: %w", err)
 	}
-	dir := filepath.Join(s.deps.Storage.Render.Path, e.Space)
 	if f.Topic == "remove-sessions" {
-		live, err := s.workers.SpaceHasLive(ctx, e.Space)
-		if err != nil {
-			return fmt.Errorf("check workspace mounts: %w", err)
+		if err := purgeSpaceStorage(s, ctx, e.Space); err != nil {
+			return err
 		}
-		if live {
-			return fmt.Errorf("space %s still has a worker generation", e.Space)
-		}
-		if err := s.deps.Docker.RemoveSessions(ctx, e.Space); err != nil {
-			return fmt.Errorf("remove space sessions: %w", err)
-		}
-		dir = filepath.Join(s.deps.Storage.Workspace.Path, workspaceStorage, e.Space)
 	}
-	if err := os.RemoveAll(dir); err != nil {
-		return fmt.Errorf("clear space storage: %w", err)
+	if err := os.RemoveAll(filepath.Join(s.deps.Storage.Render.Path, e.Space)); err != nil {
+		return fmt.Errorf("clear space render data: %w", err)
+	}
+	return nil
+}
+
+func purgeSpaceStorage(s *Server, ctx context.Context, space string) error {
+	live, err := s.workers.SpaceHasLive(ctx, space)
+	if err != nil {
+		return fmt.Errorf("check workspace mounts: %w", err)
+	}
+	if live {
+		return fmt.Errorf("space %s still has a worker generation", space)
+	}
+	if err := s.deps.Docker.RemoveSessions(ctx, space); err != nil {
+		return fmt.Errorf("remove space sessions: %w", err)
+	}
+	client, err := workspaceClient(s, ctx)
+	if err != nil {
+		return err
+	}
+	if err := client.PurgeWorkspace(ctx, thv1.PurgeWorkspaceReq{Space: space, Key: "purge/" + space}); err != nil {
+		return fmt.Errorf("purge workspace: %w", err)
+	}
+	if err := os.RemoveAll(filepath.Join(s.deps.Storage.Projections.Path, workspaceStorage, space)); err != nil {
+		return fmt.Errorf("clear skill projections: %w", err)
 	}
 	return nil
 }
@@ -207,12 +222,12 @@ func launchHermes(s *Server, ctx context.Context, name string, sp spaceRow, p Pa
 	if err := s.renderConfig(sp, p, tools); err != nil {
 		return "", err
 	}
-	workspace, err := prepareWorkspace(s.deps.Storage.Workspace.Path, sp.id, p.Workspace)
+	workspace, err := prepareWorkspaceMounts(s, ctx, sp, p)
 	if err != nil {
 		return "", err
 	}
 	if skillMountPresent(p.Workspace) {
-		dir := filepath.Join(s.deps.Storage.Workspace.Path, workspaceStorage, sp.id)
+		dir := filepath.Join(s.deps.Storage.Projections.Path, workspaceStorage, sp.id)
 		if err := ensureSkillStore(s, ctx, skillSpace{id: sp.id, dir: dir}); err != nil {
 			return "", err
 		}

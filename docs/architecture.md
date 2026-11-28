@@ -53,14 +53,14 @@ the positive and negative operation axes with one valid service identity.
 | identity-hub -> any peer | yes in the control plane | none |
 | credential-broker -> any peer | yes in the control plane | none |
 | spawn-controller -> credential-broker | yes | `AcquireSkill`, `Revoke` |
-| spawn-controller -> tool-hub | yes | `Projection`, `NotifyProjection` |
+| spawn-controller -> tool-hub | yes | `Projection`, `NotifyProjection`, `PrepareWorkspace`, `PurgeWorkspace`, `SkillWorkspaceRead`, `SkillWorkspaceWrite` |
 | spawn-controller -> harness-runtime | yes on the space bridge | `PrepareRestart` |
 | task-engine -> identity-hub | yes | `MintRunToken` |
 | task-engine -> spawn-controller | yes | `ResolveSpec`, `EnsureRuntime`, `ReleaseRuntime` |
 | task-engine -> channel-hub | yes | `Alert` |
 | task-engine -> harness-runtime | yes on the space bridge | `SubmitRun`, `CancelRun` |
 | task-engine -> tool-hub | yes | `CreateRequest`, `GetRequest`, `BindRequest` |
-| tool-hub -> spawn-controller | yes | `ResolveSpec`, `Workspace`, `EditConfig`, `RestartRequest`, `SkillInventory`, `SkillResource`, `SkillChange`, `ClaimWorker`, `WorkerLease` |
+| tool-hub -> spawn-controller | yes | `ResolveSpec`, `EditConfig`, `RestartRequest`, `SkillInventory`, `SkillResource`, `SkillChange`, `ClaimWorker`, `WorkerLease` |
 | tool-hub -> identity-hub | yes | `Resolve` |
 | tool-hub -> channel-hub | yes | `DeliverRequest`, `RetractRequest` |
 | tool-hub -> task-engine | yes | `GetRequestTurn` |

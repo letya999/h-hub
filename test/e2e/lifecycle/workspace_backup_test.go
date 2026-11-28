@@ -79,7 +79,55 @@ with tempfile.TemporaryDirectory() as base:
     assert list(partial.iterdir()) == [], "invalid archive was published"
     os.mkfifo(files / "special")
     call("capture", source, succeeds=False)
+    (files / "special").unlink()
     call("restore", partial, call("capture", empty))
     assert (partial / "workspaces").is_dir()
     assert call("manifest", partial) == call("manifest", empty)
+
+    projections = Path(base) / "projections"
+    projections.mkdir()
+    skills = files.parent / "skills" / "notes"
+    skills.mkdir(parents=True)
+    files.parent.chmod(0o751)
+    (skills / "SKILL.md").write_text("verified")
+    (files.parent / ".hhub-skill-workers").mkdir()
+    (source / "workspaces" / "space-files-only" / "files").mkdir(parents=True)
+    assert call("projection_target", projections) == b"empty\n"
+    projected = call("projection_manifest", source)
+    skill_archive = call("projection_capture", source)
+    call("projection_restore", projections, skill_archive)
+    assert call("projection_target", projections) == b"present\n"
+    assert projected == call("manifest", projections)
+    space = projections / "workspaces" / "space-1"
+    assert (space / "skills" / "notes" / "SKILL.md").read_text() == "verified"
+    assert stat.S_IMODE(space.stat().st_mode) == 0o751
+    assert not (space / "files").exists()
+    assert not (space / ".hhub-skill-workers").exists()
+    assert not (space.parent / "space-files-only").exists()
+    user, swapped = Path(base) / "user", Path(base) / "swapped"
+    user.mkdir()
+    swapped.mkdir()
+    (files / "skills").mkdir()
+    (files / "skills" / "owned").write_text("nested user data")
+    user_archive = call("user_capture", source)
+    call("user_restore", user, user_archive)
+    user_space = user / "workspaces" / "space-1"
+    assert (user_space / "files" / "skills" / "owned").read_text() == "nested user data"
+    assert not (user_space / "skills").exists()
+    assert not (user_space / ".hhub-skill-workers").exists()
+    call("user_restore", swapped, skill_archive, succeeds=False)
+    call("projection_restore", swapped, user_archive, succeeds=False)
+    assert list(swapped.iterdir()) == []
+    call("user_restore", swapped, call("user_capture", empty))
+    assert list((swapped / "workspaces").iterdir()) == []
+    (projections / "unexpected").touch()
+    call("projection_target", projections, succeeds=False)
+    marker = source / ".hhub-skill-projections-migrated"
+    marker.symlink_to(files / "data")
+    call("projection_mark", source, succeeds=False)
+    marker.unlink()
+    call("projection_mark", source)
+    first = marker.lstat()
+    call("projection_mark", source)
+    assert stat.S_ISREG(first.st_mode) and os.path.samestat(first, marker.lstat())
 `

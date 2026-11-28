@@ -24,38 +24,16 @@ func TestStorageRequiresIndependentMounts(t *testing.T) {
 	}
 }
 
-func TestWorkspaceStorageRefusesIncompleteTransfer(t *testing.T) {
+func TestPreviousWorkspaceRequiresTransfer(t *testing.T) {
 	t.Parallel()
-	storage := Storage{Render: VolumeMount{Path: t.TempDir()}, Workspace: VolumeMount{Path: t.TempDir()}}
-	if err := storage.ready(); err != nil {
-		t.Fatalf("fresh volumes: %v", err)
+	root := t.TempDir()
+	if previous, err := previousWorkspace(root); err != nil || previous {
+		t.Fatalf("fresh render volume: %v, %v", previous, err)
 	}
-	if err := os.Mkdir(filepath.Join(storage.Render.Path, WorkspaceSubtree), 0o755); err != nil {
+	if err := os.Mkdir(filepath.Join(root, "workspaces"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := storage.ready(); err == nil {
-		t.Fatal("existing files accepted with no transferred tree")
-	}
-	if err := os.Mkdir(filepath.Join(storage.Workspace.Path, WorkspaceSubtree), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := storage.ready(); err == nil {
-		t.Fatal("workspace accepted without a transfer marker")
-	}
-	marker := filepath.Join(storage.Workspace.Path, workspaceMigrationMarker)
-	if err := os.Symlink(filepath.Join(storage.Workspace.Path, WorkspaceSubtree), marker); err != nil {
-		t.Fatal(err)
-	}
-	if err := storage.ready(); err == nil {
-		t.Fatal("workspace accepted with a symlink marker")
-	}
-	if err := os.Remove(marker); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(marker, []byte("verified\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := storage.ready(); err != nil {
-		t.Fatalf("completed transfer: %v", err)
+	if previous, err := previousWorkspace(root); err != nil || !previous {
+		t.Fatalf("existing render workspace: %v, %v", previous, err)
 	}
 }

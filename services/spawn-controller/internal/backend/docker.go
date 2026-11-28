@@ -63,6 +63,7 @@ type WorkspaceMount struct {
 	Subpath  string
 	Path     string
 	ReadOnly bool
+	Volume   string
 }
 
 // createReq mirrors POST /containers/create.
@@ -232,7 +233,11 @@ func runtimeSpec(l Launch) createReq {
 func workspaceMounts(vol string, nodes []WorkspaceMount) []mount {
 	var out []mount
 	for _, node := range nodes {
-		out = append(out, mount{Type: "volume", Source: vol, Target: "/workspace" + node.Path,
+		source := vol
+		if node.Volume != "" {
+			source = node.Volume
+		}
+		out = append(out, mount{Type: "volume", Source: source, Target: "/workspace" + node.Path,
 			ReadOnly: node.ReadOnly, VolumeOptions: &mountPath{node.Subpath}})
 	}
 	return out

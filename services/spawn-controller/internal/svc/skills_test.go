@@ -4,8 +4,6 @@ import (
 	"archive/zip"
 	"bytes"
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -56,28 +54,6 @@ func TestSkillScanReportsOnlyFindingCoordinates(t *testing.T) {
 				t.Fatalf("finding = %v", d)
 			}
 		})
-	}
-}
-
-func TestSkillRootRejectsGenericWorkspaceTools(t *testing.T) {
-	t.Parallel()
-	dir := t.TempDir()
-	w := WorkspacePassport{Layout: WorkspaceLayout{Nodes: []sv1.WorkspaceNode{{Path: "/skills"}}}}
-	if _, err := prepareWorkspace(dir, "space", w); err != nil {
-		t.Fatal(err)
-	}
-	root := filepath.Join(dir, workspaceStorage, "space")
-	file := "skills/notes/SKILL.md"
-	if err := os.MkdirAll(filepath.Dir(filepath.Join(root, file)), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(root, file), []byte(sampleSkill), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	for _, op := range []string{"read", "write", "write_skill"} {
-		if _, err := runWorkspaceAction(root, w, sv1.WorkspaceReq{Operation: op, Path: file, Text: "test"}); err == nil {
-			t.Fatalf("%s accepted", op)
-		}
 	}
 }
 

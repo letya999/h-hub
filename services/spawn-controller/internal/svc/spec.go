@@ -91,9 +91,7 @@ type WorkspacePassport struct {
 }
 
 // WorkspaceLayout is the ordered node list for the space's mounts.
-type WorkspaceLayout struct {
-	Nodes []sv1.WorkspaceNode `json:"nodes"`
-}
+type WorkspaceLayout = sv1.WorkspaceLayout
 
 // ToolsPassport selects toolsets and their executors.
 type ToolsPassport = thv1.Selection

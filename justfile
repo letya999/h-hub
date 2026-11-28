@@ -151,6 +151,11 @@ workspace-transfer mode:
     {{ run }}-v /var/run/docker.sock:/var/run/docker.sock \
       {{ img }} sh /src/tools/upgrade/workspace-transfer.sh {{ mode }}
 
+# Separate derived skill projections before transferring workspace ownership.
+skill-projections-transfer:
+    {{ run }}-v /var/run/docker.sock:/var/run/docker.sock \
+      {{ img }} sh /src/tools/upgrade/skill-projections-transfer.sh
+
 # live-install upgrade: drain runtimes, activate new images, smoke,
 # roll back to the previous pins on failure
 upgrade:

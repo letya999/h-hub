@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/url"
 	"strconv"
-	"strings"
 	"text/template"
 )
 
@@ -200,7 +199,7 @@ func (f *File) composeView() (composeView, error) {
 		if !s.Deploy {
 			continue
 		}
-		sv, err := s.view(targets[s.Name], endpointTable)
+		sv, err := s.view(targets[s.Name], endpointTable, f)
 		if err != nil {
 			return v, err
 		}
@@ -217,10 +216,10 @@ func (f *File) composeView() (composeView, error) {
 	return v, nil
 }
 
-func (s Service) view(spaceTarget bool, endpointTable string) (svcView, error) {
+func (s Service) view(spaceTarget bool, endpointTable string, f *File) (svcView, error) {
 	v := svcView{Name: s.Name, Mem: s.Mem, CPU: s.CPU, Pids: s.Pids}
 	for _, e := range s.Env {
-		val, err := s.envValue(e, endpointTable)
+		val, err := s.envValue(e, endpointTable, f)
 		if err != nil {
 			return v, err
 		}
@@ -329,7 +328,7 @@ var envFixed = map[string]string{
 }
 
 // envValue resolves each declared variable to its compose value.
-func (s Service) envValue(e, endpointTable string) (string, error) {
+func (s Service) envValue(e, endpointTable string, f *File) (string, error) {
 	if e == "HHUB_SUB" {
 		return s.Name, nil
 	}
@@ -337,7 +336,14 @@ func (s Service) envValue(e, endpointTable string) (string, error) {
 		return endpointTable, nil
 	}
 	if e == "HHUB_STORAGE" {
-		return s.Storage()
+		return f.Storage()
+	}
+	if e == "HHUB_WORKSPACE_DIR" {
+		mount, err := f.storageMount("tool-hub", "hhub-workspace")
+		return mount.Path, err
+	}
+	if e == "HHUB_SKILL_PROJECTIONS" {
+		return f.SkillProjections()
 	}
 	if e == "HHUB_DSN" {
 		db := dbIdent(s.Name)
@@ -353,16 +359,42 @@ func (s Service) envValue(e, endpointTable string) (string, error) {
 }
 
 // Storage returns the render and workspace volume/path pairs in that order.
-func (s Service) Storage() (string, error) {
-	var storage []string
-	for _, name := range []string{"hhub-render", "hhub-workspace"} {
-		m := s.volumeMount(name)
-		if m.Path == "" || !m.RW {
-			return "", fmt.Errorf("descriptor: %s: writable %s mount required", s.Name, name)
-		}
-		storage = append(storage, composeProject+"_"+m.Name+":"+m.Path)
+func (f *File) Storage() (string, error) {
+	render, err := f.storageMount("spawn-controller", "hhub-render")
+	if err != nil {
+		return "", err
 	}
-	return strings.Join(storage, " "), nil
+	workspace, err := f.storageMount("tool-hub", "hhub-workspace")
+	if err != nil {
+		return "", err
+	}
+	return storagePair(render) + " " + storagePair(workspace), nil
+}
+
+// SkillProjections returns the volume/path pair for generated skill files.
+func (f *File) SkillProjections() (string, error) {
+	mount, err := f.storageMount("spawn-controller", "hhub-skill-projections")
+	if err != nil {
+		return "", err
+	}
+	return storagePair(mount), nil
+}
+
+func (f *File) storageMount(service, volume string) (Mount, error) {
+	for _, s := range f.Services {
+		if s.Name == service {
+			m := s.volumeMount(volume)
+			if m.Path != "" && m.RW {
+				return m, nil
+			}
+			break
+		}
+	}
+	return Mount{}, fmt.Errorf("descriptor: %s: writable %s mount required", service, volume)
+}
+
+func storagePair(m Mount) string {
+	return composeProject + "_" + m.Name + ":" + m.Path
 }
 
 func dbIdent(name string) string {

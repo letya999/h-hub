@@ -1,5 +1,5 @@
 // Command descriptor validates deploy/descriptor.yaml and renders,
-// checks or prints deployment topology. Usage: generate | check | endpoints | storage.
+// checks or prints deployment topology.
 package main
 
 import (
@@ -25,14 +25,14 @@ func stderr(a ...any) {
 
 func run(args []string) int {
 	if len(args) != 2 {
-		stderr("usage: descriptor generate|check|endpoints|storage")
+		stderr("usage: descriptor generate|check|endpoints|storage|skill-projections")
 		return 2
 	}
-	if args[1] == "endpoints" || args[1] == "storage" {
+	if args[1] == "endpoints" || args[1] == "storage" || args[1] == "skill-projections" {
 		return topologyValue(args[1])
 	}
 	if args[1] != "generate" && args[1] != "check" {
-		stderr("usage: descriptor generate|check|endpoints|storage")
+		stderr("usage: descriptor generate|check|endpoints|storage|skill-projections")
 		return 2
 	}
 	gen, err := build(descPath)
@@ -60,19 +60,17 @@ func topologyValue(kind string) int {
 		fmt.Println(f.Endpoints().String())
 		return 0
 	}
-	for _, s := range f.Services {
-		if s.Name == "spawn-controller" {
-			storage, err := s.Storage()
-			if err != nil {
-				stderr(err)
-				return 1
-			}
-			fmt.Println(storage)
-			return 0
-		}
+	value := f.Storage
+	if kind == "skill-projections" {
+		value = f.SkillProjections
 	}
-	stderr("descriptor: spawn-controller missing")
-	return 1
+	raw, err := value()
+	if err != nil {
+		stderr(err)
+		return 1
+	}
+	fmt.Println(raw)
+	return 0
 }
 
 func build(path string) ([]byte, error) {

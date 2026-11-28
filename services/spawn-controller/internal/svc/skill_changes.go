@@ -7,11 +7,11 @@ import (
 	"encoding/base64"
 	"fmt"
 	"maps"
-	"path"
 	"slices"
 	"strings"
 
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
+	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 )
 
@@ -22,6 +22,9 @@ func skillChange(s *Server, ctx context.Context, req sv1.SkillChangeReq) (sv1.Sk
 	}
 	space, err := skillStoreScope(s, ctx, req.SkillInventoryReq)
 	if err != nil {
+		return out, err
+	}
+	if err := bindSkillWorkspace(s, ctx, &space, req.Action); err != nil {
 		return out, err
 	}
 	err = withSkillSourceTx(s, ctx, func(tx *sql.Tx) error {
@@ -101,7 +104,7 @@ func planSkillChange(ctx context.Context, tx *sql.Tx, space skillSpace, req sv1.
 	case "restore":
 		return storedOwnSkill(ctx, tx, space.id, req.Name, req.Revision)
 	case "install":
-		candidate, err := importWorkspaceSkill(space, req.SkillEdit)
+		candidate, err := importWorkspaceSkill(ctx, space, req)
 		if err != nil {
 			return out, err
 		}
@@ -126,20 +129,28 @@ func planSkillChange(ctx context.Context, tx *sql.Tx, space skillSpace, req sv1.
 	return newStoredSkill(req.Name, "own", tree)
 }
 
-func importWorkspaceSkill(space skillSpace, change sv1.SkillEdit) (skillTree, error) {
-	node, rel, ok := strings.Cut(change.Source, "/")
-	if !ok || (node != "files" && node != "inbox") || !sv1.ValidSkillPath(rel) {
-		return nil, fileRefusal("err.invalid-arg")
-	}
-	if !strings.HasSuffix(rel, ".zip") && path.Base(rel) != change.Name {
-		return nil, fileRefusal("err.skill-format")
-	}
-	root, err := openWorkspaceNode(space.dir, node)
+func importWorkspaceSkill(ctx context.Context, space skillSpace, req sv1.SkillChangeReq) (skillTree, error) {
+	out, err := space.files.SkillWorkspaceRead(ctx, thv1.SkillWorkspaceReadReq{
+		Space: space.id, Path: req.SkillEdit.Source, Name: req.Name, Key: req.Key})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read workspace skill: %w", err)
 	}
-	defer root.Close() //nolint:errcheck // read-only directory handle
-	return treeAtPath(root, rel)
+	if out.Archive != nil {
+		return unzipSkill(out.Archive)
+	}
+	return skillTree(out.Files), nil
+}
+
+func bindSkillWorkspace(s *Server, ctx context.Context, space *skillSpace, action string) error {
+	if action != "install" && action != "export" {
+		return nil
+	}
+	peer, err := restartPeer(s, ctx, "tool-hub", s.deps.ToolURL)
+	if err != nil {
+		return err
+	}
+	space.files = thv1.SkillWorkspaceClient{C: peer}
+	return nil
 }
 
 func editSkillTree(tree skillTree, change sv1.SkillEdit) error {

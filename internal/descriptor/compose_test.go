@@ -17,6 +17,12 @@ func TestComposeDerivesEndpointsAndStorageMounts(t *testing.T) {
 			Env: []string{"HHUB_SUB", "HHUB_ENDPOINTS", "HHUB_WORKER_POLICY", "HHUB_STORAGE"},
 			Volumes: []Mount{
 				{Name: "hhub-render", Path: "/var/lib/hhub/render", RW: true},
+			},
+		}, {
+			Name: "tool-hub", Zone: "agent", Deploy: true, Database: "postgres",
+			Endpoint: "http://tool-hub:9000", Mem: "128m", CPU: 1, Pids: 100,
+			Env: []string{"HHUB_WORKSPACE_DIR"},
+			Volumes: []Mount{
 				{Name: "hhub-workspace", Path: "/var/lib/hhub/files", RW: true},
 			},
 		}},
@@ -30,6 +36,7 @@ func TestComposeDerivesEndpointsAndStorageMounts(t *testing.T) {
 		"HHUB_ENDPOINTS: spawn-controller=http://broker-side-spawn:9000",
 		"HHUB_WORKER_POLICY: /etc/hhub/worker-policy.json",
 		"HHUB_STORAGE: hhub_hhub-render:/var/lib/hhub/render hhub_hhub-workspace:/var/lib/hhub/files",
+		"HHUB_WORKSPACE_DIR: /var/lib/hhub/files",
 		"hhub-render:/var/lib/hhub/render",
 		"hhub-workspace:/var/lib/hhub/files",
 		"aliases: [broker-side-spawn]",
