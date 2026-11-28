@@ -35,7 +35,7 @@ jobs:
           export PATH="$RUNNER_TEMP:$PATH"
           docker images -q --no-trunc hhub-dev:ci > deploy/dev-image.ref
           docker tag hhub-dev:ci hhub-dev:0.0.1
-          "$RUNNER_TEMP/just" stack
+          "$RUNNER_TEMP/just" stack-test
       - name: just check
         env:
           HHUB_ROOT_CACHE: /home/runner/.cache/hhub/root

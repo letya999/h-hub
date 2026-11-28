@@ -19,12 +19,14 @@ hubctl   := "docker run --rm -i --network hhub -e HHUB_ADMIN_DSN=" + dsn + \
             " -e HHUB_CONFIG_DIR=/etc/hhub -e HHUB_DESCRIPTOR=/src/deploy/descriptor.yaml -e HHUB_KEK_DIR=/run/hhub-secrets" + \
             " -v " + confvol + ":/etc/hhub -v " + src + ":/src:ro -v " + data + "/secrets:/run/hhub-secrets hhub-hubctl:local"
 
+testdock := "-e HHUB_TEST_DOCKER_SOCK=/run/hhub-test-docker/docker.sock " + \
+            "-v hhub_test-docker-sock:/run/hhub-test-docker "
 checkrun := "docker run --rm --network hhub -v /var/run/docker.sock:/var/run/docker.sock " + \
             "-e HHUB_TEST_DSN=" + dsn + " -e HHUB_ADMIN_DSN=" + dsn + \
             " -v hhub-conf:/etc/hhub:ro -v " + data + "/secrets:/run/hhub-secrets:ro" + \
             " -v hhub_hhub-space-worker-sockets:/run/hhub-worker-slots:ro" + \
-            " -v " + src + ":/src:ro " + cachevols
-check_line := if os() == "windows" { "just stack && " + checkrun + img + " just _check" } else { "just _check" }
+            " -v " + src + ":/src:ro " + cachevols + testdock
+check_line := if os() == "windows" { "just stack-test && " + checkrun + img + " just _check" } else { "just _check" }
 fast_line  := if os() == "windows" { run + img + " just check-fast" } else { "just _check-fast" }
 commit_line := if os() == "windows" { run + "-e HHUB_COMMIT_MSG_FILE " + img + " just _check-commit" } else { "just _check-commit" }
 
@@ -93,22 +95,28 @@ images: hermes-image
     # images of any project stay.
     docker image prune -f
 
-# bring the whole phase-3 stack up: postgres -> init -> services ->
-# scripted model. Idempotent.
+# bring the product stack up: postgres -> init -> services. Idempotent.
+# Test infrastructure stays behind the compose `test` profile.
 stack: images
     docker compose -f deploy/compose.yaml up -d --wait postgres
     just init
     docker compose -f deploy/compose.yaml up -d --wait
     # Reload the approved local executor image when only that image changed.
     docker compose -f deploy/compose.yaml up -d --wait --no-deps --force-recreate spawn-controller
-    -docker rm -f scripted-model
-    docker run -d --name scripted-model --network hhub --restart unless-stopped hhub-scripted-model:local
 
-# run the acceptance suite against the live stack (needs just stack)
-e2e:
+# add the deterministic model and the isolated container-engine fixture
+stack-test: stack
+    -docker rm -f scripted-model
+    docker compose -f deploy/compose.yaml --profile test up -d --wait scripted-model test-dockerd
+    sh tools/testdocker/load-image.sh
+
+# run the acceptance suite against the live test stack
+e2e: stack-test
     docker run --rm --network hhub \
       -v /var/run/docker.sock:/var/run/docker.sock \
       -e HHUB_ADMIN_DSN={{ dsn }} \
+      -e HHUB_TEST_DOCKER_SOCK=/run/hhub-test-docker/docker.sock \
+      -v hhub_test-docker-sock:/run/hhub-test-docker \
       -v hhub-conf:/etc/hhub:ro \
       -v hhub_hhub-space-worker-sockets:/run/hhub-worker-slots:ro \
       -v {{ data }}/secrets:/run/hhub-secrets:ro \
@@ -116,7 +124,7 @@ e2e:
       {{ img }} sh /src/tools/tracecheck/e2e.sh
 
 # optional three-user load measurement, separate from mandatory e2e
-load:
+load: stack-test
     docker run --rm --network hhub \
       -e HHUB_ADMIN_DSN={{ dsn }} \
       -v hhub-conf:/etc/hhub:ro \
@@ -156,6 +164,10 @@ models-login:
 # start the pinned cliproxy upstream on the egress-only network
 cliproxy-up:
     sh tools/cliproxy/up.sh
+
+# start the same pinned component with a deterministic throwaway config
+cliproxy-test-up:
+    sh tools/cliproxy/test-up.sh
 
 # one real conversation through hubctl chat on the devin route
 chat-real user='manual' msg='say hello in one short sentence':

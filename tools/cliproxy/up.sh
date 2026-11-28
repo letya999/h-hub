@@ -11,9 +11,10 @@ case "$img" in
   *) echo "image pin malformed: expected name@sha256:<64 hex>" >&2; exit 1 ;;
 esac
 
+# A container created by the pre-compose launcher owns the same network alias.
 docker rm -f cliproxy >/dev/null 2>&1 || true
-docker run -d --name cliproxy --restart unless-stopped \
-  --network hhub-egress \
-  -v hhub_cliproxy-auth:/root/.cli-proxy-api \
-  "$img" ./CLIProxyAPI --config /root/.cli-proxy-api/config.yaml >/dev/null
-echo "cliproxy up on hhub-egress (devin route upstream)"
+CLIPROXY_IMAGE="$img" docker compose -f deploy/compose.yaml --profile cliproxy up -d --wait cliproxy >/dev/null
+cid=$(CLIPROXY_IMAGE="$img" docker compose -f deploy/compose.yaml --profile cliproxy ps -q cliproxy)
+actual=$(docker inspect -f '{{.Config.Image}}' "$cid")
+test "$actual" = "$img"
+echo "cliproxy up on hhub-egress (devin route upstream, pinned image verified)"

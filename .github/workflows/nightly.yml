@@ -32,11 +32,13 @@ jobs:
           docker tag hhub-dev:ci hhub-dev:0.0.1
       - name: Check
         run: |
-          just stack
+          just stack-test
           docker run --rm --network hhub \
             -v /var/run/docker.sock:/var/run/docker.sock \
             -e 'HHUB_TEST_DSN=postgres://postgres@postgres:5432/postgres?sslmode=disable' \
             -e 'HHUB_ADMIN_DSN=postgres://postgres@postgres:5432/postgres?sslmode=disable' \
+            -e HHUB_TEST_DOCKER_SOCK=/run/hhub-test-docker/docker.sock \
+            -v hhub_test-docker-sock:/run/hhub-test-docker \
             -e HHUB_TASK_URL=http://task-engine:9000 \
             -e HHUB_SPAWN_URL=http://spawn-controller:9000 \
             -e HHUB_IDENTITY_URL=http://identity-hub:9000 \

@@ -1,6 +1,7 @@
 package descriptor
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -32,6 +33,32 @@ func TestComposeDerivesEndpointsAndRenderMount(t *testing.T) {
 		if !strings.Contains(text, want) {
 			t.Errorf("compose misses %q:\n%s", want, text)
 		}
+	}
+}
+
+func TestComposeProfilesOptionalInfrastructure(t *testing.T) {
+	t.Parallel()
+	f, err := Load(filepath.Join(repoRoot(t), "deploy", "descriptor.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := f.Compose()
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(out)
+	for _, want := range []string{
+		"scripted-model:\n    image: hhub-scripted-model:local\n    restart: unless-stopped\n    profiles: [test]",
+		"test-dockerd:\n    image: docker:29-dind@sha256:",
+		"profiles: [cliproxy]",
+		"image: ${CLIPROXY_IMAGE:-cliproxy-pin-not-set}",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("compose misses %q:\n%s", want, text)
+		}
+	}
+	if got := strings.Count(text, "- /var/run/docker.sock:/var/run/docker.sock"); got != 1 {
+		t.Fatalf("product compose has %d docker socket mounts, want one", got)
 	}
 }
 

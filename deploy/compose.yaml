@@ -189,6 +189,52 @@ services:
       hhub:
       hhub-space:
       hhub-egress:
+  scripted-model:
+    image: hhub-scripted-model:local
+    restart: unless-stopped
+    profiles: [test]
+    mem_limit: 256m
+    cpus: 1
+    pids_limit: 128
+    networks:
+      - hhub
+  test-dockerd:
+    image: docker:29-dind@sha256:fbbc96e0af32cdc190aff92ba97a1281a115351a723afe21af78879cc55126b0
+    restart: unless-stopped
+    profiles: [test]
+    mem_limit: 512m
+    cpus: 1
+    pids_limit: 512
+    privileged: true
+    command:
+      - "dockerd"
+      - "-H"
+      - "unix:///run/test-docker/docker.sock"
+    healthcheck:
+      test: ["CMD-SHELL", "test -S /run/test-docker/docker.sock"]
+      interval: 1s
+      timeout: 2s
+      retries: 30
+    volumes:
+      - test-docker-data:/var/lib/docker
+      - test-docker-sock:/run/test-docker
+    networks:
+      - hhub
+  cliproxy:
+    image: ${CLIPROXY_IMAGE:-cliproxy-pin-not-set}
+    restart: unless-stopped
+    profiles: [cliproxy]
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 256
+    command:
+      - "./CLIProxyAPI"
+      - "--config"
+      - "/root/.cli-proxy-api/config.yaml"
+    volumes:
+      - cliproxy-auth:/root/.cli-proxy-api
+    networks:
+      - hhub-egress
 volumes:
   # hhub-conf is shared with install-time hubctl runs outside compose;
   # pin the name so the project prefix does not split it in two.
@@ -207,6 +253,8 @@ volumes:
   keys-model-gateway:
   keys-tool-hub:
   keys-credential-broker:
+  test-docker-data:
+  test-docker-sock:
 networks:
   hhub:
     name: hhub
