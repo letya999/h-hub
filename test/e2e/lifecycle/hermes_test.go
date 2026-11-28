@@ -275,4 +275,5 @@ func rejectStartupFault(t *testing.T, space, digest, cid string, digestFault boo
 		t.Fatal(err)
 	}
 	testkit.Deny(t, "sys.harness-tool-list", code == 1 && strings.Contains(logs, reason))
+	testkit.Deny(t, "adr.harness-boundary.adapter-ownership", code == 1 && strings.Contains(logs, reason))
 }
