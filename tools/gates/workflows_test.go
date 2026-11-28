@@ -49,8 +49,27 @@ func TestRollbackSmokeFindsNestedJust(t *testing.T) {
 			if !strings.Contains(step.Run, `export PATH="$RUNNER_TEMP:$PATH"`) {
 				t.Fatal("nested just recipes cannot find the copied executable")
 			}
+			checkRestoreOrder(t, step.Run)
 			return
 		}
 	}
 	t.Fatal("rollback smoke step is absent")
+}
+
+func checkRestoreOrder(t *testing.T, commands string) {
+	t.Helper()
+	want := []string{
+		`"$RUNNER_TEMP/just" backup with-session`,
+		`"$RUNNER_TEMP/just" restore-drill`,
+		`"$RUNNER_TEMP/just" nminus1-smoke`,
+	}
+	for line := range strings.SplitSeq(commands, "\n") {
+		if strings.TrimSpace(line) == want[0] {
+			want = want[1:]
+			if len(want) == 0 {
+				return
+			}
+		}
+	}
+	t.Fatalf("missing or out-of-order CI command %s", want[0])
 }

@@ -120,6 +120,8 @@ type Inspect struct {
 		} `json:"Health"`
 	} `json:"State"`
 	Mounts []struct {
+		Name        string `json:"Name"`
+		Source      string `json:"Source"`
 		Type        string `json:"Type"`
 		Destination string `json:"Destination"`
 		RW          bool   `json:"RW"`

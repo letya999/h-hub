@@ -5,6 +5,7 @@ package lifecycle
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -24,6 +25,11 @@ func TestProductDockerSocketOnlySpawnController(t *testing.T) {
 	d := testkit.NewDocker(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
+	postgres, err := d.ContainerInspect(ctx, "postgres")
+	if err != nil {
+		t.Fatalf("inspect postgres: %v", err)
+	}
+	storage := expectedDeploymentStorage(t, postgres, f.Postgres.Volume)
 	for _, service := range f.Services {
 		if !service.Deploy {
 			continue
@@ -45,5 +51,63 @@ func TestProductDockerSocketOnlySpawnController(t *testing.T) {
 		if mounts != want {
 			t.Errorf("%s has %d docker socket mounts, want %d", service.Name, mounts, want)
 		}
+		checkDeploymentStorage(t, service.Name, insp, storage)
 	}
+}
+
+type deploymentStorage struct {
+	owners                   map[string]string
+	database, databaseSource string
+}
+
+func expectedDeploymentStorage(t *testing.T, postgres testkit.Inspect, database string) deploymentStorage {
+	t.Helper()
+	project := postgres.Config.Labels["com.docker.compose.project"]
+	if project == "" {
+		t.Fatal("postgres inspect has no Compose project label")
+	}
+	prefix := project + "_"
+	storage := deploymentStorage{database: prefix + database, owners: map[string]string{
+		prefix + "hhub-render":            "spawn-controller",
+		prefix + "hhub-workspace":         "tool-hub",
+		prefix + "hhub-skill-projections": "tool-hub",
+	}}
+	for _, m := range postgres.Mounts {
+		if m.Name == storage.database && m.Type == "volume" {
+			storage.databaseSource = m.Source
+		}
+	}
+	if storage.databaseSource == "" {
+		t.Fatalf("postgres is missing its named database volume %s", storage.database)
+	}
+	return storage
+}
+
+func checkDeploymentStorage(t *testing.T, service string, insp testkit.Inspect, storage deploymentStorage) {
+	t.Helper()
+	counts := map[string]int{}
+	for _, m := range insp.Mounts {
+		if m.Name == storage.database || overlappingMountSource(m.Source, storage.databaseSource) {
+			t.Errorf("%s mounts postgres storage at %s", service, m.Destination)
+		}
+		owner, managed := storage.owners[m.Name]
+		if !managed {
+			continue
+		}
+		counts[m.Name]++
+		if owner != service || !m.RW || m.Type != "volume" {
+			t.Errorf("%s mounts %s at %s (type %s, rw %t), want a writable volume owned by %s",
+				service, m.Name, m.Destination, m.Type, m.RW, owner)
+		}
+	}
+	for name, owner := range storage.owners {
+		if service == owner && counts[name] != 1 {
+			t.Errorf("%s has %d mounts of %s, want one", service, counts[name], name)
+		}
+	}
+}
+
+func overlappingMountSource(a, b string) bool {
+	return a != "" && (a == b || strings.HasPrefix(a, strings.TrimSuffix(b, "/")+"/") ||
+		strings.HasPrefix(b, strings.TrimSuffix(a, "/")+"/"))
 }

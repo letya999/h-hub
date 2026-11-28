@@ -151,7 +151,8 @@ func createEmptyRegistryDB(t *testing.T) registryDB {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		// DROP DATABASE can wait for a PostgreSQL checkpoint during the full gate.
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 		defer cancel()
 		if _, err := parent.ExecContext(ctx, `DROP DATABASE `+name); err != nil {
 			t.Error(err)

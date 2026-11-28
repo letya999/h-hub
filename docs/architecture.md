@@ -118,8 +118,11 @@ running mount table in `TestProductDockerSocketOnlySpawnController`.
 Self-contained container creation tests use the isolated daemon in the
 compose `test` profile rather than the host engine. The descriptor
 provides the render volume to spawn-controller and the durable workspace
-and projection volumes to tool-hub. Tool-hub prepares space-scoped paths
-for Docker to attach. The selected skill directory and pinned worker
+and projection volumes to tool-hub. The same running mount check verifies
+that each of these three volumes has exactly one writable service owner
+and that product services cannot mount the Postgres volume. Tool-hub
+prepares space-scoped paths for Docker to attach. The selected skill
+directory and pinned worker
 revision are read-only
 (`TestWorkspaceFileAccess`, `TestSkillsLiveCatalog`,
 `TestSkillExecutionCredentials`). Runtimes launch
