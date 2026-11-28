@@ -35,3 +35,17 @@ func TestReviewedConfigRangeIsShared(t *testing.T) {
 		}
 	}
 }
+
+func TestReviewedTimeoutBoundaries(t *testing.T) {
+	t.Parallel()
+	for _, raw := range []json.RawMessage{json.RawMessage(`1000`), json.RawMessage(`300000`)} {
+		if _, err := reviewedConfigPatch("timeout_ms", raw); err != nil {
+			t.Fatalf("boundary %s refused: %v", raw, err)
+		}
+	}
+	for _, raw := range []json.RawMessage{json.RawMessage(`999`), json.RawMessage(`300001`)} {
+		if _, err := reviewedConfigPatch("timeout_ms", raw); err == nil {
+			t.Fatalf("out-of-range %s accepted", raw)
+		}
+	}
+}

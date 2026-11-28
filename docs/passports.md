@@ -65,3 +65,20 @@ call without the grant is refused and the tool is absent from the
 projection (`TestCapabilityTriples` walks the catalog with the
 granted / not-granted / bypass triple; `TestGrantRevocation`
 exercises revocation taking effect on the next call).
+
+## Time and admission ownership
+
+Time values are milliseconds in passports and seconds in owner-request
+wire fields. The platform layer owns the default and upper bound of
+`config.timeout_ms` (default 300000 ms); spawn-controller owns passport
+validation and narrowing, and harness-runtime enforces the effective
+runtime/model timeout. A user passport may narrow it down to 1000 ms;
+extending it beyond the platform value is invalid.
+
+Owner-request TTL is owned by tool-hub: default 120 seconds, maximum
+300 seconds, machine ceiling 600 seconds. Task-engine owns the job
+waiting state but adopts the deadline reported for the owner request,
+never inventing a second human-answer deadline. Job queue, execution
+and stall deadlines stay task-engine runtime semantics and are not
+passport-tunable. Admission ceilings are task-engine platform constants:
+32 non-final jobs per owner and 64 running job machines cluster-wide.
