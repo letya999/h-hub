@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"net/http"
 	"os"
@@ -52,6 +53,9 @@ func run(ctx context.Context, l *log.L) error {
 	if err := store.Migrate(ctx, db, svc.Migrations(), "migrations"); err != nil {
 		return fmt.Errorf("migrations: %w", err)
 	}
+	if err := requireRegistryCutover(ctx, db); err != nil {
+		return err
+	}
 	key, err := auth.LoadPrivateKey(filepath.Join(cfg.Keys, "service.key"))
 	if err != nil {
 		return fmt.Errorf("service key: %w", err)
@@ -69,15 +73,16 @@ func run(ctx context.Context, l *log.L) error {
 		return fmt.Errorf("edge table: %w", err)
 	}
 	s := svc.New(cfg.Sub, db, svc.Deps{
-		IdentityURL:  cfg.IdentityURL,
-		SpawnURL:     cfg.SpawnURL,
-		ChannelURL:   cfg.ChannelURL,
-		TaskURL:      cfg.TaskURL,
-		WorkspaceDir: cfg.WorkspaceDir,
-		Issuer:       issuer,
-		SelfKey:      key,
-		Edges:        tab.For(cfg.Sub),
-		Now:          time.Now,
+		IdentityURL:         cfg.IdentityURL,
+		SpawnURL:            cfg.SpawnURL,
+		ChannelURL:          cfg.ChannelURL,
+		TaskURL:             cfg.TaskURL,
+		WorkspaceDir:        cfg.WorkspaceDir,
+		SkillProjectionsDir: cfg.SkillProjectionsDir,
+		Issuer:              issuer,
+		SelfKey:             key,
+		Edges:               tab.For(cfg.Sub),
+		Now:                 time.Now,
 	}, l)
 	sctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -92,6 +97,17 @@ func serve(ctx context.Context, l *log.L, h http.Handler) error {
 	l.Info(ctx, "listening", "addr", listenAddr)
 	if err := lifecycle.Serve(ctx, srv, 5*time.Second); err != nil {
 		return fmt.Errorf("serve: %w", err)
+	}
+	return nil
+}
+
+func requireRegistryCutover(ctx context.Context, db *sql.DB) error {
+	var marked bool
+	if err := db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM skill_registry_cutover)").Scan(&marked); err != nil {
+		return fmt.Errorf("check skill registry cutover: %w", err)
+	}
+	if !marked {
+		return fmt.Errorf("skill registry cutover required before starting tool-hub")
 	}
 	return nil
 }

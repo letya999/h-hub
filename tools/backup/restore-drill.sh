@@ -1,5 +1,6 @@
 #!/bin/sh
 set -eu
+umask 077
 
 dir=$(ls -dt /backup/*/ | head -n 1)
 test -n "$dir"
@@ -8,23 +9,34 @@ test -n "$dir"
 for f in broker-db-key broker-snapshot.db broker-connections.txt session-volumes session-probe; do
   if test ! -f "$dir/$f"; then echo "backup misses $f" >&2; exit 1; fi
 done
-verify_workspace_member() {
+verify_backup_member() {
   test -f "$dir/$1"
   hash_line=$(sha256sum "$dir/$1")
   grep -Fxq "${hash_line%% *}  $1" "$dir/SHA256SUMS"
 }
+for dump in "$dir"/db/*.dump; do
+  base=${dump##*/}
+  grep -Fxq "${base%.dump}" "$dir/databases"
+done
 workspace_format=0
 if test -e "$dir/workspace-format" || test -e "$dir/workspace.tar.gz" || test -e "$dir/skill-projections.tar.gz"; then
-  verify_workspace_member workspace-format
-  verify_workspace_member workspace.tar.gz
+  verify_backup_member workspace-format
+  verify_backup_member workspace.tar.gz
   workspace_format=$(cat "$dir/workspace-format")
   case "$workspace_format" in
     1) test ! -e "$dir/skill-projections.tar.gz" ;;
-    2) verify_workspace_member skill-projections.tar.gz ;;
+    2) verify_backup_member skill-projections.tar.gz ;;
     *) echo 'restore drill: unsupported workspace backup format' >&2; exit 1 ;;
   esac
 else
   echo 'restore drill: pre-workspace backup, user files cannot be verified' >&2
+fi
+if test -e "$dir/skill-probe"; then
+  verify_backup_member skill-probe
+  if test -s "$dir/skill-probe"; then
+    test "$workspace_format" = 2
+    test -s "$dir/session-probe"
+  fi
 fi
 id="$(date -u +%s)-$$"
 net="hhub-restore-$id"
@@ -43,6 +55,7 @@ workspace="hhub-restore-workspace-$id"
 projections="hhub-restore-skill-projections-$id"
 worker_sockets="hhub_$net-worker-sockets"
 operator_conf="hhub-restore-conf-$id"
+registry_tool="hhub-restore-skill-transfer-$id"
 restore_probe_space=
 services="identity-hub task-engine channel-hub spawn-controller model-gateway tool-hub credential-broker"
 endpoint_table=$(go run ./tools/descriptor endpoints)
@@ -66,10 +79,15 @@ endpoint_host() {
 }
 . /src/tools/backup/sessions.sh
 . /src/tools/backup/workspace.sh
+. /src/tools/backup/skill-probe.sh
+restore_hubctl() {
+  docker run --rm -i --network "$net" -v "$operator_conf:/etc/hhub:ro" hhub-hubctl:local "$@"
+}
 while IFS= read -r space; do
   valid_session_space "$space"
   grep -Eq "^[[:xdigit:]]{64}  sessions/$space\\.tar\\.gz$" "$dir/SHA256SUMS"
 done < "$dir/session-volumes"
+scratch=$(mktemp -d)
 cleanup() {
   docker rm -f "$issuer" "$task" "$channel" "$spawn" "$model" "$gateway" "$toolhub" "$broker" "$pg" >/dev/null 2>&1 || true
   for runtime in $(docker ps -aq --filter "network=$net" --filter label=hhub.managed=true); do
@@ -86,6 +104,7 @@ cleanup() {
   docker volume rm "$worker_sockets" >/dev/null 2>&1 || true
   docker rm -f "$operator_conf" >/dev/null 2>&1 || true
   docker volume rm "$operator_conf" >/dev/null 2>&1 || true
+  docker rm -f "$registry_tool" >/dev/null 2>&1 || true
   while IFS= read -r space; do
     docker volume rm "$net-session-$space-main" >/dev/null 2>&1 || true
   done < "$dir/session-volumes"
@@ -93,6 +112,7 @@ cleanup() {
     docker volume rm "$net-session-$restore_probe_space-main" >/dev/null 2>&1 || true
   fi
   docker network rm "$net" >/dev/null 2>&1 || true
+  rm -rf "$scratch"
 }
 trap cleanup EXIT
 
@@ -112,6 +132,7 @@ while IFS= read -r db; do
   case "$db" in
     ''|*[!a-zA-Z0-9_]* ) echo "invalid database name: $db" >&2; exit 1 ;;
   esac
+  verify_backup_member "db/$db.dump"
   if test "$db" != postgres; then
     docker exec "$pg" psql -U postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE $db LOGIN" >/dev/null
     docker exec "$pg" createdb -U postgres -O "$db" "$db"
@@ -138,7 +159,7 @@ if test -n "${REQUIRE_IDENTITY_MIGRATION:-}"; then
   test "$version" = "$REQUIRE_IDENTITY_MIGRATION"
 fi
 
-go run ./cmd/keydist --conf "$dir/conf" --keys "$dir/keys" --descriptor /src/deploy/descriptor.yaml
+go run ./cmd/keydist --conf "$dir/conf" --keys "$scratch/keys" --descriptor /src/deploy/descriptor.yaml
 for service in $services; do
   vol="hhub-restore-keys-$service-$id"
   holder="$vol"
@@ -146,8 +167,8 @@ for service in $services; do
   if test "$service" = identity-hub; then image="$issuer_image"; fi
   docker volume create "$vol" >/dev/null
   docker create --name "$holder" -v "$vol:/etc/hhub" --entrypoint /bin/true "$image" >/dev/null
-  if test -d "$dir/keys/keys-$service"; then
-    docker cp "$dir/keys/keys-$service/." "$holder:/etc/hhub/"
+  if test -d "$scratch/keys/keys-$service"; then
+    docker cp "$scratch/keys/keys-$service/." "$holder:/etc/hhub/"
   fi
   docker rm "$holder" >/dev/null
 done
@@ -164,6 +185,18 @@ case "$workspace_format" in
     workspace_archive projection-restore "$projections" < "$dir/skill-projections.tar.gz"
     ;;
 esac
+# Mark or verify the registry offline before either service can publish.
+# The transfer checks the restored tool_hub marker before opening spawn_controller.
+mkdir -p "$scratch/registry/services/tool-hub/internal/svc"
+cp -R /src/services/tool-hub/internal/svc/migrations "$scratch/registry/services/tool-hub/internal/svc/"
+go build -o "$scratch/registry/skill-transfer" ./tools/skill-transfer
+docker create --name "$registry_tool" --network "$net" \
+  -e 'HHUB_ADMIN_DSN=postgres://postgres@postgres:5432/postgres?sslmode=disable' \
+  --entrypoint /src/skill-transfer "hhub-dev@$(cat /src/deploy/dev-image.ref)" cutover >/dev/null
+docker cp "$scratch/registry/." "$registry_tool:/src/"
+docker start -a "$registry_tool"
+test "$(docker inspect -f '{{.State.ExitCode}}' "$registry_tool")" = 0
+docker rm "$registry_tool" >/dev/null
 docker volume create "$brokerdata" >/dev/null
 docker create --name "$brokerdata" -v "$brokerdata:/data" \
   --entrypoint /bin/true "$issuer_image" >/dev/null
@@ -205,16 +238,16 @@ docker run -d --rm --name "$spawn" --network "$net" --network-alias "$(endpoint_
   -e "HHUB_STORAGE=$render:$render_path $workspace:$workspace_path" -e "HHUB_NETWORK=$net" \
   -e "HHUB_SKILL_PROJECTIONS=$projections:$projection_path" \
   -v "hhub-restore-keys-spawn-controller-$id:/etc/hhub:ro" \
-  -v "$render:$render_path" -v "$projections:$projection_path" \
+  -v "$render:$render_path" \
   -v /var/run/docker.sock:/var/run/docker.sock \
   hhub-spawn-controller:local >/dev/null
 docker run -d --rm --name "$toolhub" --network "$net" --network-alias "$(endpoint_host tool-hub)" \
   -e HHUB_SUB=tool-hub -e 'HHUB_DSN=postgres://tool_hub@postgres:5432/tool_hub?sslmode=disable' \
   -e HHUB_KEYS=/etc/hhub -e "HHUB_ENDPOINTS=$endpoint_table" \
   -e HHUB_WORKER_POLICY=/etc/hhub/worker-policy.json \
-  -e "HHUB_WORKSPACE_DIR=$workspace_path" \
+  -e "HHUB_WORKSPACE_DIR=$workspace_path" -e "HHUB_SKILL_PROJECTIONS_DIR=$projection_path" \
   -v "hhub-restore-keys-tool-hub-$id:/etc/hhub:ro" \
-  -v "$workspace:$workspace_path" \
+  -v "$workspace:$workspace_path" -v "$projections:$projection_path" \
   -v "$worker_sockets:/run/hhub-worker-slots" hhub-tool-hub:local >/dev/null
 # credential-broker boots only after its key opens the restored
 # snapshot and PRAGMA cipher_version answers (open.go), so a green
@@ -266,6 +299,9 @@ if test -s "$dir/session-probe"; then
       exit 1
     fi
     echo 'restore drill: pre-backup workspace file recovered through restored runtime'
+    if test -s "$dir/skill-probe"; then
+      verify_skill_probe "$dir/skill-probe" "$probe" "$space" "$runtime"
+    fi
   fi
 fi
 probe="restoreprobe-$id"

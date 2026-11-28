@@ -18,6 +18,7 @@ import (
 )
 
 const (
+	requestMachineKind = "owner_request"
 	// ceiling bounds the machine deadline; a request's own TTL arms
 	// inside it at create.
 	ceiling = 10 * time.Minute
@@ -62,7 +63,7 @@ type Server struct {
 // New builds the module; a malformed machine spec is a build defect.
 func New(db *sql.DB, deps Deps, l *log.L) *Server {
 	m, err := fsm.New(fsm.Spec{
-		Kind:  "owner_request",
+		Kind:  requestMachineKind,
 		Final: []string{"answered", "denied", "expired"},
 		Edges: []fsm.Edge{
 			{From: "pending", Event: "answer", To: "answered"},

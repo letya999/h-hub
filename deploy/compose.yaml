@@ -55,7 +55,6 @@ services:
     volumes:
       - keys-spawn-controller:/etc/hhub:ro
       - hhub-render:/render
-      - hhub-skill-projections:/skill-projections
       - /var/run/docker.sock:/var/run/docker.sock
       - hhub-space-worker-sockets:/run/hhub-worker-slots:ro
       - /sys/fs/cgroup/docker:/run/hhub-cgroup/docker
@@ -119,10 +118,12 @@ services:
       HHUB_ENDPOINTS: channel-hub=http://channel-hub:9000 credential-broker=http://credential-broker:9000 identity-hub=http://identity-hub:9000 model-gateway=http://model-gateway:9000 spawn-controller=http://spawn-controller:9000 task-engine=http://task-engine:9000 tool-hub=http://tool-hub:9000
       HHUB_WORKER_POLICY: /etc/hhub/worker-policy.json
       HHUB_WORKSPACE_DIR: /workspace-data
+      HHUB_SKILL_PROJECTIONS_DIR: /skill-projections
     volumes:
       - keys-tool-hub:/etc/hhub:ro
       - hhub-space-worker-sockets:/run/hhub-worker-slots
       - hhub-workspace:/workspace-data
+      - hhub-skill-projections:/skill-projections
     depends_on:
       postgres: {condition: service_healthy}
       keydist: {condition: service_completed_successfully}

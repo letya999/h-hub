@@ -64,12 +64,6 @@ func (s *Server) handlers() sv1.Handlers {
 		Explain: func(ctx context.Context, r sv1.ExplainReq) (sv1.ExplainResp, error) {
 			return explainOp(s, ctx, r)
 		},
-		Skills: sv1.SkillHandlers{
-			Inventory: skillHandler(s, skillInventory),
-			Resource:  skillHandler(s, skillResource),
-			Source:    skillHandler(s, skillSource),
-			Change:    skillHandler(s, skillChange),
-		},
 		EditConfig: func(ctx context.Context, r sv1.EditConfigReq) (sv1.ActivateResp, error) {
 			return editConfig(s, ctx, r)
 		},
@@ -277,8 +271,12 @@ func resolveSpecOp(s *Server, ctx context.Context, r sv1.ResolveSpecReq) (sv1.Re
 	if err != nil {
 		return sv1.ResolveSpecResp{}, err
 	}
+	out := sv1.ResolveSpecResp{Spec: string(sp.spec), Digest: sp.digest, Owner: sp.owner}
+	if r.IncludeCapabilities {
+		out.Capabilities = capabilitySummaries()
+	}
 	if !upgraded {
-		return sv1.ResolveSpecResp{Spec: string(sp.spec), Digest: sp.digest, Owner: sp.owner}, nil
+		return out, nil
 	}
 	spec, digest, err := compile(p)
 	if err != nil {
@@ -288,7 +286,8 @@ func resolveSpecOp(s *Server, ctx context.Context, r sv1.ResolveSpecReq) (sv1.Re
 		`UPDATE spaces SET spec=$2, digest=$3 WHERE id=$1`, sp.id, spec, digest); err != nil {
 		return sv1.ResolveSpecResp{}, fmt.Errorf("spec upgrade: %w", err)
 	}
-	return sv1.ResolveSpecResp{Spec: string(spec), Digest: digest, Owner: sp.owner}, nil
+	out.Spec, out.Digest = string(spec), digest
+	return out, nil
 }
 
 // staleDigest reports whether a caller-pinned spec digest no longer
@@ -501,8 +500,4 @@ func healthz(s *Server, w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpapi.WriteJSON(w, map[string]string{"status": "ok"})
-}
-
-func skillHandler[Req, Resp any](s *Server, run func(*Server, context.Context, Req) (Resp, error)) func(context.Context, Req) (Resp, error) {
-	return func(ctx context.Context, r Req) (Resp, error) { return run(s, ctx, r) }
 }

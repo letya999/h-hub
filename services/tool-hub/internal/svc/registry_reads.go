@@ -9,35 +9,35 @@ import (
 	"fmt"
 	"path"
 
-	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
+	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 )
 
-func loadSkillResource(ctx context.Context, db skillQueryer, req sv1.SkillResourceReq) (sv1.SkillResourceResp, error) {
+func loadSkillResource(ctx context.Context, db skillQueryer, req thv1.SkillResourceReq) (thv1.SkillResourceResp, error) {
 	p := req.Path
 	if p == "" {
-		p = sv1.SkillFile
+		p = thv1.SkillFile
 	}
 	item, err := querySkillResource(ctx, db, req, p)
 	if err != nil {
-		return sv1.SkillResourceResp{}, err
+		return thv1.SkillResourceResp{}, err
 	}
 	if req.Revision != "" && req.Revision != item.entry.Revision {
-		return sv1.SkillResourceResp{}, herrors.ErrStale
+		return thv1.SkillResourceResp{}, herrors.ErrStale
 	}
 	if req.Path == "" {
-		return sv1.SkillResourceResp{Entry: item.entry, Root: path.Join(sv1.SkillWorkspace, item.entry.Name), Files: item.files, Data: item.data}, nil
+		return thv1.SkillResourceResp{Entry: item.entry, Root: path.Join(thv1.SkillWorkspace, item.entry.Name), Files: item.files, Data: item.data}, nil
 	}
 	return readSkillResource(storedSkill{entry: item.entry, tree: skillTree{p: item.data}}, req)
 }
 
 type skillResourceData struct {
-	entry sv1.SkillEntry
+	entry thv1.SkillEntry
 	files []string
 	data  []byte
 }
 
-func querySkillResource(ctx context.Context, db skillQueryer, req sv1.SkillResourceReq, p string) (skillResourceData, error) {
+func querySkillResource(ctx context.Context, db skillQueryer, req thv1.SkillResourceReq, p string) (skillResourceData, error) {
 	var item skillResourceData
 	var metadata, files []byte
 	var data sql.NullString

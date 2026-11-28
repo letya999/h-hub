@@ -89,6 +89,37 @@ cases are covered by
 [TestWorkspaceSerializesConcurrentEdits](../services/tool-hub/internal/svc/workspace_files_test.go#TestWorkspaceSerializesConcurrentEdits)
 and the [channel workspace checks](../test/e2e/channel/workspace_test.go).
 
+## Skill registry cutover and recovery
+
+Keep the old Compose file and image pins. Quiesce intake, drain the
+runtimes and workers, and capture a restorable backup while the broker is
+still available. Stop spawn-controller and tool-hub before transferring
+the registry. If skill projections still share the workspace volume,
+split them with `just skill-projections-transfer` while neither volume is
+mounted by a running container.
+
+Run `just skill-cutover` with Postgres available. It compares the copied
+revisions, choices, receipts and pending publications before committing
+the transfer marker in tool-hub's database. Start the new release with
+`just stack`. Fresh installations bootstrap an empty registry during
+stack setup. An existing installation needs the offline transfer before
+the new writer starts.
+
+Before the new writer or its publication loop starts, an operator can
+restore the verified baseline and deploy the previous pins. After the new
+release accepts an edit or publishes a projection, recover forward from
+the marked tool-hub database or from a backup that includes those
+changes. `just upgrade` refuses to cross the writer switch.
+
+`just restore-drill` verifies the database dumps and restores the files
+and projections into fresh volumes before either registry service starts.
+Historical format-1 archives contain co-stored projections and format-2
+archives contain a separate projection archive. A restored database with
+the cutover marker already carries the authority, including edits made
+after the switch. For older backups the drill runs the offline transfer
+against its isolated Postgres. The transfer's database boundaries are
+covered by [the registry rehearsal](../tools/skill-transfer/transfer_db_test.go).
+
 ## Test shape and cost
 
 Tests run in parallel, without `time.Sleep`, without env dependencies,

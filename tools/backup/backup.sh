@@ -8,6 +8,7 @@ mkdir "$dest"
 mkdir "$dest/db" "$dest/conf" "$dest/sessions"
 . /src/tools/backup/sessions.sh
 . /src/tools/backup/workspace.sh
+. /src/tools/backup/skill-probe.sh
 storage=$(go run ./tools/descriptor storage)
 workspace_pair=${storage#* }
 workspace_volume=${workspace_pair%%:*}
@@ -15,7 +16,7 @@ projection_pair=$(go run ./tools/descriptor skill-projections)
 projection_volume=${projection_pair%%:*}
 
 source_hubctl() {
-  docker run --rm --network hhub -v hhub-conf:/etc/hhub:ro hhub-hubctl:local "$@"
+  docker run --rm -i --network hhub -v hhub-conf:/etc/hhub:ro hhub-hubctl:local "$@"
 }
 
 seed_session_probe() {
@@ -35,11 +36,13 @@ seed_session_probe() {
   runtime=$(workspace_probe_container hhub-space "$2")
   docker exec "$runtime" sh -ec 'test ! -e "$1"; test ! -L "$1"; printf "%s" "$2" > "$1"' \
     sh "$workspace_probe_file" "$probe"
+  seed_skill_probe "$probe" "$2" > "$dest/skill-probe"
   source_hubctl user runtime-drain "$probe" "$2" >/dev/null
   printf '%s %s\n' "$probe" "$2" > "$dest/session-probe"
 }
 
 : > "$dest/session-probe"
+: > "$dest/skill-probe"
 case "${1:-plain}" in
   plain) ;;
   with-session) seed_session_probe ;;
@@ -85,8 +88,8 @@ if test -s "$dest/session-probe"; then
 fi
 (
   cd "$dest"
-  sha256sum db/*.dump seal-kek broker-db-key globals.sql broker-snapshot.db broker-connections.txt \
-    session-volumes session-probe workspace-format workspace.tar.gz skill-projections.tar.gz
+  sha256sum db/*.dump databases seal-kek broker-db-key globals.sql broker-snapshot.db broker-connections.txt \
+    session-volumes session-probe workspace-format workspace.tar.gz skill-projections.tar.gz skill-probe
   while IFS= read -r space; do sha256sum "sessions/$space.tar.gz"; done < session-volumes
 ) > "$dest/SHA256SUMS"
 published="/backup/$stamp"

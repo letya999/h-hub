@@ -34,7 +34,7 @@ func (s *Server) Loops(ctx context.Context, l *log.L) {
 }
 
 func (s *Server) outboxPass(ctx context.Context, l *log.L) {
-	fx, err := fsm.DueEffects(ctx, s.db, "fsm", s.deps.Now(), 32)
+	fx, err := fsm.DueEffectsKind(ctx, s.db, requestMachineKind, s.deps.Now(), 32)
 	if err != nil {
 		l.Error(ctx, "request outbox read", err)
 		return

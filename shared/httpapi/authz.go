@@ -47,18 +47,13 @@ func PrincipalFrom(ctx context.Context) *Principal {
 // HandleAuth wraps an op handler: bounded body, bearer verification,
 // then the shared error form.
 func HandleAuth(v Verifier, next AuthHandler) http.HandlerFunc {
-	return HandleAuthLimit(v, next, MaxBody)
-}
-
-// HandleAuthLimit opts an authenticated endpoint into its own request limit.
-func HandleAuthLimit(v Verifier, next AuthHandler, limit int64) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		p, err := v(r)
 		if err != nil {
 			writeError(w, r, err)
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, limit)
+		r.Body = http.MaxBytesReader(w, r.Body, MaxBody)
 		r = r.WithContext(context.WithValue(r.Context(), principalKey{}, p))
 		if err := next(w, r, p); err != nil {
 			writeError(w, r, err)

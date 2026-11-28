@@ -14,6 +14,7 @@ import (
 type C struct {
 	Sub, DSN, Keys, IdentityURL, SpawnURL, ChannelURL, TaskURL string
 	WorkspaceDir                                               string
+	SkillProjectionsDir                                        string
 	WorkerSlots                                                int
 }
 
@@ -26,6 +27,10 @@ func Env() (C, error) {
 	}
 	c.WorkspaceDir = os.Getenv("HHUB_WORKSPACE_DIR")
 	if err := checkWorkspaceMount(c.WorkspaceDir); err != nil {
+		return c, err
+	}
+	c.SkillProjectionsDir = os.Getenv("HHUB_SKILL_PROJECTIONS_DIR")
+	if err := checkProjectionMount(c.SkillProjectionsDir, c.WorkspaceDir); err != nil {
 		return c, err
 	}
 	t, err := endpoints.Required(os.Getenv("HHUB_ENDPOINTS"),
@@ -47,12 +52,8 @@ func checkWorkspaceMount(dir string) error {
 	if !validMountPath(dir) {
 		return fmt.Errorf("HHUB_WORKSPACE_DIR requires an absolute workspace mount")
 	}
-	info, err := os.Lstat(dir)
-	if err != nil {
-		return fmt.Errorf("workspace mount: %w", err)
-	}
-	if !info.IsDir() {
-		return fmt.Errorf("workspace mount is not a directory")
+	if err := checkStorageDirectory(dir, "workspace"); err != nil {
+		return err
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {

@@ -70,7 +70,7 @@ func every(ctx context.Context, d time.Duration, f func()) {
 }
 
 func (s *Server) outboxPass(ctx context.Context, l *log.L) {
-	fx, err := fsm.DueEffects(ctx, s.db, "fsm", s.deps.Now(), 16)
+	fx, err := fsm.DueEffectsExceptTopic(ctx, s.db, "project-skill", s.deps.Now(), 16)
 	if err != nil {
 		l.Error(ctx, "outbox read", err)
 		return
@@ -110,8 +110,6 @@ func (s *Server) execEffect(ctx context.Context, f fsm.OutEffect) error {
 		return s.dockerRemove(ctx, e)
 	case "render-reset", "remove-sessions":
 		return resetSpace(s, ctx, f)
-	case skillProjectionTopic:
-		return applySkillProjection(s, ctx, f)
 	case worker.StopTopic:
 		return reapWorkerEffect(s, ctx, f)
 	case worker.LaunchTopic:
@@ -154,9 +152,6 @@ func purgeSpaceStorage(s *Server, ctx context.Context, space string) error {
 	}
 	if err := client.PurgeWorkspace(ctx, thv1.PurgeWorkspaceReq{Space: space, Key: "purge/" + space}); err != nil {
 		return fmt.Errorf("purge workspace: %w", err)
-	}
-	if err := os.RemoveAll(filepath.Join(s.deps.Storage.Projections.Path, workspaceStorage, space)); err != nil {
-		return fmt.Errorf("clear skill projections: %w", err)
 	}
 	return nil
 }
@@ -225,12 +220,6 @@ func launchHermes(s *Server, ctx context.Context, name string, sp spaceRow, p Pa
 	workspace, err := prepareWorkspaceMounts(s, ctx, sp, p)
 	if err != nil {
 		return "", err
-	}
-	if skillMountPresent(p.Workspace) {
-		dir := filepath.Join(s.deps.Storage.Projections.Path, workspaceStorage, sp.id)
-		if err := ensureSkillStore(s, ctx, skillSpace{id: sp.id, dir: dir}); err != nil {
-			return "", err
-		}
 	}
 	cid, err := s.deps.Docker.CreateAndStart(ctx, backend.Launch{
 		Name:    name,

@@ -10,7 +10,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	"github.com/letya999/h-hub/services/tool-hub/internal/ownerreq"
 	herrors "github.com/letya999/h-hub/shared/errors"
@@ -33,11 +32,7 @@ func skillPrompt(s *Server, ctx context.Context, r thv1.SkillPromptReq) (thv1.Sk
 	if !d.allowed {
 		return out, herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
-	client, err := s.spawnClient(ctx)
-	if err != nil {
-		return out, err
-	}
-	inventory, err := client.SkillInventory(ctx, sv1.SkillInventoryReq{
+	inventory, err := registrySkillInventory(s, ctx, thv1.SkillInventoryReq{
 		Owner: d.claims.Owner, Space: d.claims.Space, Digest: d.specDigest, Limit: 100,
 	})
 	if err != nil {
@@ -47,7 +42,7 @@ func skillPrompt(s *Server, ctx context.Context, r thv1.SkillPromptReq) (thv1.Sk
 	return out, err
 }
 
-func renderSkillPrompt(inventory sv1.SkillInventoryResp) (string, error) {
+func renderSkillPrompt(inventory thv1.SkillInventoryResp) (string, error) {
 	if inventory.Total == 0 {
 		return "", nil
 	}
@@ -82,12 +77,9 @@ type skillSearchArguments struct {
 }
 
 func invokeSkills(s *Server, ctx context.Context, c toolCall) (json.RawMessage, error) {
-	client, err := s.spawnClient(ctx)
-	if err != nil {
-		return nil, err
-	}
-	scope := sv1.SkillInventoryReq{Owner: c.claims.Owner, Space: c.claims.Space, Digest: c.specDigest}
+	scope := thv1.SkillInventoryReq{Owner: c.claims.Owner, Space: c.claims.Space, Digest: c.specDigest}
 	var result any
+	var err error
 	switch c.name {
 	case "skills_search":
 		var args skillSearchArguments
@@ -99,7 +91,7 @@ func invokeSkills(s *Server, ctx context.Context, c toolCall) (json.RawMessage, 
 		}
 		scope.Query, scope.Offset, scope.Limit = *args.Query, args.Offset, args.Limit
 		scope.Source, scope.CatalogRevision = args.Source, args.CatalogRevision
-		res, searchErr := client.SkillInventory(ctx, scope)
+		res, searchErr := registrySkillInventory(s, ctx, scope)
 		result, err = map[string]any{"result": res.Packages, "total": res.Total, "next_offset": res.NextOffset, "catalog_revision": res.CatalogRevision, "skill_search": args}, searchErr
 	case "skills_read", "skills_resource":
 		result, err = skillToolContent(s, ctx, c, scope)
@@ -118,8 +110,8 @@ func invokeSkills(s *Server, ctx context.Context, c toolCall) (json.RawMessage, 
 	return raw, nil
 }
 
-func skillToolContent(s *Server, ctx context.Context, c toolCall, scope sv1.SkillInventoryReq) (any, error) {
-	var req sv1.SkillResource
+func skillToolContent(s *Server, ctx context.Context, c toolCall, scope thv1.SkillInventoryReq) (any, error) {
+	var req thv1.SkillResource
 	if err := decodeSkillArguments(c.args, &req); err != nil {
 		return nil, err
 	}
@@ -127,11 +119,7 @@ func skillToolContent(s *Server, ctx context.Context, c toolCall, scope sv1.Skil
 		(c.name == "skills_resource" && (req.Path == "" || req.Revision == "")) {
 		return nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
-	client, err := s.spawnClient(ctx)
-	if err != nil {
-		return nil, err
-	}
-	res, err := sv1.ReadSkillResource(client, ctx, sv1.SkillResourceReq{SkillInventoryReq: scope, SkillResource: req})
+	res, err := registrySkillResource(s, ctx, thv1.SkillResourceReq{SkillInventoryReq: scope, SkillResource: req})
 	if err != nil {
 		return nil, fmt.Errorf("read skill content: %w", err)
 	}
@@ -148,9 +136,9 @@ func skillToolContent(s *Server, ctx context.Context, c toolCall, scope sv1.Skil
 	return map[string]any{"result": content, "skill_content": req}, nil
 }
 
-func renderSkillActivation(s *Server, ctx context.Context, c toolCall, res sv1.SkillResourceResp, ref sv1.SkillResource) (any, error) {
+func renderSkillActivation(s *Server, ctx context.Context, c toolCall, res thv1.SkillResourceResp, ref thv1.SkillResource) (any, error) {
 	text := string(res.Data)
-	if ref.Name == guideSkillName {
+	if ref.Name == platformSkill {
 		guide, err := currentSkillGuide(s, ctx, c, res.Capabilities)
 		if err != nil {
 			return nil, err
@@ -161,20 +149,16 @@ func renderSkillActivation(s *Server, ctx context.Context, c toolCall, res sv1.S
 		"skill_content": ref}, nil
 }
 
-func manageSkill(s *Server, ctx context.Context, c toolCall, scope sv1.SkillInventoryReq) (json.RawMessage, error) {
-	var change sv1.SkillEdit
+func manageSkill(s *Server, ctx context.Context, c toolCall, scope thv1.SkillInventoryReq) (json.RawMessage, error) {
+	var change thv1.SkillEdit
 	if err := decodeSkillArguments(c.args, &change); err != nil {
 		return nil, err
 	}
 	if err := authorizeSkillFiles(s, ctx, c.specDigest, c.claims.Space, change.Action); err != nil {
 		return nil, err
 	}
-	client, err := s.spawnClient(ctx)
-	if err != nil {
-		return nil, err
-	}
-	req := sv1.SkillChangeReq{SkillInventoryReq: scope, SkillEdit: change, Key: c.claims.Run + "/" + c.key}
-	result, err := sv1.SkillChange(client, ctx, req)
+	req := thv1.SkillChangeReq{SkillInventoryReq: scope, SkillEdit: change, Key: c.claims.Run + "/" + c.key}
+	result, err := registrySkillChange(s, ctx, req)
 	if err != nil {
 		return nil, fmt.Errorf("prepare skill change: %w", err)
 	}
@@ -184,7 +168,7 @@ func manageSkill(s *Server, ctx context.Context, c toolCall, scope sv1.SkillInve
 	return marshalSkillChange(result)
 }
 
-func confirmSkillChange(s *Server, ctx context.Context, c toolCall, req sv1.SkillChangeReq, result sv1.SkillChangeResp) (json.RawMessage, error) {
+func confirmSkillChange(s *Server, ctx context.Context, c toolCall, req thv1.SkillChangeReq, result thv1.SkillChangeResp) (json.RawMessage, error) {
 	change := req.SkillEdit
 	action := "skill:" + change.Name + ":" + change.BaseRevision + ":" + result.Revision
 	prompt := locale.T(locale.EN, "tool.skills.approve", "name", change.Name, "revision", result.Revision)
@@ -195,12 +179,8 @@ func confirmSkillChange(s *Server, ctx context.Context, c toolCall, req sv1.Skil
 	if approval.State == "pending" {
 		return ownerRequestResult(approval)
 	}
-	client, err := s.spawnClient(ctx)
-	if err != nil {
-		return nil, err
-	}
 	req.Expected = result.Revision
-	result, err = sv1.SkillChange(client, ctx, req)
+	result, err = registrySkillChange(s, ctx, req)
 	if err != nil {
 		return nil, fmt.Errorf("publish approved skill: %w", err)
 	}
@@ -227,7 +207,7 @@ func authorizeSkillFiles(s *Server, ctx context.Context, digest, space, action s
 	return nil
 }
 
-func marshalSkillChange(result sv1.SkillChangeResp) (json.RawMessage, error) {
+func marshalSkillChange(result thv1.SkillChangeResp) (json.RawMessage, error) {
 	raw, err := json.Marshal(result)
 	if err != nil {
 		return nil, fmt.Errorf("encode skill change: %w", err)

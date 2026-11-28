@@ -11,8 +11,6 @@ import (
 	"github.com/letya999/h-hub/shared/locale"
 )
 
-const guideSkillName = "hhub-platform"
-
 func currentSkillGuide(s *Server, ctx context.Context, c toolCall, capabilities map[string]string) (string, error) {
 	p, err := s.projection(ctx, thv1.ProjectionReq{Run: c.claims.Run, Digest: c.claims.Digest})
 	if err != nil {

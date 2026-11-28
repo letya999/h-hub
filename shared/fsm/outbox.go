@@ -27,6 +27,26 @@ func DueEffects(ctx context.Context, db *sql.DB, schema string,
 	rows, err := db.QueryContext(ctx, `SELECT seq, kind, machine_id, topic, payload
 		FROM `+schema+`.outbox
 		WHERE done_at IS NULL AND due_at <= $1 ORDER BY seq LIMIT $2`, now, limit)
+	return readEffects(rows, err)
+}
+
+// DueEffectsKind keeps executors that share the service fsm schema isolated.
+func DueEffectsKind(ctx context.Context, db *sql.DB, kind string, now time.Time, limit int) ([]OutEffect, error) {
+	rows, err := db.QueryContext(ctx, `SELECT seq, kind, machine_id, topic, payload
+		FROM fsm.outbox
+		WHERE done_at IS NULL AND due_at <= $1 AND kind=$2 ORDER BY seq LIMIT $3`, now, kind, limit)
+	return readEffects(rows, err)
+}
+
+// DueEffectsExceptTopic leaves already transferred rows untouched in the source database.
+func DueEffectsExceptTopic(ctx context.Context, db *sql.DB, topic string, now time.Time, limit int) ([]OutEffect, error) {
+	rows, err := db.QueryContext(ctx, `SELECT seq, kind, machine_id, topic, payload
+		FROM fsm.outbox
+		WHERE done_at IS NULL AND due_at <= $1 AND topic<>$2 ORDER BY seq LIMIT $3`, now, topic, limit)
+	return readEffects(rows, err)
+}
+
+func readEffects(rows *sql.Rows, err error) ([]OutEffect, error) {
 	if err != nil {
 		return nil, fmt.Errorf("due effects: %w", err)
 	}

@@ -3,6 +3,7 @@ package svc
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"database/sql"
 	"encoding/json"
 	"net/http/httptest"
 	"testing"
@@ -17,6 +18,11 @@ import (
 func workspaceEndpoint(t *testing.T, ops ...string) (string, func(string) *httpapi.Client) {
 	t.Helper()
 	dir := t.TempDir()
+	return dir, startWorkspaceEndpoint(t, nil, dir, t.TempDir(), ops...)
+}
+
+func startWorkspaceEndpoint(t *testing.T, db *sql.DB, dir, projections string, ops ...string) func(string) *httpapi.Client {
+	t.Helper()
 	pub, key, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -26,11 +32,11 @@ func workspaceEndpoint(t *testing.T, ops ...string) (string, func(string) *httpa
 	for _, op := range ops {
 		rules[op] = true
 	}
-	s := New("tool-hub", nil, Deps{WorkspaceDir: dir, Issuer: pub, Now: func() time.Time { return now },
+	s := New("tool-hub", db, Deps{WorkspaceDir: dir, SkillProjectionsDir: projections, Issuer: pub, Now: func() time.Time { return now },
 		Edges: edges.Table{"tool-hub": {"spawn-controller": rules, "task-engine": rules}}}, nil)
 	server := httptest.NewServer(s.Mux())
 	t.Cleanup(server.Close)
-	return dir, func(sub string) *httpapi.Client {
+	return func(sub string) *httpapi.Client {
 		if sub == "" {
 			return httpapi.NewClient(server.URL, "")
 		}

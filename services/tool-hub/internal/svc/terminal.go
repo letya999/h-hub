@@ -5,12 +5,14 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"path"
 	"time"
 
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
+	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 	"github.com/letya999/h-hub/services/tool-hub/internal/ownerreq"
 	herrors "github.com/letya999/h-hub/shared/errors"
@@ -74,15 +76,22 @@ func invokeTerminalExec(s *Server, ctx context.Context, c toolCall) (json.RawMes
 	if err != nil {
 		return nil, err
 	}
+	lease := sv1.WorkerLeaseReq{Owner: c.claims.Owner, Space: c.claims.Space, Worker: worker.Worker,
+		Generation: worker.Generation, Lease: worker.Lease}
+	return dispatchTerminal(s, ctx, c, call, terminalWorker{controller: controller, lease: lease, worker: worker})
+}
+
+func dispatchTerminal(s *Server, ctx context.Context, c toolCall, call terminalCall, target terminalWorker) (json.RawMessage, error) {
+	if err := recheckTerminalSkill(s, ctx, c, call, target); err != nil {
+		return nil, err
+	}
 	if accepted, err := beginTerminal(s, ctx, call); err != nil || !accepted {
 		if err != nil {
 			return nil, err
 		}
 		return terminalReplay(s, ctx, call)
 	}
-	lease := sv1.WorkerLeaseReq{Owner: c.claims.Owner, Space: c.claims.Space, Worker: worker.Worker,
-		Generation: worker.Generation, Lease: worker.Lease}
-	return runTerminal(s, ctx, c, call, terminalWorker{controller: controller, lease: lease, worker: worker})
+	return runTerminal(s, ctx, c, call, target)
 }
 
 func terminalApproval(s *Server, ctx context.Context, c toolCall, call terminalCall) (json.RawMessage, error) {
@@ -207,7 +216,27 @@ func authorizeTerminalSkill(s *Server, ctx context.Context, c toolCall, call ter
 	if !admitted.allowed {
 		return herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
-	return nil
+	return authorizeRegistrySkillRun(s, ctx, terminalSkillScope(c), *call.req.Skill)
+}
+
+func recheckTerminalSkill(s *Server, ctx context.Context, c toolCall, call terminalCall, target terminalWorker) error {
+	if call.req.Skill == nil {
+		return nil
+	}
+	err := authorizeRegistrySkillRun(s, ctx, terminalSkillScope(c), *call.req.Skill)
+	if err != nil {
+		record, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		target.lease.Action = sv1.RetireWorkerLease
+		if _, releaseErr := target.controller.WorkerLease(record, target.lease); releaseErr != nil {
+			return errors.Join(err, fmt.Errorf("retire refused skill worker: %w", releaseErr))
+		}
+	}
+	return err
+}
+
+func terminalSkillScope(c toolCall) thv1.SkillInventoryReq {
+	return thv1.SkillInventoryReq{Owner: c.claims.Owner, Space: c.claims.Space, Digest: c.specDigest}
 }
 
 // sessionRunning reports whether an exec response left a live session

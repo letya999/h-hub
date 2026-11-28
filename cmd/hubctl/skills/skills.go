@@ -10,7 +10,7 @@ import (
 	"github.com/letya999/h-hub/cmd/hubctl/endpoints"
 	"github.com/letya999/h-hub/cmd/hubctl/operator"
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
-	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
+	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	"github.com/letya999/h-hub/shared/httpapi"
 )
 
@@ -26,7 +26,7 @@ func Run(ctx context.Context, args []string, in io.Reader, out io.Writer) error 
 	if err != nil {
 		return err
 	}
-	result, err := sv1.ChangeSkillSource(client, ctx, req)
+	result, err := thv1.ChangeSkillSource(client, ctx, req)
 	if err != nil {
 		return fmt.Errorf("manage skill source: %w", err)
 	}
@@ -36,25 +36,25 @@ func Run(ctx context.Context, args []string, in io.Reader, out io.Writer) error 
 	return nil
 }
 
-func ownerClient(ctx context.Context, owner, space string) (*sv1.Client, error) {
-	token, tokenErr := operator.Token(owner, space, "spawn-controller", "identity-hub", "/etc/hhub/keys/operator.key")
+func ownerClient(ctx context.Context, owner, space string) (*thv1.Client, error) {
+	token, tokenErr := operator.Token(owner, space, "tool-hub", "identity-hub", "/etc/hhub/keys/operator.key")
 	identityEndpoint, identityErr := endpoints.URL("identity-hub")
 	if err := errors.Join(tokenErr, identityErr); err != nil {
 		return nil, fmt.Errorf("skill identity client: %w", err)
 	}
 	id := &idv1.Client{T: idv1.HTTP{C: httpapi.NewClient(identityEndpoint, token)}}
-	delegated, actErr := id.ActAs(ctx, idv1.ActAsReq{Owner: owner, Space: space, Aud: "spawn-controller"})
-	spawnEndpoint, spawnErr := endpoints.URL("spawn-controller")
-	if err := errors.Join(actErr, spawnErr); err != nil {
-		return nil, fmt.Errorf("skill spawn client: %w", err)
+	delegated, actErr := id.ActAs(ctx, idv1.ActAsReq{Owner: owner, Space: space, Aud: "tool-hub"})
+	toolEndpoint, toolErr := endpoints.URL("tool-hub")
+	if err := errors.Join(actErr, toolErr); err != nil {
+		return nil, fmt.Errorf("skill tool client: %w", err)
 	}
-	return &sv1.Client{T: sv1.HTTP{C: httpapi.NewClient(spawnEndpoint, delegated.Token)}}, nil
+	return &thv1.Client{T: thv1.HTTP{C: httpapi.NewClient(toolEndpoint, delegated.Token)}}, nil
 }
 
-func parseSourceArguments(args []string) sv1.SkillSourceReq {
+func parseSourceArguments(args []string) thv1.SkillSourceReq {
 	var values [5]string
 	copy(values[:], args)
-	req := sv1.SkillSourceReq{Space: values[1], Action: values[2]}
+	req := thv1.SkillSourceReq{Space: values[1], Action: values[2]}
 	switch req.Action {
 	case "discover", "install":
 		req.Source, req.Folder = values[3], values[4]
@@ -64,15 +64,15 @@ func parseSourceArguments(args []string) sv1.SkillSourceReq {
 	return req
 }
 
-func skillRequest(args []string, in io.Reader) (sv1.SkillSourceReq, error) {
+func skillRequest(args []string, in io.Reader) (thv1.SkillSourceReq, error) {
 	req := parseSourceArguments(args)
 	if req.Action != "workspace" {
 		return req, nil
 	}
 	var change struct {
-		Edit     sv1.SkillEdit `json:"edit"`
-		Key      string        `json:"key"`
-		Revision string        `json:"revision,omitempty"`
+		Edit     thv1.SkillEdit `json:"edit"`
+		Key      string         `json:"key"`
+		Revision string         `json:"revision,omitempty"`
 	}
 	decoder := json.NewDecoder(io.LimitReader(in, httpapi.MaxBody))
 	decoder.DisallowUnknownFields()

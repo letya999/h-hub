@@ -5,15 +5,14 @@ import (
 	"encoding/json"
 	"fmt"
 
-	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/locale"
 )
 
 type skillContentLink struct {
-	Ref    *sv1.SkillResource `json:"skill_content,omitempty"`
-	Search json.RawMessage    `json:"skill_search,omitempty"`
+	Ref    *thv1.SkillResource `json:"skill_content,omitempty"`
+	Search json.RawMessage     `json:"skill_search,omitempty"`
 }
 
 func preserveSkillLink(raw json.RawMessage) (json.RawMessage, error) {

@@ -342,6 +342,10 @@ func (s Service) envValue(e, endpointTable string, f *File) (string, error) {
 		mount, err := f.storageMount("tool-hub", "hhub-workspace")
 		return mount.Path, err
 	}
+	if e == "HHUB_SKILL_PROJECTIONS_DIR" {
+		mount, err := f.storageMount("tool-hub", "hhub-skill-projections")
+		return mount.Path, err
+	}
 	if e == "HHUB_SKILL_PROJECTIONS" {
 		return f.SkillProjections()
 	}
@@ -373,7 +377,7 @@ func (f *File) Storage() (string, error) {
 
 // SkillProjections returns the volume/path pair for generated skill files.
 func (f *File) SkillProjections() (string, error) {
-	mount, err := f.storageMount("spawn-controller", "hhub-skill-projections")
+	mount, err := f.storageMount("tool-hub", "hhub-skill-projections")
 	if err != nil {
 		return "", err
 	}

@@ -85,3 +85,24 @@ func requireRegularMarker(root *os.Root, name string) error {
 	}
 	return nil
 }
+
+func checkProjectionMount(dir, workspace string) error {
+	if !validMountPath(dir) || strings.ContainsAny(dir, ":\\ \t\r\n\x00") {
+		return fmt.Errorf("HHUB_SKILL_PROJECTIONS_DIR requires an absolute projections mount")
+	}
+	if sv1.WorkspaceContains(workspace, dir) || sv1.WorkspaceContains(dir, workspace) {
+		return fmt.Errorf("HHUB_SKILL_PROJECTIONS_DIR requires an independent workspace mount")
+	}
+	return checkStorageDirectory(dir, "skill projections")
+}
+
+func checkStorageDirectory(dir, name string) error {
+	info, err := os.Lstat(dir)
+	if err != nil {
+		return fmt.Errorf("%s mount: %w", name, err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("%s mount is not a directory", name)
+	}
+	return nil
+}

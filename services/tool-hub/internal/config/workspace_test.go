@@ -42,3 +42,17 @@ func TestWorkspaceMountRequiresCompletedSkillTransfer(t *testing.T) {
 		t.Fatalf("mount with published transfer refused: %v", err)
 	}
 }
+
+func TestSkillProjectionsRequireAnIndependentMount(t *testing.T) {
+	t.Parallel()
+	durable, projections := t.TempDir(), t.TempDir()
+	if err := checkProjectionMount(projections, durable); err != nil {
+		t.Fatalf("projection mount: %v", err)
+	}
+	for _, value := range []string{"", "relative", "projected:" + projections, durable,
+		filepath.Join(durable, "nested"), filepath.Join(projections, "absent")} {
+		if err := checkProjectionMount(value, durable); err == nil {
+			t.Fatalf("invalid projection mount accepted: %q", value)
+		}
+	}
+}

@@ -8,18 +8,28 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net/http"
 	"path"
-	"path/filepath"
 	"slices"
 	"strings"
 
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
-	"github.com/letya999/h-hub/services/spawn-controller/internal/backend"
+	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
+	"github.com/letya999/h-hub/shared/httpapi"
 )
 
-var harnessSkillRoots = map[string]string{"harness-bundled": "/opt/hermes/skills", "harness-optional": "/opt/hermes/optional-skills"}
+func mountRegistry(s *Server, mux *http.ServeMux) {
+	verify := httpapi.EdgeVerifier(s.deps.Issuer, "owner", s.sub, s.deps.Edges, s.deps.Now)
+	op := thv1.SkillSourceOp(func(ctx context.Context, req thv1.SkillSourceReq) (thv1.SkillSourceResp, error) {
+		return registrySkillSource(s, ctx, req)
+	})
+	mux.Handle("/v1/SkillSource", httpapi.HandleAuth(verify,
+		func(w http.ResponseWriter, r *http.Request, _ httpapi.Principal) error {
+			return s.opErr(w, r, "SkillSource", op)
+		}))
+}
 
 func ownerSkillSpace(s *Server, ctx context.Context, requested string) (skillSpace, error) {
 	scope, err := idv1.ScopeFrom(ctx)
@@ -29,27 +39,26 @@ func ownerSkillSpace(s *Server, ctx context.Context, requested string) (skillSpa
 	if scope.Space == "" || scope.Space != requested {
 		return skillSpace{}, herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
-	sp, err := getSpace(ctx, s.db, scope.Owner, scope.Space)
+	doc, _, err := s.spec(ctx, requested)
 	if err != nil {
 		return skillSpace{}, err
 	}
-	doc, err := specPassports(sp)
-	if err != nil {
+	if doc.owner != scope.Owner {
+		return skillSpace{}, herrors.New(herrors.CodeNotFound, "err.not-found")
+	}
+	if err := requireSkillMount(doc.Workspace); err != nil {
 		return skillSpace{}, err
 	}
-	if !skillMountPresent(doc.Workspace) {
-		return skillSpace{}, fileRefusal("err.workspace-outside")
-	}
-	return skillSpace{id: sp.id, dir: filepath.Join(s.deps.Storage.Projections.Path, workspaceStorage, sp.id)}, nil
+	return skillSpace{id: requested, files: &s.workspace}, nil
 }
 
-func skillSource(s *Server, ctx context.Context, r sv1.SkillSourceReq) (sv1.SkillSourceResp, error) {
-	var out sv1.SkillSourceResp
+func registrySkillSource(s *Server, ctx context.Context, r thv1.SkillSourceReq) (thv1.SkillSourceResp, error) {
+	var out thv1.SkillSourceResp
 	space, err := ownerSkillSpace(s, ctx, r.Space)
 	if err != nil {
 		return out, err
 	}
-	if err := ensureSkillStore(s, ctx, space); err != nil {
+	if err := ensureRegistrySpace(s, ctx, space.id); err != nil {
 		return out, err
 	}
 	if r.Action == "workspace" {
@@ -58,14 +67,14 @@ func skillSource(s *Server, ctx context.Context, r sv1.SkillSourceReq) (sv1.Skil
 	if r.Action == "discover" || r.Action == "install" {
 		return harnessSkillSource(s, ctx, space, r)
 	}
-	if r.Action != "harness-off" && r.Action != "harness-on" && !sv1.ValidSkillName(r.Name) {
+	if r.Action != "harness-off" && r.Action != "harness-on" && !thv1.ValidSkillName(r.Name) {
 		return out, fileRefusal("err.invalid-arg")
 	}
 	return out, mutateSkillSource(s, ctx, space, r)
 }
 
-func mutateSkillSource(s *Server, ctx context.Context, space skillSpace, r sv1.SkillSourceReq) error {
-	return withSkillSourceTx(s, ctx, func(tx *sql.Tx) error {
+func mutateSkillSource(s *Server, ctx context.Context, space skillSpace, r thv1.SkillSourceReq) error {
+	return withRegistryMutation(s, ctx, space.id, func(tx *sql.Tx) error {
 		switch r.Action {
 		case "harness-on", "harness-off":
 			return setHarnessSource(ctx, tx, space, r.Action == "harness-on")
@@ -95,6 +104,20 @@ func withSkillSourceTx(s *Server, ctx context.Context, run func(*sql.Tx) error) 
 		return fmt.Errorf("commit skill source change: %w", err)
 	}
 	return nil
+}
+
+func withRegistryMutation(s *Server, ctx context.Context, space string, run func(*sql.Tx) error) error {
+	return withSkillSourceTx(s, ctx, func(tx *sql.Tx) error {
+		var ready bool
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM skill_imports
+		    WHERE space=$1 AND sources='null'::jsonb)`, space).Scan(&ready); err != nil {
+			return fmt.Errorf("check skill space before write: %w", err)
+		}
+		if !ready {
+			return herrors.New(herrors.CodeNotFound, "err.not-found")
+		}
+		return run(tx)
+	})
 }
 
 func setHarnessSource(ctx context.Context, tx *sql.Tx, space skillSpace, on bool) error {
@@ -134,7 +157,7 @@ func scanSkillNames(rows *sql.Rows) ([]string, error) {
 	return names, nil
 }
 
-func chooseSkillSource(ctx context.Context, tx *sql.Tx, space skillSpace, r sv1.SkillSourceReq) error {
+func chooseSkillSource(ctx context.Context, tx *sql.Tx, space skillSpace, r thv1.SkillSourceReq) error {
 	switch r.Action {
 	case "reset":
 		if _, err := tx.ExecContext(ctx, `DELETE FROM skill_choices WHERE space=$1 AND name=$2`, space.id, r.Name); err != nil {
@@ -162,53 +185,51 @@ func chooseSkillSource(ctx context.Context, tx *sql.Tx, space skillSpace, r sv1.
 	return projectSelectedSkill(ctx, tx, space, r.Name)
 }
 
-func harnessSkillSource(s *Server, ctx context.Context, space skillSpace, r sv1.SkillSourceReq) (sv1.SkillSourceResp, error) {
-	var out sv1.SkillSourceResp
-	root, ok := harnessSkillRoots[r.Source]
+func harnessSkillSource(s *Server, ctx context.Context, space skillSpace, r thv1.SkillSourceReq) (thv1.SkillSourceResp, error) {
+	var out thv1.SkillSourceResp
+	root, ok := sv1.SkillImageDirectory(r.Source)
 	if !ok {
 		return out, fileRefusal("err.invalid-arg")
 	}
 	var archive skillTree
-	err := backend.ImageSkillArchive(s.deps.Docker, ctx, s.deps.Hermes, root, func(rd io.Reader) error {
+	image, err := readRegistryImage(s, ctx, r.Source, func(rd io.Reader) error {
 		var err error
-		archive, err = readHarnessSkillArchive(rd, path.Base(root))
+		archive, err = readHarnessSkillArchive(rd, root)
 		return err
 	})
 	if err != nil {
 		return out, fmt.Errorf("read image skill archive: %w", err)
 	}
-	out.Image = s.deps.Hermes
+	out.Image = image
 	if r.Action == "install" {
-		return installFromArchive(s, ctx, space, r, archive)
+		out.Candidates, err = installFromArchive(s, ctx, space, r, archive)
+		return out, err
 	}
 	out.Candidates, out.Rejected = listImageSkills(r.Source, archive)
 	return out, nil
 }
 
-func installFromArchive(s *Server, ctx context.Context, space skillSpace, r sv1.SkillSourceReq, archive skillTree) (sv1.SkillSourceResp, error) {
-	var out sv1.SkillSourceResp
+func installFromArchive(s *Server, ctx context.Context, space skillSpace, r thv1.SkillSourceReq, archive skillTree) ([]thv1.SkillCandidate, error) {
 	name := path.Base(r.Folder)
-	if !sv1.ValidSkillPath(r.Folder) || name == platformSkill {
-		return out, fileRefusal("err.invalid-arg")
+	if !thv1.ValidSkillPath(r.Folder) || name == platformSkill {
+		return nil, fileRefusal("err.invalid-arg")
 	}
 	tree := packageInArchive(archive, r.Folder)
 	if len(tree) == 0 {
-		return out, herrors.New(herrors.CodeNotFound, "err.not-found")
+		return nil, herrors.New(herrors.CodeNotFound, "err.not-found")
 	}
 	item, err := newStoredSkill(name, r.Source, tree)
 	if err != nil {
-		return out, err
+		return nil, err
 	}
-	out.Image = s.deps.Hermes
-	out.Candidates = []sv1.SkillCandidate{{Entry: item.entry, Folder: r.Folder}}
-	return out, installHarnessSkill(s, ctx, space, item)
+	return []thv1.SkillCandidate{{Entry: item.entry, Folder: r.Folder}}, installHarnessSkill(s, ctx, space, item)
 }
 
-func listImageSkills(source string, archive skillTree) ([]sv1.SkillCandidate, []string) {
-	var found []sv1.SkillCandidate
+func listImageSkills(source string, archive skillTree) ([]thv1.SkillCandidate, []string) {
+	var found []thv1.SkillCandidate
 	var rejected []string
 	for _, file := range slices.Sorted(maps.Keys(archive)) {
-		if path.Base(file) != sv1.SkillFile {
+		if path.Base(file) != thv1.SkillFile {
 			continue
 		}
 		dir := path.Dir(file)
@@ -217,13 +238,13 @@ func listImageSkills(source string, archive skillTree) ([]sv1.SkillCandidate, []
 			rejected = append(rejected, dir)
 			continue
 		}
-		found = append(found, sv1.SkillCandidate{Entry: item.entry, Folder: dir})
+		found = append(found, thv1.SkillCandidate{Entry: item.entry, Folder: dir})
 	}
 	return found, rejected
 }
 
 func installHarnessSkill(s *Server, ctx context.Context, space skillSpace, skill storedSkill) error {
-	return withSkillSourceTx(s, ctx, func(tx *sql.Tx) error {
+	return withRegistryMutation(s, ctx, space.id, func(tx *sql.Tx) error {
 		return publishStoredSkill(ctx, tx, space, skill)
 	})
 }
@@ -273,7 +294,7 @@ func readHarnessSkillArchive(in io.Reader, root string) (skillTree, error) {
 
 func harnessTarPath(h *tar.Header, root string) string {
 	relative, inside := strings.CutPrefix(h.Name, root+"/")
-	if !inside || !sv1.ValidSkillPath(relative) || h.Typeflag != tar.TypeReg || h.Size > maxSkillFile {
+	if !inside || !thv1.ValidSkillPath(relative) || h.Typeflag != tar.TypeReg || h.Size > maxSkillFile {
 		return ""
 	}
 	return relative

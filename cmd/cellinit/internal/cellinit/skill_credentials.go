@@ -15,7 +15,10 @@ import (
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 )
 
-const credentialStage = "/run/hhub/skill-credentials"
+const (
+	credentialDirectory = "/run/hhub"
+	credentialStage     = credentialDirectory + "/skill-credentials"
+)
 
 func InstallSkillCredentials(in io.Reader) error {
 	raw, err := io.ReadAll(io.LimitReader(in, wv1.MaxBody+1))
@@ -30,7 +33,7 @@ func InstallSkillCredentials(in io.Reader) error {
 }
 
 func stageSkillEnvelope(data []byte) (retErr error) {
-	f, err := os.CreateTemp("/run/hhub", "skill-credentials-")
+	f, err := os.CreateTemp(credentialDirectory, "skill-credentials-")
 	if err != nil {
 		return fmt.Errorf("open private delivery: %w", err)
 	}
@@ -70,25 +73,25 @@ func skillCredentials(req wv1.ExecReq, key string) (wv1.SkillCredentials, error)
 	return item, nil
 }
 
-func passSkillCredentials(cmd *exec.Cmd, item wv1.SkillCredentials) (err error) {
+func passSkillCredentials(cmd *exec.Cmd, item wv1.SkillCredentials, dir string) (err error) {
 	names := make([]string, 0, len(item.Fields))
 	for slot := range item.Fields {
 		names = append(names, slot)
 	}
 	slices.Sort(names)
 	for _, slot := range names {
-		file, err := makeSkillDescriptor(item.Fields[slot])
+		file, err := makeSkillDescriptor(dir, item.Fields[slot])
 		if err != nil {
 			return err
 		}
-		cmd.Env = append(cmd.Env, fmt.Sprintf("%s_FILE=/proc/self/fd/%d", slot, len(cmd.ExtraFiles)+3))
+		cmd.Env = append(cmd.Env, fmt.Sprintf("%s_FILE=/proc/self/fd/%d", slot, len(cmd.ExtraFiles)+firstChildFile))
 		cmd.ExtraFiles = append(cmd.ExtraFiles, file)
 	}
 	return nil
 }
 
-func makeSkillDescriptor(value string) (*os.File, error) {
-	file, err := os.CreateTemp("/run/hhub", "slot-")
+func makeSkillDescriptor(dir, value string) (*os.File, error) {
+	file, err := os.CreateTemp(dir, "slot-")
 	if err != nil {
 		return nil, fmt.Errorf("open credential descriptor: %w", err)
 	}

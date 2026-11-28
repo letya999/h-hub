@@ -4,6 +4,7 @@ package svc
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"fmt"
 	"os"
@@ -12,27 +13,27 @@ import (
 	"testing"
 
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
+	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 )
 
 func TestSkillSearchCoversLargeCatalogAndRejectsStalePage(t *testing.T) {
 	t.Parallel()
-	ctx := t.Context()
-	_, db, _ := ensureSvc(t, ctx)
+	ctx, db := toolDB(t)
 	space := seedSkillCatalog(t, ctx, db)
-	page, err := querySkillInventory(ctx, db, sv1.SkillInventoryReq{Space: space, Limit: 10})
+	page, err := querySkillInventory(ctx, db, thv1.SkillInventoryReq{Space: space, Limit: 10})
 	if err != nil || page.Total != 250 || page.NextOffset != 10 || len(page.Packages) != 10 {
 		t.Fatalf("catalog page = %+v, %v", page, err)
 	}
-	found, err := querySkillInventory(ctx, db, sv1.SkillInventoryReq{Space: space, Query: "ежемесячный итог"})
+	found, err := querySkillInventory(ctx, db, thv1.SkillInventoryReq{Space: space, Query: "ежемесячный итог"})
 	if err != nil || found.Total != 1 || found.Packages[0].Name != "package-249" {
 		t.Fatalf("body search = %+v, %v", found, err)
 	}
 	hideCatalogItem(t, ctx, db, space)
-	if _, err := querySkillInventory(ctx, db, sv1.SkillInventoryReq{Space: space, Offset: 10, CatalogRevision: page.CatalogRevision}); herrors.CodeOf(err) != herrors.CodeStale {
+	if _, err := querySkillInventory(ctx, db, thv1.SkillInventoryReq{Space: space, Offset: 10, CatalogRevision: page.CatalogRevision}); herrors.CodeOf(err) != herrors.CodeStale {
 		t.Fatalf("stale page = %v", err)
 	}
-	hidden, err := querySkillInventory(ctx, db, sv1.SkillInventoryReq{Space: space, Query: "ежемесячный итог"})
+	hidden, err := querySkillInventory(ctx, db, thv1.SkillInventoryReq{Space: space, Query: "ежемесячный итог"})
 	if err != nil || hidden.Total != 0 {
 		t.Fatalf("hidden search item = %+v, %v", hidden, err)
 	}
@@ -40,16 +41,12 @@ func TestSkillSearchCoversLargeCatalogAndRejectsStalePage(t *testing.T) {
 
 func seedSkillCatalog(t *testing.T, ctx context.Context, db *sql.DB) string {
 	t.Helper()
-	space := newID("space")
+	space := "catalog-" + rand.Text()
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer tx.Rollback() //nolint:errcheck // closed by commit
-	if _, err := tx.ExecContext(ctx, `INSERT INTO spaces(id,owner,name,template,spec,digest)
-        VALUES ($1,'catalog-owner','search','assistant','{}','fixture')`, space); err != nil {
-		t.Fatal(err)
-	}
 	for i := range 250 {
 		name := fmt.Sprintf("package-%03d", i)
 		hint := "Workflow body"
@@ -57,7 +54,7 @@ func seedSkillCatalog(t *testing.T, ctx context.Context, db *sql.DB) string {
 			hint = "Сформируй ежемесячный итог."
 		}
 		doc := fmt.Sprintf("---\nname: %s\ndescription: Package %03d\n---\n%s\n", name, i, hint)
-		item, err := newStoredSkill(name, "own", skillTree{sv1.SkillFile: []byte(doc)})
+		item, err := newStoredSkill(name, "own", skillTree{thv1.SkillFile: []byte(doc)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -88,11 +85,18 @@ func hideCatalogItem(t *testing.T, ctx context.Context, db *sql.DB, space string
 
 func TestSkillImportPreservesLayerAndWorkspaceDocuments(t *testing.T) {
 	t.Parallel()
-	ctx := t.Context()
-	fixture, db, _ := ensureSvc(t, ctx)
-	space := skillSpace{id: newID("space"), dir: t.TempDir()}
-	seedSkillImport(t, ctx, db, space)
-	if err := ensureSkillStore(fixture.s, ctx, space); err != nil {
+	ctx, db := toolDB(t)
+	storage := t.TempDir()
+	s := &Server{db: db, deps: Deps{SkillProjectionsDir: storage}}
+	space := "seed-" + rand.Text()
+	dir := filepath.Join(storage, sv1.WorkspaceSubtree, space, "skills")
+	seedSkillImport(t, ctx, db, space, dir)
+	if err := ensureRegistrySpace(s, ctx, space); err != nil {
+		t.Fatal(err)
+	}
+	// A DB-only restore republishes the identical selected trees on first use.
+	s.deps.SkillProjectionsDir = t.TempDir()
+	if err := ensureRegistrySpace(s, ctx, space); err != nil {
 		t.Fatal(err)
 	}
 	for name, original := range map[string]string{
@@ -100,24 +104,29 @@ func TestSkillImportPreservesLayerAndWorkspaceDocuments(t *testing.T) {
 		"from-files":    "# Existing workspace text",
 		"hhub-platform": "# h-hub workspace",
 	} {
-		item, err := effectiveSkill(ctx, db, space.id, name)
-		if err != nil || !strings.Contains(string(item.tree[sv1.SkillFile]), original) {
+		item, err := effectiveSkill(ctx, db, space, name)
+		if err != nil || !strings.Contains(string(item.tree[thv1.SkillFile]), original) {
 			t.Fatalf("import %s: %v", name, err)
+		}
+		published := filepath.Join(s.deps.SkillProjectionsDir, sv1.WorkspaceSubtree, space, "skills", name, thv1.SkillFile)
+		raw, err := os.ReadFile(published)
+		if err != nil || string(raw) != string(item.tree[thv1.SkillFile]) {
+			t.Fatalf("restored projection %s: %v", name, err)
 		}
 	}
 }
 
-func seedSkillImport(t *testing.T, ctx context.Context, db *sql.DB, space skillSpace) {
+func seedSkillImport(t *testing.T, ctx context.Context, db *sql.DB, space, dir string) {
 	t.Helper()
-	if _, err := db.ExecContext(ctx, `INSERT INTO spaces(id,owner,name,template,spec,digest)
-		VALUES($1,'existing-owner','old-space','assistant','{}','fixture')`, space.id); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := db.ExecContext(ctx, `INSERT INTO skill_imports(space,sources)
-		VALUES($1,'{"from-layer":"# Existing layer text"}')`, space.id); err != nil {
+		VALUES($1,'{"from-layer":"# Existing layer text"}')`, space); err != nil {
 		t.Fatal(err)
 	}
-	dir := filepath.Join(space.dir, "skills")
+	t.Cleanup(func() {
+		if _, err := db.ExecContext(context.Background(), `DELETE FROM fsm.outbox WHERE kind='space' AND machine_id=$1`, space); err != nil {
+			t.Error(err)
+		}
+	})
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}

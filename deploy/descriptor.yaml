@@ -92,14 +92,11 @@ services:
       - name: hhub-render
         path: /render
         rw: true
-      - name: hhub-skill-projections
-        path: /skill-projections
-        rw: true
     edges:
       - to: credential-broker
         ops: [AcquireSkill, Revoke]
       - to: tool-hub
-        ops: [Projection, NotifyProjection, PrepareWorkspace, PurgeWorkspace, SkillWorkspaceRead, SkillWorkspaceWrite]
+        ops: [Projection, NotifyProjection, PrepareWorkspace, PurgeWorkspace, PrepareSkillWorker, PurgeSkillWorker]
       - to: harness-runtime
         ops: [PrepareRestart]
   - name: identity-hub
@@ -188,6 +185,7 @@ services:
       - HHUB_ENDPOINTS
       - HHUB_WORKER_POLICY
       - HHUB_WORKSPACE_DIR
+      - HHUB_SKILL_PROJECTIONS_DIR
     volumes:
       - name: keys-tool-hub
         path: /etc/hhub
@@ -197,9 +195,12 @@ services:
       - name: hhub-workspace
         path: /workspace-data
         rw: true
+      - name: hhub-skill-projections
+        path: /skill-projections
+        rw: true
     edges:
       - to: spawn-controller
-        ops: [ResolveSpec, EditConfig, RestartRequest, SkillInventory, SkillResource, SkillChange, ClaimWorker, WorkerLease]
+        ops: [ResolveSpec, EditConfig, RestartRequest, SkillImage, ClaimWorker, WorkerLease]
       - to: identity-hub
         ops: [Resolve]
       - to: channel-hub
@@ -316,7 +317,9 @@ clients:
               UnquarantineJob, SetHold, GetRun]
       - to: spawn-controller
         ops: [CreateSpace, GetSpace, DestroySpace, DrainRuntime,
-              SubmitLayers, Preview, Activate, Rollback, Explain, SkillSource]
+              SubmitLayers, Preview, Activate, Rollback, Explain]
+      - to: tool-hub
+        ops: [SkillSource]
       - to: channel-hub
         ops: [Inject, ReadOutbox]
       - to: model-gateway

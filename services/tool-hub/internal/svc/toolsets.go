@@ -85,11 +85,12 @@ func checkTool(t *toolDef, names map[string]bool) {
 // effective spec owned by spawn-controller. The hub resolves it per
 // request — no local policy copy is kept (rules 3-4).
 type specView struct {
-	Grants    grantsView          `json:"grants"`
-	Tools     toolsView           `json:"tools"`
-	Config    configView          `json:"config"`
-	Workspace sv1.WorkspacePolicy `json:"workspace"`
-	owner     string
+	Grants       grantsView          `json:"grants"`
+	Tools        toolsView           `json:"tools"`
+	Config       configView          `json:"config"`
+	Workspace    sv1.WorkspacePolicy `json:"workspace"`
+	owner        string
+	capabilities map[string]string
 }
 
 type grantsView struct {

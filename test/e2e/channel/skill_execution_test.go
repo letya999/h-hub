@@ -11,7 +11,7 @@ import (
 
 	"github.com/letya999/h-hub/cmd/hubctl/operator"
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
-	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
+	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/locale"
@@ -68,15 +68,15 @@ PY
 func installExecutionPackage(f *workspaceProof) string {
 	f.t.Helper()
 	ctx := context.Background()
-	client := SpawnClient(f.t, f.scope)
-	req := sv1.SkillSourceReq{Space: f.scope.Space, Action: "workspace", Key: Idem("install-script"),
-		Edit: &sv1.SkillEdit{Action: "install", Name: "weekly-report", Source: "files/weekly-report"}}
-	preview, err := sv1.ChangeSkillSource(client, ctx, req)
+	client := skillOwnerClient(f)
+	req := thv1.SkillSourceReq{Space: f.scope.Space, Action: "workspace", Key: Idem("install-script"),
+		Edit: &thv1.SkillEdit{Action: "install", Name: "weekly-report", Source: "files/weekly-report"}}
+	preview, err := thv1.ChangeSkillSource(client, ctx, req)
 	if err != nil || preview.Change == nil || !preview.Change.Approval || preview.Change.Applied {
 		f.t.Fatalf("script review = %+v, %v", preview, err)
 	}
 	req.Revision = preview.Change.Revision
-	done, err := sv1.ChangeSkillSource(client, ctx, req)
+	done, err := thv1.ChangeSkillSource(client, ctx, req)
 	if err != nil || done.Change == nil || !done.Change.Applied {
 		f.t.Fatalf("script install = %+v, %v", done, err)
 	}

@@ -11,20 +11,16 @@ import (
 	"path"
 	"slices"
 
-	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 )
 
-func ownerSkillChange(s *Server, ctx context.Context, space skillSpace, r sv1.SkillSourceReq) (sv1.SkillSourceResp, error) {
-	var out sv1.SkillSourceResp
+func ownerSkillChange(s *Server, ctx context.Context, space skillSpace, r thv1.SkillSourceReq) (thv1.SkillSourceResp, error) {
+	var out thv1.SkillSourceResp
 	if r.Edit == nil || !editableSkillName(r.Edit.Name) || !validSkillChangeKey(r.Key) {
 		return out, fileRefusal("err.invalid-arg")
 	}
-	if err := bindSkillWorkspace(s, ctx, &space, r.Edit.Action); err != nil {
-		return out, err
-	}
-	err := withSkillSourceTx(s, ctx, func(tx *sql.Tx) error {
-		change, err := changeSkillOnce(ctx, tx, space, sv1.SkillChangeReq{SkillEdit: *r.Edit, Expected: r.Revision, Key: r.Key})
+	err := withRegistryMutation(s, ctx, space.id, func(tx *sql.Tx) error {
+		change, err := changeSkillOnce(ctx, tx, space, thv1.SkillChangeReq{SkillEdit: *r.Edit, Expected: r.Revision, Key: r.Key})
 		out.Change = &change
 		return err
 	})
@@ -49,8 +45,8 @@ func skillZip(item storedSkill) ([]byte, error) {
 	return data.Bytes(), nil
 }
 
-func exportSkill(ctx context.Context, tx *sql.Tx, space skillSpace, req sv1.SkillChangeReq) (sv1.SkillChangeResp, error) {
-	var out sv1.SkillChangeResp
+func exportSkill(ctx context.Context, tx *sql.Tx, space skillSpace, req thv1.SkillChangeReq) (thv1.SkillChangeResp, error) {
+	var out thv1.SkillChangeResp
 	item, err := effectiveSkill(ctx, tx, space.id, req.Name)
 	if req.Revision != "" {
 		item, err = storedOwnSkill(ctx, tx, space.id, req.Name, req.Revision)
@@ -63,10 +59,10 @@ func exportSkill(ctx context.Context, tx *sql.Tx, space skillSpace, req sv1.Skil
 		return out, err
 	}
 	filename := req.Name + "-" + item.entry.Revision[:12] + ".zip"
-	if _, err := space.files.SkillWorkspaceWrite(ctx, thv1.SkillWorkspaceWriteReq{
+	if _, err := space.files.skillWorkspaceWrite(ctx, skillWorkspaceWriteReq{
 		Space: space.id, Filename: filename, Key: req.Key, Archive: data,
 	}); err != nil {
 		return out, fmt.Errorf("write workspace skill: %w", err)
 	}
-	return sv1.SkillChangeResp{Applied: true, Revision: item.entry.Revision, Path: "files/" + filename}, nil
+	return thv1.SkillChangeResp{Applied: true, Revision: item.entry.Revision, Path: "files/" + filename}, nil
 }

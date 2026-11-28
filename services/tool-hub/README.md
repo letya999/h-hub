@@ -23,9 +23,11 @@ the digest pair and the capabilities checked — and the
 registry ships embedded as `platform/toolsets.yaml`: toolset, its
 executor, the provider behind it ([TestRegistryLoads](internal/svc/toolsets_test.go)).
 
-Tool-hub records one skill catalog revision per conversation and
-applies the prompt budget to that revision. Its platform guide uses
-the effective tool projection. [Catalog and guide tests](internal/svc/skills_test.go).
+Tool-hub owns the durable workspace, skill revisions, choices, edit
+receipts and publication queue. It serves a pinned catalog revision
+per conversation and prepares read-only runtime and worker trees.
+[Workspace file scenario](../../test/e2e/channel/workspace_test.go#TestWorkspaceFileAccess).
+[Live catalog scenario](../../test/e2e/channel/skills_test.go#TestSkillsLiveCatalog).
 
 The terminal executor requires `terminal.exec` and the selected terminal
 toolset. It gates the call through the effective approvals mode,
@@ -35,13 +37,17 @@ then sends a bounded argument vector to an isolated worker.
 ## Contracts
 
 Implements `contracts/toolhub/v1` (`AdmitCall`, `Projection`,
-`Invoke`, `SkillPrompt`) and consumes `contracts/identity/v1` (run-token verify)
+`Invoke`, `SkillPrompt`, owner-scoped `SkillSource`, and the workspace and
+worker tree preparation and purge operations). It consumes
+`contracts/identity/v1` (run-token verify)
 and `contracts/spawn/v1` (`ResolveSpec`). It owns `contracts/ownerreq/v1`,
 calls task-engine's service-only `GetRequestTurn` and delivers or retracts
 questions through `contracts/channel/v1`.
 [Question and choice round trips](../../test/e2e/channel/ownerreq_test.go)
-The skill tools resolve the current spawn-controller catalog and fetch
-one pinned package resource at a time. [Skill scenario](../../test/e2e/channel/skills_test.go).
+The skill tools read the local registry under the effective passport.
+The owner can import packages from the pinned image through
+spawn-controller's `SkillImage`.
+[Bundled skill scenario](../../test/e2e/channel/skill_sources_test.go).
 The terminal uses spawn-controller's `ClaimWorker` and `WorkerLease`
 for lifecycle, and `contracts/worker/v1` for direct execution.
 [Worker lifecycle scenario](../../test/e2e/lifecycle/worker_test.go).
@@ -66,8 +72,9 @@ The interrupted call returns `uncertain` with retries disabled.
 
 ## Config
 
-`HHUB_SUB`, `HHUB_DSN`, `HHUB_KEYS`, `HHUB_ENDPOINTS` and
-`HHUB_WORKER_POLICY`, loaded once in `internal/config`.
+`HHUB_SUB`, `HHUB_DSN`, `HHUB_KEYS`, `HHUB_ENDPOINTS`,
+`HHUB_WORKER_POLICY`, `HHUB_WORKSPACE_DIR` and
+`HHUB_SKILL_PROJECTIONS_DIR`, loaded once in `internal/config`.
 
 ## Runbook
 

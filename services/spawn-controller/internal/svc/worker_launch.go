@@ -24,10 +24,11 @@ func startWorkerEffect(s *Server, ctx context.Context, f fsm.OutEffect) error {
 }
 
 func startWorker(s *Server, ctx context.Context, w worker.Record) error {
-	launch, err := workerLaunch(s, ctx, w)
+	plan, err := workerLaunch(s, ctx, w)
 	if err != nil {
 		return err
 	}
+	launch := plan.launch
 	if _, err := s.deps.Docker.CreateAndStartWorker(ctx, launch); err != nil {
 		return fmt.Errorf("start worker container: %w", err)
 	}
@@ -38,8 +39,10 @@ func startWorker(s *Server, ctx context.Context, w worker.Record) error {
 	if err := s.deps.Docker.InstallHardening(ctx, launch.Ref, hardeningPolicy(launch.Workspace)); err != nil {
 		return fmt.Errorf("install worker hardening policy: %w", err)
 	}
-	if err := workerSkillCredentials(s, ctx, w, launch.Ref); err != nil {
-		return err
+	if len(plan.lease.slots) > 0 {
+		if err := deliverSkillCredentials(s, ctx, w, launch.Ref, plan.lease); err != nil {
+			return err
+		}
 	}
 	if err := s.deps.Docker.ProbeWorker(ctx, launch.Ref, token); err != nil {
 		return fmt.Errorf("probe worker readiness: %w", err)
@@ -47,8 +50,14 @@ func startWorker(s *Server, ctx context.Context, w worker.Record) error {
 	return nil
 }
 
-func workerLaunch(s *Server, ctx context.Context, w worker.Record) (backend.WorkerLaunch, error) {
-	var out backend.WorkerLaunch
+type workerPlan struct {
+	launch backend.WorkerLaunch
+	grants []string
+	lease  skillLease
+}
+
+func workerLaunch(s *Server, ctx context.Context, w worker.Record) (workerPlan, error) {
+	var out workerPlan
 	p, ok := s.deps.WorkerPolicy.Profiles[w.Profile]
 	if !ok || p.Image != w.Image {
 		return out, herrors.ErrStale
@@ -71,12 +80,16 @@ func workerLaunch(s *Server, ctx context.Context, w worker.Record) (backend.Work
 	if err != nil {
 		return out, err
 	}
-	mounts, err = skillWorkerTree(s, ctx, w, skillWorkerMounts(doc, w.Scope, mounts))
-	if err != nil {
-		return out, err
+	out.grants = doc.Grants.Allow
+	out.launch = backend.WorkerLaunch{Ref: backend.WorkerRef{Key: w.ID, Generation: w.Generation},
+		Profile: p, WorkspaceVol: s.deps.Storage.Workspace.Volume,
+		Workspace: skillWorkerMounts(doc, w.Scope, mounts), Slot: w.Slot}
+	if w.Scope != "" {
+		if err := appendSkillWorker(s, ctx, w, &out); err != nil {
+			return out, err
+		}
 	}
-	return backend.WorkerLaunch{Ref: backend.WorkerRef{Key: w.ID, Generation: w.Generation},
-		Profile: p, WorkspaceVol: s.deps.Storage.Workspace.Volume, Workspace: mounts, Slot: w.Slot}, nil
+	return out, nil
 }
 
 func workerToken(key []byte, generation string) string {
