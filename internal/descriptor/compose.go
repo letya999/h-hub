@@ -3,6 +3,7 @@ package descriptor
 import (
 	"bytes"
 	"fmt"
+	"net/url"
 	"text/template"
 )
 
@@ -15,13 +16,18 @@ type composeView struct {
 }
 
 type svcView struct {
+	Name     string
+	Mem      string
+	CPU      float64
+	Pids     int
+	Env      []envKV
+	Mounts   []string
+	Networks []networkView
+}
+
+type networkView struct {
 	Name    string
-	Mem     string
-	CPU     float64
-	Pids    int
-	Env     []envKV
-	Mounts  []string
-	NetList string
+	Aliases string
 }
 
 type envKV struct{ K, V string }
@@ -84,7 +90,13 @@ services:
     depends_on:
       postgres: {condition: service_healthy}
       keydist: {condition: service_completed_successfully}
-    networks: [{{ .NetList }}]
+    networks:
+{{- range .Networks }}
+      {{ .Name }}:
+{{- if .Aliases }}
+        aliases: [{{ .Aliases }}]
+{{- end }}
+{{- end }}
 {{- end }}
 volumes:
   # hhub-conf is shared with install-time hubctl runs outside compose;
@@ -126,13 +138,14 @@ func (f *File) Compose() ([]byte, error) {
 
 func (f *File) composeView() (composeView, error) {
 	v := composeView{Postgres: f.Postgres}
+	endpointTable := f.Endpoints().String()
 	v.Volumes = append(v.Volumes, f.Volumes...)
 	targets := f.spaceTargets()
 	for _, s := range f.Services {
 		if !s.Deploy {
 			continue
 		}
-		sv, err := s.view(targets[s.Name])
+		sv, err := s.view(targets[s.Name], endpointTable)
 		if err != nil {
 			return v, err
 		}
@@ -146,17 +159,17 @@ func (f *File) composeView() (composeView, error) {
 	return v, nil
 }
 
-func (s Service) view(spaceTarget bool) (svcView, error) {
+func (s Service) view(spaceTarget bool, endpointTable string) (svcView, error) {
 	v := svcView{Name: s.Name, Mem: s.Mem, CPU: s.CPU, Pids: s.Pids}
 	for _, e := range s.Env {
-		val, err := s.envValue(e)
+		val, err := s.envValue(e, endpointTable)
 		if err != nil {
 			return v, err
 		}
 		v.Env = append(v.Env, envKV{K: e, V: val})
 	}
 	v.Mounts = s.mounts()
-	v.NetList = s.netList(spaceTarget)
+	v.Networks = s.networks(spaceTarget)
 	return v, nil
 }
 
@@ -183,20 +196,27 @@ func (f *File) spaceTargets() map[string]bool {
 	return out
 }
 
-// netList is the service's compose networks: the control net always,
-// the space net when a runtime edge names the service, and the egress
-// net for the egress zone.
-func (s Service) netList(spaceTarget bool) string {
-	list := "hhub"
+// networks is the service's compose network attachment: the control
+// net always, the space net when a runtime edge names the service, and
+// the egress net for outward-facing zones. A renamed endpoint host is
+// attached as an alias while the service keeps its stable name.
+func (s Service) networks(spaceTarget bool) []networkView {
+	names := []string{"hhub"}
 	if spaceTarget {
-		list += ", hhub-space"
+		names = append(names, "hhub-space")
 	}
-	// The egress and edge zones both reach out: egress faces model
-	// providers, edge polls channel providers (Telegram).
 	if s.Zone == "egress" || s.Zone == "edge" {
-		list += ", hhub-egress"
+		names = append(names, "hhub-egress")
 	}
-	return list
+	var alias string
+	if u, err := url.Parse(s.Endpoint); err == nil && u.Hostname() != s.Name {
+		alias = u.Hostname()
+	}
+	out := make([]networkView, 0, len(names))
+	for _, name := range names {
+		out = append(out, networkView{Name: name, Aliases: alias})
+	}
+	return out
 }
 
 func (s Service) mounts() []string {
@@ -228,23 +248,27 @@ var envFixed = map[string]string{
 	"HHUB_CONFIG":        keysPath + "/config.json",
 	"HHUB_RUNTIME_IMAGE": "hhub-harness-runtime:local",
 	"HHUB_DOCKER_SOCK":   "/var/run/docker.sock",
-	"HHUB_IDENTITY_URL":  "http://identity-hub:9000",
-	"HHUB_SPAWN_URL":     "http://spawn-controller:9000",
-	"HHUB_CHANNEL_URL":   "http://channel-hub:9000",
-	"HHUB_TASK_URL":      "http://task-engine:9000",
-	"HHUB_MODEL_URL":     "http://model-gateway:9000",
-	"HHUB_BROKER_URL":    "http://credential-broker:9000",
-	"HHUB_TOOL_URL":      "http://tool-hub:9000",
 	"HHUB_DB_PATH":       "/data/broker.db",
 	// Compose prefixes volume names with the project name "hhub".
-	"HHUB_RENDER_VOL": "hhub_hhub-render",
-	"HHUB_NETWORK":    "hhub-space",
+	"HHUB_NETWORK": "hhub-space",
 }
 
 // envValue resolves each declared variable to its compose value.
-func (s Service) envValue(e string) (string, error) {
+func (s Service) envValue(e, endpointTable string) (string, error) {
 	if e == "HHUB_SUB" {
 		return s.Name, nil
+	}
+	if e == "HHUB_ENDPOINTS" {
+		return endpointTable, nil
+	}
+	if e == "HHUB_RENDER_VOL" {
+		return "hhub_hhub-render", nil
+	}
+	if e == "HHUB_RENDER_DIR" {
+		if path := s.RenderMount("hhub-render"); path != "" {
+			return path, nil
+		}
+		return "", fmt.Errorf("descriptor: %s: no hhub-render mount", s.Name)
 	}
 	if e == "HHUB_DSN" {
 		db := dbIdent(s.Name)

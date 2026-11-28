@@ -6,18 +6,8 @@ import (
 	"io"
 	"strings"
 
-	"github.com/letya999/h-hub/cmd/hubctl/operator"
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
-	"github.com/letya999/h-hub/shared/httpapi"
 )
-
-func skillCredentialClient(owner, space, operation string) (*cv1.Client, error) {
-	token, err := operator.Token(owner, space, operation, "credential-broker", operatorKey)
-	if err != nil {
-		return nil, fmt.Errorf("broker operator token: %w", err)
-	}
-	return &cv1.Client{T: cv1.HTTP{C: httpapi.NewClient(brokerURL, token)}}, nil
-}
 
 func setSkillCredential(ctx context.Context, args []string, in io.Reader, out io.Writer) error {
 	if len(args) != 3 {
@@ -27,7 +17,7 @@ func setSkillCredential(ctx context.Context, args []string, in io.Reader, out io
 	if err != nil || len(value) > 8192 {
 		return fmt.Errorf("read skill credential input")
 	}
-	c, err := skillCredentialClient(args[0], args[1], "SetSkillCredential")
+	c, err := brokerClient(args[0], args[1], "SetSkillCredential")
 	if err != nil {
 		return err
 	}
@@ -51,7 +41,7 @@ func bindSkill(ctx context.Context, args []string) error {
 	if ref == "-" {
 		ref = ""
 	}
-	c, err := skillCredentialClient(args[0], args[1], "BindSkill")
+	c, err := brokerClient(args[0], args[1], "BindSkill")
 	if err != nil {
 		return err
 	}

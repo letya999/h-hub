@@ -1,5 +1,5 @@
-// Command descriptor validates deploy/descriptor.yaml and renders or
-// checks deploy/compose.yaml. Usage: generate | check.
+// Command descriptor validates deploy/descriptor.yaml and renders,
+// checks or prints deployment topology. Usage: generate | check | endpoints | render-path.
 package main
 
 import (
@@ -24,8 +24,15 @@ func stderr(a ...any) {
 }
 
 func run(args []string) int {
-	if len(args) != 2 || (args[1] != "generate" && args[1] != "check") {
-		stderr("usage: descriptor generate|check")
+	if len(args) != 2 {
+		stderr("usage: descriptor generate|check|endpoints|render-path")
+		return 2
+	}
+	if args[1] == "endpoints" || args[1] == "render-path" {
+		return topologyValue(args[1])
+	}
+	if args[1] != "generate" && args[1] != "check" {
+		stderr("usage: descriptor generate|check|endpoints|render-path")
 		return 2
 	}
 	gen, err := build(descPath)
@@ -41,6 +48,31 @@ func run(args []string) int {
 		return 0
 	}
 	return compare(gen)
+}
+
+func topologyValue(kind string) int {
+	f, err := descriptor.Load(descPath)
+	if err != nil {
+		stderr(err)
+		return 1
+	}
+	if kind == "endpoints" {
+		fmt.Println(f.Endpoints().String())
+		return 0
+	}
+	for _, s := range f.Services {
+		if s.Name == "spawn-controller" {
+			path := s.RenderMount("hhub-render")
+			if path == "" {
+				stderr("descriptor: spawn-controller has no hhub-render mount")
+				return 1
+			}
+			fmt.Println(path)
+			return 0
+		}
+	}
+	stderr("descriptor: spawn-controller missing")
+	return 1
 }
 
 func build(path string) ([]byte, error) {

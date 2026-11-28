@@ -41,7 +41,7 @@ changes on `/new` ([TestInjectDedupAndIsolation](internal/svc/intake_db_test.go)
 
 ## Config
 
-`HHUB_SUB`, `HHUB_DSN`, `HHUB_KEYS`, `HHUB_IDENTITY_URL`, `HHUB_TASK_URL`, `HHUB_SPAWN_URL`, `HHUB_MODEL_URL`;
+`HHUB_SUB`, `HHUB_DSN`, `HHUB_KEYS` and `HHUB_ENDPOINTS`;
 loaded once in `internal/config`.
 
 ## Runbook

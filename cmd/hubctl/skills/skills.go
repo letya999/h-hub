@@ -3,9 +3,11 @@ package skills
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 
+	"github.com/letya999/h-hub/cmd/hubctl/endpoints"
 	"github.com/letya999/h-hub/cmd/hubctl/operator"
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
@@ -35,16 +37,18 @@ func Run(ctx context.Context, args []string, in io.Reader, out io.Writer) error 
 }
 
 func ownerClient(ctx context.Context, owner, space string) (*sv1.Client, error) {
-	token, err := operator.Token(owner, space, "spawn-controller", "identity-hub", "/etc/hhub/keys/operator.key")
-	if err != nil {
-		return nil, fmt.Errorf("skill operator token: %w", err)
+	token, tokenErr := operator.Token(owner, space, "spawn-controller", "identity-hub", "/etc/hhub/keys/operator.key")
+	identityEndpoint, identityErr := endpoints.URL("identity-hub")
+	if err := errors.Join(tokenErr, identityErr); err != nil {
+		return nil, fmt.Errorf("skill identity client: %w", err)
 	}
-	id := &idv1.Client{T: idv1.HTTP{C: httpapi.NewClient("http://identity-hub:9000", token)}}
-	delegated, err := id.ActAs(ctx, idv1.ActAsReq{Owner: owner, Space: space, Aud: "spawn-controller"})
-	if err != nil {
-		return nil, fmt.Errorf("delegate skill management: %w", err)
+	id := &idv1.Client{T: idv1.HTTP{C: httpapi.NewClient(identityEndpoint, token)}}
+	delegated, actErr := id.ActAs(ctx, idv1.ActAsReq{Owner: owner, Space: space, Aud: "spawn-controller"})
+	spawnEndpoint, spawnErr := endpoints.URL("spawn-controller")
+	if err := errors.Join(actErr, spawnErr); err != nil {
+		return nil, fmt.Errorf("skill spawn client: %w", err)
 	}
-	return &sv1.Client{T: sv1.HTTP{C: httpapi.NewClient("http://spawn-controller:9000", delegated.Token)}}, nil
+	return &sv1.Client{T: sv1.HTTP{C: httpapi.NewClient(spawnEndpoint, delegated.Token)}}, nil
 }
 
 func parseSourceArguments(args []string) sv1.SkillSourceReq {

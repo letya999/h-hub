@@ -21,9 +21,6 @@ hubctl   := "docker run --rm -i --network hhub -e HHUB_ADMIN_DSN=" + dsn + \
 
 checkrun := "docker run --rm --network hhub -v /var/run/docker.sock:/var/run/docker.sock " + \
             "-e HHUB_TEST_DSN=" + dsn + " -e HHUB_ADMIN_DSN=" + dsn + \
-            " -e HHUB_TASK_URL=http://task-engine:9000 -e HHUB_SPAWN_URL=http://spawn-controller:9000" + \
-            " -e HHUB_IDENTITY_URL=http://identity-hub:9000 -e HHUB_MODEL_URL=http://model-gateway:9000" + \
-            " -e HHUB_BROKER_URL=http://credential-broker:9000 -e HHUB_TOOL_URL=http://tool-hub:9000" + \
             " -v hhub-conf:/etc/hhub:ro -v " + data + "/secrets:/run/hhub-secrets:ro" + \
             " -v hhub_hhub-space-worker-sockets:/run/hhub-worker-slots:ro" + \
             " -v " + src + ":/src:ro " + cachevols
@@ -111,12 +108,6 @@ stack: images
 e2e:
     docker run --rm --network hhub \
       -v /var/run/docker.sock:/var/run/docker.sock \
-      -e HHUB_TASK_URL=http://task-engine:9000 \
-      -e HHUB_SPAWN_URL=http://spawn-controller:9000 \
-      -e HHUB_IDENTITY_URL=http://identity-hub:9000 \
-      -e HHUB_MODEL_URL=http://model-gateway:9000 \
-      -e HHUB_BROKER_URL=http://credential-broker:9000 \
-      -e HHUB_TOOL_URL=http://tool-hub:9000 \
       -e HHUB_ADMIN_DSN={{ dsn }} \
       -v hhub-conf:/etc/hhub:ro \
       -v hhub_hhub-space-worker-sockets:/run/hhub-worker-slots:ro \
@@ -127,9 +118,6 @@ e2e:
 # optional three-user load measurement, separate from mandatory e2e
 load:
     docker run --rm --network hhub \
-      -e HHUB_TASK_URL=http://task-engine:9000 \
-      -e HHUB_SPAWN_URL=http://spawn-controller:9000 \
-      -e HHUB_IDENTITY_URL=http://identity-hub:9000 \
       -e HHUB_ADMIN_DSN={{ dsn }} \
       -v hhub-conf:/etc/hhub:ro \
       -v {{ src }}:/src:ro -v {{ gocache }}:/go -v {{ rootcache }}:/root/.cache \

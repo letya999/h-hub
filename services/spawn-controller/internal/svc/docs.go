@@ -179,6 +179,7 @@ func platformLayer(s *Server, owner, image string) (DocSet, error) {
 	setLeaf(docs, "stack.image", image)
 	setLeaf(docs, "config.task_url", s.deps.TaskURL)
 	setLeaf(docs, "config.model_url", s.deps.ModelURL)
+	setLeaf(docs, "config.tool_url", s.deps.ToolURL)
 	return docs, nil
 }
 

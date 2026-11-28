@@ -23,6 +23,7 @@ volumes:
   - name: keys-credential-broker
 services:
   - name: spawn-controller
+    endpoint: http://spawn-controller:9000
     zone: control
     deploy: true
     database: postgres
@@ -45,10 +46,9 @@ services:
       - HHUB_KEYS
       - HHUB_RUNTIME_IMAGE
       - HHUB_DOCKER_SOCK
-      - HHUB_TASK_URL
-      - HHUB_MODEL_URL
+      - HHUB_ENDPOINTS
       - HHUB_RENDER_VOL
-      - HHUB_IDENTITY_URL
+      - HHUB_RENDER_DIR
       - HHUB_NETWORK
     volumes:
       - name: keys-spawn-controller
@@ -64,6 +64,7 @@ services:
       - to: harness-runtime
         ops: [PrepareRestart]
   - name: identity-hub
+    endpoint: http://identity-hub:9000
     zone: control
     deploy: true
     database: postgres
@@ -80,6 +81,7 @@ services:
         path: /etc/hhub
     edges: []
   - name: task-engine
+    endpoint: http://task-engine:9000
     zone: control
     deploy: true
     database: postgres
@@ -90,10 +92,7 @@ services:
       - HHUB_SUB
       - HHUB_DSN
       - HHUB_KEYS
-      - HHUB_IDENTITY_URL
-      - HHUB_SPAWN_URL
-      - HHUB_CHANNEL_URL
-      - HHUB_TOOL_URL
+      - HHUB_ENDPOINTS
     volumes:
       - name: keys-task-engine
         path: /etc/hhub
@@ -136,6 +135,7 @@ services:
     volumes: []
     edges: []
   - name: tool-hub
+    endpoint: http://tool-hub:9000
     zone: agent
     deploy: true
     database: postgres
@@ -146,10 +146,7 @@ services:
       - HHUB_SUB
       - HHUB_DSN
       - HHUB_KEYS
-      - HHUB_IDENTITY_URL
-      - HHUB_SPAWN_URL
-      - HHUB_CHANNEL_URL
-      - HHUB_TASK_URL
+      - HHUB_ENDPOINTS
     volumes:
       - name: keys-tool-hub
         path: /etc/hhub
@@ -177,6 +174,7 @@ services:
         path: /vault
     edges: []
   - name: channel-hub
+    endpoint: http://channel-hub:9000
     zone: edge
     deploy: true
     database: postgres
@@ -187,12 +185,7 @@ services:
       - HHUB_SUB
       - HHUB_DSN
       - HHUB_KEYS
-      - HHUB_IDENTITY_URL
-      - HHUB_TASK_URL
-      - HHUB_SPAWN_URL
-      - HHUB_MODEL_URL
-      - HHUB_BROKER_URL
-      - HHUB_TOOL_URL
+      - HHUB_ENDPOINTS
     volumes:
       - name: keys-channel-hub
         path: /etc/hhub
@@ -219,6 +212,7 @@ services:
     volumes: []
     edges: []
   - name: credential-broker
+    endpoint: http://credential-broker:9000
     zone: secret
     deploy: true
     database: sqlcipher
@@ -248,6 +242,7 @@ services:
     volumes: []
     edges: []
   - name: model-gateway
+    endpoint: http://model-gateway:9000
     zone: egress
     deploy: true
     database: postgres
@@ -258,9 +253,7 @@ services:
       - HHUB_SUB
       - HHUB_DSN
       - HHUB_KEYS
-      - HHUB_IDENTITY_URL
-      - HHUB_SPAWN_URL
-      - HHUB_BROKER_URL
+      - HHUB_ENDPOINTS
     volumes:
       - name: keys-model-gateway
         path: /etc/hhub

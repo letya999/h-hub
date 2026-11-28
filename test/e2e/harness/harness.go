@@ -29,18 +29,20 @@ import (
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	tv1 "github.com/letya999/h-hub/contracts/task/v1"
 	"github.com/letya999/h-hub/shared/auth"
+	"github.com/letya999/h-hub/shared/endpoints"
 	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/testkit"
 )
 
 var (
-	TaskURL     = testkit.Env("HHUB_TASK_URL", "http://task-engine:9000")
-	SpawnURL    = testkit.Env("HHUB_SPAWN_URL", "http://spawn-controller:9000")
-	IdentityURL = testkit.Env("HHUB_IDENTITY_URL", "http://identity-hub:9000")
-	ModelURL    = testkit.Env("HHUB_MODEL_URL", "http://model-gateway:9000")
-	ToolURL     = testkit.Env("HHUB_TOOL_URL", "http://tool-hub:9000")
-	BrokerURL   = testkit.Env("HHUB_BROKER_URL", "http://credential-broker:9000")
-	AdminDSN    = testkit.Env("HHUB_ADMIN_DSN",
+	endpointTable = readEndpointTable()
+	TaskURL       = endpointTable["task-engine"]
+	SpawnURL      = endpointTable["spawn-controller"]
+	IdentityURL   = endpointTable["identity-hub"]
+	ModelURL      = endpointTable["model-gateway"]
+	ToolURL       = endpointTable["tool-hub"]
+	BrokerURL     = endpointTable["credential-broker"]
+	AdminDSN      = testkit.Env("HHUB_ADMIN_DSN",
 		"postgres://postgres@postgres:5432/postgres?sslmode=disable")
 	// Nonce makes idempotency keys unique per suite run and per test
 	// binary: two e2e packages run against one stack in parallel, so
@@ -54,6 +56,22 @@ func Idem(parts ...string) string {
 }
 
 type OwnerSpace struct{ Owner, Space string }
+
+func readEndpointTable() endpoints.Table {
+	data, err := os.ReadFile("/etc/hhub/endpoints")
+	if err != nil {
+		return endpoints.Table{}
+	}
+	t, err := endpoints.Parse(strings.TrimSpace(string(data)))
+	if err != nil {
+		return endpoints.Table{}
+	}
+	return t
+}
+
+// EndpointEnv is the deployment endpoint table in env form for a
+// service container started by a test.
+func EndpointEnv() string { return endpointTable.String() }
 
 func TaskClient(t *testing.T, scope OwnerSpace) *tv1.Client {
 	return &tv1.Client{T: tv1.HTTP{C: httpapi.NewClient(TaskURL, OwnerToken(t, scope, "task-engine"))}}

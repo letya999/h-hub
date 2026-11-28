@@ -128,6 +128,7 @@ func checkFiles(dir string, f *descriptor.File) error {
 	files := map[string]func(string) error{
 		filepath.Join(dirKeys, opKey+".key"): secret,
 		filepath.Join(dirKeys, opKey+".pub"): plain,
+		"endpoints":                          plain,
 	}
 	for _, s := range f.Services {
 		p := filepath.Join(dirSvc, s.Name, svcKey)

@@ -5,19 +5,20 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/letya999/h-hub/cmd/hubctl/endpoints"
 	"github.com/letya999/h-hub/cmd/hubctl/operator"
 	cv1 "github.com/letya999/h-hub/contracts/channel/v1"
 	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/locale"
 )
 
-const channelURL = "http://channel-hub:9000"
 const operatorKey = "/etc/hhub/keys/operator.key"
 
 func Run(ctx context.Context, args []string, out io.Writer) error {
@@ -48,11 +49,12 @@ func reply(ctx context.Context, args []string, out io.Writer) error {
 }
 
 func client(external, target string) (*cv1.Client, error) {
-	tok, err := operator.Token(external, "", target, "channel-hub", operatorKey)
-	if err != nil {
-		return nil, fmt.Errorf("chat token: %w", err)
+	tok, tokenErr := operator.Token(external, "", target, "channel-hub", operatorKey)
+	endpoint, endpointErr := endpoints.URL("channel-hub")
+	if err := errors.Join(tokenErr, endpointErr); err != nil {
+		return nil, fmt.Errorf("chat client: %w", err)
 	}
-	return &cv1.Client{T: cv1.HTTP{C: httpapi.NewClient(channelURL, tok)}}, nil
+	return &cv1.Client{T: cv1.HTTP{C: httpapi.NewClient(endpoint, tok)}}, nil
 }
 
 func read(ctx context.Context, args []string, out io.Writer) error {
