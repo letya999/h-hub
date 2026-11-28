@@ -1,7 +1,7 @@
 #!/bin/sh
 # Loads the locally built worker image into the isolated test engine.
 # The helper sees only the test engine socket; the host daemon is used
-# once by the host CLI to write the image tar.
+# once by the host CLI to save the image to a private temporary file.
 set -eu
 export MSYS_NO_PATHCONV=1
 
@@ -17,10 +17,9 @@ if test "$test_id" = "$host_id"; then
   exit 0
 fi
 
-tar="$(pwd)/../h-hub-data/hhub-terminal-worker.tar"
-trap 'rm -f "$tar"' EXIT
-docker save -o "$tar" "$image"
-docker run --rm -v "$sockvol:/run/test-docker" \
-  -v "$(pwd)/../h-hub-data:/transfer" "$dev" \
-  sh -c "$remote load -i /transfer/hhub-terminal-worker.tar >/dev/null"
+archive=$(mktemp)
+trap 'rm -f "$archive"' EXIT
+docker save "$image" > "$archive"
+docker run --rm -i -v "$sockvol:/run/test-docker" "$dev" \
+  $remote load < "$archive" >/dev/null
 echo "loaded $image into the isolated test engine"
