@@ -233,7 +233,7 @@ func (s *Server) waitJob(ctx context.Context, r inputRow, job string) error {
 		}
 		if r.channel == "telegram" {
 			return enqueueDelivery(ctx, s, tx, r, cv1.OutMessage{
-				Kind: "status", Body: locale.T(locale.EN, "channel.phase.working")})
+				Kind: "status", Body: locale.T(r.telegramLanguage(), phaseKey("running"))})
 		}
 		return nil
 	}
@@ -268,13 +268,13 @@ func (s *Server) pollJob(ctx context.Context, id string) (bool, error) {
 	}
 	if !job.Job.Done {
 		if r.channel == "telegram" {
-			return false, s.tg.tgStatusPass(ctx, r, locale.T(locale.EN, phaseKey(job.Job.State)))
+			return false, s.tg.tgStatusPass(ctx, r, phaseKey(job.Job.State))
 		}
 		return false, nil
 	}
 	answer := job.Job.Result
 	if job.Job.State != "succeeded" || answer == "" {
-		answer = locale.T(locale.EN, "channel.job-failed", "state", job.Job.State)
+		answer = locale.T(r.telegramLanguage(), "channel.job-failed", "state", job.Job.State)
 	}
 	return true, s.completeText(ctx, r, answer, phaseKey(job.Job.State))
 }
@@ -303,7 +303,7 @@ func (s *Server) completeText(ctx context.Context, r inputRow, answer string, ph
 	if r.channel == "telegram" {
 		switch {
 		case final != "channel.phase.done":
-			parts = append(parts, cv1.OutMessage{Kind: "status", Body: locale.T(locale.EN, final)})
+			parts = append(parts, cv1.OutMessage{Kind: "status", Body: locale.T(r.telegramLanguage(), final)})
 		case r.job != "":
 			parts[0].Kind = "answer"
 		}
@@ -339,8 +339,9 @@ func enqueueDelivery(ctx context.Context, s *Server, tx *sql.Tx, r inputRow, p c
 	if err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO deliveries(id,external_id,kind,body,channel,chat_id,topic,intake_id)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, deliveryID, r.external, p.Kind, p.Body,
+	if _, err := tx.ExecContext(ctx, `INSERT INTO deliveries(id,external_id,kind,body,channel,chat_id,topic,intake_id,progress)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$3='status' AND $5='telegram' AND EXISTS(
+			SELECT 1 FROM fsm.machines WHERE kind='intake' AND id=$8 AND state='waiting'))`, deliveryID, r.external, p.Kind, p.Body,
 		r.channel, r.chat, r.topic, r.id); err != nil {
 		return fmt.Errorf("delivery insert: %w", err)
 	}
