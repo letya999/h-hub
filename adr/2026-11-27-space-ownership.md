@@ -1,6 +1,7 @@
-# Assign one writer to each kind of space data
+# Store workspace data outside rendered configuration
 
-Owner-directed target in phase 14c items 5, 9 and 15–19. Matrix awaiting owner review. Migration is open.
+Migration design for phase 14c items 15–19. Domain ownership is decided in
+[Assign one owner to each domain](2026-11-28-domain-ownership.md).
 
 ## Context
 
@@ -8,18 +9,13 @@ The current controller both launches isolated processes and provides workspace a
 
 ## Decision
 
-| State | Current writer and location | Writer after cutover | Lifetime and reader |
-|---|---|---|---|
-| Passport revisions, active digest and attribution | Spawn-controller, its Postgres database | Spawn-controller | Durable. Services resolve a scoped policy view. |
-| User workspace files | Spawn-controller file API, `workspaces/<space>` in the render volume. An admitted worker can write its writable mounts. | Tool-hub owns file operations and the durable namespace. Spawn mounts admitted subpaths. | Retain across runtime/worker replacement and config re-render. Explicit space destruction is a separate operation. |
-| Skill revisions, choices, receipts, pending publications | Spawn-controller database and projected trees | Tool-hub | Persist per space. The published revision mounted for a consumer is immutable. |
-| Harness configuration, masks and plugin settings | Controller renders Hermes files. Harness-runtime starts and probes the process. | Harness-runtime owns format and rendering. Spawn-controller delivers the read-only view. | Rebuild from the admitted policy and pin. |
-| Native conversation state | Hermes writes its session volume. Task-engine owns the hub conversation binding. | Same split | Survives respawn. Archive sessions for restore. |
-| Secret versions, bindings and lease handles | Credential-broker SQLCipher plus a process-local lease book | Credential-broker | Durable values and audit. Expiring lease handles stay ephemeral. |
+Tool-hub owns the durable workspace namespace and file operations. Spawn-controller attaches admitted subpaths to runtimes and workers but does not own their content. Default workspace layout exposes `/config`, `/inbox`, `/vault` and `/skills` read-only and `/files` writable. Scope file operations by authenticated owner, space, digest and declared root. Isolate user content from rendered config at the storage boundary. Preserve checks for foreign space paths, links, reserved roots and concurrent writers when moving the file API.
 
-Default workspace layout exposes `/config`, `/inbox`, `/vault` and `/skills` read-only and `/files` writable. Scope file operations by authenticated owner, space, digest and declared root. Isolate user content from rendered config at the storage boundary. Preserve checks for foreign space paths, links, reserved roots and concurrent writers when moving the file API. Stop writers, copy by space, compare manifests, restore into fresh storage and exercise rollback before redirecting callers.
+Skill revisions, choices, receipts and pending publications move after the workspace transfer. The published revision mounted for a consumer is immutable. Stop writers, copy by space, compare manifests, restore into fresh storage and exercise rollback before redirecting callers.
 
-The repository's [CODEOWNERS](../.github/CODEOWNERS) assigns `/adr/` to the owner, and [rule 28](../AGENTS.md) reserves acceptance to the owner. The local files establish that review assignment. Closing item 5 requires an actual owner review of this matrix. Branch-protection settings and PR approval are separate evidence.
+Passport revisions, active digest and attribution stay in spawn-controller. Native conversation state stays split between the Hermes session volume and the task-engine conversation binding. Secret versions, bindings and lease handles stay in credential-broker.
+
+The repository's [CODEOWNERS](../.github/CODEOWNERS) assigns `/adr/` to the owner, and [rule 28](../AGENTS.md) reserves acceptance to the owner. The local files establish that review assignment. Branch-protection settings and PR approval are separate evidence.
 
 ## Rejected
 
