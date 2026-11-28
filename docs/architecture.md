@@ -68,7 +68,9 @@ restore uses the same declaration rather than a second path. Runtimes launch
 from pinned digests (`TestSpecDigestBindsImage`,
 `TestHermesPinnedProcess`) and never without a committed intent row.
 Terminal workers are separate per-profile containers claimed through
-tool-hub (`TestWorkerClaimAndDestroy`). The Hermes image pin is
+tool-hub (`TestWorkerClaimAndDestroy`). `keydist` renders the single
+worker-policy entry in the descriptor into the key volumes of both
+consumers (`TestWorkerPolicyDistributedToBothConsumers`). The Hermes image pin is
 verified against the official release before the stack builds
 (`tools/hermes/verify-pin.sh`).
 

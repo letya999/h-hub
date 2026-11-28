@@ -8,7 +8,7 @@ Operators currently have to align the normal Compose stack, CLI and restore dril
 
 ## Decision
 
-The descriptor declares service role/zone, enabled services, mounts, workers, limits and directed operations. Derive deployment-specific endpoints and mount paths from that inventory in one render. Read the short declared `HHUB_*` environment (at most ten per service) once into config. Pass worker policy explicitly to its consumers. Keep wire contracts independent of packaged descriptor paths. Currently `contracts/worker/v1/policy.go` reads an absolute path, and restore scripts build their own service wiring.
+The descriptor declares service role/zone, enabled services, mounts, workers, limits and directed operations. Derive deployment-specific endpoints and mount paths from that inventory in one render. Read the short declared `HHUB_*` environment (at most ten per service) once into config. Pass worker policy explicitly to its consumers. Keep wire contracts independent of packaged descriptor paths. `keydist` renders the explicit worker-policy file consumed by spawn-controller and tool-hub; restore uses the same deployment wiring.
 
 `control`, `agent`, `space`, `secret`, `edge` and `egress` describe responsibilities. Compose joins deployed services to `hhub`, joins both peers of space edges as needed to `hhub-space`, and gives edge/egress services `hhub-egress`. Runtimes join the space bridge. Terminal workers use `NetworkMode=none` and a scoped Unix socket. Space runtimes have no direct database route. Docker network membership is bidirectional and shared. Each receiving operation must still validate token purpose, audience and a declared caller edge.
 
@@ -24,4 +24,4 @@ Acceptance is deferred to phase 14c. See the [proof register](../docs/invariants
 
 - `adr.deployment-topology.wiring-agrees` — A changed deployment endpoint or mount must reach service startup and restore together. An undeclared operation must remain denied even on a reachable peer.
 
-[Descriptor](../deploy/descriptor.yaml), [network derivation](../internal/descriptor/compose.go), [worker policy loader](../contracts/worker/v1/policy.go), [restore wiring](../tools/backup/restore-drill.sh), [edge verification](2026-11-23-service-edges.md).
+[Descriptor](../deploy/descriptor.yaml), [network derivation](../internal/descriptor/compose.go), [worker policy distribution](../cmd/keydist/main.go), [restore wiring](../tools/backup/restore-drill.sh), [edge verification](2026-11-23-service-edges.md).

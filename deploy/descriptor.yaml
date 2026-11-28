@@ -47,6 +47,7 @@ services:
       - HHUB_RUNTIME_IMAGE
       - HHUB_DOCKER_SOCK
       - HHUB_ENDPOINTS
+      - HHUB_WORKER_POLICY
       - HHUB_RENDER_VOL
       - HHUB_RENDER_DIR
       - HHUB_NETWORK
@@ -147,6 +148,7 @@ services:
       - HHUB_DSN
       - HHUB_KEYS
       - HHUB_ENDPOINTS
+      - HHUB_WORKER_POLICY
     volumes:
       - name: keys-tool-hub
         path: /etc/hhub
