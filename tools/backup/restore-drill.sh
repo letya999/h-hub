@@ -187,8 +187,10 @@ case "$workspace_format" in
 esac
 # Mark or verify the registry offline before either service can publish.
 # The transfer checks the restored tool_hub marker before opening spawn_controller.
-mkdir -p "$scratch/registry/services/tool-hub/internal/svc"
-cp -R /src/services/tool-hub/internal/svc/migrations "$scratch/registry/services/tool-hub/internal/svc/"
+for service in spawn-controller tool-hub; do
+  mkdir -p "$scratch/registry/services/$service/internal/svc"
+  cp -R "/src/services/$service/internal/svc/migrations" "$scratch/registry/services/$service/internal/svc/"
+done
 go build -o "$scratch/registry/skill-transfer" ./tools/skill-transfer
 docker create --name "$registry_tool" --network "$net" \
   -e 'HHUB_ADMIN_DSN=postgres://postgres@postgres:5432/postgres?sslmode=disable' \
