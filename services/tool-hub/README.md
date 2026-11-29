@@ -23,11 +23,14 @@ the digest pair and the capabilities checked — and the
 registry ships embedded as `platform/toolsets.yaml`: toolset, its
 executor, the provider behind it ([TestRegistryLoads](internal/svc/toolsets_test.go)).
 
-Tool-hub owns the durable workspace, skill revisions, choices, edit
-receipts and publication queue. It serves a pinned catalog revision
-per conversation and prepares read-only runtime and worker trees.
+Tool-hub owns the durable workspace and one immutable file tree per skill
+revision in each space. PostgreSQL records metadata, selections and edit
+receipts. The runtime's read-only skill view links to the selected files,
+and each worker mounts its selected revision directly.
 [Workspace file scenario](../../test/e2e/channel/workspace_test.go#TestWorkspaceFileAccess).
 [Live catalog scenario](../../test/e2e/channel/skills_test.go#TestSkillsLiveCatalog).
+[Scoped and pinned revisions](../../test/e2e/channel/skill_revision_test.go#TestSkillRevisionsAreScopedAndPinned).
+[Transfer and verification](internal/svc/registry_effect_db_test.go#TestSkillFileTransferAndRestoreCheckInactiveRevisions).
 
 The terminal executor requires `terminal.exec` and the selected terminal
 toolset. It gates the call through the effective approvals mode,
@@ -37,8 +40,8 @@ then sends a bounded argument vector to an isolated worker.
 ## Contracts
 
 Implements `contracts/toolhub/v1` (`AdmitCall`, `Projection`,
-`Invoke`, `SkillPrompt`, owner-scoped `SkillSource`, and the workspace and
-worker tree preparation and purge operations). It consumes
+`Invoke`, `SkillPrompt`, owner-scoped `SkillSource`, workspace preparation and
+purge, and worker mount preparation). It consumes
 `contracts/identity/v1` (run-token verify)
 and `contracts/spawn/v1` (`ResolveSpec`). It owns `contracts/ownerreq/v1`,
 calls task-engine's service-only `GetRequestTurn` and delivers or retracts

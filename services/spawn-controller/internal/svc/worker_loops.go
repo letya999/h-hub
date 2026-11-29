@@ -18,11 +18,7 @@ import (
 
 func reapWorkerEffect(s *Server, ctx context.Context, f fsm.OutEffect) error {
 	if err := s.workers.Reap(ctx, f, func(ctx context.Context, w worker.Record) (bool, error) {
-		absent, err := s.deps.Docker.StopWorker(ctx, backend.WorkerRef{Key: w.ID, Generation: w.Generation})
-		if err == nil && absent {
-			err = clearSkillWorkerTree(s, ctx, w)
-		}
-		return absent, err
+		return s.deps.Docker.StopWorker(ctx, backend.WorkerRef{Key: w.ID, Generation: w.Generation})
 	}); err != nil {
 		return fmt.Errorf("reap generation: %w", err)
 	}

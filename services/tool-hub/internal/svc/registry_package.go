@@ -2,8 +2,6 @@ package svc
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/json"
 	"fmt"
 	"maps"
 	"path"
@@ -47,11 +45,8 @@ func skillEntryFrom(name string, tree skillTree, harness bool) (thv1.SkillEntry,
 	if _, err := skillSlots(tree, ""); err != nil {
 		return entry, err
 	}
-	raw, err := json.Marshal(tree)
-	if err != nil {
-		return entry, fmt.Errorf("encode skill revision: %w", err)
-	}
-	return thv1.SkillEntry{SkillMetadata: meta, Revision: fmt.Sprintf("%x", sha256.Sum256(raw))}, nil
+	revision, err := skillTreeDigest(tree)
+	return thv1.SkillEntry{SkillMetadata: meta, Revision: revision}, err
 }
 
 func parseSkillDoc(name string, raw []byte, harness bool) (thv1.SkillMetadata, error) {

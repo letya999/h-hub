@@ -21,8 +21,9 @@ import (
 const platformSkill = "hhub-platform"
 
 type skillSpace struct {
-	id    string
-	files *workspaceStorage
+	id     string
+	files  *workspaceStorage
+	volume string
 }
 
 type storedSkill struct {
@@ -30,7 +31,7 @@ type storedSkill struct {
 	tree  skillTree
 }
 
-func ensureSkillStore(ctx context.Context, db *sql.DB, space string, root *os.Root) error {
+func ensureSkillStore(ctx context.Context, db *sql.DB, space skillSpace, root *os.Root) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin skill import: %w", err)
@@ -38,17 +39,17 @@ func ensureSkillStore(ctx context.Context, db *sql.DB, space string, root *os.Ro
 	defer tx.Rollback() //nolint:errcheck // closed by commit
 	var raw []byte
 	if err := tx.QueryRowContext(ctx, `INSERT INTO skill_imports(space,sources) VALUES($1,'{}')
-        ON CONFLICT(space) DO UPDATE SET space=excluded.space RETURNING sources`, space).Scan(&raw); err != nil {
+        ON CONFLICT(space) DO UPDATE SET space=excluded.space RETURNING sources`, space.id).Scan(&raw); err != nil {
 		return fmt.Errorf("lock skill import: %w", err)
 	}
 	if string(raw) == "false" {
 		return herrors.New(herrors.CodeNotFound, "err.not-found")
 	}
 	if string(raw) != "null" {
-		if err := importSpaceSkills(ctx, tx, skillSpace{id: space}, root, raw); err != nil {
+		if err := importSpaceSkills(ctx, tx, space, root, raw); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE skill_imports SET sources='null' WHERE space=$1`, space); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE skill_imports SET sources='null' WHERE space=$1`, space.id); err != nil {
 			return fmt.Errorf("record skill import: %w", err)
 		}
 	}
@@ -68,10 +69,6 @@ func purgeRegistrySpace(ctx context.Context, tx *sql.Tx, space string) error {
 	if _, err := tx.ExecContext(ctx, `INSERT INTO skill_imports(space,sources) VALUES($1,'false')
 	    ON CONFLICT(space) DO UPDATE SET sources=excluded.sources`, space); err != nil {
 		return fmt.Errorf("retire skill space: %w", err)
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE fsm.outbox SET done_at=now()
-	    WHERE kind=$1 AND topic=$2 AND machine_id=$3 AND done_at IS NULL`, skillProjectionKind, skillProjectionTopic, space); err != nil {
-		return fmt.Errorf("settle removed skill space effects: %w", err)
 	}
 	return nil
 }
@@ -129,13 +126,10 @@ func installFlatSkill(ctx context.Context, tx *sql.Tx, space skillSpace, root *o
 }
 
 func publishStoredSkill(ctx context.Context, tx *sql.Tx, space skillSpace, item storedSkill) error {
-	if err := saveSkillRevision(ctx, tx, space.id, item); err != nil {
+	if err := saveSkillRevision(ctx, tx, space, item); err != nil {
 		return err
 	}
-	if err := selectSkillRevision(ctx, tx, space.id, item.entry); err != nil {
-		return err
-	}
-	return projectSelectedSkill(ctx, tx, space, item.entry.Name)
+	return selectSkillRevision(ctx, tx, space.id, item.entry)
 }
 
 func installInitialSkill(ctx context.Context, tx *sql.Tx, space skillSpace, name string, tree skillTree) error {
@@ -152,7 +146,19 @@ func newStoredSkill(name, origin string, tree skillTree) (storedSkill, error) {
 	return storedSkill{entry: entry, tree: tree}, err
 }
 
-func saveSkillRevision(ctx context.Context, tx *sql.Tx, space string, item storedSkill) error {
+func saveSkillRevision(ctx context.Context, tx *sql.Tx, space skillSpace, item storedSkill) error {
+	root, err := openSkillSpace(space.volume, space.id, true)
+	if err != nil {
+		return err
+	}
+	defer root.Close() //nolint:errcheck // publication syncs the durable files
+	if err := saveSkillRevisionFiles(root, item.entry.Revision, item.tree); err != nil {
+		return err
+	}
+	return insertSkillMetadata(ctx, tx, space.id, item)
+}
+
+func insertSkillMetadata(ctx context.Context, tx *sql.Tx, space string, item storedSkill) error {
 	raw, err := json.Marshal(item.tree)
 	if err != nil {
 		return fmt.Errorf("encode skill tree: %w", err)
@@ -161,8 +167,8 @@ func saveSkillRevision(ctx context.Context, tx *sql.Tx, space string, item store
 	if err != nil {
 		return fmt.Errorf("encode skill metadata: %w", err)
 	}
-	_, err = tx.ExecContext(ctx, `INSERT INTO skill_revisions(space,name,origin,revision,metadata,content,search)
-       VALUES($1,$2,$3,$4,$5,$6,
+	_, err = tx.ExecContext(ctx, `INSERT INTO skill_revisions(space,name,origin,revision,metadata,content,file_digest,search)
+       VALUES($1,$2,$3,$4,$5,$6,$4,
        setweight(to_tsvector('simple',$2),'A') ||
        setweight(to_tsvector('simple',$5::jsonb->>'description'),'B') ||
        setweight(to_tsvector('simple',$7),'C'))
@@ -186,15 +192,29 @@ type skillQueryer interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
-func effectiveSkill(ctx context.Context, db skillQueryer, space, name string) (storedSkill, error) {
-	return scanStoredSkill(db.QueryRowContext(ctx, `SELECT r.metadata,r.revision,r.origin,r.content
-        FROM visible_skill_revisions r WHERE r.space=$1 AND r.name=$2`, space, name))
+func effectiveSkill(ctx context.Context, db skillQueryer, space skillSpace, name string) (storedSkill, error) {
+	return readStoredSkill(space, db.QueryRowContext(ctx, `SELECT r.metadata,r.revision,r.origin
+		FROM visible_skill_revisions r WHERE r.space=$1 AND r.name=$2`, space.id, name))
 }
 
-func scanStoredSkill(row *sql.Row) (storedSkill, error) {
+func readStoredSkill(space skillSpace, row *sql.Row) (storedSkill, error) {
+	item, err := scanSkillEntry(row)
+	if err != nil {
+		return item, err
+	}
+	root, err := openSkillSpace(space.volume, space.id, false)
+	if err != nil {
+		return item, err
+	}
+	defer root.Close() //nolint:errcheck // read-only directory
+	item.tree, err = readSkillRevisionFiles(root, item.entry.Revision)
+	return item, err
+}
+
+func scanSkillEntry(row *sql.Row) (storedSkill, error) {
 	var item storedSkill
-	var metadata, data []byte
-	if err := row.Scan(&metadata, &item.entry.Revision, &item.entry.Origin, &data); err != nil {
+	var metadata []byte
+	if err := row.Scan(&metadata, &item.entry.Revision, &item.entry.Origin); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return item, herrors.New(herrors.CodeNotFound, "err.not-found")
 		}
@@ -203,24 +223,7 @@ func scanStoredSkill(row *sql.Row) (storedSkill, error) {
 	if err := json.Unmarshal(metadata, &item.entry.SkillMetadata); err != nil {
 		return item, fmt.Errorf("decode skill metadata: %w", err)
 	}
-	if err := json.Unmarshal(data, &item.tree); err != nil {
-		return item, fmt.Errorf("decode skill tree: %w", err)
-	}
 	return item, nil
-}
-
-func syncSkillProjection(ctx context.Context, db skillQueryer, space string, name string, root *os.Root) error {
-	item, err := effectiveSkill(ctx, db, space, name)
-	if err != nil && herrors.CodeOf(err) != herrors.CodeNotFound {
-		return err
-	}
-	if err != nil {
-		if err := root.RemoveAll(name); err != nil {
-			return workspaceIO(err)
-		}
-		return nil
-	}
-	return publishSkillTree(root, name, item.tree, item.entry.Revision)
 }
 
 func registrySkillResource(s *Server, ctx context.Context, req thv1.SkillResourceReq) (thv1.SkillResourceResp, error) {
@@ -232,7 +235,7 @@ func registrySkillResource(s *Server, ctx context.Context, req thv1.SkillResourc
 	if err := validateSkillResource(req.SkillResource); err != nil {
 		return out, err
 	}
-	out, err = loadSkillResource(ctx, s.db, req)
+	out, err = loadSkillResource(ctx, s, req)
 	if req.Name == platformSkill && req.Path == "" {
 		out.Capabilities = spec.capabilities
 	}

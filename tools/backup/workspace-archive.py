@@ -5,6 +5,7 @@ import gzip
 import hashlib
 import json
 import os
+import re
 import shutil
 import stat
 import sys
@@ -16,7 +17,8 @@ from pathlib import Path
 
 SUBTREE = "workspaces"
 PROJECTION_MARKER = ".hhub-skill-projections-migrated"
-RESERVED_PROJECTIONS = {"skills", ".hhub-skill-workers"}
+REVISION_DIRECTORY = ".hhub-revisions"
+RESERVED_PROJECTIONS = {"skills", ".hhub-skill-workers", REVISION_DIRECTORY}
 DIRECTORY_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
 KINDS = {
     tarfile.DIRTYPE: "directory",
@@ -40,9 +42,11 @@ def require_same_inode(expected, opened):
         raise ValueError("workspace entry changed during capture")
 
 
-def directory_entries(directory, name, hardlinks, user_only=False):
+def directory_entries(directory, name, hardlinks, user_only=False, revisions=False):
     yield header(name, os.fstat(directory), tarfile.DIRTYPE), None
     for child in sorted(os.listdir(directory)):
+        if revisions and not re.fullmatch("[a-f0-9]{64}", child):
+            continue
         if user_only and name.count("/") == 1 and child in RESERVED_PROJECTIONS:
             continue
         info = os.stat(child, dir_fd=directory, follow_symlinks=False)
@@ -86,7 +90,7 @@ def file_entry(directory, name, relative, info, hardlinks):
         hardlinks[key] = relative
 
 
-def projection_entries(directory):
+def projection_entries(directory, subtree):
     yield header(SUBTREE, os.fstat(directory), tarfile.DIRTYPE), None
     hardlinks = {}
     for space in sorted(os.listdir(directory)):
@@ -97,13 +101,15 @@ def projection_entries(directory):
         try:
             require_same_inode(info, os.fstat(parent))
             try:
-                skills = os.open("skills", DIRECTORY_FLAGS, dir_fd=parent)
+                skills = os.open(subtree, DIRECTORY_FLAGS, dir_fd=parent)
             except FileNotFoundError:
                 continue
             try:
                 name = SUBTREE + "/" + space
                 yield header(name, info, tarfile.DIRTYPE), None
-                yield from directory_entries(skills, name + "/skills", hardlinks)
+                yield from directory_entries(
+                    skills, name + "/" + subtree, hardlinks, revisions=subtree == REVISION_DIRECTORY
+                )
             finally:
                 os.close(skills)
         finally:
@@ -121,8 +127,9 @@ def workspace_entries(root, subset="all"):
             yield empty, None
             return
         try:
-            if subset == "projections":
-                yield from projection_entries(directory)
+            if subset in ("projections", "revisions"):
+                subtree = "skills" if subset == "projections" else REVISION_DIRECTORY
+                yield from projection_entries(directory, subtree)
             else:
                 yield from directory_entries(directory, SUBTREE, {}, subset == "user")
         finally:
@@ -162,9 +169,15 @@ def validate_entry(entry, seen, subset="all"):
 def validate_subset(entry, parts, subset):
     if subset == "user" and len(parts) > 2 and parts[2] in RESERVED_PROJECTIONS:
         raise ValueError(f"reserved projection in user workspace archive: {entry.name!r}")
-    if subset == "projections":
-        if (len(parts) < 4 and not entry.isdir()) or (len(parts) > 2 and parts[2] != "skills"):
-            raise ValueError(f"entry is outside skill projections: {entry.name!r}")
+    if subset in ("projections", "revisions"):
+        subtree = "skills" if subset == "projections" else REVISION_DIRECTORY
+        if (len(parts) < 4 and not entry.isdir()) or (len(parts) > 2 and parts[2] != subtree):
+            raise ValueError(f"entry is outside skill storage: {entry.name!r}")
+        if subset == "revisions" and len(parts) > 3:
+            if not re.fullmatch("[a-f0-9]{64}", parts[3]) or (len(parts) == 4 and not entry.isdir()):
+                raise ValueError(f"invalid skill revision directory: {entry.name!r}")
+            if entry.issym() or entry.islnk():
+                raise ValueError(f"link inside immutable revision: {entry.name!r}")
 
 
 def attributes(entry):
@@ -318,6 +331,8 @@ if __name__ == "__main__":
         "projection-restore": projection_restore,
         "projection-target": projection_target,
         "projection-mark": projection_mark,
+        "revision-capture": lambda root: capture(root, "revisions"),
+        "revision-restore": lambda root: restore(root, "revisions"),
         "user-capture": user_capture,
         "user-restore": user_restore,
     }

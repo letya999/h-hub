@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"path"
 	"slices"
-	"strings"
 
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
@@ -45,7 +44,7 @@ func prepareSkillWorker(s *Server, ctx context.Context, w worker.Record) (thv1.P
 	if err != nil {
 		return out, lease, fmt.Errorf("prepare skill worker: %w", err)
 	}
-	want := path.Join(sv1.WorkspaceSubtree, w.Space, ".hhub-skill-workers", w.ID)
+	want := path.Join(sv1.WorkspaceSubtree, w.Space, thv1.SkillRevisionDirectory, skill.Revision)
 	if out.Subpath != want {
 		return out, lease, fmt.Errorf("skill worker mount plan does not match the worker")
 	}
@@ -83,22 +82,6 @@ func skillWorkerMounts(doc Passports, scope string, mounts []backend.WorkspaceMo
 		}
 	}
 	return mounts
-}
-
-func clearSkillWorkerTree(s *Server, ctx context.Context, w worker.Record) error {
-	if w.Scope == "" || strings.HasPrefix(w.Scope, "cli/") {
-		return nil
-	}
-	client, err := workspaceClient(s, ctx)
-	if err != nil {
-		return err
-	}
-	if err := client.PurgeSkillWorker(ctx, thv1.PurgeSkillWorkerReq{
-		Space: w.Space, Worker: w.ID, Key: "purge/" + w.Generation,
-	}); err != nil {
-		return fmt.Errorf("purge skill worker: %w", err)
-	}
-	return nil
 }
 
 func readWorkerSkill(scope string) (wv1.SkillRun, error) {

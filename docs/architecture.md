@@ -53,7 +53,7 @@ the positive and negative operation axes with one valid service identity.
 | identity-hub -> any peer | yes in the control plane | none |
 | credential-broker -> any peer | yes in the control plane | none |
 | spawn-controller -> credential-broker | yes | `AcquireSkill`, `Revoke` |
-| spawn-controller -> tool-hub | yes | `Projection`, `NotifyProjection`, `PrepareWorkspace`, `PurgeWorkspace`, `PrepareSkillWorker`, `PurgeSkillWorker` |
+| spawn-controller -> tool-hub | yes | `Projection`, `NotifyProjection`, `PrepareWorkspace`, `PurgeWorkspace`, `PrepareSkillWorker` |
 | spawn-controller -> harness-runtime | yes on the space bridge | `PrepareRestart` |
 | task-engine -> identity-hub | yes | `MintRunToken` |
 | task-engine -> spawn-controller | yes | `ResolveSpec`, `EnsureRuntime`, `ReleaseRuntime` |

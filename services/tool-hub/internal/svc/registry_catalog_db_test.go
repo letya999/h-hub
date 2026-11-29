@@ -68,7 +68,7 @@ func seedSkillCatalog(t *testing.T, ctx context.Context, db *sql.DB) string {
 
 func seedSelectedSkill(t *testing.T, ctx context.Context, tx *sql.Tx, space string, item storedSkill) {
 	t.Helper()
-	if err := saveSkillRevision(ctx, tx, space, item); err != nil {
+	if err := insertSkillMetadata(ctx, tx, space, item); err != nil {
 		t.Fatal(err)
 	}
 	if err := selectSkillRevision(ctx, tx, space, item.entry); err != nil {
@@ -94,8 +94,14 @@ func TestSkillImportPreservesLayerAndWorkspaceDocuments(t *testing.T) {
 	if err := ensureRegistrySpace(s, ctx, space); err != nil {
 		t.Fatal(err)
 	}
-	// A DB-only restore republishes the identical selected trees on first use.
+	// Rehearse a backup made before the release stored file digests.
+	if _, err := db.ExecContext(ctx, "UPDATE skill_revisions SET file_digest=NULL WHERE space=$1", space); err != nil {
+		t.Fatal(err)
+	}
 	s.deps.SkillProjectionsDir = t.TempDir()
+	if _, err := TransferSkillRevisions(ctx, db, s.deps.SkillProjectionsDir, false); err != nil {
+		t.Fatal(err)
+	}
 	if err := ensureRegistrySpace(s, ctx, space); err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +110,7 @@ func TestSkillImportPreservesLayerAndWorkspaceDocuments(t *testing.T) {
 		"from-files":    "# Existing workspace text",
 		"hhub-platform": "# h-hub workspace",
 	} {
-		item, err := effectiveSkill(ctx, db, space, name)
+		item, err := effectiveSkill(ctx, db, skillSpace{id: space, volume: s.deps.SkillProjectionsDir}, name)
 		if err != nil || !strings.Contains(string(item.tree[thv1.SkillFile]), original) {
 			t.Fatalf("import %s: %v", name, err)
 		}
