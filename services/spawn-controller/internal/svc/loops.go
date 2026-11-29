@@ -44,7 +44,7 @@ type rmEffect struct {
 // (real Docker calls) must not starve the deadline sweeper.
 func (s *Server) Loops(ctx context.Context, l *log.L) {
 	go every(ctx, outboxEvery, func() {
-		effects, err := fsm.DueEffectsExcept(ctx, s.db, fsm.Exclude{Kind: "worker", Topic: "project-skill"}, s.deps.Now(), 16)
+		effects, err := fsm.DueEffectsExceptKind(ctx, s.db, "worker", s.deps.Now(), 16)
 		s.outboxPass(ctx, l, effects, err)
 	})
 	// A runtime launch may wait for a worker to probe its selected MCP tools.

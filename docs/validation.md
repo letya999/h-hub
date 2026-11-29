@@ -105,6 +105,16 @@ the transfer marker in tool-hub's database. Start the new release with
 stack setup. An existing installation needs the offline transfer before
 the new writer starts.
 
+For the release after `v0.0.15`, rehearse recovery, an upgrade, a fresh
+installation and execution from tool-hub before retiring source tables.
+Run `just backup with-session` and `just restore-drill` before the upgrade.
+Stop both registry services, then run `just skill-cutover` from the new
+revision. This releases the six superseded tables and their view in
+spawn-controller. Pending source publications copied to tool-hub are
+marked complete. Unrelated outbox work retains its prior state.
+[A stopped upgrade and fresh installation](../tools/skill-transfer/retire_db_test.go)
+exercise the same migrations as service startup.
+
 Before the new writer or its publication loop starts, an operator can
 restore the verified baseline and deploy the previous pins. After the new
 release accepts an edit or publishes a projection, recover forward from

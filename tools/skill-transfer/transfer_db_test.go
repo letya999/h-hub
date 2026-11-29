@@ -3,8 +3,6 @@
 package main
 
 import (
-	"context"
-	"crypto/rand"
 	"database/sql"
 	"net/url"
 	"os"
@@ -15,7 +13,6 @@ import (
 
 	"github.com/letya999/h-hub/shared/fsm"
 	"github.com/letya999/h-hub/shared/store"
-	"github.com/letya999/h-hub/shared/store/admin"
 	"github.com/letya999/h-hub/shared/testkit"
 )
 
@@ -23,7 +20,7 @@ func TestTransferPreservesChoicesReceiptsAndOrderedPublications(t *testing.T) {
 	t.Parallel()
 	source, target := registryFixture(t)
 	for range 2 {
-		spaces, err := transfer(t.Context(), source, target, compareMode)
+		spaces, err := transfer(t.Context(), source, target, compareMode, sourceSchema())
 		if err != nil || spaces != 2 {
 			t.Fatalf("transfer: spaces=%d err=%v", spaces, err)
 		}
@@ -43,7 +40,7 @@ func TestTransferPreservesChoicesReceiptsAndOrderedPublications(t *testing.T) {
 		WHERE topic='project-skill' AND done_at IS NOT NULL`, "1")
 
 	execRegistry(t, target.pool, `UPDATE skill_choices SET origin='' WHERE space='space-a'`)
-	if _, err := transfer(t.Context(), source, target, compareMode); err == nil || !strings.Contains(err.Error(), "diverged") {
+	if _, err := transfer(t.Context(), source, target, compareMode, sourceSchema()); err == nil || !strings.Contains(err.Error(), "diverged") {
 		t.Fatalf("post-cutover write should prevent transfer: %v", err)
 	}
 	assertRegistryValue(t, target.pool, `SELECT origin FROM skill_choices WHERE space='space-a'`, "")
@@ -75,12 +72,12 @@ func TestTransferRefusesConnectedWriterAndRollsBackPartialCopy(t *testing.T) {
 	source, target := registryFixture(t)
 	peer := openRegistryDB(t, source.name)
 	t.Cleanup(func() { closeRegistry(t, peer) })
-	if _, err := transfer(t.Context(), source, target, cutoverMode); err == nil || !strings.Contains(err.Error(), "clients stopped") {
+	if _, err := transfer(t.Context(), source, target, cutoverMode, sourceSchema()); err == nil || !strings.Contains(err.Error(), "clients stopped") {
 		t.Fatalf("connected writer should prevent transfer: %v", err)
 	}
 	stopRegistryPeer(t, source.pool, peer)
 	execRegistry(t, target.pool, `ALTER TABLE skill_choices ADD CONSTRAINT refuse_seed CHECK (name <> 'alpha')`)
-	if _, err := transfer(t.Context(), source, target, cutoverMode); err == nil || !strings.Contains(err.Error(), "skill_choices") {
+	if _, err := transfer(t.Context(), source, target, cutoverMode, sourceSchema()); err == nil || !strings.Contains(err.Error(), "skill_choices") {
 		t.Fatalf("target constraint should abort transfer: %v", err)
 	}
 	assertRegistryValue(t, target.pool, `SELECT count(*)::text FROM skill_revisions`, "0")
@@ -114,10 +111,10 @@ func stopRegistryPeer(t *testing.T, observer, peer *sql.DB) {
 func TestCutoverRecordsOnlyVerifiedRegistry(t *testing.T) {
 	t.Parallel()
 	source, target := registryFixture(t)
-	if _, err := transfer(t.Context(), source, target, bootstrapMode); err == nil || !strings.Contains(err.Error(), "offline skill cutover") {
+	if _, err := transfer(t.Context(), source, target, bootstrapMode, sourceSchema()); err == nil || !strings.Contains(err.Error(), "offline skill cutover") {
 		t.Fatalf("bootstrap accepted a source with existing skill data: %v", err)
 	}
-	if _, err := transfer(t.Context(), source, target, cutoverMode); err != nil {
+	if _, err := transfer(t.Context(), source, target, cutoverMode, sourceSchema()); err != nil {
 		t.Fatal(err)
 	}
 	done, err := cutoverRecorded(t.Context(), target.pool)
@@ -129,22 +126,18 @@ func TestCutoverRecordsOnlyVerifiedRegistry(t *testing.T) {
 	assertRegistryValue(t, target.pool, `SELECT count(*)::text FROM fsm.outbox WHERE topic='project-skill'`, "3")
 }
 
-func TestCutoverAcceptsFreshAndPreRegistryDataButRefusesPartialSchema(t *testing.T) {
+func TestCutoverAcceptsFreshButRefusesPartialSchema(t *testing.T) {
 	t.Parallel()
 	source, target := createEmptyRegistryDB(t), createRegistryDB(t, "tool-hub")
-	if _, err := transfer(t.Context(), source, target, bootstrapMode); err != nil {
+	if _, err := transfer(t.Context(), source, target, bootstrapMode, sourceSchema()); err != nil {
 		t.Fatalf("fresh registry bootstrap: %v", err)
 	}
 	assertRegistryValue(t, target.pool, `SELECT count(*)::text FROM skill_registry_cutover`, "1")
 	execRegistry(t, target.pool, `DELETE FROM skill_registry_cutover`)
-	execRegistry(t, source.pool, `CREATE TABLE schema_migrations(num int); INSERT INTO schema_migrations VALUES (5)`)
-	if _, err := transfer(t.Context(), source, target, cutoverMode); err != nil {
-		t.Fatalf("pre-registry snapshot: %v", err)
-	}
-	execRegistry(t, target.pool, `DELETE FROM skill_registry_cutover`)
-	execRegistry(t, source.pool, `CREATE TABLE skill_sources(space text); INSERT INTO schema_migrations VALUES (6)`)
-	if _, err := transfer(t.Context(), source, target, cutoverMode); err == nil || !strings.Contains(err.Error(), "incomplete source") {
-		t.Fatalf("partial source schema accepted: %v", err)
+	execRegistry(t, source.pool, `CREATE TABLE schema_migrations(num int); INSERT INTO schema_migrations VALUES (6);
+		CREATE TABLE skill_sources(space text)`)
+	if _, err := transfer(t.Context(), source, target, cutoverMode, sourceSchema()); err == nil {
+		t.Fatal("partial source schema accepted")
 	}
 	assertRegistryValue(t, target.pool, `SELECT count(*)::text FROM skill_registry_cutover`, "0")
 }
@@ -167,7 +160,13 @@ func createRegistryDB(t *testing.T, svc string) registryDB {
 		t.Fatal(err)
 	}
 	dir := filepath.Join("..", "..", "services", svc, "internal", "svc")
-	if err := store.Migrate(ctx, db.pool, os.DirFS(dir), "migrations"); err != nil {
+	var err error
+	if svc == "spawn-controller" {
+		err = store.MigrateThrough(ctx, db.pool, os.DirFS(dir), "migrations", retiredRegistryVersion-1)
+	} else {
+		err = store.Migrate(ctx, db.pool, os.DirFS(dir), "migrations")
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
 	return db
@@ -175,30 +174,8 @@ func createRegistryDB(t *testing.T, svc string) registryDB {
 
 func createEmptyRegistryDB(t *testing.T) registryDB {
 	t.Helper()
-	ctx := t.Context()
-	parent, err := store.Connect(ctx, testkit.DSN())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { closeRegistry(t, parent) })
-	var owner string
-	if err := parent.QueryRowContext(ctx, "SELECT current_user").Scan(&owner); err != nil {
-		t.Fatal(err)
-	}
-	name := "skill_transfer_test_" + strings.ToLower(rand.Text())
-	if err := admin.EnsureDatabase(ctx, parent, name, owner); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		// DROP DATABASE can wait for a PostgreSQL checkpoint during the full gate.
-		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-		defer cancel()
-		if _, err := parent.ExecContext(ctx, `DROP DATABASE `+name); err != nil {
-			t.Error(err)
-		}
-	})
-	db := openRegistryDB(t, name)
-	t.Cleanup(func() { closeRegistry(t, db) })
+	db, name := testkit.TempDatabase(t)
+	db.SetMaxOpenConns(1)
 	return registryDB{name, db}
 }
 

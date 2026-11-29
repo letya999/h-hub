@@ -26,60 +26,10 @@ const (
 )
 
 type skillTree map[string][]byte
-type skillSources map[string]map[string]string
 
 var (
 	skillWrites sync.Mutex
 )
-
-func (s *skillSources) UnmarshalJSON(raw []byte) error {
-	var sources map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &sources); err != nil {
-		return fmt.Errorf("decode skill sources: %w", err)
-	}
-	out := make(skillSources, len(sources))
-	for name, source := range sources {
-		var files map[string]string
-		if err := json.Unmarshal(source, &files); err != nil {
-			var body string
-			if e := json.Unmarshal(source, &body); e != nil {
-				return fileRefusal("err.skill-format")
-			}
-			doc, err := wrapSkillText(name, body)
-			if err != nil {
-				return err
-			}
-			files = map[string]string{thv1.SkillFile: doc}
-		}
-		out[name] = files
-	}
-	*s = out
-	return nil
-}
-
-func wrapSkillText(name, body string) (string, error) {
-	description := name
-	for line := range strings.Lines(body) {
-		if line = strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(line), "#")); line != "" {
-			runes := []rune(line)
-			description = string(runes[:min(len(runes), 120)])
-			break
-		}
-	}
-	head, err := yaml.Marshal(thv1.SkillMetadata{Name: name, Description: description})
-	if err != nil {
-		return "", fmt.Errorf("encode skill frontmatter: %w", err)
-	}
-	return "---\n" + string(head) + "---\n\n" + body, nil
-}
-
-func sourceTree(files map[string]string) skillTree {
-	tree := make(skillTree, len(files))
-	for p, data := range files {
-		tree[p] = []byte(data)
-	}
-	return tree
-}
 
 func skillEntry(name string, tree skillTree) (thv1.SkillEntry, error) {
 	return skillEntryFrom(name, tree, false)

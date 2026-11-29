@@ -26,7 +26,7 @@ import (
 func TestRuntimeDrainExitsEveryState(t *testing.T) {
 	testkit.Req(t, "sys.wedge-unblock")
 	ctx := context.Background()
-	db, _ := testkit.TempSchema(t, ctx, "pgx", testkit.DSN())
+	db, _ := testkit.TempDatabase(t)
 	if err := fsm.EnsureSchema(ctx, db, "fsm"); err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestRuntimeDrainExitsEveryState(t *testing.T) {
 
 func TestPendingRuntimeCreateIsNotMarkedMissing(t *testing.T) {
 	ctx := context.Background()
-	db, _ := testkit.TempSchema(t, ctx, "pgx", testkit.DSN())
+	db, _ := testkit.TempDatabase(t)
 	if err := fsm.EnsureSchema(ctx, db, "fsm"); err != nil {
 		t.Fatal(err)
 	}

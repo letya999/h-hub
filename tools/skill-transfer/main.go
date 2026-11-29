@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
 	"os"
 	"os/signal"
@@ -56,33 +57,43 @@ func moveRegistry(ctx context.Context, adminDSN string, mode transferMode) (int,
 		return 0, err
 	}
 	defer target.Close() //nolint:errcheck // connection is already idle at return
-	if mode != compareMode {
-		done, err := cutoverRecorded(ctx, target)
-		if err != nil || done {
-			return 0, err
-		}
-	}
-	return transferStopped(ctx, *base, target, mode)
+	return moveFromSource(ctx, *base, registryDB{toolhubDB, target}, mode)
 }
 
-func transferStopped(ctx context.Context, base url.URL, target *sql.DB, mode transferMode) (int, error) {
-	source, err := database(ctx, base, spawnDB, spawnDB)
+func moveFromSource(ctx context.Context, base url.URL, target registryDB, mode transferMode) (int, error) {
+	recorded, err := cutoverRecorded(ctx, target.pool)
+	if err != nil || (recorded && mode == bootstrapMode) {
+		return 0, err
+	}
+	openSource := database
+	if mode == cutoverMode {
+		openSource = retirementConnection
+	}
+	source, err := openSource(ctx, base, spawnDB, spawnDB)
 	if err != nil {
 		return 0, err
 	}
-	defer source.Close() //nolint:errcheck // connection is already idle at return
-	if err := errors.Join(requireStopped(ctx, source, spawnDB), requireStopped(ctx, target, toolhubDB)); err != nil {
+	defer source.Close() //nolint:errcheck // source migration and target commit have settled
+	from := registryDB{spawnDB, source}
+	schema := os.DirFS("services/spawn-controller/internal/svc")
+	var spaces int
+	if !recorded || mode == compareMode {
+		spaces, err = transferStopped(ctx, from, target, mode, schema)
+	}
+	if err == nil && mode == cutoverMode {
+		err = retireVerified(ctx, from, target, schema)
+	}
+	return spaces, err
+}
+
+func transferStopped(ctx context.Context, source, target registryDB, mode transferMode, schema fs.FS) (int, error) {
+	if err := errors.Join(requireStopped(ctx, source.pool, source.name), requireStopped(ctx, target.pool, target.name)); err != nil {
 		return 0, err
 	}
-	if mode == cutoverMode {
-		if err := materializeSource(ctx, source, os.DirFS("services/spawn-controller/internal/svc")); err != nil {
-			return 0, err
-		}
-	}
-	if err := prepareTarget(ctx, target); err != nil {
+	if err := prepareTarget(ctx, target.pool); err != nil {
 		return 0, err
 	}
-	return transfer(ctx, registryDB{spawnDB, source}, registryDB{toolhubDB, target}, mode)
+	return transfer(ctx, source, target, mode, schema)
 }
 
 func database(ctx context.Context, base url.URL, name, role string) (*sql.DB, error) {

@@ -7,6 +7,8 @@ import (
 	"fmt"
 )
 
+const firstRegistryMigration = 6
+
 type transferMode string
 
 const (
@@ -53,7 +55,6 @@ func sourceRegistry(ctx context.Context, source *sql.DB, mode transferMode) (boo
 	if present == expected {
 		return true, nil
 	}
-	const firstRegistryMigration = 6
 	if present != 0 || version >= firstRegistryMigration {
 		return false, errors.New("incomplete source skill registry schema")
 	}
