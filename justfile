@@ -107,6 +107,8 @@ stack: images
 
 # add the deterministic model and the isolated container-engine fixture
 stack-test: stack
+    docker compose -f deploy/compose.yaml run --rm --no-deps -v {{ src }}/test/fixtures/worker-recipes.yaml:/recipes.yaml:ro keydist --conf /conf --keys /keys --descriptor /descriptor.yaml --worker-recipes /recipes.yaml
+    docker compose -f deploy/compose.yaml up -d --wait --no-deps --force-recreate spawn-controller tool-hub
     -docker rm -f scripted-model
     docker compose -f deploy/compose.yaml --profile test up -d --wait scripted-model test-dockerd
     sh tools/testdocker/load-image.sh

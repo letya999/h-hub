@@ -20,6 +20,14 @@ func TestMain(m *testing.M) {
 		fmt.Fprintln(os.Stderr, "shim:", err)
 		os.Exit(code)
 	}
+	if len(os.Args) == 3 && os.Args[1] == "inspect-cli" {
+		if err := inspectCLIProcess(os.Args[2]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		fmt.Print("checked child credential transport")
+		os.Exit(0)
+	}
 	os.Exit(m.Run())
 }
 

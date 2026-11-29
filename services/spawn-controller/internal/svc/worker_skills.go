@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path"
 	"slices"
+	"strings"
 
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
@@ -85,7 +86,7 @@ func skillWorkerMounts(doc Passports, scope string, mounts []backend.WorkspaceMo
 }
 
 func clearSkillWorkerTree(s *Server, ctx context.Context, w worker.Record) error {
-	if w.Scope == "" {
+	if w.Scope == "" || strings.HasPrefix(w.Scope, "cli/") {
 		return nil
 	}
 	client, err := workspaceClient(s, ctx)

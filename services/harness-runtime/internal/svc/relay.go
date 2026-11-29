@@ -108,7 +108,7 @@ func (s *Server) serveModel(w http.ResponseWriter, r *http.Request, a *Admission
 		return nil
 	}
 	stream := string(request["stream"]) == "true"
-	catalog, err := loadSkillPrompt(r.Context(), toolClient(s, a, "skills"), a, a.allowed)
+	catalog, err := loadSkillPrompt(r.Context(), toolClient(s, a), a, a.allowed)
 	if err != nil {
 		return err
 	}
@@ -184,7 +184,7 @@ func (s *Server) serveTool(w http.ResponseWriter, r *http.Request, a *Admission)
 	if !ok || set == "" || a.probe != nil {
 		return fmt.Errorf("tool is outside the admitted projection")
 	}
-	c := toolClient(s, a, set)
+	c := toolClient(s, a)
 	res, err := c.Invoke(a.ctx, thv1.InvokeReq{Run: a.Run, Digest: a.Digest, Toolset: set,
 		Tool: call.Name, Arguments: call.Arguments, Key: call.Key})
 	if err != nil {
@@ -214,11 +214,8 @@ func writeSkillToolResult(s *Server, w http.ResponseWriter, a *Admission, name s
 	return nil
 }
 
-func toolClient(s *Server, a *Admission, set string) *thv1.Client {
-	timeout := 5 * time.Second
-	if set == "terminal" {
-		timeout = 75 * time.Second
-	}
+func toolClient(s *Server, a *Admission) *thv1.Client {
+	const timeout = 75 * time.Second
 	return &thv1.Client{T: thv1.HTTP{C: httpapi.NewClientTimeout(s.deps.Rendered.ToolURL, a.Token, timeout)}}
 }
 

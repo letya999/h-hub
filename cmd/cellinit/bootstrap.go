@@ -23,6 +23,12 @@ func bootstrap(ctx context.Context, operation string, in io.Reader) error {
 		}
 		return nil
 	}
+	if operation == "install-cli-credential" {
+		if err := cellinit.InstallCLI(in); err != nil {
+			return fmt.Errorf("install CLI delivery: %w", err)
+		}
+		return nil
+	}
 	if operation == "install-hardening" {
 		raw, err := io.ReadAll(io.LimitReader(in, 64<<10))
 		if err != nil {

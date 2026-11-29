@@ -1,7 +1,7 @@
 // Package v1 is the tool-hub contract: the admission point for tool
 // calls. A runtime calls AdmitCall before invoking, Projection to
 // learn which tools the model may see for a spec digest, and Invoke
-// to run an admitted call through the executor (blueprint §2.5).
+// to run an admitted call through the executor (blueprint В§2.5).
 package v1
 
 import (
@@ -16,6 +16,9 @@ import (
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
 )
+
+// ProjectionTimeout includes cold worker startup and the MCP inventory probe.
+const ProjectionTimeout = 30 * time.Second
 
 // Receipt is the admission receipt: proof that a decision was made,
 // which capabilities were checked and when.
@@ -78,7 +81,7 @@ func IsEmptyProjection(err error) bool {
 }
 
 // ProjectionResp lists the projected tools in the two sections of
-// the tools passport, plus the spec digest they were computed from —
+// the tools passport, plus the spec digest they were computed from вЂ”
 // a run can see its spec moved under it. An empty projection is
 // refused by the service rather than answered with two empty lists.
 type ProjectionResp struct {

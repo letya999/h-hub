@@ -26,6 +26,7 @@ type Policy struct {
 }
 
 type Profile struct {
+	OCI        *OCI   `yaml:"oci,omitempty" json:"oci,omitempty"`
 	Image      string `yaml:"image" json:"image"`
 	Entrypoint string `yaml:"entrypoint" json:"entrypoint"`
 	Memory     int64  `yaml:"memory_bytes" json:"memory_bytes"`
@@ -67,6 +68,6 @@ func (p Policy) Validate() error {
 }
 
 func (p Profile) valid() bool {
-	return imageRef.MatchString(p.Image) && path.IsAbs(p.Entrypoint) && path.Clean(p.Entrypoint) == p.Entrypoint &&
+	return (p.OCI == nil || (p.Entrypoint == "/cellinit" && p.OCI.valid(p.Image))) && imageRef.MatchString(p.Image) && path.IsAbs(p.Entrypoint) && path.Clean(p.Entrypoint) == p.Entrypoint &&
 		p.Memory > 0 && p.CPU > 0 && p.PIDs > 0
 }

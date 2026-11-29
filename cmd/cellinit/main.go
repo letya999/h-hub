@@ -38,7 +38,7 @@ func run(ctx context.Context, args []string) error {
 	if len(args) == 1 {
 		return bootstrap(ctx, args[0], os.Stdin)
 	}
-	if len(args) > 0 || os.Getpid() != 1 {
+	if os.Getpid() != 1 || !workerCommand(args) {
 		return errors.New("worker cellinit must be PID 1")
 	}
 	const setDumpable = 4
@@ -49,13 +49,28 @@ func run(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	return serve(ctx, token)
+	return serve(ctx, token, args)
 }
 
-func serve(ctx context.Context, token string) error {
+func workerCommand(args []string) bool {
+	if len(args) == 0 {
+		return true
+	}
+	return len(args) >= 2 && (args[0] == "mcp" || args[0] == "cli")
+}
+
+func serve(ctx context.Context, token string, args []string) error {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	handler, err := cellinit.Handler(token, cancel)
+	var handler http.Handler
+	var err error
+	if len(args) > 0 && args[0] == "cli" {
+		handler, err = cellinit.CLIHandler(token, args[1:])
+	} else if len(args) > 0 {
+		handler, err = cellinit.MCPHandler(token, args[1:])
+	} else {
+		handler, err = cellinit.Handler(token, cancel)
+	}
 	if err != nil {
 		return fmt.Errorf("worker HTTP: %w", err)
 	}
@@ -65,7 +80,9 @@ func serve(ctx context.Context, token string) error {
 	}
 	defer listener.Close() //nolint:errcheck // best-effort close
 	go handoff(ctx, listener, token, cancel)
-	go cellinit.ReapZombies(ctx)
+	if len(args) == 0 {
+		go cellinit.ReapZombies(ctx)
+	}
 	srv := &http.Server{Addr: wv1.Loopback, Handler: handler, ReadHeaderTimeout: 2 * time.Second,
 		ReadTimeout: 5 * time.Second, WriteTimeout: wv1.MaxDuration + 5*time.Second, IdleTimeout: 5 * time.Second}
 	if err := lifecycle.Serve(ctx, srv, 2*time.Second); err != nil {

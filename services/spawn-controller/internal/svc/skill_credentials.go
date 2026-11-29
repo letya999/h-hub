@@ -25,7 +25,7 @@ func deliverSkillCredentials(s *Server, ctx context.Context, w worker.Record, re
 	if err := recheckSkillWorkerGrants(s, ctx, w); err != nil {
 		return err
 	}
-	client, err := skillBrokerClient(s, ctx)
+	client, err := workerBrokerClient(s, ctx)
 	if err != nil {
 		return err
 	}
@@ -52,11 +52,11 @@ func deliverSkillCredentials(s *Server, ctx context.Context, w worker.Record, re
 	return nil
 }
 
-func skillBrokerClient(s *Server, ctx context.Context) (*cv1.Client, error) {
+func workerBrokerClient(s *Server, ctx context.Context) (*cv1.Client, error) {
 	issuer := &idv1.Client{T: idv1.HTTP{C: httpapi.NewClient(s.deps.Identity, "")}}
 	token, err := issuer.IssueServiceToken(ctx, s.sub, "credential-broker", newID("skill-broker"), s.deps.SelfKey)
 	if err != nil {
-		return nil, fmt.Errorf("authorize skill credential delivery: %w", err)
+		return nil, fmt.Errorf("authorize worker credential delivery: %w", err)
 	}
 	return &cv1.Client{T: cv1.HTTP{C: httpapi.NewClient(s.deps.BrokerURL, token.Token)}}, nil
 }

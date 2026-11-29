@@ -18,7 +18,7 @@ func (s *Server) projectTools(ctx context.Context, sp spaceRow, p Passports) (th
 	if err != nil {
 		return thv1.ProjectionResp{}, fmt.Errorf("authorize tool projection: %w", err)
 	}
-	hub := &thv1.Client{T: thv1.HTTP{C: httpapi.NewClient(p.Config.ToolURL, token.Token)}}
+	hub := &thv1.Client{T: thv1.HTTP{C: httpapi.NewClientTimeout(p.Config.ToolURL, token.Token, thv1.ProjectionTimeout)}}
 	out, err := hub.Projection(ctx, thv1.ProjectionReq{Space: sp.id, Digest: sp.digest})
 	if err != nil {
 		return thv1.ProjectionResp{}, fmt.Errorf("project launch tools: %w", err)

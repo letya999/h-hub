@@ -44,7 +44,7 @@ func claimWorker(s *Server, ctx context.Context, req sv1.ClaimWorkerReq) (sv1.Cl
 	if !ok {
 		return out, herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("profile", req.Profile) //nolint:wrapcheck // shared error form
 	}
-	scope, err := skillWorkerKey(req)
+	scope, err := workerScope(req, profile)
 	if err != nil {
 		return out, err
 	}
@@ -53,7 +53,7 @@ func claimWorker(s *Server, ctx context.Context, req sv1.ClaimWorkerReq) (sv1.Cl
 		return out, fmt.Errorf("begin worker claim: %w", err)
 	}
 	defer tx.Rollback() //nolint:errcheck // best-effort close
-	if err := workerSpace(ctx, tx, req); err != nil {
+	if err := workerSpace(ctx, tx, req, profile.OCI); err != nil {
 		return out, err
 	}
 	w, err := s.workers.Reserve(ctx, tx, worker.Claim{
@@ -67,6 +67,19 @@ func claimWorker(s *Server, ctx context.Context, req sv1.ClaimWorkerReq) (sv1.Cl
 		return out, fmt.Errorf("commit worker claim: %w", err)
 	}
 	return claimedWorkerAwake(s, ctx, w, out)
+}
+
+func workerScope(req sv1.ClaimWorkerReq, profile wv1.Profile) (string, error) {
+	if profile.OCI == nil {
+		return skillWorkerKey(req)
+	}
+	if req.Skill != nil {
+		return "", herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+	}
+	if profile.OCI.Executor == "cli" {
+		return "cli/" + req.Key, nil
+	}
+	return "", nil
 }
 
 func claimedWorkerAwake(s *Server, ctx context.Context, w worker.Record, out sv1.ClaimWorkerResp) (sv1.ClaimWorkerResp, error) {
@@ -97,7 +110,7 @@ func claimedWorker(s *Server, w worker.Record) sv1.ClaimWorkerResp {
 	return out
 }
 
-func workerSpace(ctx context.Context, tx *sql.Tx, req sv1.ClaimWorkerReq) error {
+func workerSpace(ctx context.Context, tx *sql.Tx, req sv1.ClaimWorkerReq, recipe *wv1.OCI) error {
 	sp, err := ownedSpaceForUpdate(ctx, tx, req.Owner, req.Space)
 	if err != nil {
 		return err
@@ -105,10 +118,13 @@ func workerSpace(ctx context.Context, tx *sql.Tx, req sv1.ClaimWorkerReq) error 
 	if staleDigest(req.Digest, sp.digest) {
 		return herrors.ErrStale
 	}
-	if req.Skill != nil {
+	if req.Skill != nil || recipe != nil {
 		doc, err := specPassports(sp)
 		if err != nil {
 			return err
+		}
+		if recipe != nil {
+			return authorizeOCI(doc, req.Profile, recipe)
 		}
 		if err := wv1.ValidateSkillGrants(doc.Grants.Allow, false); err != nil {
 			return fmt.Errorf("skill worker grants: %w", err)

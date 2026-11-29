@@ -42,9 +42,14 @@ func (s *Server) projection(ctx context.Context, r thv1.ProjectionReq) (thv1.Pro
 	if err != nil {
 		return thv1.ProjectionResp{}, err
 	}
-	spec, specDigest, err := s.spec(ctx, claims.Space)
+	spec, specDigest, err := toolSpec(s, ctx, claims.Space, "")
 	if err != nil {
 		return thv1.ProjectionResp{}, err
+	}
+	if spec.catalog != nil {
+		p, err := project(spec)
+		p.Digest = specDigest
+		return p, err
 	}
 	if p, ok, err := s.cachedProjection(ctx, specDigest); err != nil {
 		return thv1.ProjectionResp{}, err
@@ -70,7 +75,7 @@ func (s *Server) launchProjection(ctx context.Context, r thv1.ProjectionReq) (th
 	if principal == nil || principal.Purpose != "service" || principal.Sub != "spawn-controller" {
 		return thv1.ProjectionResp{}, herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
-	spec, digest, err := s.spec(ctx, r.Space)
+	spec, digest, err := toolSpec(s, ctx, r.Space, "")
 	if err != nil {
 		return thv1.ProjectionResp{}, err
 	}
@@ -83,10 +88,10 @@ func (s *Server) launchProjection(ctx context.Context, r thv1.ProjectionReq) (th
 	}
 	p.Digest = digest
 	for _, name := range spec.Tools.Names() {
-		if spec.Tools.Executor(name) != "toolhub" {
+		if spec.Tools.Executor(name) == "harness" {
 			continue
 		}
-		for _, definition := range registry[name].Tools {
+		for _, definition := range spec.toolsCatalog()[name].Tools {
 			p.Catalog = append(p.Catalog, toolInfo(name, definition))
 		}
 	}
@@ -107,7 +112,7 @@ func (s *Server) invoke(ctx context.Context, r thv1.InvokeReq) (thv1.InvokeResp,
 	if !d.allowed {
 		return thv1.InvokeResp{}, herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
-	ts := registry[r.Toolset]
+	ts := d.toolset
 	res, err := toolhubExec(ctx, s,
 		toolCall{ts: ts, name: r.Tool, claims: d.claims, args: r.Arguments, receipt: d.receipt,
 			specDigest: d.specDigest, key: r.Key})

@@ -82,6 +82,17 @@ The controller attaches authorized workspace and skill subpaths directly
 to runtimes and workers. `HHUB_SKILL_PROJECTIONS` names the projection
 volume for these child mounts.
 
+To approve offline executors, give `keydist` an operator-reviewed YAML
+profile map with `--worker-recipes FILE` alongside its normal installation
+arguments. Restart spawn-controller and tool-hub to load the same policy.
+Select the profile name in the space's tools passport and grant its
+declared capabilities. The controller resolves the approved image digest
+at startup. Claims use its installed content ID. CLI credentials are
+installation secrets with the `cli-` prefix. Each delivery is bound to one
+worker call. [Example profiles](../../test/fixtures/worker-recipes.yaml),
+[image activation test](internal/backend/oci_test.go) and
+[credential delivery test](../../test/e2e/channel/oci_test.go).
+
 ## Runbook
 
 Starts with `just stack`; needs the Docker socket. Healthy = `/healthz`

@@ -149,7 +149,7 @@ func (s *Server) projection(ctx context.Context, a *Admission) (map[string]strin
 	if s.deps.Rendered.ToolURL == "" {
 		return allowed, nil
 	}
-	c := &thv1.Client{T: thv1.HTTP{C: httpapi.NewClient(s.deps.Rendered.ToolURL, a.Token)}}
+	c := &thv1.Client{T: thv1.HTTP{C: httpapi.NewClientTimeout(s.deps.Rendered.ToolURL, a.Token, thv1.ProjectionTimeout)}}
 	p, err := c.Projection(ctx, thv1.ProjectionReq{Run: a.Run, Digest: a.Digest})
 	if err != nil {
 		if thv1.IsEmptyProjection(err) {

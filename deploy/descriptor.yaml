@@ -94,7 +94,7 @@ services:
         rw: true
     edges:
       - to: credential-broker
-        ops: [AcquireSkill, Revoke]
+        ops: [Acquire, AcquireSkill, Revoke]
       - to: tool-hub
         ops: [Projection, NotifyProjection, PrepareWorkspace, PurgeWorkspace, PrepareSkillWorker, PurgeSkillWorker]
       - to: harness-runtime

@@ -11,7 +11,7 @@ func validateExecutors(tools ToolsPassport) error {
 	for _, name := range slices.Sorted(maps.Keys(tools.Executors)) {
 		choice := tools.Executors[name]
 		switch choice.Executor {
-		case "toolhub":
+		case "toolhub", "mcp", "cli":
 			if !choice.AcceptNativeLimits {
 				continue
 			}

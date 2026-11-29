@@ -13,6 +13,7 @@ import (
 // admission is one decided call: the bound run claims, the ledger
 // receipt and the verdict.
 type admission struct {
+	toolset    toolset
 	claims     idv1.RunClaims
 	receipt    thv1.Receipt
 	allowed    bool
@@ -30,11 +31,11 @@ func (s *Server) admit(ctx context.Context, run, digest,
 	if err != nil {
 		return admission{}, err
 	}
-	spec, specDigest, err := s.spec(ctx, claims.Space)
+	spec, specDigest, err := toolSpec(s, ctx, claims.Space, tsName)
 	if err != nil {
 		return admission{}, err
 	}
-	selected, err := selectedToolsets(spec.Tools)
+	selected, err := spec.toolsCatalog().selectedToolsets(spec.Tools)
 	if err != nil {
 		return admission{}, err
 	}
@@ -42,7 +43,7 @@ func (s *Server) admit(ctx context.Context, run, digest,
 	for _, g := range spec.Grants.Allow {
 		grants[g] = true
 	}
-	allowed, caps, reason := decide(selected, grants, tsName, name)
+	allowed, caps, reason := spec.toolsCatalog().decide(selected, grants, tsName, name)
 	receipt, err := s.record(ctx, receiptRow{
 		space: claims.Space, run: claims.Run, job: claims.Job,
 		reqDigest: digest, specDigest: specDigest,
@@ -51,7 +52,7 @@ func (s *Server) admit(ctx context.Context, run, digest,
 	if err != nil {
 		return admission{}, err
 	}
-	return admission{claims: claims, receipt: receipt, allowed: allowed, specDigest: specDigest}, nil
+	return admission{toolset: spec.toolsCatalog()[tsName], claims: claims, receipt: receipt, allowed: allowed, specDigest: specDigest}, nil
 }
 
 // runClaims binds the run token to the request: the token must name

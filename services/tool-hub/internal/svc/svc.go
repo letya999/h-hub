@@ -19,6 +19,7 @@ import (
 	orv1 "github.com/letya999/h-hub/contracts/ownerreq/v1"
 	tv1 "github.com/letya999/h-hub/contracts/task/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
+	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 	"github.com/letya999/h-hub/services/tool-hub/internal/ownerreq"
 	"github.com/letya999/h-hub/shared/edges"
 	"github.com/letya999/h-hub/shared/httpapi"
@@ -33,6 +34,7 @@ func Migrations() fs.FS { return migrations }
 
 // Deps are the hub's collaborators and key material.
 type Deps struct {
+	WorkerProfiles      map[string]wv1.Profile
 	IdentityURL         string
 	SpawnURL            string
 	ChannelURL          string

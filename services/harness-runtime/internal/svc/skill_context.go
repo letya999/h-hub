@@ -96,7 +96,7 @@ func resolveSkillLink(s *Server, ctx context.Context, a *Admission, ref skillCon
 	if a.allowed[name] != "skills" {
 		return missing, nil
 	}
-	c := toolClient(s, a, "skills")
+	c := toolClient(s, a)
 	res, err := c.Invoke(ctx, thv1.InvokeReq{Run: a.Run, Digest: a.Digest, Toolset: "skills", Tool: name, Arguments: arg})
 	if err != nil {
 		switch herrors.CodeOf(err) {
