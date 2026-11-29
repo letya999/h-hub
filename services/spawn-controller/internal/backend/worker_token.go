@@ -23,6 +23,11 @@ func InstallSkillCredentials(d *Docker, ctx context.Context, ref WorkerRef, data
 	return workerExecInput(d, ctx, ref, "install-skill-credentials", data)
 }
 
+// InstallCLI delivers one call's secret through the authenticated control plane.
+func InstallCLI(d *Docker, ctx context.Context, ref WorkerRef, data string) error {
+	return workerExecInput(d, ctx, ref, "install-cli-credential", data)
+}
+
 // InstallHardening stages the workspace confinement policy over Docker exec stdin.
 func (d *Docker) InstallHardening(ctx context.Context, ref WorkerRef, policy string) error {
 	return workerExecInput(d, ctx, ref, "install-hardening", policy)

@@ -23,22 +23,30 @@ func main() {
 	conf := flag.String("conf", "", "install config dir")
 	keyRoot := flag.String("keys", "", "key volume root")
 	desc := flag.String("descriptor", "", "descriptor.yaml path")
+	recipes := flag.String("worker-recipes", "", "operator-approved OCI worker profiles")
 	flag.Parse()
 	if *conf == "" || *keyRoot == "" || *desc == "" {
 		fmt.Fprintln(os.Stderr, "usage: keydist --conf DIR --keys DIR --descriptor FILE")
 		os.Exit(2)
 	}
-	if err := run(*conf, *keyRoot, *desc); err != nil {
+	if err := runApproved(*conf, *keyRoot, *desc, *recipes); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func run(conf, keyRoot, descPath string) error {
+func runApproved(conf, keyRoot, descPath, recipes string) error {
 	f, err := descriptor.Load(descPath)
 	if err != nil {
 		return fmt.Errorf("keydist: %w", err)
 	}
+	if err := loadRecipes(f, recipes); err != nil {
+		return err
+	}
+	return distributeServices(f, conf, keyRoot)
+}
+
+func distributeServices(f *descriptor.File, conf, keyRoot string) error {
 	rendered := renderEdges(f)
 	for _, s := range f.Services {
 		dst := keyVolume(keyRoot, s)

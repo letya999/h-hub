@@ -70,6 +70,13 @@ The stable call ID prevents repeated execution after a lost response.
 The interrupted call returns `uncertain` with retries disabled.
 [Terminal fault scenarios](../../test/e2e/disrupt/terminal_faults_test.go).
 
+An MCP projection uses the server's reviewed inventory hash and the space's
+grants. Invocation initializes a fresh session, lists the definitions and
+verifies that hash on the same session before calling the named tool.
+A CLI recipe offers one fixed operation. Its result contains the exit status.
+[Local worker scenario](../../test/e2e/channel/oci_test.go) and
+[changed definition test](internal/mcpworker/client_test.go).
+
 ## Config
 
 `HHUB_SUB`, `HHUB_DSN`, `HHUB_KEYS`, `HHUB_ENDPOINTS`,

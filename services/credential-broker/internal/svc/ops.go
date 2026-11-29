@@ -45,6 +45,11 @@ func actorOf(ctx context.Context) string {
 // transaction as the version read.
 func (s *Server) acquire(ctx context.Context, r credv1.AcquireReq) (credv1.AcquireResp, error) {
 	var out credv1.AcquireResp
+	if principal := httpapi.PrincipalFrom(ctx); principal != nil && principal.Purpose == "service" {
+		if (principal.Sub == "spawn-controller") != credv1.CLIRef(r.Ref) {
+			return out, herrors.New(herrors.CodeForbidden, "err.forbidden")
+		}
+	}
 	if _, err := refName(r.Ref); err != nil {
 		return out, err
 	}

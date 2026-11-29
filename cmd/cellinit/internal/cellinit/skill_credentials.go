@@ -29,10 +29,10 @@ func InstallSkillCredentials(in io.Reader) error {
 	if err := json.Unmarshal(raw, &item); err != nil || item.Scope.Validate() != nil || item.Call == "" || len(item.Fields) == 0 {
 		return errors.New("invalid skill credential envelope")
 	}
-	return stageSkillEnvelope(raw)
+	return stageEnvelope(raw, credentialStage)
 }
 
-func stageSkillEnvelope(data []byte) (retErr error) {
+func stageEnvelope(data []byte, dest string) (retErr error) {
 	f, err := os.CreateTemp(credentialDirectory, "skill-credentials-")
 	if err != nil {
 		return fmt.Errorf("open private delivery: %w", err)
@@ -46,7 +46,7 @@ func stageSkillEnvelope(data []byte) (retErr error) {
 	if err := errors.Join(writeErr, f.Close()); err != nil {
 		return fmt.Errorf("write private delivery: %w", err)
 	}
-	if err := os.Rename(f.Name(), credentialStage); err != nil {
+	if err := os.Rename(f.Name(), dest); err != nil {
 		return fmt.Errorf("commit private delivery: %w", err)
 	}
 	return nil

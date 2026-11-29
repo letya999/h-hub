@@ -13,6 +13,7 @@ import (
 type WorkerLaunch struct {
 	Ref          WorkerRef
 	Profile      wv1.Profile
+	Adapter      string
 	WorkspaceVol string
 	Workspace    []WorkspaceMount
 	Slot         int
@@ -24,7 +25,11 @@ var imageID = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 func (d *Docker) ActivateWorkerProfiles(ctx context.Context, policy wv1.Policy) (wv1.Policy, error) {
 	active := wv1.Policy{Limits: policy.Limits, Profiles: make(map[string]wv1.Profile, len(policy.Profiles))}
 	for name, p := range policy.Profiles {
-		id, err := d.ImageID(ctx, p.Image)
+		resolve := d.ImageID
+		if p.OCI != nil {
+			resolve = d.activateOCI
+		}
+		id, err := resolve(ctx, p.Image)
 		if err != nil {
 			return wv1.Policy{}, fmt.Errorf("activate worker profile %s: %w", name, err)
 		}
@@ -48,12 +53,15 @@ func (d *Docker) CreateAndStartWorker(ctx context.Context, l WorkerLaunch) (stri
 
 func validWorkerResources(l WorkerLaunch) bool {
 	p := l.Profile
+	if p.OCI != nil && !imageID.MatchString(l.Adapter) {
+		return false
+	}
 	return imageID.MatchString(p.Image) && p.Entrypoint != "" && l.WorkspaceVol != "" &&
 		l.Slot > 0 && p.Memory > 0 && p.CPU > 0 && p.PIDs > 0
 }
 
 func workerSpec(installation string, l WorkerLaunch) createReq {
-	return createReq{
+	spec := createReq{
 		Image:       l.Profile.Image,
 		User:        "65534:65534",
 		Env:         []string{"PATH=/usr/local/bin:/usr/bin:/bin"},
@@ -79,4 +87,10 @@ func workerSpec(installation string, l WorkerLaunch) createReq {
 				VolumeOptions: &mountPath{Subpath: wv1.SlotDirectory(l.Slot)}}),
 		},
 	}
+	if recipe := l.Profile.OCI; recipe != nil {
+		spec.Entrypoint = append([]string{l.Profile.Entrypoint, recipe.Executor}, recipe.Argv...)
+		spec.HostConfig.Mounts = append(spec.HostConfig.Mounts, mount{Type: "image", Source: l.Adapter,
+			Target: "/cellinit", ReadOnly: true, ImageOptions: &mountPath{Subpath: "cellinit"}})
+	}
+	return spec
 }

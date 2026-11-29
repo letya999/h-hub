@@ -15,7 +15,7 @@ type C struct {
 	Sub, DSN, Keys, IdentityURL, SpawnURL, ChannelURL, TaskURL string
 	WorkspaceDir                                               string
 	SkillProjectionsDir                                        string
-	WorkerSlots                                                int
+	Workers                                                    wv1.Policy
 }
 
 func Env() (C, error) {
@@ -40,11 +40,11 @@ func Env() (C, error) {
 	}
 	c.IdentityURL, c.SpawnURL = t["identity-hub"], t["spawn-controller"]
 	c.ChannelURL, c.TaskURL = t["channel-hub"], t["task-engine"]
-	slots, err := readWorkerSlots()
+	workers, err := readWorkerPolicy()
 	if err != nil {
 		return c, err
 	}
-	c.WorkerSlots = slots
+	c.Workers = workers
 	return c, nil
 }
 
@@ -65,18 +65,18 @@ func checkWorkspaceMount(dir string) error {
 
 func validMountPath(dir string) bool { return path.IsAbs(dir) && dir != "/" && path.Clean(dir) == dir }
 
-func readWorkerSlots() (int, error) {
+func readWorkerPolicy() (wv1.Policy, error) {
 	policyPath := os.Getenv("HHUB_WORKER_POLICY")
 	if policyPath == "" {
-		return 0, fmt.Errorf("worker policy: HHUB_WORKER_POLICY required")
+		return wv1.Policy{}, fmt.Errorf("worker policy: HHUB_WORKER_POLICY required")
 	}
 	raw, err := os.ReadFile(policyPath)
 	if err != nil {
-		return 0, fmt.Errorf("worker policy: %w", err)
+		return wv1.Policy{}, fmt.Errorf("worker policy: %w", err)
 	}
 	policy, err := wv1.ParsePolicy(raw)
 	if err != nil {
-		return 0, fmt.Errorf("worker policy: %w", err)
+		return wv1.Policy{}, fmt.Errorf("worker policy: %w", err)
 	}
-	return policy.MaxTotal, nil
+	return policy, nil
 }

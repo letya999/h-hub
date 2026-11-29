@@ -25,6 +25,7 @@ type toolsetFile struct {
 // toolset defines the model surface and the implementation available
 // when the tools passport selects the tool-hub executor.
 type toolset struct {
+	Executor string    `yaml:"-"`
 	Name     string    `yaml:"name"`
 	Provider string    `yaml:"provider"`
 	Tools    []toolDef `yaml:"tools"`
@@ -45,7 +46,9 @@ var registry = mustToolsets()
 
 // mustToolsets loads the registry once; a malformed file is a build
 // defect, not a runtime state.
-func mustToolsets() map[string]toolset {
+type toolCatalog map[string]toolset
+
+func mustToolsets() toolCatalog {
 	data, err := platformFS.ReadFile("platform/toolsets.yaml")
 	if err != nil {
 		panic(fmt.Sprintf("toolsets: %v", err))
@@ -85,6 +88,7 @@ func checkTool(t *toolDef, names map[string]bool) {
 // effective spec owned by spawn-controller. The hub resolves it per
 // request — no local policy copy is kept (rules 3-4).
 type specView struct {
+	catalog      toolCatalog
 	Grants       grantsView          `json:"grants"`
 	Tools        toolsView           `json:"tools"`
 	Config       configView          `json:"config"`
@@ -112,8 +116,15 @@ type approvalsView struct {
 // project computes the projection for one resolved spec — a pure
 // function, so the cache row keyed by digest is always safe. A tool
 // whose capability is not granted is absent, not refused in place.
+func (s specView) toolsCatalog() toolCatalog {
+	if s.catalog != nil {
+		return s.catalog
+	}
+	return registry
+}
+
 func project(spec specView) (thv1.ProjectionResp, error) {
-	selected, err := selectedToolsets(spec.Tools)
+	selected, err := spec.toolsCatalog().selectedToolsets(spec.Tools)
 	if err != nil {
 		return thv1.ProjectionResp{}, err
 	}
@@ -122,8 +133,8 @@ func project(spec specView) (thv1.ProjectionResp, error) {
 		grants[g] = true
 	}
 	out := thv1.ProjectionResp{
-		Core:     projectSection(spec.Tools.Core, selected, grants),
-		Extended: projectSection(spec.Tools.Extended, selected, grants),
+		Core:     spec.toolsCatalog().projectSection(spec.Tools.Core, selected, grants),
+		Extended: spec.toolsCatalog().projectSection(spec.Tools.Extended, selected, grants),
 	}
 	if grants["tools.use"] {
 		out.NativeAccept = map[string]bool{}
@@ -137,13 +148,13 @@ func project(spec specView) (thv1.ProjectionResp, error) {
 	return out, nil
 }
 
-func projectSection(names []string, selected, grants map[string]bool) []thv1.ToolInfo {
+func (c toolCatalog) projectSection(names []string, selected, grants map[string]bool) []thv1.ToolInfo {
 	var out []thv1.ToolInfo
 	for _, tsName := range names {
 		if !selected[tsName] {
 			continue
 		}
-		for _, t := range registry[tsName].Tools {
+		for _, t := range c[tsName].Tools {
 			if grants[t.Capability] {
 				out = append(out, toolInfo(tsName, t))
 			}
@@ -158,8 +169,8 @@ func toolInfo(tsName string, t toolDef) thv1.ToolInfo {
 }
 
 // tool looks up one tool by toolset and name.
-func tool(tsName, name string) (toolDef, bool) {
-	ts, ok := registry[tsName]
+func (c toolCatalog) tool(tsName, name string) (toolDef, bool) {
+	ts, ok := c[tsName]
 	if !ok {
 		return toolDef{}, false
 	}
@@ -185,6 +196,9 @@ type toolCall struct {
 // toolhubExec is the toolhub executor's provider dispatch: builtin
 // echoes, ownerreq asks the human through the request module.
 func toolhubExec(ctx context.Context, s *Server, c toolCall) (json.RawMessage, error) {
+	if c.ts.Executor != "" {
+		return invokeOCI(s, ctx, c)
+	}
 	switch c.ts.Provider {
 	case "builtin":
 		return builtinEcho(ctx, c.args)
@@ -220,9 +234,9 @@ func builtinEcho(_ context.Context, args json.RawMessage) (json.RawMessage, erro
 // registry, its toolset must be selected by the spec, and the tool's
 // capability must be granted. The caller reads the spec first and
 // decides after — never under a lock (step-4 rule).
-func decide(selected map[string]bool, grants map[string]bool,
+func (c toolCatalog) decide(selected map[string]bool, grants map[string]bool,
 	tsName, name string) (allowed bool, caps []string, reason string) {
-	t, ok := tool(tsName, name)
+	t, ok := c.tool(tsName, name)
 	if !ok {
 		return false, nil, "err.tool-denied"
 	}
@@ -233,15 +247,23 @@ func decide(selected map[string]bool, grants map[string]bool,
 	return true, caps, ""
 }
 
+func (t toolset) matchesExecutor(executor string) bool {
+	if t.Executor == "" {
+		return executor == "toolhub"
+	}
+	return t.Executor == executor
+}
+
 // selectedToolsets returns the selection executed by this service.
-func selectedToolsets(tools toolsView) (map[string]bool, error) {
+func (c toolCatalog) selectedToolsets(tools toolsView) (map[string]bool, error) {
 	out := map[string]bool{}
 	for _, name := range tools.Names() {
 		executor := tools.Executor(name)
 		if executor == "harness" {
 			continue
 		}
-		if _, ok := registry[name]; !ok || executor != "toolhub" {
+		ts, ok := c[name]
+		if !ok || !ts.matchesExecutor(executor) {
 			return nil, herrors.New(herrors.CodeInvalid, //nolint:wrapcheck // shared error form
 				"err.invalid-arg").With("toolset", name)
 		}

@@ -29,7 +29,7 @@ func TestSkillCatalogOverflowDoesNotRejectLargeCatalog(t *testing.T) {
 
 func TestPlatformGuideUsesEffectiveToolProjection(t *testing.T) {
 	t.Parallel()
-	ask, ok := tool("ownerreq", "ask")
+	ask, ok := registry.tool("ownerreq", "ask")
 	if !ok {
 		t.Fatal("ask missing from registry")
 	}

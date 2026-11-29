@@ -38,11 +38,14 @@ func DueEffectsKind(ctx context.Context, db *sql.DB, kind string, now time.Time,
 	return readEffects(rows, err)
 }
 
-// DueEffectsExceptTopic leaves already transferred rows untouched in the source database.
-func DueEffectsExceptTopic(ctx context.Context, db *sql.DB, topic string, now time.Time, limit int) ([]OutEffect, error) {
+// Exclude describes rows owned by a different executor.
+type Exclude struct{ Kind, Topic string }
+
+// DueEffectsExcept omits both independently handled kinds and transferred topics.
+func DueEffectsExcept(ctx context.Context, db *sql.DB, except Exclude, now time.Time, limit int) ([]OutEffect, error) {
 	rows, err := db.QueryContext(ctx, `SELECT seq, kind, machine_id, topic, payload
 		FROM fsm.outbox
-		WHERE done_at IS NULL AND due_at <= $1 AND topic<>$2 ORDER BY seq LIMIT $3`, now, topic, limit)
+		WHERE done_at IS NULL AND due_at <= $1 AND kind<>$2 AND topic<>$3 ORDER BY seq LIMIT $4`, now, except.Kind, except.Topic, limit)
 	return readEffects(rows, err)
 }
 

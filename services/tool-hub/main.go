@@ -39,7 +39,7 @@ func run(ctx context.Context, l *log.L) error {
 	if err != nil {
 		return fmt.Errorf("config: %w", err)
 	}
-	if err := wv1.PrepareSlots(cfg.WorkerSlots); err != nil {
+	if err := wv1.PrepareSlots(cfg.Workers.MaxTotal); err != nil {
 		return fmt.Errorf("initialize worker socket volume: %w", err)
 	}
 	db, err := store.Connect(ctx, cfg.DSN)
@@ -73,6 +73,7 @@ func run(ctx context.Context, l *log.L) error {
 		return fmt.Errorf("edge table: %w", err)
 	}
 	s := svc.New(cfg.Sub, db, svc.Deps{
+		WorkerProfiles:      cfg.Workers.Profiles,
 		IdentityURL:         cfg.IdentityURL,
 		SpawnURL:            cfg.SpawnURL,
 		ChannelURL:          cfg.ChannelURL,

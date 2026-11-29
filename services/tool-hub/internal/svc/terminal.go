@@ -70,7 +70,7 @@ func invokeTerminalExec(s *Server, ctx context.Context, c toolCall) (json.RawMes
 	if err != nil {
 		return nil, err
 	}
-	worker, err := claimTerminal(ctx, controller, sv1.ClaimWorkerReq{
+	worker, err := claimReadyWorker(ctx, controller, sv1.ClaimWorkerReq{
 		Owner: c.claims.Owner, Space: c.claims.Space, Digest: c.specDigest, Profile: "terminal", Key: terminalWorkerLease(c, call), Skill: call.req.Skill,
 	})
 	if err != nil {
@@ -125,7 +125,7 @@ func terminalWorkerLease(c toolCall, call terminalCall) string {
 	return fmt.Sprintf("terminal-worker-%x", sha256.Sum256([]byte(c.claims.Owner+"\x00"+c.claims.Space+"\x00"+c.specDigest)))
 }
 
-func claimTerminal(ctx context.Context, controller *sv1.Client, req sv1.ClaimWorkerReq) (sv1.ClaimWorkerResp, error) {
+func claimReadyWorker(ctx context.Context, controller *sv1.Client, req sv1.ClaimWorkerReq) (sv1.ClaimWorkerResp, error) {
 	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
 	wait := time.NewTicker(50 * time.Millisecond)
@@ -133,7 +133,7 @@ func claimTerminal(ctx context.Context, controller *sv1.Client, req sv1.ClaimWor
 	for {
 		res, err := controller.ClaimWorker(ctx, req)
 		if err != nil {
-			return res, fmt.Errorf("claim terminal: %w", err)
+			return res, fmt.Errorf("claim worker: %w", err)
 		}
 		if res.Ready {
 			if res.SocketSlot <= 0 || res.Token == "" {
@@ -143,7 +143,7 @@ func claimTerminal(ctx context.Context, controller *sv1.Client, req sv1.ClaimWor
 		}
 		select {
 		case <-ctx.Done():
-			return res, fmt.Errorf("await terminal readiness: %w", ctx.Err())
+			return res, fmt.Errorf("await worker readiness: %w", ctx.Err())
 		case <-wait.C:
 		}
 	}
@@ -302,7 +302,7 @@ func prepareTerminalSessionOp(s *Server, ctx context.Context, c toolCall) (termi
 		return target, err
 	}
 	target.controller = controller
-	worker, err := claimTerminal(ctx, controller, sv1.ClaimWorkerReq{
+	worker, err := claimReadyWorker(ctx, controller, sv1.ClaimWorkerReq{
 		Owner: c.claims.Owner, Space: c.claims.Space, Digest: c.specDigest, Profile: "terminal", Key: terminalWorkerLease(c, terminalCall{}),
 	})
 	if err != nil {

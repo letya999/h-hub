@@ -35,6 +35,9 @@ capabilities:
   - name: skills.use_credentials
     summary: Run approved skill scripts with owner-bound credentials.
     why: A script lease needs separate consent and a scoped broker binding.
+  - name: gitlab.read
+    summary: Read the local GitLab target with the approved CLI identity.
+    why: A call uses an installation credential bound to the reviewed worker profile.
   - name: terminal.exec
     summary: Run bounded commands in an isolated worker for the current space.
     why: Terminal execution needs an explicit grant independent of file tools.

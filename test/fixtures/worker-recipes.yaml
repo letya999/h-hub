@@ -1,0 +1,38 @@
+local-time: &time_profile
+  image: ghcr.io/stacklok/dockyard/uvx/mcp-server-time@sha256:5cca77dec3fefbacad35e3008ab1660f8725ef246213afb24231504fc73c999d
+  entrypoint: /cellinit
+  memory_bytes: 268435456
+  nano_cpus: 1000000000
+  pids: 64
+  oci: &time_command
+    executor: mcp
+    argv: [/opt/uv-tools/bin/mcp-server-time]
+    inventory: 02684665760fb06e678636be87e89363acb94948b37d861edd8caea130bf6cab
+    tools: {get_current_time: tools.use}
+unreviewed-time:
+  <<: *time_profile
+  oci:
+    <<: *time_command
+    inventory: "0101010101010101010101010101010101010101010101010101010101010101"
+local-filesystem:
+  image: docker.io/mcp/filesystem@sha256:35fcf0217ca0d5bf7b0a5bd68fb3b89e08174676c0e0b4f431604512cf7b3f67
+  entrypoint: /cellinit
+  memory_bytes: 268435456
+  nano_cpus: 1000000000
+  pids: 64
+  oci:
+    executor: mcp
+    argv: [/usr/local/bin/node, /app/dist/index.js, /workspace/files]
+    inventory: a6a2eb6b486a198d43f5322d0f61257f0d506164227669732921e06bab6743a2
+    tools: {list_directory: workspace.read}
+local-gitlab:
+  image: registry.gitlab.com/gitlab-org/cli@sha256:be54f6c2f4848f49841b9cd6172b9c2fb571b7bd95d47431e05cf9936e2e84cc
+  entrypoint: /cellinit
+  memory_bytes: 134217728
+  nano_cpus: 1000000000
+  pids: 64
+  oci:
+    executor: cli
+    argv: [/usr/bin/glab, config, get, token, --host, localhost]
+    credential: cred://builtin/platform/cli-gitlab
+    tools: {gitlab_credential_check: gitlab.read}

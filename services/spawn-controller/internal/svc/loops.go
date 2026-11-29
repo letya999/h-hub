@@ -43,7 +43,15 @@ type rmEffect struct {
 // ticks until ctx ends. Each gets its own goroutine: a deep outbox
 // (real Docker calls) must not starve the deadline sweeper.
 func (s *Server) Loops(ctx context.Context, l *log.L) {
-	go every(ctx, outboxEvery, func() { s.outboxPass(ctx, l) })
+	go every(ctx, outboxEvery, func() {
+		effects, err := fsm.DueEffectsExcept(ctx, s.db, fsm.Exclude{Kind: "worker", Topic: "project-skill"}, s.deps.Now(), 16)
+		s.outboxPass(ctx, l, effects, err)
+	})
+	// A runtime launch may wait for a worker to probe its selected MCP tools.
+	go every(ctx, outboxEvery, func() {
+		effects, err := fsm.DueEffectsKind(ctx, s.db, "worker", s.deps.Now(), 16)
+		s.outboxPass(ctx, l, effects, err)
+	})
 	go every(ctx, reconcileEvery, func() { s.reconcilePass(ctx, l) })
 	go every(ctx, reconcileEvery, func() { reconcileWorkers(s, ctx, l) })
 	go every(ctx, tickEvery, func() {
@@ -69,8 +77,7 @@ func every(ctx context.Context, d time.Duration, f func()) {
 	}
 }
 
-func (s *Server) outboxPass(ctx context.Context, l *log.L) {
-	fx, err := fsm.DueEffectsExceptTopic(ctx, s.db, "project-skill", s.deps.Now(), 16)
+func (s *Server) outboxPass(ctx context.Context, l *log.L, fx []fsm.OutEffect, err error) {
 	if err != nil {
 		l.Error(ctx, "outbox read", err)
 		return
