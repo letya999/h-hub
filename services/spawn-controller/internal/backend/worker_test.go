@@ -63,7 +63,7 @@ func (e *workerEngine) RoundTrip(r *http.Request) (*http.Response, error) {
 func TestReclaimWorkerMemoryReportsUnavailableControl(t *testing.T) {
 	t.Parallel()
 	missing := filepath.Join(t.TempDir(), "absent")
-	err := reclaimWorkerMemory("worker-id", []string{missing})
+	err := reclaimWorkerMemory([]string{missing})
 	if err == nil || !strings.Contains(err.Error(), "memory.reclaim unavailable") || !strings.Contains(err.Error(), missing) {
 		t.Fatalf("degradation reason is not visible: %v", err)
 	}
@@ -75,7 +75,7 @@ func TestReclaimWorkerMemoryWritesManagedControl(t *testing.T) {
 	if err := os.WriteFile(base+"/memory.reclaim", nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := reclaimWorkerMemory("worker-id", []string{base}); err != nil {
+	if err := reclaimWorkerMemory([]string{base}); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := os.ReadFile(base + "/memory.reclaim")

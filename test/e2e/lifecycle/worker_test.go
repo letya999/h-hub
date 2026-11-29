@@ -91,48 +91,24 @@ func TestWorkerFreezeOnlyIdle(t *testing.T) {
 	}
 	ready := waitWorker(t, client, req, first)
 	peer := wv1.NewHTTPClient(wv1.SocketPath(ready.SocketSlot), ready.Token, 3*time.Second)
+	shell := startIdleShell(t, ctx, peer)
+	writeWorker(t, ctx, peer, shell, "cd files; export W3=present\n")
 	var started wv1.ExecResp
-	exec := wv1.ExecReq{Argv: []string{"sh", "-c", "sleep 5; printf active-done"}, TimeoutMS: 10000, YieldMS: 1}
+	exec := wv1.ExecReq{Argv: []string{"sh", "-c", "sleep 5; printf active-done > /workspace/files/freeze-proof"}, TimeoutMS: 10000, YieldMS: 1}
 	if err := peer.DoLimit(ctx, httpapi.Call{Method: http.MethodPost, Path: wv1.ExecPath, Req: exec,
 		Resp: &started, Key: Idem("freeze-active"), Limit: wv1.MaxBody}); err != nil || started.Status != "running" {
 		t.Fatalf("active command start %+v %v", started, err)
 	}
-	db := AdminDB(t, "spawn_controller")
-	if _, err := db.ExecContext(ctx, `UPDATE fsm.machines SET deadline_at=deadline_at-interval '3 minutes'
-		WHERE kind='worker' AND id=$1`, first.Worker); err != nil {
-		t.Fatal(err)
-	}
-	shell := startIdleShell(t, ctx, peer)
-	writeWorker(t, ctx, peer, shell, "cd files; export W3=present\n")
-	var finished wv1.SessionResp
-	testkit.Poll(t, 12*time.Second, 200*time.Millisecond, func() bool {
-		err := peer.DoLimit(ctx, httpapi.Call{Method: http.MethodPost, Path: wv1.ReadPath,
-			Req: wv1.ReadReq{Session: started.Session, Since: finished.Cursor}, Resp: &finished,
-			Key: Idem("freeze-read", fmt.Sprint(finished.Cursor)), Limit: wv1.MaxBody})
-		return err == nil && finished.Status == "exited"
-	})
-	if !strings.Contains(finished.Output, "active-done") {
-		t.Fatalf("active command output %q", finished.Output)
-	}
-	d := testkit.NewDocker(t)
-	rows, err := d.List(ctx, "hhub.generation="+first.Generation)
-	if err != nil || len(rows) != 1 {
-		t.Fatalf("worker row %d %v", len(rows), err)
-	}
-	before := workerMemoryBytes(t, rows[0].ID)
-	testkit.Poll(t, 10*time.Second, 200*time.Millisecond, func() bool {
-		return workerPaused(t, rows[0].ID)
-	})
-	after := workerMemoryBytes(t, rows[0].ID)
-	t.Logf("worker memory before/after reclaim: %d/%d bytes", before, after)
-	if after > before {
-		t.Fatalf("reclaim grew memory: before=%d after=%d", before, after)
+	cid := waitForFrozenWorker(t, first)
+	raw, err := ExecDocker("tool-hub", "cat", path.Join("/workspace-data/workspaces", space.ID, "files/freeze-proof"))
+	if err != nil || string(raw) != "active-done" {
+		t.Fatalf("active command had not finished when the worker was paused: %q %v", raw, err)
 	}
 	again, err := client.ClaimWorker(ctx, req)
 	if err != nil || !again.Ready || again.Generation != first.Generation {
 		t.Fatalf("wake generation %+v %v", again, err)
 	}
-	if paused := workerPaused(t, rows[0].ID); paused {
+	if paused := workerPaused(t, cid); paused {
 		t.Fatalf("worker did not wake: paused=%t", paused)
 	}
 	awake := wv1.NewHTTPClient(wv1.SocketPath(again.SocketSlot), again.Token, 3*time.Second)
@@ -140,6 +116,34 @@ func TestWorkerFreezeOnlyIdle(t *testing.T) {
 	if !strings.Contains(out, "state:present:/workspace/files") {
 		t.Fatalf("resumed shell lost state: %q", out)
 	}
+	if _, err := SpawnClient(t, OwnerSpace{Owner: req.Owner, Space: req.Space}).DestroySpace(ctx,
+		sv1.DestroySpaceReq{ID: req.Space}); err != nil {
+		t.Fatal(err)
+	}
+	checkWorkerStopped(t, testkit.NewDocker(t), "hhub.generation="+first.Generation, first.Worker, "space-destroy")
+}
+
+func waitForFrozenWorker(t *testing.T, claim sv1.ClaimWorkerResp) string {
+	t.Helper()
+	ctx := t.Context()
+	rows, err := testkit.NewDocker(t).List(ctx, "hhub.generation="+claim.Generation)
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("worker row %d %v", len(rows), err)
+	}
+	cid := rows[0].ID
+	before := workerMemoryBytes(t, cid)
+	db := AdminDB(t, "spawn_controller")
+	if _, err := db.ExecContext(ctx, `UPDATE fsm.machines SET deadline_at=deadline_at-interval '3 minutes'
+		WHERE kind='worker' AND id=$1`, claim.Worker); err != nil {
+		t.Fatal(err)
+	}
+	testkit.Poll(t, 10*time.Second, 200*time.Millisecond, func() bool { return workerPaused(t, cid) })
+	after := workerMemoryBytes(t, cid)
+	t.Logf("worker memory before/after reclaim: %d/%d bytes", before, after)
+	if after > before {
+		t.Fatalf("reclaim grew memory: before=%d after=%d", before, after)
+	}
+	return cid
 }
 
 func startIdleShell(t *testing.T, ctx context.Context, peer *httpapi.Client) string {

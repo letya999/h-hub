@@ -5,9 +5,10 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
-	"os"
+	"syscall"
 )
 
 const (
@@ -153,20 +154,38 @@ func (f *Freezer) ReclaimWorker(ctx context.Context, ref WorkerRef) error {
 	if err != nil {
 		return err
 	}
-	return reclaimWorkerMemory(c.ID, []string{
+	return reclaimWorkerMemory([]string{
 		"/run/hhub-cgroup/docker/" + c.ID,
 		"/sys/fs/cgroup/system.slice/docker-" + c.ID + ".scope",
 	})
 }
 
-func reclaimWorkerMemory(id string, bases []string) error {
+func reclaimWorkerMemory(bases []string) error {
 	var errs []error
 	for _, base := range bases {
-		if err := os.WriteFile(base+"/memory.reclaim", []byte("2G"), 0); err == nil {
+		if err := requestMemoryReclaim(base + "/memory.reclaim"); err == nil {
 			return nil
 		} else {
 			errs = append(errs, err)
 		}
 	}
 	return fmt.Errorf("memory.reclaim unavailable: %w", errors.Join(errs...))
+}
+
+func requestMemoryReclaim(path string) error {
+	// kernfs can return EAGAIN after a partial reclaim. os.File.Write would
+	// register the file with the poller and wait forever for writability.
+	fd, err := syscall.Open(path, syscall.O_WRONLY|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		return fmt.Errorf("open %s: %w", path, err)
+	}
+	n, writeErr := syscall.Write(fd, []byte("2G"))
+	closeErr := syscall.Close(fd)
+	if err := errors.Join(writeErr, closeErr); err != nil {
+		return fmt.Errorf("request reclaim through %s: %w", path, err)
+	}
+	if n != 2 {
+		return fmt.Errorf("request reclaim through %s: %w", path, io.ErrShortWrite)
+	}
+	return nil
 }
