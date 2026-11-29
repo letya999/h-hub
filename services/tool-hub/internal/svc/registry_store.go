@@ -77,17 +77,17 @@ func purgeRegistrySpace(ctx context.Context, tx *sql.Tx, space string) error {
 }
 
 func importSpaceSkills(ctx context.Context, tx *sql.Tx, space skillSpace, root *os.Root, raw []byte) error {
-	var sources skillSources
-	if err := json.Unmarshal(raw, &sources); err != nil {
+	sources, err := thv1.DecodeSkillSeeds(raw)
+	if err != nil {
 		return fmt.Errorf("import old layer skills: %w", err)
 	}
 	doc, err := platformFS.ReadFile("platform/skills/" + platformSkill + "/" + thv1.SkillFile)
 	if err != nil {
 		return fmt.Errorf("read platform skill: %w", err)
 	}
-	sources[platformSkill] = map[string]string{thv1.SkillFile: string(doc)}
+	sources[platformSkill] = map[string][]byte{thv1.SkillFile: doc}
 	for _, name := range slices.Sorted(maps.Keys(sources)) {
-		if err := installInitialSkill(ctx, tx, space, name, sourceTree(sources[name])); err != nil {
+		if err := installInitialSkill(ctx, tx, space, name, sources[name]); err != nil {
 			return fmt.Errorf("import layer skill %s: %w", name, err)
 		}
 	}
@@ -117,9 +117,9 @@ func installFlatSkill(ctx context.Context, tx *sql.Tx, space skillSpace, root *o
 	if err != nil {
 		return err
 	}
-	doc, err := wrapSkillText(name, string(raw))
+	doc, err := thv1.WrapSkillText(name, string(raw))
 	if err != nil {
-		return err
+		return fmt.Errorf("wrap imported skill %s: %w", name, err)
 	}
 	item, err := newStoredSkill(name, "own", skillTree{thv1.SkillFile: []byte(doc)})
 	if err != nil {

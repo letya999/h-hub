@@ -24,7 +24,7 @@ import (
 )
 
 // A runtime reaped by the idle sweep lands in absent, the same state
-// a fresh claim starts from. EnsureRuntime must re-claim it — the
+// a fresh claim starts from. EnsureRuntime must re-claim it вЂ” the
 // bug answered a live message with conflict and wedged the job.
 func TestEnsureAbsentRuntimeReclaims(t *testing.T) {
 	testkit.Req(t, "sys.wedge-unblock")
@@ -55,8 +55,8 @@ func TestEnsureAbsentRuntimeReclaims(t *testing.T) {
 }
 
 // A draining runtime's answer depends on who sent it there: sweep
-// and passport teardowns are transient — the caller polls until the
-// machine settles — while an operator drain refuses a blind
+// and passport teardowns are transient вЂ” the caller polls until the
+// machine settles вЂ” while an operator drain refuses a blind
 // re-activate (adr.spawn-runtime.digest-pins-image).
 func TestEnsureSweepDrainedRuntimeWaits(t *testing.T) {
 	testkit.Req(t, "sys.wedge-unblock")
@@ -112,15 +112,7 @@ type ensureFixture struct {
 func ensureSvc(t *testing.T, ctx context.Context) (*ensureFixture, *sql.DB,
 	ed25519.PrivateKey) {
 	t.Helper()
-	admin, err := sql.Open("pgx", testkit.DSN())
-	if err != nil {
-		t.Fatalf("admin open: %v", err)
-	}
-	schema := testkit.ScratchSchema(t, ctx, admin)
-	db, err := sql.Open("pgx", testkit.DSN()+"&search_path="+schema)
-	if err != nil {
-		t.Fatalf("pool open: %v", err)
-	}
+	db, _ := testkit.TempDatabase(t)
 	if err := fsm.EnsureSchema(ctx, db, "fsm"); err != nil {
 		t.Fatal(err)
 	}
@@ -134,11 +126,7 @@ func ensureSvc(t *testing.T, ctx context.Context) (*ensureFixture, *sql.DB,
 	sv := New("spawn-controller", db, Deps{Issuer: pub, Now: time.Now, Hermes: "hermes@test-release",
 		EdgeTab: edges.Table{"spawn-controller": {"task-engine": {"EnsureRuntime": true}}}})
 	srv := httptest.NewServer(sv.Mux())
-	t.Cleanup(func() {
-		srv.Close()
-		db.Close()    //nolint:errcheck // best-effort close
-		admin.Close() //nolint:errcheck // best-effort close
-	})
+	t.Cleanup(srv.Close)
 	return &ensureFixture{s: sv, url: srv.URL}, db, key
 }
 

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -11,14 +12,17 @@ import (
 	"github.com/letya999/h-hub/shared/store"
 )
 
+func sourceSchema() fs.FS {
+	return os.DirFS(filepath.Join("..", "..", "services", "spawn-controller", "internal", "svc"))
+}
+
 func createPassportSource(t *testing.T) registryDB {
 	t.Helper()
 	source := createEmptyRegistryDB(t)
-	schema := os.DirFS(filepath.Join("..", "..", "services", "spawn-controller", "internal", "svc"))
 	if err := fsm.EnsureSchema(t.Context(), source.pool, "fsm"); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.MigrateThrough(t.Context(), source.pool, schema, "migrations", 5); err != nil {
+	if err := store.MigrateThrough(t.Context(), source.pool, sourceSchema(), "migrations", 5); err != nil {
 		t.Fatal(err)
 	}
 	execRegistry(t, source.pool, `INSERT INTO spaces(id,owner,name,template,spec,digest)
@@ -29,12 +33,9 @@ func createPassportSource(t *testing.T) registryDB {
 func TestPassportOnlySkillSeedsReachNewRegistry(t *testing.T) {
 	t.Parallel()
 	source, target := createPassportSource(t), createRegistryDB(t, "tool-hub")
-	schema := os.DirFS(filepath.Join("..", "..", "services", "spawn-controller", "internal", "svc"))
-	if err := materializeSource(t.Context(), source.pool, schema); err != nil {
+	if _, err := transfer(t.Context(), source, target, cutoverMode, sourceSchema()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := transfer(t.Context(), source, target, cutoverMode); err != nil {
-		t.Fatal(err)
-	}
+	assertRegistryValue(t, target.pool, `SELECT count(*)::text FROM skill_registry_cutover`, "1")
 	assertRegistryValue(t, target.pool, `SELECT sources->>'archived-skill' FROM skill_imports WHERE space='old-space'`, "archived instructions")
 }
