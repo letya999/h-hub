@@ -268,9 +268,10 @@ func (f *workspaceProof) denyCall(digest, set, tool, proof string) {
 	f.t.Helper()
 	job, run := Idem(proof, "job"), Idem(proof, "run")
 	token := mintOwnerRequestRun(f.t, f.scope, job, run, digest)
-	c := thv1.Client{T: thv1.HTTP{C: httpapi.NewClient(ToolURL, token)}}
+	c := thv1.Client{T: thv1.HTTP{C: httpapi.NewClientTimeout(ToolURL, token, thv1.ProjectionTimeout)}}
 	_, err := c.Invoke(context.Background(), thv1.InvokeReq{Run: run, Digest: digest,
 		Toolset: set, Tool: tool, Arguments: json.RawMessage(`{"path":"files/denied.txt","text":"denied"}`)})
+	f.t.Logf("direct invocation of %s/%s returned %v", set, tool, err)
 	testkit.Deny(f.t, proof, herrors.CodeOf(err) == herrors.CodeForbidden)
 }
 

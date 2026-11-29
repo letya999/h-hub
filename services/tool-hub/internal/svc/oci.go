@@ -12,6 +12,7 @@ import (
 	"time"
 
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
+	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 	"github.com/letya999/h-hub/services/tool-hub/internal/mcpworker"
 	herrors "github.com/letya999/h-hub/shared/errors"
@@ -108,16 +109,16 @@ func useOCIWorker(ctx context.Context, s *Server, req sv1.ClaimWorkerReq, use fu
 	return errors.Join(callErr, leaseErr)
 }
 
-// Retiring the last OCI generation can briefly occupy this profile or its capacity slot.
+// Reuse the lease key when a claim response is lost or a retiring generation still owns the slot.
 func claimOCI(ctx context.Context, controller *sv1.Client, req sv1.ClaimWorkerReq) (sv1.ClaimWorkerResp, error) {
-	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, thv1.ProjectionTimeout)
 	defer cancel()
 	tick := time.NewTicker(100 * time.Millisecond)
 	defer tick.Stop()
 	for {
 		w, err := claimReadyWorker(ctx, controller, req)
 		code := herrors.CodeOf(err)
-		if err == nil || (code != herrors.CodeConflict && code != herrors.CodeCapacity) {
+		if err == nil || (code != herrors.CodeConflict && code != herrors.CodeCapacity && code != herrors.CodeUnavailable) {
 			return w, err
 		}
 		select {
