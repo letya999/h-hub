@@ -62,13 +62,22 @@ func moveRegistry(ctx context.Context, adminDSN string, mode transferMode) (int,
 			return 0, err
 		}
 	}
-	source, err := database(ctx, *base, spawnDB, "")
+	return transferStopped(ctx, *base, target, mode)
+}
+
+func transferStopped(ctx context.Context, base url.URL, target *sql.DB, mode transferMode) (int, error) {
+	source, err := database(ctx, base, spawnDB, spawnDB)
 	if err != nil {
 		return 0, err
 	}
 	defer source.Close() //nolint:errcheck // connection is already idle at return
 	if err := errors.Join(requireStopped(ctx, source, spawnDB), requireStopped(ctx, target, toolhubDB)); err != nil {
 		return 0, err
+	}
+	if mode == cutoverMode {
+		if err := materializeSource(ctx, source, os.DirFS("services/spawn-controller/internal/svc")); err != nil {
+			return 0, err
+		}
 	}
 	if err := prepareTarget(ctx, target); err != nil {
 		return 0, err

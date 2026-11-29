@@ -40,6 +40,22 @@ func Migrate(ctx context.Context, db *sql.DB, fsys fs.FS, dir string) error {
 	if len(migs) == 0 {
 		return migErr("dir", dir, "empty")
 	}
+	return applyMigrations(ctx, db, migs)
+}
+
+// MigrateThrough applies and verifies a released prefix, leaving subsequent migrations to the service.
+func MigrateThrough(ctx context.Context, db *sql.DB, fsys fs.FS, dir string, last int) error {
+	migs, err := readMigrations(fsys, dir)
+	if err != nil {
+		return err
+	}
+	if last < 1 || last > len(migs) {
+		return migErr("dir", dir, "unknown migration boundary")
+	}
+	return applyMigrations(ctx, db, migs[:last])
+}
+
+func applyMigrations(ctx context.Context, db *sql.DB, migs []migration) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin: %w", err)
