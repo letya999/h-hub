@@ -49,6 +49,27 @@ func TestTransferPreservesChoicesReceiptsAndOrderedPublications(t *testing.T) {
 	assertRegistryValue(t, target.pool, `SELECT origin FROM skill_choices WHERE space='space-a'`, "")
 }
 
+func TestOfflineTransferDetectsClientsWhoseActivityIsHidden(t *testing.T) {
+	t.Parallel()
+	source := createEmptyRegistryDB(t)
+	base, err := url.Parse(testkit.DSN())
+	if err != nil {
+		t.Fatal(err)
+	}
+	observer, err := database(t.Context(), *base, source.name, "pg_read_all_data")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { closeRegistry(t, observer) })
+	if err := requireStopped(t.Context(), observer, source.name); err == nil || !strings.Contains(err.Error(), "clients stopped") {
+		t.Fatalf("service role did not refuse a connected administrator: %v", err)
+	}
+	stopRegistryPeer(t, observer, source.pool)
+	if err := requireStopped(t.Context(), observer, source.name); err != nil {
+		t.Fatalf("other client disconnected: %v", err)
+	}
+}
+
 func TestTransferRefusesConnectedWriterAndRollsBackPartialCopy(t *testing.T) {
 	t.Parallel()
 	source, target := registryFixture(t)
