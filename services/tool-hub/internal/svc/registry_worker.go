@@ -19,7 +19,7 @@ func authorizeRegistrySkillRun(s *Server, ctx context.Context, scope thv1.SkillI
 	if err != nil {
 		return err
 	}
-	item, err := selectedWorkerSkill(ctx, s.db, scope.Space, skill)
+	item, err := selectedWorkerSkill(ctx, s.db, skillSpace{id: scope.Space, volume: s.deps.SkillProjectionsDir}, skill)
 	if err != nil {
 		return err
 	}
@@ -70,7 +70,7 @@ func validSkillRecipe(tree skillTree, script string, slots []string) bool {
 	return true
 }
 
-func selectedWorkerSkill(ctx context.Context, db skillQueryer, space string, skill wv1.SkillRun) (storedSkill, error) {
+func selectedWorkerSkill(ctx context.Context, db skillQueryer, space skillSpace, skill wv1.SkillRun) (storedSkill, error) {
 	item, err := effectiveSkill(ctx, db, space, skill.Name)
 	if err != nil {
 		return item, err

@@ -96,7 +96,7 @@ services:
       - to: credential-broker
         ops: [Acquire, AcquireSkill, Revoke]
       - to: tool-hub
-        ops: [Projection, NotifyProjection, PrepareWorkspace, PurgeWorkspace, PrepareSkillWorker, PurgeSkillWorker]
+        ops: [Projection, NotifyProjection, PrepareWorkspace, PurgeWorkspace, PrepareSkillWorker]
       - to: harness-runtime
         ops: [PrepareRestart]
   - name: identity-hub

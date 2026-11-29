@@ -11,7 +11,7 @@ import (
 
 func TestSkillWorkerOperationsRefuseWrongActorOrScope(t *testing.T) {
 	t.Parallel()
-	_, client := workspaceEndpoint(t, "PrepareSkillWorker", "PurgeSkillWorker")
+	_, client := workspaceEndpoint(t, "PrepareSkillWorker")
 	req := thv1.PrepareSkillWorkerReq{
 		Space: "space-1", Worker: "worker-1", Key: "worker-1",
 		Skill: wv1.SkillRun{Name: "report", Revision: strings.Repeat("a", 64), Script: "scripts/run.sh"},
@@ -25,8 +25,9 @@ func TestSkillWorkerOperationsRefuseWrongActorOrScope(t *testing.T) {
 	if _, err := spawn.PrepareSkillWorker(t.Context(), req); herrors.CodeOf(err) != herrors.CodeInvalid {
 		t.Fatalf("unscoped script returned %v, want invalid", err)
 	}
-	purge := thv1.PurgeSkillWorkerReq{Space: req.Space, Worker: "../worker-1", Key: "purge"}
-	if err := spawn.PurgeSkillWorker(t.Context(), purge); herrors.CodeOf(err) != herrors.CodeInvalid {
-		t.Fatalf("unscoped purge returned %v, want invalid", err)
+	req.Skill.Script = "scripts/run.sh"
+	req.Worker = "../worker-1"
+	if _, err := spawn.PrepareSkillWorker(t.Context(), req); herrors.CodeOf(err) != herrors.CodeInvalid {
+		t.Fatalf("unscoped worker returned %v, want invalid", err)
 	}
 }

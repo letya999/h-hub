@@ -84,7 +84,7 @@ func readWorkspaceSkillArtifact(subtree *os.Root, rel string) (skillWorkspaceRea
 			return out, err
 		}
 		defer directory.Close() //nolint:errcheck // package directory handle
-		out.Files, err = readWorkspaceSkillTree(directory)
+		out.Files, err = readSkillTree(directory, false)
 		return out, err
 	}
 	if !strings.HasSuffix(rel, ".zip") || !info.Mode().IsRegular() {
@@ -94,14 +94,17 @@ func readWorkspaceSkillArtifact(subtree *os.Root, rel string) (skillWorkspaceRea
 	return out, err
 }
 
-func readWorkspaceSkillTree(root *os.Root) (map[string][]byte, error) {
+func readSkillTree(root *os.Root, revision bool) (map[string][]byte, error) {
 	files := map[string][]byte{}
 	var total int
 	err := fs.WalkDir(root.FS(), ".", func(name string, entry fs.DirEntry, err error) error {
 		if err != nil || name == "." {
 			return err
 		}
-		if !thv1.ValidSkillPath(name) || strings.Count(name, "/") > 12 || (!entry.IsDir() && !entry.Type().IsRegular()) {
+		if revision && name == skillRevisionMarker {
+			return nil
+		}
+		if !validSkillTreeNode(name, entry, revision) {
 			return fileRefusal("err.skill-format")
 		}
 		if entry.IsDir() {
@@ -111,7 +114,9 @@ func readWorkspaceSkillTree(root *os.Root) (map[string][]byte, error) {
 			return fileRefusal("err.skill-limit")
 		}
 		limit := min(thv1.MaxSkillFile, thv1.MaxSkillTree-total)
-		raw, err := readWorkspaceSkillFile(root, name, limit)
+		raw, err := readBoundedWorkspaceFile(root, name, workspaceFileLimit{
+			bytes: limit, formatKey: "err.skill-format", sizeKey: "err.skill-limit", singleLink: !revision,
+		})
 		if err != nil {
 			return err
 		}
@@ -123,6 +128,11 @@ func readWorkspaceSkillTree(root *os.Root) (map[string][]byte, error) {
 		return nil, workspaceIO(err)
 	}
 	return files, nil
+}
+
+func validSkillTreeNode(name string, entry fs.DirEntry, revision bool) bool {
+	return thv1.ValidSkillPath(name) && (revision || strings.Count(name, "/") <= 12) &&
+		(entry.IsDir() || entry.Type().IsRegular())
 }
 
 func readWorkspaceSkillFile(root *os.Root, rel string, limit int) ([]byte, error) {

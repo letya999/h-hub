@@ -9,6 +9,7 @@ mkdir "$dest/db" "$dest/conf" "$dest/sessions"
 . /src/tools/backup/sessions.sh
 . /src/tools/backup/workspace.sh
 . /src/tools/backup/skill-probe.sh
+. /src/tools/backup/skill-files.sh
 storage=$(go run ./tools/descriptor storage)
 workspace_pair=${storage#* }
 workspace_volume=${workspace_pair%%:*}
@@ -59,7 +60,9 @@ while IFS= read -r db; do
   case "$db" in
     ''|*[!a-zA-Z0-9_]* ) echo "invalid database name: $db" >&2; exit 1 ;;
   esac
-  docker exec postgres pg_dump -U postgres -Fc "$db" > "$dest/db/$db.dump"
+  if test "$db" != tool_hub; then
+    docker exec postgres pg_dump -U postgres -Fc "$db" > "$dest/db/$db.dump"
+  fi
 done < "$dest/databases"
 
 source_hubctl secret snapshot
@@ -77,8 +80,8 @@ for volume in $volumes; do
   printf '%s\n' "$space"
 done > "$dest/session-volumes"
 workspace_archive user-capture "$workspace_volume" > "$dest/workspace.tar.gz"
-workspace_archive projection-capture "$projection_volume" > "$dest/skill-projections.tar.gz"
-printf '2\n' > "$dest/workspace-format"
+capture_skill_files "$dest" "$projection_volume"
+printf '3\n' > "$dest/workspace-format"
 if test -s "$dest/session-probe"; then
   read -r probe space < "$dest/session-probe"
   if ! grep -Fxq "$space" "$dest/session-volumes"; then
@@ -89,7 +92,7 @@ fi
 (
   cd "$dest"
   sha256sum db/*.dump databases seal-kek broker-db-key globals.sql broker-snapshot.db broker-connections.txt \
-    session-volumes session-probe workspace-format workspace.tar.gz skill-projections.tar.gz skill-probe
+    session-volumes session-probe workspace-format workspace.tar.gz skill-revisions.tar.gz skill-probe
   while IFS= read -r space; do sha256sum "sessions/$space.tar.gz"; done < session-volumes
 ) > "$dest/SHA256SUMS"
 published="/backup/$stamp"

@@ -22,7 +22,7 @@ func registrySkillChange(s *Server, ctx context.Context, req thv1.SkillChangeReq
 	if _, err := registrySkillScope(s, ctx, req.SkillInventoryReq); err != nil {
 		return out, err
 	}
-	space := skillSpace{id: req.Space, files: &s.workspace}
+	space := skillSpace{id: req.Space, files: &s.workspace, volume: s.deps.SkillProjectionsDir}
 	err := withRegistryMutation(s, ctx, space.id, func(tx *sql.Tx) error {
 		change, err := changeSkillOnce(ctx, tx, space, req)
 		out = change
@@ -51,13 +51,13 @@ func changeOwnSkill(ctx context.Context, tx *sql.Tx, space skillSpace, req thv1.
 		return out, err
 	}
 	out.Revision = item.entry.Revision
-	out.Files, err = changedSkillFiles(ctx, tx, space.id, item, current)
+	out.Files, err = changedSkillFiles(ctx, tx, space, item, current)
 	if err != nil {
 		return out, err
 	}
 	out.Approval = skillHasScripts(item.tree)
 	if out.Approval && req.Expected == "" {
-		return out, saveSkillRevision(ctx, tx, space.id, item)
+		return out, saveSkillRevision(ctx, tx, space, item)
 	}
 	if req.Expected != "" && req.Expected != item.entry.Revision {
 		return out, herrors.ErrStale
@@ -76,7 +76,7 @@ func archiveOwnSkill(ctx context.Context, tx *sql.Tx, space skillSpace, change t
 	if _, err := tx.ExecContext(ctx, `DELETE FROM skill_selections WHERE space=$1 AND name=$2 AND origin='own'`, space.id, change.Name); err != nil {
 		return thv1.SkillChangeResp{}, fmt.Errorf("archive own skill: %w", err)
 	}
-	return thv1.SkillChangeResp{Applied: true}, projectSelectedSkill(ctx, tx, space, change.Name)
+	return thv1.SkillChangeResp{Applied: true}, nil
 }
 
 func ownSkillRevision(ctx context.Context, tx *sql.Tx, space, name string) (string, error) {
@@ -88,9 +88,9 @@ func ownSkillRevision(ctx context.Context, tx *sql.Tx, space, name string) (stri
 	return rev, nil
 }
 
-func storedOwnSkill(ctx context.Context, tx *sql.Tx, space, name string, rev string) (storedSkill, error) {
-	return scanStoredSkill(tx.QueryRowContext(ctx, `SELECT metadata,revision,origin,content FROM skill_revisions
-        WHERE space=$1 AND name=$2 AND origin='own' AND revision=$3`, space, name, rev))
+func storedOwnSkill(ctx context.Context, tx *sql.Tx, space skillSpace, name, rev string) (storedSkill, error) {
+	return readStoredSkill(space, tx.QueryRowContext(ctx, `SELECT metadata,revision,origin FROM skill_revisions
+		WHERE space=$1 AND name=$2 AND origin='own' AND revision=$3`, space.id, name, rev))
 }
 
 func planSkillChange(ctx context.Context, tx *sql.Tx, space skillSpace, req thv1.SkillChangeReq) (storedSkill, error) {
@@ -98,7 +98,7 @@ func planSkillChange(ctx context.Context, tx *sql.Tx, space skillSpace, req thv1
 	var tree skillTree
 	switch req.Action {
 	case "restore":
-		return storedOwnSkill(ctx, tx, space.id, req.Name, req.Revision)
+		return storedOwnSkill(ctx, tx, space, req.Name, req.Revision)
 	case "install":
 		candidate, err := importWorkspaceSkill(ctx, space, req)
 		if err != nil {
@@ -111,7 +111,7 @@ func planSkillChange(ctx context.Context, tx *sql.Tx, space skillSpace, req thv1
 		}
 		tree = skillTree{thv1.SkillFile: []byte(*req.Content)}
 	case "write", "edit", "remove", "move":
-		base, err := storedOwnSkill(ctx, tx, space.id, req.Name, req.BaseRevision)
+		base, err := storedOwnSkill(ctx, tx, space, req.Name, req.BaseRevision)
 		if err != nil {
 			return out, err
 		}
@@ -201,7 +201,7 @@ func skillHasScripts(tree skillTree) bool {
 	return false
 }
 
-func changedSkillFiles(ctx context.Context, tx *sql.Tx, space string, candidate storedSkill, base string) ([]string, error) {
+func changedSkillFiles(ctx context.Context, tx *sql.Tx, space skillSpace, candidate storedSkill, base string) ([]string, error) {
 	before, err := beforeSkillChange(ctx, tx, space, candidate.entry.Name, base)
 	if err != nil {
 		return nil, err
@@ -209,7 +209,7 @@ func changedSkillFiles(ctx context.Context, tx *sql.Tx, space string, candidate 
 	return diffSkillFiles(before, candidate.tree), nil
 }
 
-func beforeSkillChange(ctx context.Context, tx *sql.Tx, space, name, base string) (skillTree, error) {
+func beforeSkillChange(ctx context.Context, tx *sql.Tx, space skillSpace, name, base string) (skillTree, error) {
 	if base == "" {
 		return nil, nil
 	}

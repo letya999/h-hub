@@ -18,7 +18,8 @@ type registryTable struct {
 
 func (t registryTable) selectRows(source bool) string {
 	if t.name != outbox {
-		return "SELECT " + t.space + ", to_jsonb(r)::text FROM " + t.name + " r ORDER BY " + t.order
+		// File verification belongs to tool-hub and is outside the earlier writer transfer.
+		return "SELECT " + t.space + ", (to_jsonb(r)-'file_digest')::text FROM " + t.name + " r ORDER BY " + t.order
 	}
 	sql := "SELECT machine_id, (to_jsonb(r)-'seq')::text FROM fsm.outbox r" +
 		" WHERE kind='space' AND topic='project-skill'"
