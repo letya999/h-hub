@@ -104,10 +104,11 @@ type queryRow interface {
 }
 
 func requireStopped(ctx context.Context, db queryRow, name string) error {
+	// PostgreSQL hides backend_type from service roles for other users' sessions.
 	var stopped bool
 	err := db.QueryRowContext(ctx, `SELECT current_database()=$1 AND NOT EXISTS (
 		SELECT 1 FROM pg_stat_activity WHERE datname=$1 AND pid<>pg_backend_pid()
-			AND backend_type='client backend')`, name).Scan(&stopped)
+			AND (backend_type='client backend' OR backend_type IS NULL))`, name).Scan(&stopped)
 	if err != nil {
 		return fmt.Errorf("check %s writers: %w", name, err)
 	}
