@@ -198,7 +198,7 @@ func (s *Server) serveTool(w http.ResponseWriter, r *http.Request, a *Admission)
 
 func writeSkillToolResult(s *Server, w http.ResponseWriter, a *Admission, name string, result json.RawMessage) error {
 	switch a.allowed[name] {
-	case "ownerreq", "files", "terminal", "skills":
+	case "ownerreq", "files", "terminal", "skills", "connectors":
 		if err := s.ownerEvent(a, result); err != nil {
 			return err
 		}

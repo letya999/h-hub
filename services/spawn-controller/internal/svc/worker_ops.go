@@ -3,7 +3,9 @@ package svc
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
+	"regexp"
 
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
@@ -20,6 +22,9 @@ func workerHandlers(s *Server) sv1.WorkerHandlers {
 		},
 		Lease: func(ctx context.Context, r sv1.WorkerLeaseReq) (sv1.WorkerLeaseResp, error) {
 			return changeWorkerLease(s, ctx, r)
+		},
+		Verify: func(ctx context.Context, r sv1.VerifyWorkerReq) (sv1.VerifyWorkerResp, error) {
+			return verifyWorkerAbsence(s, ctx, r)
 		},
 	}
 }
@@ -40,9 +45,9 @@ func claimWorker(s *Server, ctx context.Context, req sv1.ClaimWorkerReq) (sv1.Cl
 	if req.Owner == "" || req.Space == "" || req.Digest == "" || req.Key == "" {
 		return out, herrors.New(herrors.CodeInvalid, "err.missing-input")
 	}
-	profile, ok := s.deps.WorkerPolicy.Profiles[req.Profile]
-	if !ok {
-		return out, herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("profile", req.Profile) //nolint:wrapcheck // shared error form
+	profile, spec, err := claimProfile(s, req)
+	if err != nil {
+		return out, err
 	}
 	scope, err := workerScope(req, profile)
 	if err != nil {
@@ -58,7 +63,7 @@ func claimWorker(s *Server, ctx context.Context, req sv1.ClaimWorkerReq) (sv1.Cl
 	}
 	w, err := s.workers.Reserve(ctx, tx, worker.Claim{
 		Key:   worker.Key{Owner: req.Owner, Space: req.Space, Profile: req.Profile, Digest: req.Digest, Scope: scope},
-		Image: profile.Image, Lease: req.Key,
+		Image: profile.Image, Lease: req.Key, Spec: spec,
 	})
 	if err != nil {
 		return out, fmt.Errorf("reserve worker: %w", err)
@@ -69,7 +74,33 @@ func claimWorker(s *Server, ctx context.Context, req sv1.ClaimWorkerReq) (sv1.Cl
 	return claimedWorkerAwake(s, ctx, w, out)
 }
 
+func claimProfile(s *Server, req sv1.ClaimWorkerReq) (wv1.Profile, string, error) {
+	if req.Launch == nil {
+		profile, ok := s.deps.WorkerPolicy.Profiles[req.Profile]
+		if !ok {
+			return wv1.Profile{}, "", herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("profile", req.Profile) //nolint:wrapcheck // shared error form
+		}
+		return profile, "", nil
+	}
+	if req.Scope == "" || !connectorScope.MatchString(req.Scope) || req.Skill != nil || req.Launch.OCI == nil {
+		return wv1.Profile{}, "", herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+	}
+	if err := req.Launch.Validate(); err != nil {
+		return wv1.Profile{}, "", herrors.Wrap(herrors.CodeInvalid, "err.invalid-arg", err)
+	}
+	raw, err := json.Marshal(req.Launch)
+	if err != nil {
+		return wv1.Profile{}, "", fmt.Errorf("worker profile encode: %w", err)
+	}
+	return *req.Launch, string(raw), nil
+}
+
+var connectorScope = regexp.MustCompile(`^connector/[a-z0-9-]{8,80}$`)
+
 func workerScope(req sv1.ClaimWorkerReq, profile wv1.Profile) (string, error) {
+	if req.Launch != nil {
+		return req.Scope, nil
+	}
 	if profile.OCI == nil {
 		return skillWorkerKey(req)
 	}
@@ -118,19 +149,32 @@ func workerSpace(ctx context.Context, tx *sql.Tx, req sv1.ClaimWorkerReq, recipe
 	if staleDigest(req.Digest, sp.digest) {
 		return herrors.ErrStale
 	}
-	if req.Skill != nil || recipe != nil {
-		doc, err := specPassports(sp)
-		if err != nil {
+	if req.Launch != nil {
+		if err := requireOpenWorkerScope(ctx, tx, req.Space, req.Scope); err != nil {
 			return err
 		}
-		if recipe != nil {
-			return authorizeOCI(doc, req.Profile, recipe)
-		}
-		if err := wv1.ValidateSkillGrants(doc.Grants.Allow, false); err != nil {
-			return fmt.Errorf("skill worker grants: %w", err)
-		}
+	}
+	if req.Skill == nil && recipe == nil {
+		return nil
+	}
+	doc, err := specPassports(sp)
+	if err != nil {
+		return err
+	}
+	if recipe != nil {
+		return authorizeWorkerRecipe(doc, req.Profile, recipe, req.Launch != nil)
+	}
+	if err := wv1.ValidateSkillGrants(doc.Grants.Allow, false); err != nil {
+		return fmt.Errorf("skill worker grants: %w", err)
 	}
 	return nil
+}
+
+func authorizeWorkerRecipe(doc Passports, profile string, recipe *wv1.OCI, connector bool) error {
+	if connector {
+		return authorizeConnectorOCI(doc, recipe)
+	}
+	return authorizeOCI(doc, profile, recipe)
 }
 
 func changeWorkerLease(s *Server, ctx context.Context, req sv1.WorkerLeaseReq) (sv1.WorkerLeaseResp, error) {

@@ -112,6 +112,7 @@ type InvokeResp struct {
 
 // Handlers is the server-side operation table.
 type Handlers struct {
+	Connectors       ConnectorHandlers
 	AdmitCall        func(context.Context, AdmitCallReq) (AdmitCallResp, error)
 	Projection       func(context.Context, ProjectionReq) (ProjectionResp, error)
 	SkillPrompt      func(context.Context, SkillPromptReq) (SkillPromptResp, error)
@@ -122,6 +123,9 @@ type Handlers struct {
 // Ops maps operation names to request handlers.
 func Ops(h Handlers) map[string]httpapi.Handler {
 	return map[string]httpapi.Handler{
+		"RecipeImport":     op(h.Connectors.RecipeImport),
+		"ListConnectors":   op(h.Connectors.ListConnectors),
+		"DeleteConnector":  op(h.Connectors.DeleteConnector),
 		"AdmitCall":        op(h.AdmitCall),
 		"Projection":       op(h.Projection),
 		"SkillPrompt":      op(h.SkillPrompt),

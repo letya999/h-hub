@@ -27,7 +27,7 @@ func (d *Docker) ActivateWorkerProfiles(ctx context.Context, policy wv1.Policy) 
 	for name, p := range policy.Profiles {
 		resolve := d.ImageID
 		if p.OCI != nil {
-			resolve = d.activateOCI
+			resolve = d.ActivateOCI
 		}
 		id, err := resolve(ctx, p.Image)
 		if err != nil {

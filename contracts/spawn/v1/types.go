@@ -214,9 +214,10 @@ type WorkspaceBranch struct {
 }
 
 type RestartReq struct {
-	Space  string `json:"space"`
-	Digest string `json:"digest"`
-	Key    string `json:"key"`
+	Space          string `json:"space"`
+	Digest         string `json:"digest"`
+	Key            string `json:"key"`
+	CatalogChanged bool   `json:"catalog_changed,omitempty"`
 }
 
 type RestartResp struct {
@@ -265,6 +266,7 @@ func Ops(h Handlers) map[string]httpapi.Handler {
 		"RestartRequest": op(h.RestartRequest),
 		"ClaimWorker":    op(h.Workers.Claim),
 		"WorkerLease":    op(h.Workers.Lease),
+		"VerifyWorker":   op(h.Workers.Verify),
 	}
 }
 

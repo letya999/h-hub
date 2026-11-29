@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"strings"
 	"time"
 
@@ -31,7 +32,7 @@ func (k Key) id() string {
 // Claim comes from the authenticated space and an approved executor profile.
 type Claim struct {
 	Key
-	Image, Lease string
+	Image, Lease, Spec string
 }
 
 func (c Claim) valid() bool {
@@ -47,6 +48,7 @@ func (c Claim) valid() bool {
 type Record struct {
 	Key
 	ID, Generation, Image, Lease, State, StopReason string
+	SpecRaw                                         string
 	Born                                            time.Time
 	Slot                                            int
 	deadline                                        sql.NullTime
@@ -81,7 +83,7 @@ func New(db *sql.DB, now func() time.Time, limits wv1.Limits) *Registry {
 }
 
 const projection = `SELECT i.id,i.owner,i.space,i.profile,i.digest,i.worker_scope,i.runtime,i.image,i.lease,
-	i.stop_reason,i.created,coalesce(i.worker_slot,0),m.state,m.deadline_at
+	coalesce(i.worker_profile::text,''),i.stop_reason,i.created,coalesce(i.worker_slot,0),m.state,m.deadline_at
 	FROM intents i JOIN fsm.machines m ON m.kind=i.kind AND m.id=i.id
 	WHERE i.kind='worker' AND i.id=$1`
 
@@ -90,7 +92,7 @@ type scanner interface{ Scan(...any) error }
 func scan(row scanner) (Record, error) {
 	var w Record
 	err := row.Scan(&w.ID, &w.Owner, &w.Space, &w.Profile, &w.Digest, &w.Scope,
-		&w.Generation, &w.Image, &w.Lease, &w.StopReason, &w.Born, &w.Slot, &w.State, &w.deadline)
+		&w.Generation, &w.Image, &w.Lease, &w.SpecRaw, &w.StopReason, &w.Born, &w.Slot, &w.State, &w.deadline)
 	if err != nil {
 		return Record{}, fmt.Errorf("read worker: %w", err)
 	}
@@ -124,22 +126,38 @@ func (r *Registry) Reserve(ctx context.Context, tx *sql.Tx, c Claim) (Record, er
 	if err != nil {
 		return Record{}, err
 	}
-	switch {
-	case w.State == absent:
+	return r.reserveExisting(ctx, tx, w, c)
+}
+
+func (r *Registry) reserveExisting(ctx context.Context, tx *sql.Tx, w Record, c Claim) (Record, error) {
+	if w.State == absent {
 		return r.claim(ctx, tx, w, c)
-	case w.Image != c.Image:
-		return Record{}, herrors.New(herrors.CodeCapacity, "err.worker-layout-busy")
-	case w.State == idle && w.currentAt(r.now()):
-		return r.acquire(ctx, tx, w, c.Lease)
-	case w.holdsLease() && w.Lease == c.Lease && w.currentAt(r.now()):
-		return w, nil
-	default:
-		return Record{}, claimConflict(w.State)
 	}
+	if w.Image != c.Image || !sameWorkerSpec(w.SpecRaw, c.Spec) {
+		return Record{}, herrors.New(herrors.CodeCapacity, "err.worker-layout-busy")
+	}
+	if w.State == idle && w.currentAt(r.now()) {
+		return r.acquire(ctx, tx, w, c.Lease)
+	}
+	if w.holdsLease() && w.Lease == c.Lease && w.currentAt(r.now()) {
+		return w, nil
+	}
+	return Record{}, claimConflict(w.State)
 }
 
 func claimConflict(state string) error {
 	return herrors.New(herrors.CodeConflict, "err.machine-state").With("state", state) //nolint:wrapcheck // shared error form
+}
+
+func sameWorkerSpec(stored, claimed string) bool {
+	if stored == "" || claimed == "" {
+		return stored == claimed
+	}
+	var a, b wv1.Profile
+	if json.Unmarshal([]byte(stored), &a) != nil || json.Unmarshal([]byte(claimed), &b) != nil {
+		return false
+	}
+	return reflect.DeepEqual(a, b)
 }
 
 func (w Record) currentAt(now time.Time) bool {
@@ -181,9 +199,9 @@ func (r *Registry) claim(ctx context.Context, tx *sql.Tx, w Record, c Claim) (Re
 	}
 	w.Slot = slot
 	w.Generation = "hhub-worker-" + strings.ToLower(rand.Text())
-	w.Image, w.Lease, w.Born, w.State, w.StopReason = c.Image, c.Lease, r.now(), starting, ""
-	_, err = tx.ExecContext(ctx, `UPDATE intents SET runtime=$2,image=$3,lease=$4,created=$5,worker_slot=$6,stop_reason=''
-		WHERE id=$1 AND kind='worker'`, w.ID, w.Generation, w.Image, w.Lease, w.Born, w.Slot)
+	w.Image, w.Lease, w.SpecRaw, w.Born, w.State, w.StopReason = c.Image, c.Lease, c.Spec, r.now(), starting, ""
+	_, err = tx.ExecContext(ctx, `UPDATE intents SET runtime=$2,image=$3,lease=$4,created=$5,worker_slot=$6,stop_reason='',worker_profile=nullif($7,'')::jsonb
+		WHERE id=$1 AND kind='worker'`, w.ID, w.Generation, w.Image, w.Lease, w.Born, w.Slot, w.SpecRaw)
 	if err != nil {
 		return Record{}, fmt.Errorf("record worker intent: %w", err)
 	}

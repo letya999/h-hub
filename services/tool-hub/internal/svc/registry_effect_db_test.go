@@ -204,6 +204,10 @@ func checkMigratedSkillRecords(t *testing.T, db *sql.DB, space skillSpace, revis
 	if err := RestoreSkillViews(ctx, db, space.volume); err != nil {
 		t.Fatal(err)
 	}
+	item, err := effectiveSkill(ctx, db, space, "hhub-connectors")
+	if err != nil || item.entry.Origin != "platform" {
+		t.Fatalf("migrated space onboarding skill: origin=%q, err=%v", item.entry.Origin, err)
+	}
 	var pending, completed bool
 	if err := db.QueryRowContext(ctx, `SELECT bool_and(done_at IS NULL) FILTER (WHERE topic='deliver-request'),
 		bool_and(done_at IS NOT NULL) FILTER (WHERE topic='project-skill') FROM fsm.outbox WHERE machine_id=$1`,

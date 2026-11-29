@@ -35,6 +35,9 @@ capabilities:
   - name: skills.use_credentials
     summary: Run approved skill scripts with owner-bound credentials.
     why: A script lease needs separate consent and a scoped broker binding.
+  - name: connectors.manage
+    summary: Manage owner-scoped connector lifecycle.
+    why: Connector installation, projection, invocation and deletion are privileged lifecycle actions.
   - name: gitlab.read
     summary: Read the local GitLab target with the approved CLI identity.
     why: A call uses an installation credential bound to the reviewed worker profile.

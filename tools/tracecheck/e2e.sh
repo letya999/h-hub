@@ -16,14 +16,15 @@ run_group() {
   return "$status"
 }
 
-# Run revision isolation alongside the main Hermes group. The two filters
-# cover the same packages without dropping or repeating cases.
+# Keep the CLI credential fixture in one group while balancing Hermes work.
 control='^Test(ForgedRunTokenRefused|OwnerApprovalOutcomes|OwnerRequestSelfAnswer|OwnerAnswerSingleUse|OwnerRequestExpiry'
 control="$control|ForgedToken|ServiceEdge|MissingConfigRefused|HermesSessionArchiveIncludesCommittedWAL|WorkspaceStorageTransfer|OperatorAlert|OrphanRuntimeRemoved|OrphanWorkerRemoved|WorkerClaimAndDestroy|WorkerStopQuarantine"
 control="$control|PassportNarrowRefusal|PassportConfirmStaleRefused|PassportRollbackRestoresDigest"
 control="$control|StoreMissingDatabaseRefusesStartup|StaleSpawnTickRefusesHealth|SweepLagOperatorAlert|CellinitBootInDocker"
-control="$control|ProductDockerSocketOnlySpawnController|SkillRevisionsAreScopedAndPinned)$"
-run_group control "$@" -run "$control" \
+control="$control|ProductDockerSocketOnlySpawnController|SkillRevisionsAreScopedAndPinned"
+control="$control|ConnectorLifecycle|LocalOCIExecutorsUseReviewedTools)$"
+worker_start='^TestWorkerClaimAndDestroy$'
+run_group control "$@" -run "$control" -skip "$worker_start" \
   ./test/e2e/channel ./test/e2e/lifecycle ./services/spawn-controller/internal/backend > "$reports/control" &
 control_pid=$!
 run_group hermes "$@" -skip "$control" \
@@ -41,6 +42,8 @@ if [ "$failed" -ne 0 ]; then
     docker logs --since "$start" --tail 32 "$cid" 2>&1 | awk '/"msg":"fatal","err":"start:/' >&2
   done
 fi
+# Measure cold starts after the concurrent groups release the Docker engine.
+run_group worker-start "$@" -run "$worker_start" ./test/e2e/lifecycle || failed=1
 # This package restarts the shared stack.
 run_group disruption "$@" ./test/e2e/disrupt || failed=1
 elapsed=$(($(date +%s) - start))

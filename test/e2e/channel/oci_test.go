@@ -24,18 +24,12 @@ import (
 	. "github.com/letya999/h-hub/test/e2e/harness"
 )
 
+const cliTestSecretPrefix = "cli-fixture-"
+
 func TestLocalOCIExecutorsUseReviewedTools(t *testing.T) {
 	t.Parallel()
 	testkit.Req(t, "cap.gitlab.read")
-	key, err := operator.Token("", "", "SetSecret", "credential-broker", "/etc/hhub/keys/operator.key")
-	if err != nil {
-		t.Fatal(err)
-	}
-	secret := rand.Text()
-	broker := &cv1.Client{T: cv1.HTTP{C: httpapi.NewClient(BrokerURL, key)}}
-	if _, err := broker.SetSecret(t.Context(), cv1.SetSecretReq{Name: "cli-gitlab", Value: secret}); err != nil {
-		t.Fatal(err)
-	}
+	secret := installCLITestSecret(t)
 	f := newWorkspaceProof(t, "oci_"+Nonce)
 	f.activate("user", `{"grants":{"allow":["tools.use","workspace.read","workspace.write"]},"config":{"approvals":{"mode":"auto"}}}`)
 	f.activate("platform", `{"tools":{"core":["files","local-gitlab"],"executors":{"local-gitlab":{"executor":"cli"}}},
@@ -51,6 +45,20 @@ func TestLocalOCIExecutorsUseReviewedTools(t *testing.T) {
 	if err != nil || strings.Contains(string(inspected), secret) {
 		t.Fatal("CLI credential present in channel data or channel check failed")
 	}
+}
+
+func installCLITestSecret(t *testing.T) string {
+	t.Helper()
+	key, err := operator.Token("", "", "SetSecret", "credential-broker", "/etc/hhub/keys/operator.key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret := cliTestSecretPrefix + Nonce
+	broker := &cv1.Client{T: cv1.HTTP{C: httpapi.NewClient(BrokerURL, key)}}
+	if _, err := broker.SetSecret(t.Context(), cv1.SetSecretReq{Name: "cli-gitlab", Value: secret}); err != nil {
+		t.Fatal(err)
+	}
+	return secret
 }
 
 func checkOCIChannel(t *testing.T, f *workspaceProof, base string) {

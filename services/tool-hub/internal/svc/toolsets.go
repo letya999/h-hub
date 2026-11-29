@@ -40,6 +40,8 @@ type toolDef struct {
 	Capability  string          `yaml:"capability"`
 	Params      map[string]any  `yaml:"parameters"`
 	Parameters  json.RawMessage `yaml:"-"`
+	Target      string          `yaml:"-"`
+	Actual      string          `yaml:"-"`
 }
 
 var registry = mustToolsets()
@@ -212,6 +214,8 @@ func toolhubExec(ctx context.Context, s *Server, c toolCall) (json.RawMessage, e
 		return s.invokeConfigEdit(ctx, c)
 	case "ownerreq":
 		return invokeOwnerRequest(ctx, s, c)
+	case "connectors":
+		return invokeConnectorTool(ctx, s, c)
 	}
 	return nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg"). //nolint:wrapcheck // shared error form
 										With("provider", c.ts.Provider)

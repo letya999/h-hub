@@ -26,29 +26,61 @@ func toolSpec(s *Server, ctx context.Context, space, requested string) (specView
 		return spec, "", err
 	}
 	for _, name := range spec.Tools.Names() {
-		kind := spec.Tools.Executor(name)
-		if kind != "mcp" && kind != "cli" {
-			continue
-		}
-		recipe := s.deps.WorkerProfiles[name].OCI
-		if recipe == nil || recipe.Executor != kind || registry[name].Name != "" {
-			return spec, "", herrors.New(herrors.CodeInvalid, "err.invalid-arg")
-		}
-		if spec.catalog == nil {
-			spec.catalog = maps.Clone(registry)
-		}
-		if requested != "" && name != requested {
-			spec.catalog[name] = toolset{Name: name, Executor: kind}
-			continue
-		}
-		req := sv1.ClaimWorkerReq{Owner: spec.owner, Space: space, Digest: digest, Profile: name, Key: rand.Text()}
-		ts, err := resolveOCI(ctx, s, req, recipe, spec.Grants.Allow)
+		var err error
+		spec, err = connectorCatalogSpec(ctx, s, spec, space, name)
 		if err != nil {
 			return spec, "", err
 		}
-		spec.catalog[name] = ts
+		spec, err = resolveToolsetSpec(ctx, s, toolsetResolve{spec: spec, digest: digest, space: space, requested: requested, name: name})
+		if err != nil {
+			return spec, "", err
+		}
 	}
 	return spec, digest, nil
+}
+
+func connectorCatalogSpec(ctx context.Context, s *Server, spec specView, space, name string) (specView, error) {
+	if name != "connectors" || spec.Tools.Executor(name) != "toolhub" {
+		return spec, nil
+	}
+	ts, err := connectorToolset(ctx, s, space)
+	if err != nil {
+		return spec, err
+	}
+	return cloneCatalogWithConnectors(spec, ts), nil
+}
+
+type toolsetResolve struct {
+	spec            specView
+	digest, space   string
+	requested, name string
+}
+
+func resolveToolsetSpec(ctx context.Context, s *Server, in toolsetResolve) (specView, error) {
+	spec := in.spec
+	name := in.name
+	kind := spec.Tools.Executor(name)
+	if kind != "mcp" && kind != "cli" {
+		return spec, nil
+	}
+	recipe := s.deps.WorkerProfiles[name].OCI
+	if recipe == nil || recipe.Executor != kind || registry[name].Name != "" {
+		return spec, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+	}
+	if spec.catalog == nil {
+		spec.catalog = maps.Clone(registry)
+	}
+	if in.requested != "" && name != in.requested {
+		spec.catalog[name] = toolset{Name: name, Executor: kind}
+		return spec, nil
+	}
+	req := sv1.ClaimWorkerReq{Owner: spec.owner, Space: in.space, Digest: in.digest, Profile: name, Key: rand.Text()}
+	ts, err := resolveOCI(ctx, s, req, recipe, spec.Grants.Allow)
+	if err != nil {
+		return spec, err
+	}
+	spec.catalog[name] = ts
+	return spec, nil
 }
 
 func resolveOCI(ctx context.Context, s *Server, req sv1.ClaimWorkerReq, recipe *wv1.OCI, grants []string) (toolset, error) {
@@ -137,6 +169,13 @@ func invokeOCI(s *Server, ctx context.Context, c toolCall) (json.RawMessage, err
 		Key: fmt.Sprintf("oci-%x", sha256.Sum256([]byte(c.claims.Run+"\x00"+c.key)))}
 	receipt := terminalCall{id: req.Key, digest: fmt.Sprintf("%x", sha256.Sum256(
 		[]byte(c.ts.Name+"\x00"+c.name+"\x00"+c.specDigest+"\x00"+string(c.args))))}
+	return useOCIOnce(ctx, s, req, receipt, func(w sv1.ClaimWorkerResp) (json.RawMessage, error) {
+		return callOCI(ctx, c, w, req.Key, s.deps.WorkerProfiles[req.Profile].OCI)
+	})
+}
+
+func useOCIOnce(ctx context.Context, s *Server, req sv1.ClaimWorkerReq, receipt terminalCall,
+	call func(sv1.ClaimWorkerResp) (json.RawMessage, error)) (json.RawMessage, error) {
 	if raw, found, err := terminalResult(s, ctx, receipt); found || err != nil {
 		return raw, err
 	}
@@ -150,7 +189,7 @@ func invokeOCI(s *Server, ctx context.Context, c toolCall) (json.RawMessage, err
 			raw, err = terminalReplay(s, ctx, receipt)
 			return err
 		}
-		raw, err = callOCI(ctx, c, w, req.Key, s.deps.WorkerProfiles[req.Profile].OCI)
+		raw, err = call(w)
 		settle, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
 		if err != nil {

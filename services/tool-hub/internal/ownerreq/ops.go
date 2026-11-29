@@ -4,10 +4,10 @@ import (
 	"context"
 	"crypto/rand"
 	"database/sql"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
@@ -32,6 +32,7 @@ type caller struct {
 	claims idv1.RunClaims
 	action string
 	human  bool
+	group  string
 }
 
 func errRequestNotFound() error {
@@ -82,11 +83,7 @@ func CreateRunRequest(s *Server, ctx context.Context, claims idv1.RunClaims, r o
 	return s.create(ctx, caller{run: true, claims: claims}, r)
 }
 
-// addressee binds the request's target to what the caller proved:
-// run claims pin owner, space, job and run — the conversation
-// arrives later through BindRequest, because the mint wire stays
-// frozen for the rollback baseline; a service caller names the
-// addressee explicitly.
+// The run proves its addressee and BindRequest adds its conversation.
 func addressee(c caller, r orv1.CreateReq) (request, error) {
 	rec := request{kind: r.Kind, prompt: r.Prompt, options: r.Options}
 	if c.run {
@@ -134,34 +131,31 @@ func (s *Server) create(ctx context.Context, c caller, r orv1.CreateReq) (orv1.C
 	if c.human {
 		mode = "ask"
 	}
-	rec.id, err = randomID()
-	if err != nil {
-		return out, err
-	}
+	rec.id = "req-" + strings.ToLower(rand.Text())
 	now := s.deps.Now()
-	state, err := s.commitRequest(ctx, rec, r.TTLSec, mode, now)
-	if err != nil {
-		return out, err
-	}
-	return orv1.CreateResp{Request: rec.id, State: state,
-		Deadline: now.Add(time.Duration(r.TTLSec) * time.Second).Unix()}, nil
+	rec.deadline = now.Add(time.Duration(r.TTLSec) * time.Second)
+	return s.commitRequest(ctx, rec, mode, now, c)
 }
 
 // Run requests watch their job even if the runtime never reports the request ID.
-func (s *Server) commitRequest(ctx context.Context, rec request,
-	ttlSec int64, mode string, now time.Time) (string, error) {
+func (s *Server) commitRequest(ctx context.Context, rec request, mode string, now time.Time, c caller) (orv1.CreateResp, error) {
+	var out orv1.CreateResp
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return "", fmt.Errorf("request begin: %w", err)
+		return out, fmt.Errorf("request begin: %w", err)
 	}
 	defer tx.Rollback() //nolint:errcheck // best-effort close
+	existing, handled, err := resolveApproval(ctx, tx, c, now)
+	if handled || err != nil {
+		return finishRequest(tx, existing, err)
+	}
 	if err := s.m.Create(ctx, tx, clock{s.deps.Now},
 		fsm.CreateReq{ID: rec.id, Initial: "pending", Actor: "owner_request",
-			Deadline: now.Add(time.Duration(ttlSec) * time.Second)}); err != nil {
-		return "", fmt.Errorf("request create: %w", err)
+			Deadline: rec.deadline}); err != nil {
+		return out, fmt.Errorf("request create: %w", err)
 	}
 	if err := insert(ctx, tx, rec); err != nil {
-		return "", err
+		return out, err
 	}
 	state := "pending"
 	switch {
@@ -173,13 +167,17 @@ func (s *Server) commitRequest(ctx context.Context, rec request,
 	default:
 		err = armEffect(ctx, tx, rec.id, "deliver-request")
 	}
+	return finishRequest(tx, orv1.CreateResp{Request: rec.id, State: state, Deadline: rec.deadline.Unix()}, err)
+}
+
+func finishRequest(tx *sql.Tx, response orv1.CreateResp, err error) (orv1.CreateResp, error) {
 	if err != nil {
-		return "", err
+		return orv1.CreateResp{}, err
 	}
 	if err := tx.Commit(); err != nil {
-		return "", fmt.Errorf("request commit: %w", err)
+		return orv1.CreateResp{}, fmt.Errorf("request commit: %w", err)
 	}
-	return state, nil
+	return response, nil
 }
 
 func armEffect(ctx context.Context, tx *sql.Tx, id, topic string) error {
@@ -407,11 +405,3 @@ func (s *Server) resolveOwner(ctx context.Context, channel, external string) (st
 type clock struct{ now func() time.Time }
 
 func (c clock) Now() time.Time { return c.now() }
-
-func randomID() (string, error) {
-	var raw [16]byte
-	if _, err := rand.Read(raw[:]); err != nil {
-		return "", fmt.Errorf("id random: %w", err)
-	}
-	return "req-" + hex.EncodeToString(raw[:]), nil
-}

@@ -10,6 +10,7 @@ import (
 	"github.com/letya999/h-hub/cmd/hubctl/chat"
 	"github.com/letya999/h-hub/cmd/hubctl/install"
 	"github.com/letya999/h-hub/cmd/hubctl/job"
+	"github.com/letya999/h-hub/cmd/hubctl/recipe"
 	"github.com/letya999/h-hub/cmd/hubctl/secret"
 	"github.com/letya999/h-hub/cmd/hubctl/skills"
 	"github.com/letya999/h-hub/cmd/hubctl/user"
@@ -25,7 +26,7 @@ func stderr(a ...any) {
 
 func run(args []string) int {
 	if len(args) < 2 {
-		stderr("usage: hubctl init|doctor|job|user|chat|secret|skills ...")
+		stderr("usage: hubctl init|doctor|job|user|chat|secret|skills|recipe ...")
 		return 2
 	}
 	ctx := context.Background()
@@ -43,8 +44,10 @@ func run(args []string) int {
 		err = secret.Run(ctx, args[2:], os.Stdin, os.Stdout)
 	case "skills":
 		err = skills.Run(ctx, args[2:], os.Stdin, os.Stdout)
+	case "recipe":
+		err = recipe.Run(ctx, args[2:], os.Stdout)
 	default:
-		stderr("usage: hubctl init|doctor|job|user|chat|secret|skills ...")
+		stderr("usage: hubctl init|doctor|job|user|chat|secret|skills|recipe ...")
 		return 2
 	}
 	if err != nil {

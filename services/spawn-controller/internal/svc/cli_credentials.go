@@ -27,7 +27,7 @@ func deliverCLI(s *Server, ctx context.Context, w worker.Record, recipe *wv1.OCI
 	if staleDigest(w.Digest, space.digest) {
 		return herrors.ErrStale
 	}
-	if err := authorizeOCI(doc, w.Profile, recipe); err != nil {
+	if err := authorizeWorkerRecipe(doc, w.Profile, recipe, w.SpecRaw != ""); err != nil {
 		return err
 	}
 	client, err := workerBrokerClient(s, ctx)
@@ -64,6 +64,19 @@ func authorizeOCI(doc Passports, profile string, recipe *wv1.OCI) error {
 			if slices.Contains(doc.Grants.Allow, capability) {
 				return nil
 			}
+		}
+	}
+	return herrors.New(herrors.CodeForbidden, "err.tool-denied")
+}
+
+// authorizeConnectorOCI admits a dynamic connector profile through the connectors toolset selection.
+func authorizeConnectorOCI(doc Passports, recipe *wv1.OCI) error {
+	if !slices.Contains(doc.Tools.Names(), "connectors") || doc.Tools.Executor("connectors") != "toolhub" {
+		return herrors.New(herrors.CodeForbidden, "err.tool-denied")
+	}
+	for _, capability := range recipe.Tools {
+		if slices.Contains(doc.Grants.Allow, capability) {
+			return nil
 		}
 	}
 	return herrors.New(herrors.CodeForbidden, "err.tool-denied")

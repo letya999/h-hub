@@ -89,7 +89,7 @@ func (f *Fake) resolve(_ context.Context, r ResolveReq) (ResolveResp, error) {
 }
 
 func (f *Fake) mintLinkToken(ctx context.Context, r MintLinkTokenReq) (MintLinkTokenResp, error) {
-	if r.Aud != "task-engine" {
+	if !LinkTokenAudience(r.Aud) {
 		return MintLinkTokenResp{}, herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
 	resolved, err := f.resolve(ctx, ResolveReq{Channel: r.Channel, External: r.External})

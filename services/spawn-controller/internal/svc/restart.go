@@ -29,7 +29,8 @@ func stageRestart(ctx context.Context, tx *sql.Tx, sp spaceRow) error {
 
 func queueRestart(ctx context.Context, tx *sql.Tx, topic string, r sv1.RestartReq) error {
 	if _, err := tx.ExecContext(ctx, `INSERT INTO fsm.outbox(kind,machine_id,topic,payload)
-		VALUES('space',$1,$2,$3) ON CONFLICT DO NOTHING`, r.Space, topic, mustJSON(r)); err != nil {
+		SELECT 'space',$1,$2,$3 WHERE NOT EXISTS (SELECT 1 FROM fsm.outbox
+		WHERE kind='space' AND machine_id=$1 AND topic=$2 AND payload=$3)`, r.Space, topic, mustJSON(r)); err != nil {
 		return fmt.Errorf("queue restart: %w", err)
 	}
 	return nil
@@ -46,6 +47,9 @@ func acceptRestart(s *Server, ctx context.Context, r sv1.RestartReq) (sv1.Restar
 	}
 	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
 	if err := knownRestartDigest(ctx, tx, r); err != nil {
+		return out, err
+	}
+	if _, err := spaceForUpdate(ctx, tx, r.Space); err != nil {
 		return out, err
 	}
 	if err := queueRestart(ctx, tx, restartIdle, r); err != nil {
@@ -141,7 +145,7 @@ func restartWhenIdle(s *Server, ctx context.Context, r sv1.RestartReq) error {
 		return err
 	}
 	rt, ok, err := runtimeForSpace(ctx, tx, r.Space)
-	if err != nil || !ok || rt.digest == r.Digest || rt.digest == active.digest {
+	if err != nil || !ok || !r.CatalogChanged && (rt.digest == r.Digest || rt.digest == active.digest) {
 		return err
 	}
 	if err := parkForRestart(s, ctx, tx, r, rt); err != nil {
@@ -176,6 +180,10 @@ func parkForRestart(s *Server, ctx context.Context, tx *sql.Tx, r sv1.RestartReq
 		}
 		if !ack.Idle {
 			return errRestartBusy
+		}
+	default:
+		if r.CatalogChanged {
+			return nil
 		}
 	}
 	_, err := drainRuntimeTx(s, ctx, tx, r.Space, "passport")

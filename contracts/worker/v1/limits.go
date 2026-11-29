@@ -67,6 +67,14 @@ func (p Policy) Validate() error {
 	return nil
 }
 
+// Validate checks one complete worker profile, including a dynamically delivered one.
+func (p Profile) Validate() error {
+	if !p.valid() {
+		return fmt.Errorf("invalid worker profile")
+	}
+	return nil
+}
+
 func (p Profile) valid() bool {
 	return (p.OCI == nil || (p.Entrypoint == "/cellinit" && p.OCI.valid(p.Image))) && imageRef.MatchString(p.Image) && path.IsAbs(p.Entrypoint) && path.Clean(p.Entrypoint) == p.Entrypoint &&
 		p.Memory > 0 && p.CPU > 0 && p.PIDs > 0

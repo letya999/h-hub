@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 	"github.com/letya999/h-hub/services/spawn-controller/internal/backend"
 	"github.com/letya999/h-hub/services/spawn-controller/internal/worker"
 	herrors "github.com/letya999/h-hub/shared/errors"
@@ -61,11 +62,31 @@ type workerPlan struct {
 	lease  skillLease
 }
 
+func launchProfile(s *Server, ctx context.Context, w worker.Record) (wv1.Profile, error) {
+	if w.SpecRaw == "" {
+		p, ok := s.deps.WorkerPolicy.Profiles[w.Profile]
+		if !ok || p.Image != w.Image {
+			return wv1.Profile{}, herrors.ErrStale
+		}
+		return p, nil
+	}
+	var p wv1.Profile
+	if err := json.Unmarshal([]byte(w.SpecRaw), &p); err != nil || p.Image != w.Image {
+		return wv1.Profile{}, herrors.ErrStale
+	}
+	id, err := s.deps.Docker.ActivateOCI(ctx, p.Image)
+	if err != nil {
+		return wv1.Profile{}, fmt.Errorf("activate connector worker image: %w", err)
+	}
+	p.Image = id
+	return p, nil
+}
+
 func workerLaunch(s *Server, ctx context.Context, w worker.Record) (workerPlan, error) {
 	var out workerPlan
-	p, ok := s.deps.WorkerPolicy.Profiles[w.Profile]
-	if !ok || p.Image != w.Image {
-		return out, herrors.ErrStale
+	p, err := launchProfile(s, ctx, w)
+	if err != nil {
+		return out, err
 	}
 	sp, err := getSpace(ctx, s.db, w.Owner, w.Space)
 	if err != nil {

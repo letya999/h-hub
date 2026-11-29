@@ -2,6 +2,44 @@
 # Every tool names exactly one capability from the platform catalog;
 # a tool cannot introduce a new right.
 toolsets:
+  - name: connectors
+    provider: connectors
+    tools:
+      - name: connectors_search
+        description: Search the operator catalog and pinned MCP Registry and ToolHive fixtures for connector recipes.
+        capability: connectors.manage
+        parameters:
+          type: object
+          additionalProperties: false
+          properties:
+            query: {type: string}
+          required: [query]
+      - name: connectors_begin
+        description: Begin owner-approved onboarding of one imported connector recipe for one local target.
+        capability: connectors.manage
+        parameters:
+          type: object
+          additionalProperties: false
+          properties:
+            recipe: {type: string}
+            target: {type: string}
+          required: [recipe, target]
+      - name: connectors_list
+        description: List connector states for this owner scope without secret material.
+        capability: connectors.manage
+        parameters:
+          type: object
+          additionalProperties: false
+          properties: {}
+      - name: connectors_delete
+        description: Revoke admission, remove projection and start verified deletion for one connector target.
+        capability: connectors.manage
+        parameters:
+          type: object
+          additionalProperties: false
+          properties:
+            target: {type: string}
+          required: [target]
   - name: probe
     provider: builtin
     tools:

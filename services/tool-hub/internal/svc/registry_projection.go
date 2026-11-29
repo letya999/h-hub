@@ -164,5 +164,13 @@ func rebuildSkillView(ctx context.Context, db *sql.DB, volume, space string) err
 		return err
 	}
 	defer root.Close() //nolint:errcheck // directory handle
+	skills, err := ensureRegistrySkillDir(root)
+	if err != nil {
+		return err
+	}
+	defer skills.Close() //nolint:errcheck // directory handle
+	if err := ensureSkillStore(ctx, db, skillSpace{id: space, volume: volume}, skills); err != nil {
+		return err
+	}
 	return reconcileRegistrySkills(ctx, db, space, root)
 }

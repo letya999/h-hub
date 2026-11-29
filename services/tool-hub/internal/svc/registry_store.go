@@ -53,6 +53,9 @@ func ensureSkillStore(ctx context.Context, db *sql.DB, space skillSpace, root *o
 			return fmt.Errorf("record skill import: %w", err)
 		}
 	}
+	if err := installConnectorSkill(ctx, tx, space); err != nil {
+		return err
+	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit skill import: %w", err)
 	}
@@ -89,6 +92,23 @@ func importSpaceSkills(ctx context.Context, tx *sql.Tx, space skillSpace, root *
 		}
 	}
 	return importFlatSkills(ctx, tx, space, root)
+}
+
+func installConnectorSkill(ctx context.Context, tx *sql.Tx, space skillSpace) error {
+	const name = "hhub-connectors"
+	var installed bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM skill_revisions
+		WHERE space=$1 AND name=$2 AND origin='platform')`, space.id, name).Scan(&installed); err != nil {
+		return fmt.Errorf("inspect connector skill: %w", err)
+	}
+	if installed {
+		return nil
+	}
+	doc, err := platformFS.ReadFile("platform/skills/" + name + "/" + thv1.SkillFile)
+	if err != nil {
+		return fmt.Errorf("read connector skill: %w", err)
+	}
+	return installInitialSkill(ctx, tx, space, name, skillTree{thv1.SkillFile: doc})
 }
 
 func importFlatSkills(ctx context.Context, tx *sql.Tx, space skillSpace, root *os.Root) error {

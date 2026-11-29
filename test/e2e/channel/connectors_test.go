@@ -1,0 +1,347 @@
+//go:build hhube2e
+
+package channel
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
+	herrors "github.com/letya999/h-hub/shared/errors"
+	"github.com/letya999/h-hub/shared/httpapi"
+	"github.com/letya999/h-hub/shared/testkit"
+	. "github.com/letya999/h-hub/test/e2e/harness"
+)
+
+const connectorTimeRecipe = "mcp:io.github.modelcontextprotocol/server-time@2026.11.27"
+const connectorUnimportedRecipe = "toolhive:io.github.stacklok/time@1.0.0"
+
+func TestConnectorLifecycle(t *testing.T) {
+	t.Parallel()
+	testkit.Req(t, "cap.connectors.manage")
+	f := newWorkspaceProof(t, "connectors_"+Nonce)
+	secret := installCLITestSecret(t)
+	without := f.activate("user", `{"grants":{"allow":["tools.use"]},"config":{"approvals":{"mode":"ask"}}}`)
+	checkConnectorProjection(t, f, without.Digest, "connectors_search", false)
+	f.denyCall(without.Digest, "connectors", "connectors_search", "cap.connectors.manage")
+	f.activate("platform", `{"tools":{"core":["probe","ownerreq","connectors","skills"]},"grants":{"allow":["tools.use","connectors.manage","gitlab.read","skills.read"]}}`)
+	activation := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","gitlab.read","skills.read"]},"config":{"approvals":{"mode":"ask"}}}`)
+	digest := activation.Digest
+	assertUnapprovedConnectorRefused(t, f, digest)
+	imported := importConnectorRecipe(t, f.scope, connectorTimeRecipe)
+	repeated := importConnectorRecipe(t, f.scope, connectorTimeRecipe)
+	if !reflect.DeepEqual(imported, repeated) || imported.Digest == "" {
+		t.Fatalf("recipe import is not deterministic: %+v vs %+v", imported, repeated)
+	}
+	github := importConnectorRecipe(t, f.scope, "toolhive:io.github.stacklok/github@1.0.0")
+	if !containsString(github.SecretFields, "GITHUB_PERSONAL_ACCESS_TOKEN") || !containsString(github.Hosts, ".github.com") {
+		t.Fatalf("registry hosts or secret fields missing: %+v", github)
+	}
+	proveConnectorSearchAndSkill(f)
+	assertConnectorSearchSources(t, f, digest)
+	approveConnector(f, "time", connectorTimeRecipe, "clock")
+	targetTool := "conn_clock_get_current_time"
+	checkConnectorProjection(t, f, digest, targetTool, true)
+	f.script("conncall", []workspaceCheck{{targetTool, `{"timezone":"UTC"}`, "+00:00"}})
+	assertConnectorCallReplay(t, f, digest, targetTool)
+	f.chat("slash-connectors", "/connectors", "clock — live")
+	assertConnectorSlotConflict(t, f, digest)
+	assertRemoteConnectorRefused(t, f, digest)
+	assertCLICredentialConnector(t, f, digest, secret)
+	assertFailedProbeLeavesNoActiveConnector(t, f, digest)
+	deleteConnectorAndVerifyZero(t, f, digest, "clock", targetTool)
+}
+
+func importConnectorRecipe(t *testing.T, scope OwnerSpace, ref string) thv1.Recipe {
+	t.Helper()
+	out := HubctlExit(t, "recipe", "import", scope.Owner, scope.Space, ref)
+	var res thv1.RecipeImportResp
+	if err := json.Unmarshal([]byte(out), &res); err != nil {
+		t.Fatalf("decode recipe import %q: %v", out, err)
+	}
+	if bytes.Contains([]byte(out), []byte("secret")) && bytes.Contains([]byte(out), []byte("value")) {
+		t.Fatalf("recipe import output carries a secret value shape: %s", out)
+	}
+	return res.Recipe
+}
+
+func approveConnector(f *workspaceProof, mark, recipe, target string) {
+	f.t.Helper()
+	args := fmt.Sprintf(`{"recipe":%q,"target":%q}`, recipe, target)
+	call := workspaceCall{"connectors_begin", args}
+	const continued = "\n\n[owner request answered: yes]"
+	input := f.load(mark, []workspaceStep{
+		{Calls: []workspaceCall{call}},
+		{ToolResult: `"state":"pending"`, Respond: "waiting for " + mark},
+		{Expect: continued, Calls: []workspaceCall{call}},
+		{Expect: continued, Calls: []workspaceCall{call}},
+		{Expect: continued, ToolResult: `"state":"live"`, Respond: mark + " connected"},
+	})
+	f.inject(mark, input, 0)
+	f.wait("Connect local target " + target)
+	f.inject(mark+"-yes", "1", f.cursor)
+	f.wait(mark + " connected")
+}
+
+func assertUnapprovedConnectorRefused(t *testing.T, f *workspaceProof, digest string) {
+	t.Helper()
+	c, run := connectorRunClient(t, f, digest)
+	_, err := invokeConnectorTool(t, c, run, digest, "connectors_begin",
+		`{"recipe":"`+connectorUnimportedRecipe+`","target":"unapproved"}`)
+	if herrors.CodeOf(err) != herrors.CodeNotFound {
+		t.Fatalf("unapproved registry candidate: %v", err)
+	}
+}
+
+func proveConnectorSearchAndSkill(f *workspaceProof) {
+	f.t.Helper()
+	call := workspaceCall{"connectors_search", `{"query":"server-time"}`}
+	input := f.load("connsearch", []workspaceStep{
+		{SystemHas: []string{"hhub-connectors"}, Calls: []workspaceCall{{"skills_read", `{"name":"hhub-connectors"}`}}},
+		{ToolResult: "connectors_search", Calls: []workspaceCall{call}},
+		{ToolResult: "server-time", Respond: "recipe search complete"},
+	})
+	f.chat("connsearch", input, "recipe search complete")
+}
+
+func assertConnectorSearchSources(t *testing.T, f *workspaceProof, digest string) {
+	t.Helper()
+	c, run := connectorRunClient(t, f, digest)
+	raw, err := invokeConnectorTool(t, c, run, digest, "connectors_search", `{"query":""}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out struct {
+		Results []thv1.RecipeCandidate `json:"results"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, hit := range out.Results {
+		seen[hit.Recipe.Registry] = true
+	}
+	for _, source := range []string{"operator", "mcp", "toolhive"} {
+		if !seen[source] {
+			t.Fatalf("connector search missed %s: %+v", source, out.Results)
+		}
+	}
+}
+
+func connectorRunClient(t *testing.T, f *workspaceProof, digest string) (thv1.Client, string) {
+	t.Helper()
+	return probeClient(t, f, digest)
+}
+
+func invokeConnectorTool(t *testing.T, c thv1.Client, run, digest, tool, args string) (json.RawMessage, error) {
+	t.Helper()
+	res, err := c.Invoke(t.Context(), thv1.InvokeReq{Run: run, Digest: digest, Toolset: "connectors", Tool: tool,
+		Arguments: json.RawMessage(args), Key: rand.Text()})
+	if err != nil {
+		return nil, err
+	}
+	return res.Result, nil
+}
+
+func assertConnectorCallReplay(t *testing.T, f *workspaceProof, digest, tool string) {
+	t.Helper()
+	c, run := connectorRunClient(t, f, digest)
+	req := thv1.InvokeReq{Run: run, Digest: digest, Toolset: "connectors", Tool: tool,
+		Arguments: json.RawMessage(`{"timezone":"UTC"}`), Key: rand.Text()}
+	first, err := c.Invoke(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replay, err := c.Invoke(t.Context(), req)
+	var firstValue, replayValue any
+	if err != nil || json.Unmarshal(first.Result, &firstValue) != nil || json.Unmarshal(replay.Result, &replayValue) != nil ||
+		!reflect.DeepEqual(firstValue, replayValue) {
+		t.Fatalf("connector call replay: got %s, want %s (%v)", replay.Result, first.Result, err)
+	}
+	req.Arguments = json.RawMessage(`{"timezone":"Europe/Moscow"}`)
+	if _, err := c.Invoke(t.Context(), req); herrors.CodeOf(err) != herrors.CodeConflict {
+		t.Fatalf("connector call key with changed arguments: %v", err)
+	}
+}
+
+func checkConnectorProjection(t *testing.T, f *workspaceProof, digest, tool string, want bool) {
+	t.Helper()
+	c, run := connectorRunClient(t, f, digest)
+	p, err := c.Projection(t.Context(), thv1.ProjectionReq{Run: run, Digest: digest})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := false
+	for _, definition := range p.Core {
+		if definition.Name == tool {
+			seen = true
+		}
+	}
+	if seen != want {
+		t.Fatalf("connector projection %s: got %v want %v; core=%+v", tool, seen, want, p.Core)
+	}
+}
+
+func assertConnectorSlotConflict(t *testing.T, f *workspaceProof, digest string) {
+	t.Helper()
+	c, run := connectorRunClient(t, f, digest)
+	_, err := invokeConnectorTool(t, c, run, digest, "connectors_begin",
+		`{"recipe":"operator:local-gitlab@1","target":"clock"}`)
+	if herrors.CodeOf(err) != herrors.CodeConflict {
+		t.Fatalf("second connector slot claim: %v", err)
+	}
+}
+
+func assertRemoteConnectorRefused(t *testing.T, f *workspaceProof, digest string) {
+	t.Helper()
+	c, run := connectorRunClient(t, f, digest)
+	_, err := invokeConnectorTool(t, c, run, digest, "connectors_begin",
+		`{"recipe":"toolhive:io.github.stacklok/github@1.0.0","target":"remotehub"}`)
+	if herrors.CodeOf(err) != herrors.CodeForbidden {
+		t.Fatalf("remote connector target: %v", err)
+	}
+}
+
+func assertCLICredentialConnector(t *testing.T, f *workspaceProof, digest, secret string) {
+	t.Helper()
+	approveConnector(f, "cli", "operator:local-gitlab@1", "gitlab")
+	c, run := connectorRunClient(t, f, digest)
+	raw, err := invokeConnectorTool(t, c, run, digest, "conn_gitlab_gitlab_credential_check", `{}`)
+	if err != nil || !bytes.Contains(raw, []byte(`"exit_code":0`)) {
+		t.Fatalf("CLI connector credential call: %s %v", raw, err)
+	}
+	if bytes.Contains(raw, []byte(secret)) {
+		t.Fatal("CLI credential value appeared in connector output")
+	}
+}
+
+func connectorRecipeDigest(recipe thv1.Recipe) string {
+	recipe.Digest = ""
+	raw, err := json.Marshal(recipe)
+	if err != nil {
+		panic(err)
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
+}
+
+func installBrokenConnectorRecipe(t *testing.T, scope OwnerSpace) thv1.Recipe {
+	t.Helper()
+	base := importConnectorRecipe(t, scope, connectorTimeRecipe)
+	base.Name += "-broken-probe-" + strings.ToLower(Nonce)
+	base.Version = "broken"
+	base.Argv = []string{"/bin/sh"}
+	base.Digest = connectorRecipeDigest(base)
+	raw, err := json.Marshal(base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := AdminDB(t, "tool_hub").ExecContext(context.Background(), `INSERT INTO recipe_catalog(registry,name,version,digest,recipe)
+		VALUES($1,$2,$3,$4,$5)`, base.Registry, base.Name, base.Version, base.Digest, raw); err != nil {
+		t.Fatal(err)
+	}
+	return base
+}
+
+func assertFailedProbeLeavesNoActiveConnector(t *testing.T, f *workspaceProof, digest string) {
+	t.Helper()
+	bad := installBrokenConnectorRecipe(t, f.scope)
+	key := bad.Registry + ":" + bad.Name + "@" + bad.Version
+	args := fmt.Sprintf(`{"recipe":%q,"target":"broken"}`, key)
+	call := workspaceCall{"connectors_begin", args}
+	const continued = "\n\n[owner request answered: yes]"
+	input := f.load("brokenprobe", []workspaceStep{
+		{Calls: []workspaceCall{call}},
+		{ToolResult: `"state":"pending"`, Respond: "waiting for broken probe"},
+		{Expect: continued, Calls: []workspaceCall{call}},
+		{Expect: continued, Respond: "broken probe recorded"},
+	})
+	f.inject("brokenprobe", input, 0)
+	f.wait("Connect local target broken")
+	f.inject("brokenprobe-yes", "1", f.cursor)
+	db := AdminDB(t, "tool_hub")
+	testkit.Poll(t, 150*time.Second, 250*time.Millisecond, func() bool {
+		var state string
+		err := db.QueryRowContext(t.Context(), `SELECT m.state FROM connectors c
+			JOIN fsm.machines m ON m.kind='connector' AND m.id=c.id WHERE c.target='broken' AND c.owner=$1 AND c.space=$2`,
+			f.scope.Owner, f.scope.Space).Scan(&state)
+		return err == nil && state == "failed"
+	})
+	checkConnectorProjection(t, f, digest, "conn_broken_get_current_time", false)
+	c, run := connectorRunClient(t, f, digest)
+	raw, err := invokeConnectorTool(t, c, run, digest, "connectors_begin",
+		fmt.Sprintf(`{"recipe":%q,"target":"broken"}`, connectorTimeRecipe))
+	if err != nil || !bytes.Contains(raw, []byte(`"state":"pending"`)) {
+		t.Fatalf("failed probe did not free the target slot: %s %v", raw, err)
+	}
+}
+
+func approveConnectorDeletion(f *workspaceProof, target string) {
+	f.t.Helper()
+	args := fmt.Sprintf(`{"target":%q}`, target)
+	call := workspaceCall{"connectors_delete", args}
+	const continued = "\n\n[owner request answered: yes]"
+	input := f.load("delete"+target, []workspaceStep{
+		{Calls: []workspaceCall{call}},
+		{ToolResult: `"state":"pending"`, Respond: "waiting for delete approval"},
+		{Expect: continued, Calls: []workspaceCall{call}},
+		{Expect: continued, ToolResult: `"state":"deleting"`, Respond: "delete approved"},
+	})
+	f.inject("delete"+target, input, 0)
+	f.wait("Delete connector target " + target)
+	f.inject("delete"+target+"-yes", "1", f.cursor)
+	f.wait("delete approved")
+}
+
+func deleteConnectorAndVerifyZero(t *testing.T, f *workspaceProof, digest, target, targetTool string) {
+	t.Helper()
+	approveConnectorDeletion(f, target)
+	checkConnectorProjection(t, f, digest, targetTool, false)
+	c, run := connectorRunClient(t, f, digest)
+	if _, err := invokeConnectorTool(t, c, run, digest, targetTool, `{"timezone":"UTC"}`); herrors.CodeOf(err) != herrors.CodeForbidden {
+		t.Fatalf("deleted connector call: %v", err)
+	}
+	owner := &thv1.Client{T: thv1.HTTP{C: httpapi.NewClient(ToolURL, OwnerToken(t, f.scope, "tool-hub"))}}
+	testkit.Poll(t, 30*time.Second, 250*time.Millisecond, func() bool {
+		res, err := owner.ListConnectors(context.Background(), thv1.ListConnectorsReq{})
+		if err != nil {
+			return false
+		}
+		for _, item := range res.Connectors {
+			if item.Target == target {
+				return item.State == "gone" && item.Receipt
+			}
+		}
+		return false
+	})
+	var receipt string
+	if err := AdminDB(t, "tool_hub").QueryRowContext(context.Background(), `SELECT payload::text FROM connector_zero_receipts r
+		JOIN connectors c ON c.id=r.connector WHERE c.target=$1 AND c.owner=$2 AND c.space=$3`,
+		target, f.scope.Owner, f.scope.Space).Scan(&receipt); err != nil {
+		t.Fatal(err)
+	}
+	var zero struct {
+		ResourcesZero bool `json:"resources_zero"`
+	}
+	if json.Unmarshal([]byte(receipt), &zero) != nil || !zero.ResourcesZero || strings.Contains(receipt, cliTestSecretPrefix+Nonce) {
+		t.Fatalf("bad zero receipt: %s", receipt)
+	}
+}
+
+func containsString(items []string, want string) bool {
+	for _, item := range items {
+		if item == want {
+			return true
+		}
+	}
+	return false
+}

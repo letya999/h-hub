@@ -1,0 +1,12 @@
+recipes:
+  - registry: operator
+    name: local-gitlab
+    version: "1"
+    description: Check the local GitLab CLI credential without network access.
+    image: registry.gitlab.com/gitlab-org/cli@sha256:be54f6c2f4848f49841b9cd6172b9c2fb571b7bd95d47431e05cf9936e2e84cc
+    executor: cli
+    argv: [/usr/bin/glab, config, get, token, --host, localhost]
+    tools: {gitlab_credential_check: gitlab.read}
+    hosts: [localhost]
+    secret_fields: [GITLAB_TOKEN]
+    credential: cred://builtin/platform/cli-gitlab

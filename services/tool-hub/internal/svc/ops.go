@@ -46,15 +46,18 @@ func (s *Server) projection(ctx context.Context, r thv1.ProjectionReq) (thv1.Pro
 	if err != nil {
 		return thv1.ProjectionResp{}, err
 	}
+	return projectSpec(ctx, s, claims.Space, spec, specDigest)
+}
+
+func projectSpec(ctx context.Context, s *Server, space string, spec specView, specDigest string) (thv1.ProjectionResp, error) {
 	if spec.catalog != nil {
 		p, err := project(spec)
 		p.Digest = specDigest
 		return p, err
 	}
-	if p, ok, err := s.cachedProjection(ctx, specDigest); err != nil {
-		return thv1.ProjectionResp{}, err
-	} else if ok {
-		return p, nil
+	dynamicConnectors := spec.Tools.Executor("connectors") == "toolhub"
+	if p, ok, err := reusableProjection(ctx, s, specDigest, dynamicConnectors); err != nil || ok {
+		return p, err
 	}
 	p, err := project(spec)
 	if err != nil {
@@ -64,10 +67,21 @@ func (s *Server) projection(ctx context.Context, r thv1.ProjectionReq) (thv1.Pro
 		return thv1.ProjectionResp{}, thv1.EmptyProjection() //nolint:wrapcheck // preserve the typed contract refusal
 	}
 	p.Digest = specDigest
-	if err := s.cacheProjection(ctx, claims.Space, specDigest, p); err != nil {
+	if dynamicConnectors {
+		return p, nil
+	}
+	if err := s.cacheProjection(ctx, space, specDigest, p); err != nil {
 		return thv1.ProjectionResp{}, err
 	}
 	return p, nil
+}
+
+func reusableProjection(ctx context.Context, s *Server, digest string, dynamic bool) (thv1.ProjectionResp, bool, error) {
+	if dynamic {
+		return thv1.ProjectionResp{}, false, nil
+	}
+	p, ok, err := s.cachedProjection(ctx, digest)
+	return p, ok, err
 }
 
 func (s *Server) launchProjection(ctx context.Context, r thv1.ProjectionReq) (thv1.ProjectionResp, error) {

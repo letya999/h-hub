@@ -60,7 +60,7 @@ the positive and negative operation axes with one valid service identity.
 | task-engine -> channel-hub | yes | `Alert` |
 | task-engine -> harness-runtime | yes on the space bridge | `SubmitRun`, `CancelRun` |
 | task-engine -> tool-hub | yes | `CreateRequest`, `GetRequest`, `BindRequest` |
-| tool-hub -> spawn-controller | yes | `ResolveSpec`, `EditConfig`, `RestartRequest`, `SkillImage`, `ClaimWorker`, `WorkerLease` |
+| tool-hub -> spawn-controller | yes | `ResolveSpec`, `EditConfig`, `RestartRequest`, `SkillImage`, `ClaimWorker`, `WorkerLease`, `VerifyWorker` |
 | tool-hub -> identity-hub | yes | `Resolve` |
 | tool-hub -> channel-hub | yes | `DeliverRequest`, `RetractRequest` |
 | tool-hub -> task-engine | yes | `GetRequestTurn` |
@@ -69,13 +69,13 @@ the positive and negative operation axes with one valid service identity.
 | channel-hub -> spawn-controller | yes | `WatchdogStatus`, `SetModel` |
 | channel-hub -> model-gateway | yes | `Usage`, `Routes` |
 | channel-hub -> credential-broker | yes | `Acquire`, `Revoke` |
-| channel-hub -> tool-hub | yes | `AnswerRequest` |
+| channel-hub -> tool-hub | yes | `AnswerRequest`, `ListConnectors`, `DeleteConnector` |
 | model-gateway -> spawn-controller | yes | `ResolveSpec` |
 | model-gateway -> credential-broker | yes | `Acquire`, `Revoke` |
 | operator -> identity-hub | yes | `ActAs`, `CreatePrincipal`, `DeactivateHuman`, `LinkBegin` |
 | operator -> task-engine | yes | `CreateJob`, `GetJob`, `ListJobs`, `CancelJob`, `RetryJob`, `UnquarantineJob`, `SetHold`, `GetRun` |
 | operator -> spawn-controller | yes | `CreateSpace`, `GetSpace`, `DestroySpace`, `DrainRuntime`, `SubmitLayers`, `Preview`, `Activate`, `Rollback`, `Explain` |
-| operator -> tool-hub | yes | `SkillSource` |
+| operator -> tool-hub | yes | `SkillSource`, `RecipeImport`, `ListConnectors`, `DeleteConnector` |
 | operator -> channel-hub | yes | `Inject`, `ReadOutbox` |
 | operator -> model-gateway | yes | `Usage`, `Routes` |
 | operator -> credential-broker | yes | `SetSecret`, `ListConnections`, `Snapshot`, `SetSkillCredential`, `BindSkill` |

@@ -172,7 +172,7 @@ func confirmSkillChange(s *Server, ctx context.Context, c toolCall, req thv1.Ski
 	change := req.SkillEdit
 	action := "skill:" + change.Name + ":" + change.BaseRevision + ":" + result.Revision
 	prompt := locale.T(locale.EN, "tool.skills.approve", "name", change.Name, "revision", result.Revision)
-	approval, err := ownerreq.ApproveHumanAction(s.oreq, ctx, c.claims, action, prompt)
+	approval, err := ownerreq.ApproveHumanAction(s.oreq, ctx, c.claims, ownerreq.ActionProposal{Key: action, Prompt: prompt})
 	if err != nil {
 		return nil, fmt.Errorf("approve skill publication: %w", err)
 	}
