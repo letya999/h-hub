@@ -41,7 +41,7 @@ survived eight phases.
 | 12 | v0.0.12 | [Tool-hub files, workspace layout, reviewed self-edit, idle respawn, and approval mode tests](12-report.md) | done |
 | 13 | v0.0.13 | [Skills](13-report.md) | done |
 | 14 | v0.0.14 | [Workers and terminal](14-report.md) | done |
-| 15 | v0.0.15 | MCP and CLI in a worker, `oci` recipes | planned |
+| 15 | v0.0.15 | [MCP and CLI in local OCI workers](15-report.md) | done |
 | 16 | v0.0.16 | recipes, connectors, registry search | planned |
 | 17 | v0.0.17 | memory-hub | planned |
 | 18 | v0.0.18 | egress-gateway, internet, SSH, `package` recipes | planned |
