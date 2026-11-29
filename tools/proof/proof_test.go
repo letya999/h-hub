@@ -34,7 +34,7 @@ func run(t *testing.T, dir string, name string, args ...string) (string, bool) {
 func TestGolangciBroken(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join(root(t), "testdata", "broken", "golangci")
-	out, failed := run(t, dir, "golangci-lint", "run", "--config",
+	out, failed := run(t, dir, "golangci-lint", "run", "--allow-serial-runners", "--config",
 		filepath.Join(root(t), ".golangci.yml"), "./...")
 	if !failed {
 		t.Fatalf("golangci-lint passed on broken example:\n%s", out)
@@ -50,7 +50,7 @@ func TestGolangciBroken(t *testing.T) {
 func TestDepguardBroken(t *testing.T) {
 	t.Parallel()
 	dir := filepath.Join(root(t), "testdata", "broken", "depguard")
-	out, failed := run(t, dir, "golangci-lint", "run", "./...")
+	out, failed := run(t, dir, "golangci-lint", "run", "--allow-serial-runners", "./...")
 	if !failed || !strings.Contains(out, "depguard") {
 		t.Fatalf("depguard did not fail on banned import:\n%s", out)
 	}
