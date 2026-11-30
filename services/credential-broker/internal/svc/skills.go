@@ -13,6 +13,7 @@ import (
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
+	"github.com/letya999/h-hub/shared/auth"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
 )
@@ -29,9 +30,10 @@ func skillRefPrefix(owner, space string) (string, error) {
 func skillCredentialRefusal() error { return herrors.New(herrors.CodeInvalid, "err.invalid-arg") }
 
 func skillOperatorScope(ctx context.Context, owner, space string) error {
-	p := httpapi.PrincipalFrom(ctx)
 	claims, err := idv1.ScopeFrom(ctx)
-	if p == nil || p.Purpose != "operator" || err != nil || claims.Owner != owner || claims.Space != space {
+	caller := httpapi.CallerScope(ctx)
+	if err != nil || !auth.CanAct(auth.Scope{Purpose: caller.Purpose, Owner: claims.Owner, Space: claims.Space},
+		auth.Scope{Purpose: "operator", Owner: owner, Space: space}) {
 		return herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
 	return nil
@@ -116,8 +118,8 @@ func validateSkillBinding(b cv1.SkillBinding) error {
 
 func (s *Server) acquireSkill(ctx context.Context, r cv1.AcquireSkillReq) (cv1.AcquireResp, error) {
 	var out cv1.AcquireResp
-	p := httpapi.PrincipalFrom(ctx)
-	if p == nil || p.Purpose != "service" || p.Sub != "spawn-controller" {
+	caller := httpapi.CallerScope(ctx)
+	if !auth.CanAct(caller, auth.Scope{Purpose: "service", Subject: "spawn-controller"}) {
 		return out, herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
 	if _, err := skillRefPrefix(r.Owner, r.Space); err != nil {
@@ -135,8 +137,8 @@ func (s *Server) acquireSkill(ctx context.Context, r cv1.AcquireSkillReq) (cv1.A
 	if err != nil {
 		return out, err
 	}
-	id, exp := s.leases.issue(r.Generation, p.Sub, s.deps.Now())
-	if err := audit(ctx, tx, auditEvent{actor: p.Sub, event: "acquire-skill", ref: r.Skill.Name, detail: id + "/" + r.Generation}); err != nil {
+	id, exp := s.leases.issue(r.Generation, caller.Subject, s.deps.Now())
+	if err := audit(ctx, tx, auditEvent{actor: caller.Subject, event: "acquire-skill", ref: r.Skill.Name, detail: id + "/" + r.Generation}); err != nil {
 		return out, err
 	}
 	if err := tx.Commit(); err != nil {

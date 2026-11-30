@@ -6,6 +6,7 @@ type Scope struct {
 	Subject string
 	Owner   string
 	Space   string
+	Target  string
 }
 
 // CanAct requires the verified scope to match the expected scope exactly.

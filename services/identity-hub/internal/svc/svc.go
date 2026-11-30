@@ -16,6 +16,7 @@ import (
 	"time"
 
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
+	"github.com/letya999/h-hub/shared/auth"
 	"github.com/letya999/h-hub/shared/edges"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
@@ -82,7 +83,8 @@ func New(sub string, db *sql.DB, deps Deps) *Server {
 		if err != nil {
 			return idv1.ActAsResp{}, fmt.Errorf("operator claims: %w", err)
 		}
-		if claims.Owner != r.Owner || claims.Space != r.Space || claims.Target != r.Aud {
+		if !auth.CanAct(auth.Scope{Owner: claims.Owner, Space: claims.Space, Target: claims.Target},
+			auth.Scope{Owner: r.Owner, Space: r.Space, Target: r.Aud}) {
 			return idv1.ActAsResp{}, herrors.New(herrors.CodeForbidden, "err.forbidden")
 		}
 		out, err := issueOwner(ctx, r)

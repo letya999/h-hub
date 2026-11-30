@@ -35,3 +35,14 @@ EXPOSE 9000
 ENTRYPOINT ["/scripted-model"]
 
 FROM ${HERMES_BASE} AS hermes
+
+FROM hermes AS harness-artifacts
+ARG HERMES_BASE
+COPY services/harness-runtime/export-skills.sh /tmp/export-skills.sh
+RUN sh /tmp/export-skills.sh "$HERMES_BASE" /tmp/hhub-skill-bundle
+
+FROM service AS tool-hub
+COPY --from=harness-artifacts /tmp/hhub-skill-bundle /usr/share/hhub/skill-bundle
+
+FROM service AS harness-runtime
+LABEL org.hhub.runtime.mounts='{"session":"/var/tmp","tmpfs":{"/tmp":"rw,noexec,nosuid,size=16m","/var/tmp/skills":"ro,nodev,noexec,nosuid,mode=0555,size=1m","/opt/hermes/skills":"ro,nodev,noexec,nosuid,mode=0555,size=1m","/opt/hermes/optional-skills":"ro,nodev,noexec,nosuid,mode=0555,size=1m","/opt/data":"rw,nodev,noexec,nosuid,uid=65534,gid=65534,mode=0700,size=64m"},"assets":{"/var/tmp/plugins":"hhub-plugins","/var/tmp/.env":"hhub-empty-env","/var/tmp/.op.env":"hhub-empty-env"}}'

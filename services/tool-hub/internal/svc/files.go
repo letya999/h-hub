@@ -13,6 +13,7 @@ import (
 
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	"github.com/letya999/h-hub/services/tool-hub/internal/ownerreq"
+	"github.com/letya999/h-hub/shared/auth"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/locale"
 )
@@ -59,7 +60,7 @@ func workspaceScope(s *Server, ctx context.Context, c toolCall) ([]sv1.Workspace
 	if err != nil {
 		return nil, err
 	}
-	if spec.owner != c.claims.Owner {
+	if !auth.CanAct(auth.Scope{Owner: c.claims.Owner}, auth.Scope{Owner: spec.owner}) {
 		return nil, herrors.New(herrors.CodeNotFound, "err.not-found")
 	}
 	if digest != c.specDigest {

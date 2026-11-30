@@ -100,10 +100,6 @@ func (s *Server) Mux() *http.ServeMux {
 				return run(w, r)
 			}))
 	}
-	mux.Handle("POST /v1/SkillImage", httpapi.HandleAuth(serviceVer,
-		func(w http.ResponseWriter, r *http.Request, _ httpapi.Principal) error {
-			return handleSkillImage(s, w, r)
-		}))
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		healthz(s, w, r)
 	})

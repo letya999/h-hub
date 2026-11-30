@@ -201,7 +201,7 @@ services:
         rw: true
     edges:
       - to: spawn-controller
-        ops: [ResolveSpec, EditConfig, RestartRequest, SkillImage, ClaimWorker, PinWorkerImage, WorkerLease, VerifyWorker]
+        ops: [ResolveSpec, EditConfig, RestartRequest, ClaimWorker, PinWorkerImage, WorkerLease, VerifyWorker]
       - to: identity-hub
         ops: [Resolve]
       - to: channel-hub

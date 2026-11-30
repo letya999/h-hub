@@ -36,6 +36,17 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
+const runtimeMountFixture = `{"session":"/sessions","tmpfs":{"/scratch":"rw,nosuid"},"assets":{"/sessions/plugin":"plugin"}}`
+
+func TestRuntimeMountManifestRefusesMissingAndRelativePaths(t *testing.T) {
+	t.Parallel()
+	for _, raw := range []string{"", `{"session":"/sessions"}`, strings.ReplaceAll(runtimeMountFixture, "/scratch", "scratch")} {
+		if _, err := decodeRuntimeMounts(raw); err == nil {
+			t.Fatalf("unsafe manifest accepted: %s", raw)
+		}
+	}
+}
+
 func TestCreateAndStartRecoversCreatedContainer(t *testing.T) {
 	t.Parallel()
 	launch := Launch{Name: "hhub-run-1", Image: "upstream", Adapter: "adapter",
@@ -61,6 +72,8 @@ func recoveredTransport(inspect string, created, started *int) roundTripFunc {
 		switch r.URL.Path {
 		case "/images/upstream/json":
 			body = `{"Config":{"Env":[]}}`
+		case "/images/adapter/json", "/images/unexpected-adapter/json":
+			body = fmt.Sprintf(`{"Config":{"Labels":{"%s":%q}}}`, runtimeMountLabel, runtimeMountFixture)
 		case "/containers/hhub-run-1/json":
 			body = inspect
 		case "/containers/existing-id/start":
@@ -80,6 +93,11 @@ func recoveredTransport(inspect string, created, started *int) roundTripFunc {
 
 func recoveredInspect(t *testing.T, launch Launch) string {
 	t.Helper()
+	mounts, err := decodeRuntimeMounts(runtimeMountFixture)
+	if err != nil {
+		t.Fatal(err)
+	}
+	launch.mounts = mounts
 	spec := runtimeSpec(launch)
 	data, err := json.Marshal(map[string]any{
 		"Id": "existing-id", "Config": spec, "HostConfig": spec.HostConfig,

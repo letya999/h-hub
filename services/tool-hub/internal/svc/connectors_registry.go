@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -116,15 +115,14 @@ func draftRecipe(source string, server registryServer) (thv1.Recipe, error) {
 	if err != nil {
 		return thv1.Recipe{}, err
 	}
-	meta := registryMeta(server.Meta)
-	tools, err := reviewedRecipeTools(recipeRef{registry: source, name: server.Name, version: server.Version}, meta.tools)
+	tools, err := reviewedRecipeTools(recipeRef{registry: source, name: server.Name, version: server.Version})
 	if err != nil {
 		return thv1.Recipe{}, err
 	}
 	out := thv1.Recipe{Registry: source, Name: server.Name, Version: server.Version,
 		Description: server.Description, Image: selected.Identifier, Executor: "mcp",
 		Argv:  append([]string{selected.RuntimeHint}, runtimeDefaults(selected)...),
-		Tools: tools, Hosts: meta.hosts, SecretFields: recipeSecretFields(selected)}
+		Tools: tools, Hosts: registryHosts(server.Meta), SecretFields: recipeSecretFields(selected)}
 	out.Digest = recipeDigest(out)
 	return out, nil
 }
@@ -147,7 +145,7 @@ func selectOCIRecipePackage(packages []registryPkg) (*registryPkg, error) {
 	return selected, nil
 }
 
-func reviewedRecipeTools(ref recipeRef, names []string) (map[string]string, error) {
+func reviewedRecipeTools(ref recipeRef) (map[string]string, error) {
 	data, err := platformFS.ReadFile("platform/registry-tools.yaml")
 	if err != nil {
 		return nil, fmt.Errorf("read tool grants: %w", err)
@@ -157,13 +155,8 @@ func reviewedRecipeTools(ref recipeRef, names []string) (map[string]string, erro
 		return nil, fmt.Errorf("parse tool grants: %w", err)
 	}
 	out := reviews[ref.registry+":"+ref.name+"@"+ref.version]
-	if len(out) == 0 || len(out) != len(names) {
+	if len(out) == 0 {
 		return nil, herrors.New(herrors.CodeForbidden, "err.forbidden")
-	}
-	for _, name := range names {
-		if out[name] == "" {
-			return nil, herrors.New(herrors.CodeForbidden, "err.forbidden")
-		}
 	}
 	return out, nil
 }
@@ -189,53 +182,15 @@ func runtimeDefaults(p *registryPkg) []string {
 	return out
 }
 
-type registryFacts struct {
-	tools []string
-	hosts []string
-}
-
-func registryMeta(meta map[string]any) registryFacts {
-	c := &metaCollector{seenTools: map[string]bool{}}
-	c.walk(meta)
-	slices.Sort(c.out.tools)
-	slices.Sort(c.out.hosts)
-	c.out.hosts = slices.Compact(c.out.hosts)
-	return c.out
-}
-
-type metaCollector struct {
-	out       registryFacts
-	seenTools map[string]bool
-}
-
-func (c *metaCollector) walk(v any) {
-	m, ok := v.(map[string]any)
-	if !ok {
-		return
-	}
-	c.readTools(m)
-	c.readHosts(m)
-	for _, key := range slices.Sorted(maps.Keys(m)) {
-		c.walk(m[key])
-	}
-}
-
-func (c *metaCollector) readTools(m map[string]any) {
-	list, ok := m["tools"].([]any)
-	if !ok {
-		return
-	}
-	for _, item := range list {
-		name, ok := item.(string)
-		if ok && !c.seenTools[name] {
-			c.seenTools[name] = true
-			c.out.tools = append(c.out.tools, name)
+func registryHosts(meta map[string]any) []string {
+	hosts := outboundHosts(meta)
+	for _, entry := range meta {
+		if child, ok := entry.(map[string]any); ok {
+			hosts = append(hosts, registryHosts(child)...)
 		}
 	}
-}
-
-func (c *metaCollector) readHosts(m map[string]any) {
-	c.out.hosts = append(c.out.hosts, outboundHosts(m)...)
+	slices.Sort(hosts)
+	return slices.Compact(hosts)
 }
 
 func outboundHosts(m map[string]any) []string {
