@@ -34,13 +34,12 @@ type Server struct {
 	deps     Deps
 	intake   *fsm.Machine
 	delivery *fsm.Machine
-	thread   *fsm.Machine
 	tg       *tgAdapter
 }
 
 func New(sub string, db *sql.DB, deps Deps) *Server {
 	s := &Server{sub: sub, db: db, deps: deps, intake: intakeMachine(),
-		delivery: deliveryMachine(), thread: threadMachine()}
+		delivery: deliveryMachine()}
 	s.tg = &tgAdapter{s: s, api: deps.TG}
 	return s
 }

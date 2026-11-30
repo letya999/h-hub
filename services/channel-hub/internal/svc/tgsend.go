@@ -381,7 +381,7 @@ func (ad *tgAdapter) tgPhoto(ctx context.Context, intakeID string) (bool, error)
 	if err != nil {
 		return false, err
 	}
-	conv, err := (&threadOps{ad.s}).conversation(ctx, r)
+	conv, err := channelConversation(ad.s, ctx, conversationAddress(r))
 	if err != nil {
 		return false, err
 	}
@@ -390,7 +390,7 @@ func (ad *tgAdapter) tgPhoto(ctx context.Context, intakeID string) (bool, error)
 		input = "photo"
 	}
 	job, err := client.CreateJob(ctx, tv1.CreateJobReq{
-		Space: resolved.Space, Conversation: conv, Input: input, Idem: r.id,
+		Space: resolved.Space, Conversation: conv.Conversation, Input: input, Idem: r.id,
 		Attachments: []tv1.Attachment{
 			{Mime: "image/jpeg", Data: base64.StdEncoding.EncodeToString(data)}}})
 	if err != nil {

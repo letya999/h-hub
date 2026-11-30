@@ -44,17 +44,17 @@ Control plane · Postgres. Orchestrate durable jobs, run admission and receipts.
 - Job and run machines, per-conversation queue, holds, reports and operator alerts.
 - Dispatch loop and effects cancel-run, release-runtime and operator-alert.
 - Boundary. Spawn-controller launches runtime containers. Channel-hub formats and delivers messages. Tool-hub owns approvals.
-- Target. Own all channel-address to conversation bindings, moving the channel-hub tables in S4.
+- Resolve and rotate channel-address bindings. Keep the assigned conversation ID during transfer.
 
 | Status | Kind | Items |
 |---|---|---|
 | built | table | `conversations`, `holds`, `jobs`, `operator_alerts`, `run_events`, `runs` |
-| target | table | `channel_conversations` |
+| built | table | `channel_conversations` |
 | built | volume | `keys-task-engine` |
 | built | contract | `task` |
 | built | operation | `task.CancelJob`, `task.CreateJob`, `task.GetJob`, `task.GetRequestTurn`, `task.GetRun`, `task.ListJobs` |
 | built | operation | `task.ReportRun`, `task.RetryJob`, `task.SetHold`, `task.UnquarantineJob` |
-| target | operation | `task.ChannelConversation` |
+| built | operation | `task.ChannelConversation` |
 
 ## spawn-controller
 
@@ -83,10 +83,9 @@ Control plane · Postgres. Own the Docker lifecycle of spaces and workers.
 
 Edge zone · Postgres. Receive, render and deliver channel-specific messages.
 
-- Intake, delivery and mock_thread machines. Effects include send, tg-delete, tg-photo and poll-job.
-- Telegram offsets, status and channel delivery receipts. Mock and Telegram bindings are stored here today.
+- Intake and delivery machines. Effects include send, tg-delete, tg-photo and poll-job.
+- Telegram offsets, status and channel delivery receipts. The installer reads the former binding tables when upgrading.
 - Boundary. Identity-hub owns verified links. Task-engine owns jobs and conversations. Tool-hub owns human approvals.
-- Target. Channel-hub handles transport. Task-engine owns the neutral channel address to conversation binding.
 
 | Status | Kind | Items |
 |---|---|---|

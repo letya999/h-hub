@@ -19,16 +19,17 @@ import (
 // handlers implements the contract's operation table.
 func (s *Server) handlers() tv1.Handlers {
 	return tv1.Handlers{
-		CreateJob:       s.ops.createJob,
-		GetJob:          s.ops.getJob,
-		ListJobs:        s.ops.listJobs,
-		CancelJob:       s.ops.cancelJob,
-		RetryJob:        s.ops.retryJob,
-		UnquarantineJob: s.ops.unquarantineJob,
-		SetHold:         s.ops.setHold,
-		ReportRun:       s.rep.reportRun,
-		GetRun:          s.ops.getRun,
-		GetRequestTurn:  s.ops.getRequestTurn,
+		ChannelConversation: s.channelConversation,
+		CreateJob:           s.ops.createJob,
+		GetJob:              s.ops.getJob,
+		ListJobs:            s.ops.listJobs,
+		CancelJob:           s.ops.cancelJob,
+		RetryJob:            s.ops.retryJob,
+		UnquarantineJob:     s.ops.unquarantineJob,
+		SetHold:             s.ops.setHold,
+		ReportRun:           s.rep.reportRun,
+		GetRun:              s.ops.getRun,
+		GetRequestTurn:      s.ops.getRequestTurn,
 	}
 }
 

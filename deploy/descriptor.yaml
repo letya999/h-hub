@@ -236,7 +236,7 @@ services:
       - to: identity-hub
         ops: [LinkConfirm, Resolve, MintLinkToken]
       - to: task-engine
-        ops: [CreateJob, GetJob, ListJobs, CancelJob]
+        ops: [CreateJob, GetJob, ListJobs, CancelJob, ChannelConversation]
       - to: spawn-controller
         ops: [WatchdogStatus, SetModel]
       - to: model-gateway

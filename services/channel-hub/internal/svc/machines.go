@@ -46,12 +46,3 @@ func deliveryMachine() *fsm.Machine {
 	}
 	return m
 }
-
-func threadMachine() *fsm.Machine {
-	m, err := fsm.New(fsm.Spec{Kind: "mock_thread", LongLived: []string{"active"},
-		Edges: []fsm.Edge{{From: "active", Event: "new", To: "active"}}})
-	if err != nil {
-		panic(err)
-	}
-	return m
-}

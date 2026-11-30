@@ -106,11 +106,11 @@ func (s *Server) dispatch(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	conv, err := (&threadOps{s}).conversation(ctx, r)
+	conv, err := channelConversation(s, ctx, conversationAddress(r))
 	if err != nil {
 		return err
 	}
-	job, err := client.CreateJob(ctx, tv1.CreateJobReq{Space: resolved.Space, Conversation: conv,
+	job, err := client.CreateJob(ctx, tv1.CreateJobReq{Space: resolved.Space, Conversation: conv.Conversation,
 		Input: r.body, Idem: r.id})
 	if err != nil {
 		return fmt.Errorf("create job: %w", err)

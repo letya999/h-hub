@@ -51,10 +51,12 @@ func (s *commandOps) startCommand(ctx context.Context, r inputRow) error {
 }
 
 func (s *commandOps) newCommand(ctx context.Context, r inputRow) error {
-	if _, _, err := s.taskClient(ctx, r.channel, r.external); err != nil {
+	if _, err := s.resolveExternal(ctx, r.channel, r.external); err != nil {
 		return s.linkError(ctx, r, err)
 	}
-	if err := (&threadOps{s.Server}).newConversation(ctx, r); err != nil {
+	address := conversationAddress(r)
+	address.Update = r.id
+	if _, err := channelConversation(s.Server, ctx, address); err != nil {
 		return err
 	}
 	return s.completeText(ctx, r, locale.T(locale.EN, "channel.new"))

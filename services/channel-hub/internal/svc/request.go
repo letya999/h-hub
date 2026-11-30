@@ -17,6 +17,7 @@ import (
 
 	cv1 "github.com/letya999/h-hub/contracts/channel/v1"
 	orv1 "github.com/letya999/h-hub/contracts/ownerreq/v1"
+	tv1 "github.com/letya999/h-hub/contracts/task/v1"
 	"github.com/letya999/h-hub/shared/auth"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
@@ -123,25 +124,17 @@ func (o *requestOps) requestTarget(ctx context.Context, r cv1.DeliverRequestReq)
 // convTarget maps a conversation id to its channel address; not
 // found is ok=false so explicit addressing still applies.
 func (o *requestOps) convTarget(ctx context.Context, conv string) (reqTarget, bool, error) {
-	var ext string
-	err := o.db.QueryRowContext(ctx, `SELECT external_id FROM mock_threads
-		WHERE conversation_id=$1`, conv).Scan(&ext)
-	if err == nil {
-		return reqTarget{channel: "mock", external: ext}, true, nil
+	res, err := channelConversation(o.Server, ctx, tv1.ChannelConversationReq{Conversation: conv})
+	if herrors.CodeOf(err) == herrors.CodeNotFound {
+		return reqTarget{}, false, nil
 	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return reqTarget{}, false, fmt.Errorf("thread lookup: %w", err)
+	if err != nil {
+		return reqTarget{}, false, err
 	}
-	var chat, topic string
-	err = o.db.QueryRowContext(ctx, `SELECT chat_id,topic FROM tg_threads
-		WHERE conversation_id=$1`, conv).Scan(&chat, &topic)
-	if err == nil {
-		return reqTarget{channel: "telegram", chat: chat, topic: topic}, true, nil
+	if res.Channel == "mock" {
+		return reqTarget{channel: res.Channel, external: res.Peer}, true, nil
 	}
-	if !errors.Is(err, sql.ErrNoRows) {
-		return reqTarget{}, false, fmt.Errorf("tg thread lookup: %w", err)
-	}
-	return reqTarget{}, false, nil
+	return reqTarget{channel: res.Channel, chat: res.Peer, topic: res.Topic}, true, nil
 }
 
 // requestText renders the channel body: a bare prompt for a

@@ -95,7 +95,7 @@ func credStub(t *testing.T) *httptest.Server {
 // request so the test can pin the idempotency key.
 func taskStub(t *testing.T, got *tv1.CreateJobReq) *httptest.Server {
 	t.Helper()
-	ops := tv1.Ops(tv1.Handlers{CreateJob: func(_ context.Context,
+	ops := tv1.Ops(tv1.Handlers{ChannelConversation: channelConversationStub, CreateJob: func(_ context.Context,
 		r tv1.CreateJobReq) (tv1.CreateJobResp, error) {
 		*got = r
 		if r.Space == "" || r.Conversation == "" || r.Input == "" || r.Idem == "" {
@@ -105,7 +105,7 @@ func taskStub(t *testing.T, got *tv1.CreateJobReq) *httptest.Server {
 	}})
 	mux := http.NewServeMux()
 	for op, h := range ops {
-		mux.Handle("/v1/"+op, httpapi.Handle("link-tk", h))
+		mux.Handle("/v1/"+op, httpapi.Handle(taskStubToken(op), h))
 	}
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
@@ -210,6 +210,7 @@ func modelStub(t *testing.T) *httptest.Server {
 func taskStubDone(t *testing.T, job tv1.JobInfo) *httptest.Server {
 	t.Helper()
 	ops := tv1.Ops(tv1.Handlers{
+		ChannelConversation: channelConversationStub,
 		CreateJob: func(context.Context, tv1.CreateJobReq) (tv1.CreateJobResp, error) {
 			return tv1.CreateJobResp{ID: job.ID, State: "queued"}, nil
 		},
@@ -219,11 +220,25 @@ func taskStubDone(t *testing.T, job tv1.JobInfo) *httptest.Server {
 	})
 	mux := http.NewServeMux()
 	for op, h := range ops {
-		mux.Handle("/v1/"+op, httpapi.Handle("link-tk", h))
+		mux.Handle("/v1/"+op, httpapi.Handle(taskStubToken(op), h))
 	}
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return srv
+}
+
+func taskStubToken(op string) string {
+	if op == "ChannelConversation" {
+		return "svc-tk"
+	}
+	return "link-tk"
+}
+
+func channelConversationStub(_ context.Context, r tv1.ChannelConversationReq) (tv1.ChannelConversationResp, error) {
+	return tv1.ChannelConversationResp{
+		Channel: r.Channel, Peer: r.Peer, Topic: r.Topic,
+		Conversation: "tg-" + r.Peer + "-" + r.Topic,
+	}, nil
 }
 
 // TestTelegramPhotoNoVisionRefused pins the live finding: a photo on a
