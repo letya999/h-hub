@@ -175,8 +175,9 @@ func Runtimes(t *testing.T) []testkit.ContainerSummary {
 		t.Fatalf("list runtimes: %v", err)
 	}
 	var out []testkit.ContainerSummary
+	network := StackName() + "-space"
 	for _, c := range cs {
-		if c.State == "running" {
+		if _, attached := c.NetworkSettings.Networks[network]; attached && c.State == "running" {
 			out = append(out, c)
 		}
 	}

@@ -20,12 +20,13 @@ func TestConnectorAmbiguousCleanupStaysIncomplete(t *testing.T) {
 	space := EnsureSpace(t, owner, "main")
 	id := strings.ToLower("conn-ambiguous-" + Nonce)
 	docker := testkit.NewDocker(t)
-	if err := docker.Kill(t.Context(), "spawn-controller"); err != nil {
+	spawn := StackContainer("spawn-controller")
+	if err := docker.Kill(t.Context(), spawn); err != nil {
 		t.Fatal(err)
 	}
 	seedConnectorForFinalizer(t, owner, space, id)
 	assertNoZeroReceiptFor(t, 3*time.Second, id)
-	if err := docker.Restart(t.Context(), StackContainer("spawn-controller")); err != nil {
+	if err := docker.Restart(t.Context(), spawn); err != nil {
 		t.Fatal(err)
 	}
 	testkit.Poll(t, 30*time.Second, 250*time.Millisecond, func() bool {
