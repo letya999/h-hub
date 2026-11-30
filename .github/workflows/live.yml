@@ -23,7 +23,7 @@ jobs:
           sh tools/ci/stack.sh
       - name: Verify official registry responses
         run: |
-          docker run --rm -v "$PWD:/src:ro" hhub-dev:local +            go test -tags hhublive -count=1 -timeout 45s ./test/reference -run '^TestLiveOfficialRegistry$'
+          docker run --rm -v "$PWD:/src:ro" hhub-dev:local go test -tags hhublive -count=1 -timeout 45s ./test/reference -run '^TestLiveOfficialRegistry$'
       - name: Probe reviewed reference workers
         run: bash tools/ci/run-e2e.sh connectors
       - name: Converse through CLIProxyAPI
