@@ -2,7 +2,6 @@ package svc
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -157,11 +156,3 @@ func normalizeConnectorTarget(raw string) string {
 }
 
 func connectorScopeOf(id string) string { return "connector/" + id }
-
-func marshalConnectorTools(tools any) json.RawMessage {
-	raw, err := json.Marshal(tools)
-	if err != nil || len(raw) == 0 {
-		return json.RawMessage(`{}`)
-	}
-	return raw
-}

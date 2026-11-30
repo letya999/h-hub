@@ -106,7 +106,19 @@ func TestConnectorCleanupDeadlineRequeuesFinalizer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := activateConnector(ctx, db, m, conn.id); err != nil {
+	persisted, err := connectorByID(ctx, db, conn.id)
+	if err != nil || len(persisted.schemas) != 0 {
+		t.Fatalf("connector without saved input schemas should be readable: %v", err)
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback() //nolint:errcheck // closed by commit
+	if err := m.Transition(ctx, tx, fsm.Request{ID: conn.id, Event: "activate", Actor: "owner"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
 	}
 	if err := queueConnectorDelete(ctx, &Server{db: db}, conn.id); err != nil {

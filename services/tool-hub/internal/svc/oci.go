@@ -26,28 +26,12 @@ func toolSpec(s *Server, ctx context.Context, space, requested string) (specView
 		return spec, "", err
 	}
 	for _, name := range spec.Tools.Names() {
-		var err error
-		spec, err = connectorCatalogSpec(ctx, s, spec, space, name)
-		if err != nil {
-			return spec, "", err
-		}
 		spec, err = resolveToolsetSpec(ctx, s, toolsetResolve{spec: spec, digest: digest, space: space, requested: requested, name: name})
 		if err != nil {
 			return spec, "", err
 		}
 	}
 	return spec, digest, nil
-}
-
-func connectorCatalogSpec(ctx context.Context, s *Server, spec specView, space, name string) (specView, error) {
-	if name != "connectors" || spec.Tools.Executor(name) != "toolhub" {
-		return spec, nil
-	}
-	ts, err := connectorToolset(ctx, s, space)
-	if err != nil {
-		return spec, err
-	}
-	return cloneCatalogWithConnectors(spec, ts), nil
 }
 
 type toolsetResolve struct {
@@ -60,6 +44,10 @@ func resolveToolsetSpec(ctx context.Context, s *Server, in toolsetResolve) (spec
 	spec := in.spec
 	name := in.name
 	kind := spec.Tools.Executor(name)
+	if name == "connectors" && kind == "toolhub" {
+		ts, err := connectorToolset(ctx, s, in.space, in.digest)
+		return cloneCatalogWithConnectors(spec, ts), err
+	}
 	if kind != "mcp" && kind != "cli" {
 		return spec, nil
 	}

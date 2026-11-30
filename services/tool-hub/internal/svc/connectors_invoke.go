@@ -2,6 +2,7 @@ package svc
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -181,7 +182,7 @@ func resumeConnectorSlot(ctx context.Context, s *Server, c toolCall, existing co
 }
 
 func activateOrFailConnector(ctx context.Context, s *Server, c toolCall, conn connectorRow, recipe thv1.Recipe) (connectorBeginResult, error) {
-	probe, err := probeConnector(ctx, s, c, conn, recipe)
+	probe, err := probeConnector(ctx, s, conn, recipe, c.specDigest)
 	if err != nil {
 		if ferr := failConnector(ctx, s.db, connectorMachine(), conn.id, "probe_failed"); ferr != nil {
 			err = errors.Join(err, ferr)
@@ -203,20 +204,23 @@ func connectorProfile(recipe thv1.Recipe) wv1.Profile {
 			Credential: recipe.Credential, Probe: recipe.Executor == "mcp"}}
 }
 
-func probeConnector(ctx context.Context, s *Server, c toolCall, conn connectorRow, recipe thv1.Recipe) (connectorActivation, error) {
+func probeConnector(ctx context.Context, s *Server, conn connectorRow, recipe thv1.Recipe, digest string) (connectorActivation, error) {
 	profile := connectorProfile(recipe)
-	req := sv1.ClaimWorkerReq{Owner: c.claims.Owner, Space: c.claims.Space, Digest: c.specDigest,
+	req := sv1.ClaimWorkerReq{Owner: conn.owner, Space: conn.space, Digest: digest,
 		Profile: "connector", Key: "connector-probe-" + conn.id, Launch: &profile, Scope: connectorScopeOf(conn.id)}
 	probe := connectorActivation{ID: conn.id,
-		Restart: sv1.RestartReq{Space: conn.space, Digest: c.specDigest, Key: req.Key, CatalogChanged: true}}
-	if err := activateConnectorImage(s, ctx, req); err != nil {
+		Restart: sv1.RestartReq{Space: conn.space, Digest: digest, Key: req.Key, CatalogChanged: true}}
+	if conn.inventory != "" {
+		req.Key = "connector-inventory-" + rand.Text()
+		profile.OCI.Inventory = conn.inventory
+		profile.OCI.Probe = false
+		recipe.Inventory = conn.inventory
+	} else if err := activateConnectorImage(s, ctx, req); err != nil {
 		return probe, err
 	}
 	err := useOCIWorker(ctx, s, req, func(w sv1.ClaimWorkerResp) error {
-		var err error
 		probe.Worker = w
-		probe.Mapping, probe.Inventory, err = probeConnectorInventory(ctx, conn, recipe, w, req.Key)
-		return err
+		return probe.readInventory(ctx, conn.target, recipe, req.Key)
 	})
 	return probe, err
 }
@@ -237,31 +241,36 @@ func requireConnectorGrants(s *Server, ctx context.Context, c toolCall, recipe t
 	return herrors.New(herrors.CodeForbidden, "err.tool-denied")
 }
 
-func probeConnectorInventory(ctx context.Context, conn connectorRow, recipe thv1.Recipe, w sv1.ClaimWorkerResp, key string) (map[string]string, string, error) {
-	mapping := map[string]string{}
+func (a *connectorActivation) readInventory(ctx context.Context, target string, recipe thv1.Recipe, key string) error {
+	a.Mapping = map[string]string{}
 	for name := range recipe.Tools {
-		mapping[connectorProjectionName(conn.target, name)] = name
+		a.Mapping[connectorProjectionName(target, name)] = name
 	}
 	if recipe.Executor == "cli" {
-		if err := probeCLIConnector(ctx, w, key); err != nil {
-			return nil, "", err
-		}
 		sum := sha256.Sum256([]byte("cli\x00" + recipe.Digest))
-		return mapping, hex.EncodeToString(sum[:]), nil
+		a.Inventory = hex.EncodeToString(sum[:])
+		return probeCLIConnector(ctx, a.Worker, key)
 	}
-	found, err := mcpworker.Probe(ctx, mcpworker.Worker{Slot: w.SocketSlot, Token: w.Token, Key: key})
+	found, err := mcpworker.Probe(ctx, mcpworker.Worker{Slot: a.Worker.SocketSlot, Token: a.Worker.Token, Key: key})
 	if err != nil {
-		return nil, "", fmt.Errorf("probe connector worker: %w", err)
+		return fmt.Errorf("probe connector worker: %w", err)
 	}
 	if recipe.Inventory != "" && found.Digest != recipe.Inventory {
-		return nil, "", herrors.New(herrors.CodeConflict, "err.stale")
+		return herrors.New(herrors.CodeConflict, "err.stale")
 	}
+	a.Inventory, a.Schemas = found.Digest, make(map[string]json.RawMessage)
 	for name := range recipe.Tools {
-		if found.Tools[name] == nil {
-			return nil, "", fmt.Errorf("declared connector tool %s missing", name)
+		tool := found.Tools[name]
+		if tool == nil {
+			return fmt.Errorf("declared connector tool %s missing", name)
 		}
+		params, err := json.Marshal(tool.InputSchema)
+		if err != nil {
+			return fmt.Errorf("encode connector input schema: %w", err)
+		}
+		a.Schemas[name] = params
 	}
-	return mapping, found.Digest, nil
+	return nil
 }
 
 func probeCLIConnector(ctx context.Context, w sv1.ClaimWorkerResp, key string) error {
@@ -282,18 +291,27 @@ func probeCLIConnector(ctx context.Context, w sv1.ClaimWorkerResp, key string) e
 type connectorActivation struct {
 	ID, Inventory string
 	Mapping       map[string]string
+	Schemas       map[string]json.RawMessage
 	Worker        sv1.ClaimWorkerResp
 	Restart       sv1.RestartReq
 }
 
 func persistConnectorActivation(ctx context.Context, s *Server, a connectorActivation) error {
+	mapping, err := json.Marshal(a.Mapping)
+	if err != nil {
+		return fmt.Errorf("encode connector tool map: %w", err)
+	}
+	schemas, err := json.Marshal(a.Schemas)
+	if err != nil {
+		return fmt.Errorf("encode connector schemas: %w", err)
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("connector activation begin: %w", err)
 	}
 	defer tx.Rollback() //nolint:errcheck // closed by commit
-	if _, err := tx.ExecContext(ctx, `UPDATE connectors SET inventory=$2,inventory_tools=$3 WHERE id=$1`,
-		a.ID, a.Inventory, marshalConnectorTools(a.Mapping)); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE connectors SET inventory=$2,inventory_tools=$3,inventory_schemas=$4 WHERE id=$1`,
+		a.ID, a.Inventory, mapping, schemas); err != nil {
 		return fmt.Errorf("connector inventory write: %w", err)
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO connector_resources(connector,kind,ref,generation,lease)

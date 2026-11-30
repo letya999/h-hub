@@ -7,11 +7,13 @@ import (
 	"maps"
 	"regexp"
 	"strings"
+
+	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 )
 
 var projectedConnectorName = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,64}$`)
 
-func connectorToolset(ctx context.Context, s *Server, space string) (toolset, error) {
+func connectorToolset(ctx context.Context, s *Server, space, digest string) (toolset, error) {
 	base := registry["connectors"]
 	connectors, err := liveConnectors(ctx, s.db, space)
 	if err != nil {
@@ -22,22 +24,41 @@ func connectorToolset(ctx context.Context, s *Server, space string) (toolset, er
 		if err != nil {
 			return base, fmt.Errorf("connector recipe %s: %w", conn.key, err)
 		}
-		var mapping map[string]string
-		if err := json.Unmarshal(conn.tools, &mapping); err != nil {
-			return base, fmt.Errorf("connector tool map: %w", err)
+		schemas, err := connectorSchemas(ctx, s, conn, recipe, digest)
+		if err != nil {
+			return base, err
 		}
-		for projected, actual := range mapping {
-			capability := recipe.Tools[actual]
-			if capability == "" || !projectedConnectorName.MatchString(projected) {
-				continue
-			}
-			base.Tools = append(base.Tools, toolDef{Name: projected, Capability: capability,
-				Description: "Connector " + conn.target + ": " + actual,
-				Parameters:  json.RawMessage(`{"type":"object"}`),
-				Target:      conn.target, Actual: actual})
+		definitions, err := connectorDefinitions(conn, recipe, schemas)
+		if err != nil {
+			return base, err
 		}
+		base.Tools = append(base.Tools, definitions...)
 	}
 	return base, nil
+}
+
+func connectorDefinitions(conn connectorRow, recipe thv1.Recipe, schemas map[string]json.RawMessage) ([]toolDef, error) {
+	var mapping map[string]string
+	if err := json.Unmarshal(conn.tools, &mapping); err != nil {
+		return nil, fmt.Errorf("connector tool map: %w", err)
+	}
+	definitions := make([]toolDef, 0, len(mapping))
+	for projected, actual := range mapping {
+		capability := recipe.Tools[actual]
+		if capability == "" || !projectedConnectorName.MatchString(projected) {
+			continue
+		}
+		params := schemas[actual]
+		if recipe.Executor == "cli" {
+			params = json.RawMessage(`{"type":"object"}`)
+		}
+		if len(params) == 0 {
+			return nil, fmt.Errorf("connector %s tool %s has no input schema", conn.target, actual)
+		}
+		definitions = append(definitions, toolDef{Name: projected, Capability: capability, Parameters: params,
+			Description: "Connector " + conn.target + ": " + actual, Target: conn.target, Actual: actual})
+	}
+	return definitions, nil
 }
 
 func connectorProjectionName(target, tool string) string {
@@ -57,15 +78,33 @@ func connectorProjectionName(target, tool string) string {
 	return out
 }
 
-func decodeConnectorToolMap(raw json.RawMessage) (map[string]string, error) {
-	out := map[string]string{}
-	if len(raw) == 0 {
-		return out, nil
+func connectorSchemas(ctx context.Context, s *Server, conn connectorRow, recipe thv1.Recipe, digest string) (map[string]json.RawMessage, error) {
+	if recipe.Executor == "cli" {
+		return nil, nil
 	}
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return nil, fmt.Errorf("connector tool map decode: %w", err)
+	if len(conn.schemas) > 0 {
+		var schemas map[string]json.RawMessage
+		if err := json.Unmarshal(conn.schemas, &schemas); err != nil {
+			return nil, fmt.Errorf("decode connector input schemas: %w", err)
+		}
+		return schemas, nil
 	}
-	return out, nil
+	if conn.inventory == "" {
+		return nil, fmt.Errorf("active MCP connector has no approved inventory")
+	}
+	probe, err := probeConnector(ctx, s, conn, recipe, digest)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := json.Marshal(probe.Schemas)
+	if err != nil {
+		return nil, fmt.Errorf("encode connector input schemas: %w", err)
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE connectors SET inventory_schemas=$2
+		WHERE id=$1 AND inventory_schemas IS NULL AND inventory=$3`, conn.id, raw, conn.inventory); err != nil {
+		return nil, fmt.Errorf("store connector input schemas: %w", err)
+	}
+	return probe.Schemas, nil
 }
 
 func cloneCatalogWithConnectors(spec specView, ts toolset) specView {

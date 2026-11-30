@@ -48,13 +48,14 @@ type connectorRow struct {
 	id, owner, space, target, key, request string
 	inventory                              string
 	tools                                  json.RawMessage
+	schemas                                []byte
 	state                                  string
 }
 
 func scanConnector(row interface{ Scan(...any) error }) (connectorRow, error) {
 	var c connectorRow
 	err := row.Scan(&c.id, &c.owner, &c.space, &c.target, &c.key, &c.request,
-		&c.inventory, &c.tools, &c.state)
+		&c.inventory, &c.tools, &c.schemas, &c.state)
 	if err != nil {
 		return c, fmt.Errorf("connector scan: %w", err)
 	}
@@ -62,7 +63,7 @@ func scanConnector(row interface{ Scan(...any) error }) (connectorRow, error) {
 }
 
 const connectorSelect = `SELECT c.id,c.owner,c.space,c.target,c.recipe_key,c.request_id,
-	c.inventory,c.inventory_tools,m.state FROM connectors c
+	c.inventory,c.inventory_tools,c.inventory_schemas,m.state FROM connectors c
 	JOIN fsm.machines m ON m.kind='connector' AND m.id=c.id`
 
 func connectorByTarget(ctx context.Context, db *sql.DB, owner, space, target string) (connectorRow, error) {
@@ -156,24 +157,6 @@ func failConnector(ctx context.Context, db *sql.DB, m *fsm.Machine, id, why stri
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("connector fail commit: %w", err)
-	}
-	return nil
-}
-
-func activateConnector(ctx context.Context, db *sql.DB, m *fsm.Machine, id string) error {
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("connector activate begin: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // closed by commit
-	if err := m.Transition(ctx, tx, fsm.Request{ID: id, Event: "activate", Actor: "owner"}, nil); err != nil {
-		return fmt.Errorf("connector activate: %w", err)
-	}
-	if err := connectorJournalTx(ctx, tx, id, "activated"); err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("connector activate commit: %w", err)
 	}
 	return nil
 }

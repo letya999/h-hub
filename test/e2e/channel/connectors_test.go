@@ -183,6 +183,16 @@ func checkConnectorProjection(t *testing.T, f *workspaceProof, digest, tool stri
 	seen := false
 	for _, definition := range p.Core {
 		if definition.Name == tool {
+			if tool == "conn_clock_get_current_time" {
+				var schema struct {
+					Properties map[string]json.RawMessage `json:"properties"`
+					Required   []string                   `json:"required"`
+				}
+				if err := json.Unmarshal(definition.Parameters, &schema); err != nil || len(schema.Properties["timezone"]) == 0 ||
+					!containsString(schema.Required, "timezone") {
+					t.Fatalf("clock tool does not expose its required timezone: %s", definition.Parameters)
+				}
+			}
 			seen = true
 		}
 	}

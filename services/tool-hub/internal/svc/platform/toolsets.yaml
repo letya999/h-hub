@@ -23,6 +23,7 @@ toolsets:
           If the user supplies the exact recipe reference, use it directly.
           This tool sends the user the confirmation request itself. A pending result means wait
           for the user's answer. After approval, call again with the same recipe and target.
+          After a live result, the connector's tools are available from the next conversation turn.
         capability: connectors.manage
         parameters:
           type: object
