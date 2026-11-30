@@ -1,69 +1,224 @@
 name: check
-# One workflow, one required status (enforcement.md 7).
+
 on:
+  pull_request: {}
   push:
     branches: [main]
-  pull_request: {}
+  workflow_call:
+    inputs:
+      rehearsal:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
   packages: read
+  pull-requests: read
 
 jobs:
-  check:
+  changes:
     runs-on: ubuntu-latest
+    outputs:
+      full: ${{ steps.plan.outputs.full }}
+      code: ${{ steps.plan.outputs.code }}
+      e2e: ${{ steps.plan.outputs.e2e }}
+      groups: ${{ steps.plan.outputs.groups }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           fetch-depth: 0
-      - uses: actions/cache@v4
+      - uses: dorny/paths-filter@de90cc6fb38fc0963ad72b210f1f284cd68cea36
+        if: github.event_name == 'pull_request'
+        id: paths
         with:
-          path: ~/.cache/hhub
-          key: hhub-dev-${{ hashFiles('go.sum', 'deploy/dev.Dockerfile', 'deploy/sqlcipher-base.ref') }}
-      - name: Configure worker cgroups
-        run: |
-          sudo python3 - <<'PY'
-          import json
-          from pathlib import Path
+          filters: .github/ci-paths.yml
+          list-files: json
+      - id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          CHANGED: ${{ toJSON(steps.paths.outputs) }}
+        run: bash tools/ci/plan.sh
 
-          path = Path("/etc/docker/daemon.json")
-          settings = json.loads(path.read_text()) if path.exists() else {}
-          opts = settings.get("exec-opts", [])
-          settings["exec-opts"] = [
-              opt for opt in opts if not opt.startswith("native.cgroupdriver=")
-          ] + ["native.cgroupdriver=cgroupfs"]
-          path.parent.mkdir(parents=True, exist_ok=True)
-          path.write_text(json.dumps(settings) + "\n")
-          PY
-          sudo systemctl restart docker
-          test "$(docker info --format '{{.CgroupDriver}} {{.CgroupVersion}}')" = 'cgroupfs 2'
-      - name: GHCR login
+  build:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: docker/setup-buildx-action@e468171a9de216ec08956ac3ada2f0791b6bd435
+      - name: Sign in to GHCR
         env:
           GHCR_TOKEN: ${{ github.token }}
-        run: echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-      - name: Build hhub-dev
-        run: docker build -f deploy/dev.Dockerfile --build-arg "SQLCIPHER_BASE=$(cat deploy/sqlcipher-base.ref)" -t hhub-dev:ci .
-      - name: Prepare stack
-        run: |
-          mkdir -p ~/.cache/hhub/root
-          id=$(docker create hhub-dev:ci)
-          docker cp "$id:/usr/local/bin/just" "$RUNNER_TEMP/just"
-          docker rm "$id"
-          export PATH="$RUNNER_TEMP:$PATH"
-          docker images -q --no-trunc hhub-dev:ci > deploy/dev-image.ref
-          docker tag hhub-dev:ci hhub-dev:0.0.1
-          "$RUNNER_TEMP/just" stack-test
-      - name: just check
-        env:
-          HHUB_ROOT_CACHE: /home/runner/.cache/hhub/root
-        run: |
-          export PATH="$RUNNER_TEMP:$PATH"
-          "$RUNNER_TEMP/just" check-container
-      - name: N-1 rollback smoke
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - run: bash tools/ci/images.sh "$GITHUB_SHA"
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+      - run: bash tools/ci/fork-images.sh
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: images
+          path: out/images
+          compression-level: 0
+          if-no-files-found: error
+
+  static:
+    needs: changes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+      - uses: docker/setup-buildx-action@e468171a9de216ec08956ac3ada2f0791b6bd435
+      - name: Sign in to GHCR
         env:
           GHCR_TOKEN: ${{ github.token }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Static gates and changed secrets
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          CODE_CHANGED: ${{ needs.changes.outputs.code }}
         run: |
-          export PATH="$RUNNER_TEMP:$PATH"
-          "$RUNNER_TEMP/just" backup with-session
-          "$RUNNER_TEMP/just" restore-drill
-          "$RUNNER_TEMP/just" nminus1-smoke
+          bash tools/ci/dev-image.sh
+          docker run --init --rm -v "$PWD:/src:ro" hhub-dev:local sh tools/ci/check.sh static
+          if [[ "$CODE_CHANGED" == true ]]; then
+            docker run --init --rm -v "$PWD:/src:ro" hhub-dev:local sh tools/ci/coverage.sh
+          fi
+          if [[ -n "$BASE" && "$BASE" != 0000000000000000000000000000000000000000 ]]; then
+            docker run --rm -v "$PWD:/src:ro" hhub-dev:local gitleaks git . --redact --log-opts="$BASE..HEAD"
+          else
+            docker run --rm -v "$PWD:/src:ro" hhub-dev:local gitleaks git . --redact
+          fi
+
+  unit-db:
+    needs: [changes, build]
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U postgres" --health-interval 2s --health-retries 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: images
+          path: out/images
+      - name: Sign in to GHCR
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Race tests with Postgres
+        run: |
+          bash tools/ci/pull.sh out/images/images.tsv dev
+          mkdir -p "$RUNNER_TEMP/unit-db"
+          docker run --init --rm --network host -v "$PWD:/src:ro" \
+            -v "$RUNNER_TEMP/unit-db:/report" -e HHUB_TEST_REPORT=/report \
+            -e 'HHUB_TEST_DSN=postgres://postgres@127.0.0.1:5432/postgres?sslmode=disable' \
+            hhub-dev:local sh tools/ci/check.sh unit-db
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: tests-unit-db
+          path: ${{ runner.temp }}/unit-db
+          if-no-files-found: error
+
+  e2e:
+    needs: [changes, build]
+    if: needs.changes.outputs.e2e == 'true'
+    name: e2e-${{ matrix.group }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.changes.outputs.groups) }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: bash tools/ci/cgroups.sh
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: images
+          path: out/images
+      - name: Sign in to GHCR
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - run: bash tools/ci/pull.sh out/images/images.tsv
+      - run: sh tools/ci/stack.sh
+      - run: bash tools/ci/run-e2e.sh "$GROUP"
+        env:
+          GROUP: ${{ matrix.group }}
+      - name: Capture failed stack
+        if: failure()
+        env:
+          GROUP: ${{ matrix.group }}
+        run: |
+          mkdir -p "out/$GROUP"
+          docker compose -f deploy/compose.yaml --profile test ps -a > "out/$GROUP/compose-ps.txt"
+          docker compose -f deploy/compose.yaml --profile test logs --no-color > "out/$GROUP/compose.log"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: tests-${{ matrix.group }}
+          path: out/${{ matrix.group }}
+          if-no-files-found: error
+
+  rehearsal:
+    needs: [build, e2e]
+    if: inputs.rehearsal
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - run: bash tools/ci/cgroups.sh
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: images
+          path: out/images
+      - name: Sign in to GHCR
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - run: bash tools/ci/pull.sh out/images/images.tsv
+      - run: sh tools/ci/stack.sh
+      - run: bash tools/ci/run-e2e.sh load
+      - run: bash tools/ci/restore.sh
+
+  ci-ok:
+    needs: [changes, build, static, unit-db, e2e, rehearsal]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: needs.changes.outputs.code == 'true'
+        with:
+          pattern: tests-*
+          path: out/reports
+      - name: Aggregate required jobs
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          REHEARSAL: ${{ inputs.rehearsal }}
+        run: bash tools/ci/result.sh
+      - name: Sign in to GHCR
+        if: needs.changes.outputs.code == 'true'
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Verify executed evidence
+        if: needs.changes.outputs.code == 'true'
+        env:
+          FULL: ${{ needs.changes.outputs.full }}
+          GROUP_MATRIX: ${{ needs.changes.outputs.groups }}
+        run: |
+          bash tools/ci/dev-image.sh
+          selected_groups=$(jq -r '.[]' <<< "$GROUP_MATRIX")
+          docker run --init --rm -e FULL -e HHUB_E2E_GROUPS="$selected_groups" -v "$PWD:/src:ro" hhub-dev:local \
+            sh tools/ci/trace.sh out/reports

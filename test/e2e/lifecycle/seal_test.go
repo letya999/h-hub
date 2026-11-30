@@ -47,7 +47,7 @@ func TestSecretsAbsentFromDumpLogsInspectAndAnswer(t *testing.T) {
 	}
 	_, err = sealer.Open("other-purpose", kid, sealed)
 	testkit.Deny(t, "sys.secret-leak", err != nil)
-	dump := DockerOutput(t, "exec", "postgres", "pg_dump", "-U", "postgres", "identity_hub")
+	dump := DockerOutput(t, "exec", StackContainer("postgres"), "pg_dump", "-U", "postgres", "identity_hub")
 	if bytes.Contains(dump, []byte(code)) || bytes.Contains(dump, []byte(hex.EncodeToString(seed))) {
 		t.Fatal("plaintext code or signing key in pg_dump")
 	}
@@ -104,7 +104,7 @@ func brokerCanary(t *testing.T, owner string, dump []byte) {
 	if err != nil || acq.Fields["value"] != canary {
 		t.Fatalf("lease round trip: %v %v", acq, err)
 	}
-	vol := DockerOutput(t, "run", "--rm", "-v", "hhub_broker-data:/d",
+	vol := DockerOutput(t, "run", "--rm", "-v", StackVolume("broker-data")+":/d",
 		"alpine:3.21", "cat", "/d/broker.db")
 	testkit.Deny(t, "sys.seal-at-rest", !bytes.Contains(vol, []byte(canary)))
 	for _, args := range [][]string{{"logs", "credential-broker"},

@@ -26,17 +26,24 @@ on one Linux host with Docker and Postgres.
 
 ## Checks
 
-`just check` is the single local/CI gate set. On Windows it only wraps
-PowerShell + Docker Desktop: the pinned `hhub-dev` container runs the
-same recipe as CI. `just check-fast` is the pre-commit subset.
+`just fast` runs lint and race tests against a persistent test Postgres.
+Targeted e2e run in pinned Linux tooling. GitHub runs the same test groups
+in parallel and aggregates them in `ci-ok`.
 
 ```powershell
-just check       # full gates incl. Postgres-backed tests
-just check-fast  # offline subset (pre-commit)
-just up          # bring the compose stack up
-just hubctl init
-just hubctl doctor
+just fast
+just images
+just e2e connectors
+just up
+just dev tool-hub
+just doctor
+just down
 ```
+
+Set `HHUB_PROJECT` before running local recipes to use a separate stack
+and data directory. `just dev` overlays one Compose service for the
+current run. `just up` selects the baked images. The backup and restore
+recipes operate on the default `hhub` installation.
 
 ## Rules
 

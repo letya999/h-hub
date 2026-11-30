@@ -64,9 +64,6 @@ func prepareSkillFiles(ctx context.Context, db *sql.DB, volume string, verify bo
 	if err := store.Migrate(ctx, db, svc.Migrations(), "migrations"); err != nil {
 		return 0, fmt.Errorf("migrations: %w", err)
 	}
-	if err := requireRegistryCutover(ctx, db); err != nil {
-		return 0, err
-	}
 	count, err := svc.TransferSkillRevisions(ctx, db, volume, verify)
 	if err != nil {
 		return 0, fmt.Errorf("verify skill revision files: %w", err)
@@ -138,17 +135,6 @@ func serve(ctx context.Context, l *log.L, h http.Handler) error {
 	l.Info(ctx, "listening", "addr", listenAddr)
 	if err := lifecycle.Serve(ctx, srv, 5*time.Second); err != nil {
 		return fmt.Errorf("serve: %w", err)
-	}
-	return nil
-}
-
-func requireRegistryCutover(ctx context.Context, db *sql.DB) error {
-	var marked bool
-	if err := db.QueryRowContext(ctx, "SELECT EXISTS (SELECT 1 FROM skill_registry_cutover)").Scan(&marked); err != nil {
-		return fmt.Errorf("check skill registry cutover: %w", err)
-	}
-	if !marked {
-		return fmt.Errorf("skill registry cutover required before starting tool-hub")
 	}
 	return nil
 }

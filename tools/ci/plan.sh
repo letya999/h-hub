@@ -1,0 +1,31 @@
+#!/bin/bash
+set -euo pipefail
+full=false
+code=false
+groups=()
+if [[ "$EVENT" != pull_request ]]; then
+    full=true
+fi
+if [[ "$full" == true ]]; then
+    code=true
+else
+    code=$(jq -er '
+      .any_files | fromjson | if type == "array" then
+        any(test("^(docs/|adr/|[^/]+[.]md$|services/[^/]+/README[.]md$|LICENSE$)") | not)
+      else error("missing PR changed file list") end | tostring
+    ' <<< "$CHANGED")
+fi
+for group in control hermes terminal connectors disrupt; do
+    if [[ "$full" != true ]] && ! jq -e --arg group "$group" '.shared == "true" or .[$group] == "true"' <<< "$CHANGED" >/dev/null; then
+        continue
+    fi
+    if [[ "$group" == hermes ]]; then
+        groups+=(hermes-channel-a hermes-channel-b hermes-core)
+    else
+        groups+=("$group")
+    fi
+done
+e2e=false
+if [[ "$code" == true && ${#groups[@]} -gt 0 ]]; then e2e=true; fi
+printf 'full=%s\ncode=%s\ne2e=%s\ngroups=%s\n' "$full" "$code" "$e2e" \
+    "$(jq -cn '$ARGS.positional' --args "${groups[@]}")" >> "$GITHUB_OUTPUT"

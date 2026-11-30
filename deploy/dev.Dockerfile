@@ -35,5 +35,6 @@ RUN set -eu; \
 
 WORKDIR /src
 
+RUN GOBIN=/usr/local/bin go install gotest.tools/gotestsum@v1.13.0
 COPY go.mod go.sum /tmp/hhub-mod/
 RUN cd /tmp/hhub-mod && go mod download

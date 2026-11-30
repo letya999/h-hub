@@ -64,9 +64,9 @@ its own commit. Keep invariant IDs stable.
   [pre-0.1.0 decision](docs/decisions.md) governs S3 and S4 cleanup.
 - Use one checkout and one short `phase/<ID>` branch. Use English
   Conventional Commits, one logical change per commit.
-- Current local commands are `just check-fast`, `just check` and `just up/down`.
-  S3 introduces `just fast`, `just e2e <group>`, `just dev <svc>` and `just images`.
-  Until S3, run the existing local gate set before committing.
+- Use `just fast` before committing and `just e2e <group>` for affected
+  acceptance tests. Use `just images` to build the pinned stack and
+  `just up`, `just down` or `just dev <svc>` to operate it.
 - On Windows, invoke Docker from PowerShell. Keep the source mount read-only
   and caches in named volumes. Reuse published images by digest.
 - Keep Hermes upstream unpatched. A necessary exception ships with an

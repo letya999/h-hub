@@ -27,6 +27,7 @@ func TestTraceExecutedRequiresPassedRefusal(t *testing.T) {
 			t.Parallel()
 			var out bytes.Buffer
 			for _, ev := range []testEvent{
+				{Action: "run", Package: "example.test/test/e2e", Test: "TestMissing"},
 				{Action: "output", Package: "example.test/test/e2e", Test: "TestMissing", Output: "TRACE_REQ sys.store-missing\n"},
 				{Action: "output", Package: "example.test/test/e2e", Test: "TestMissing", Output: denyOutput(tc.deny)},
 				{Action: tc.action, Package: "example.test/test/e2e", Test: "TestMissing"},
@@ -35,11 +36,18 @@ func TestTraceExecutedRequiresPassedRefusal(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			err := TraceExecuted(root, &out)
-			if (err != nil) != tc.wantError {
-				t.Fatalf("trace result: %v", err)
-			}
+			checkTraceResult(t, TraceExecuted(root, bytes.NewReader(out.Bytes())), tc.wantError)
+			checkTraceResult(t, TraceSelected(root, &out, map[string]bool{"TestMissing": true}), tc.wantError)
 		})
+	}
+	checkTraceResult(t, TraceSelected(root, bytes.NewReader(nil), map[string]bool{"TestMissing": true}), true)
+	checkTraceResult(t, TraceSelected(root, bytes.NewReader(nil), map[string]bool{}), false)
+}
+
+func checkTraceResult(t *testing.T, err error, wantError bool) {
+	t.Helper()
+	if (err != nil) != wantError {
+		t.Fatalf("trace result: %v", err)
 	}
 }
 

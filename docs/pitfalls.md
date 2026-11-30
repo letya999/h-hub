@@ -22,7 +22,7 @@ phases may tighten gates as the corresponding implementation moves.
 | Changes to phase proof assignments and deferred product scope require an owner decision. | Proof register, phase plan and CODEOWNERS |
 | Pre-0.1.0 compatibility cleanup follows the phase plan. | Owner decision and S3/S4 review |
 | Work in one checkout, on one phase branch, with one Compose project. | PR review and local checkout inventory |
-| Use the existing local check until S3 delivers the fast check and CI split. | `justfile` and workflow |
+| Keep local checks on one persistent test Postgres. Run affected e2e groups separately. | `just fast`, `just e2e <group>` and the CI graph |
 | Reuse CI images by digest once the S3 build publishes them. | S3 build verification |
 | Evidence comes from the named CI test on the reviewed revision. | Executed trace gate and CI links in each PR |
 | Write to the owning document. Keep briefs short and reports in PRs. | Docs budget and brief gate |

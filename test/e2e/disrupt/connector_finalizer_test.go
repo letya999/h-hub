@@ -25,7 +25,7 @@ func TestConnectorAmbiguousCleanupStaysIncomplete(t *testing.T) {
 	}
 	seedConnectorForFinalizer(t, owner, space, id)
 	assertNoZeroReceiptFor(t, 3*time.Second, id)
-	if err := docker.Restart(t.Context(), "spawn-controller"); err != nil {
+	if err := docker.Restart(t.Context(), StackContainer("spawn-controller")); err != nil {
 		t.Fatal(err)
 	}
 	testkit.Poll(t, 30*time.Second, 250*time.Millisecond, func() bool {

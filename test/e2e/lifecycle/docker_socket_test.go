@@ -11,6 +11,7 @@ import (
 
 	"github.com/letya999/h-hub/internal/descriptor"
 	"github.com/letya999/h-hub/shared/testkit"
+	. "github.com/letya999/h-hub/test/e2e/harness"
 )
 
 // TestProductDockerSocketOnlySpawnController inspects the running
@@ -25,7 +26,7 @@ func TestProductDockerSocketOnlySpawnController(t *testing.T) {
 	d := testkit.NewDocker(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
-	postgres, err := d.ContainerInspect(ctx, "postgres")
+	postgres, err := d.ContainerInspect(ctx, StackContainer("postgres"))
 	if err != nil {
 		t.Fatalf("inspect postgres: %v", err)
 	}
@@ -34,7 +35,7 @@ func TestProductDockerSocketOnlySpawnController(t *testing.T) {
 		if !service.Deploy {
 			continue
 		}
-		insp, err := d.ContainerInspect(ctx, service.Name)
+		insp, err := d.ContainerInspect(ctx, StackContainer(service.Name))
 		if err != nil {
 			t.Fatalf("inspect %s: %v", service.Name, err)
 		}

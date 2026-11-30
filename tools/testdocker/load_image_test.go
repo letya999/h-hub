@@ -52,10 +52,10 @@ save)
 		printf 'archive bytes\n'
 	fi
 	;;
-run)
-	case " $* " in
-	*" image inspect "*) exit 1 ;;
-	*" load ") test "$(cat)" = 'archive bytes' ;;
+-H)
+	case "$3" in
+	image) exit 1 ;;
+	load) test "$4" = "-i"; test "$(cat "$5")" = 'archive bytes' ;;
 	*) exit 2 ;;
 	esac
 	;;

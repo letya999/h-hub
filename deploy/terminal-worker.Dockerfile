@@ -2,29 +2,22 @@
 # toolchains: python3 with uv, Node.js 22, Go and Rust with an offline
 # crate cache. One image serves every language so layers and page cache
 # are shared across all workers on the host.
-FROM golang:1.27.4-alpine@sha256:0a5f7fe796599ff487605987432e7619ae45beeb2fba4c2ce0b907879932aebf AS build
-WORKDIR /src
-COPY go.mod go.sum ./
-RUN go mod download
-COPY . .
-RUN --mount=type=cache,target=/root/.cache/go-build CGO_ENABLED=0 go build -trimpath -o /out/cellinit ./cmd/cellinit
+FROM node:22-bookworm-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS nodetoolchain
+FROM golang:1.27.4-bookworm@sha256:4fa7c968ba93f1635670522dbb01a2c78150443e1385746924566079f36570ea AS gotoolchain
 
-FROM node:22-bookworm-slim AS nodetoolchain
-FROM golang:1.27.4-bookworm AS gotoolchain
-
-FROM rust:1-bookworm AS rustcache
+FROM rust:1-bookworm@sha256:75d26c23c24cc6ea1cdabf0714a6bff8fd7bf3248716043fd7ae86dac7f41b94 AS rustcache
 WORKDIR /warm
 RUN printf '[package]\nname = "warm"\nversion = "0.1.0"\nedition = "2021"\n\n[dependencies]\nserde = { version = "1", features = ["derive"] }\nserde_json = "1"\nclap = { version = "4", features = ["derive"] }\nanyhow = "1"\nthiserror = "2"\n' > Cargo.toml \
  && mkdir -p src && printf 'fn main() {}\n' > src/main.rs \
  && cargo build -q --release && rm -rf target
 
-FROM debian:bookworm-slim
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
 RUN apt-get update \
  && apt-get install -y --no-install-recommends bash coreutils git ripgrep jq python3 python3-venv python3-pip ca-certificates gcc libc6-dev \
  && rm -rf /var/lib/apt/lists/* \
  && pip3 install --break-system-packages --no-cache-dir uv \
  && mkdir -p /workspace /run/hhub /cache
-COPY --from=build /out/cellinit /cellinit
+COPY --from=binaries /out/cellinit /cellinit
 COPY --from=nodetoolchain /usr/local/bin/node /usr/local/bin/node
 COPY --from=gotoolchain /usr/local/go /usr/local/go
 COPY --from=rustcache /usr/local/cargo /usr/local/cargo

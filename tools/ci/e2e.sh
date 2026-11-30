@@ -1,0 +1,41 @@
+#!/bin/sh
+set -eu
+
+control='^(Test(ForgedRunTokenRefused|OwnerApprovalOutcomes|OwnerRequestSelfAnswer|OwnerAnswerSingleUse|OwnerRequestExpiry|ForgedToken|ServiceEdge|MissingConfigRefused|OperatorAlert|OrphanRuntimeRemoved|OrphanWorkerRemoved|PassportNarrowRefusal|PassportConfirmStaleRefused|PassportRollbackRestoresDigest|StoreMissingDatabaseRefusesStartup|StaleSpawnTickRefusesHealth|SweepLagOperatorAlert|ProductDockerSocketOnlySpawnController|SkillRevisionsAreScopedAndPinned))$'
+terminal='^(Test(CellinitBootInDocker|WorkerClaimAndDestroy|WorkerFreezeOnlyIdle|WorkerStopQuarantine|TerminalExecInWorkspace|TerminalOwnerApprovalMatrix))$'
+connectors='^(Test(ConnectorLifecycle|LocalOCIExecutorsUseReviewedTools))$'
+owned="$control|$terminal|$connectors"
+channel_first='^Test(WarmHermesChannel|MockChannelThreeUsers|HermesConversationAfterRespawn|HermesOverlappingSessionsAndOwners|WorkspaceFileAccess|GatewayAccountsSpend|SkillExecutionCredentials)$'
+channel=./test/e2e/channel
+lifecycle=./test/e2e/lifecycle
+
+group=${1:?specify an e2e group}
+shift
+mode=run
+if [ "${1:-}" = --list ]; then
+    mode=list
+    shift
+fi
+include='^Test'
+exclude='^$'
+case "$group" in
+    control) include=$control; set -- "$@" "$channel" "$lifecycle" ;;
+    hermes) exclude=$owned; set -- "$@" "$channel" "$lifecycle" ./test/e2e/capability ;;
+    hermes-channel-a) include=$channel_first; set -- "$@" "$channel" ;;
+    hermes-channel-b) exclude="$owned|$channel_first"; set -- "$@" "$channel" ;;
+    hermes-core) exclude=$owned; set -- "$@" "$lifecycle" ./test/e2e/capability ;;
+    terminal) include=$terminal; set -- "$@" "$channel" "$lifecycle" ./services/spawn-controller/internal/backend ;;
+    connectors) include=$connectors; set -- "$@" "$channel" ;;
+    disrupt) set -- "$@" ./test/e2e/disrupt ;;
+    load) exec sh tools/ci/test.sh -tags hhube2e,hhubload -count=1 -parallel 2 -timeout 10m -run '^TestThreeUserLoad$' "$channel" ;;
+    *) echo "unknown e2e group: $group" >&2; exit 2 ;;
+esac
+
+if [ "$mode" = list ]; then
+    tests=$(go test -tags hhube2e -list "$include" "$@")
+    printf '%s\n' "$tests" | grep -E '^Test' | grep -Ev "$exclude"
+    exit
+fi
+limit=6m
+if [ "$group" = hermes ]; then limit=10m; fi
+exec sh tools/ci/test.sh -tags hhube2e -count=1 -parallel 2 -timeout "$limit" -run "$include" -skip "$exclude" "$@"

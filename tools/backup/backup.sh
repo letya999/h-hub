@@ -1,5 +1,9 @@
 #!/bin/sh
 set -eu
+if [ "${HHUB_PROJECT:-hhub}" != hhub ]; then
+  echo "backup requires the default hhub installation" >&2
+  exit 2
+fi
 umask 077
 
 stamp=$(date -u +%Y%m%dT%H%M%SZ)

@@ -57,6 +57,14 @@ func Idem(parts ...string) string {
 
 type OwnerSpace struct{ Owner, Space string }
 
+func StackName() string { return testkit.Env("HHUB_PROJECT", "hhub") }
+
+func StackContainer(service string) string {
+	return testkit.Env("HHUB_CONTAINER_PREFIX", "") + service
+}
+
+func StackVolume(volume string) string { return StackName() + "_" + volume }
+
 func readEndpointTable() endpoints.Table {
 	data, err := os.ReadFile("/etc/hhub/endpoints")
 	if err != nil {
@@ -227,7 +235,7 @@ func AddUser(t *testing.T, id string) (string, string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "go", "run", "./cmd/hubctl", "user", "add", id)
+	cmd := exec.CommandContext(ctx, "hubctl", "user", "add", id)
 	cmd.Dir = "/src"
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -389,7 +397,7 @@ func HubctlExit(t *testing.T, args ...string) string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "go", append([]string{"run", "./cmd/hubctl"}, args...)...)
+	cmd := exec.CommandContext(ctx, "hubctl", args...)
 	cmd.Dir = "/src"
 	out, err := cmd.CombinedOutput()
 	if err != nil {

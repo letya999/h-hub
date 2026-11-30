@@ -1,5 +1,9 @@
 #!/bin/sh
 set -eu
+if [ "${HHUB_PROJECT:-hhub}" != hhub ]; then
+  echo "restore drill requires the default hhub installation" >&2
+  exit 2
+fi
 umask 077
 
 dir=$(ls -dt /backup/*/ | head -n 1)
@@ -190,20 +194,21 @@ case "$workspace_format" in
     workspace_archive revision-restore "$projections" < "$dir/skill-revisions.tar.gz"
     ;;
 esac
-# Mark or verify the registry offline before either service can publish.
-# The transfer checks the restored tool_hub marker before opening spawn_controller.
-for service in spawn-controller tool-hub; do
-  mkdir -p "$scratch/registry/services/$service/internal/svc"
-  cp -R "/src/services/$service/internal/svc/migrations" "$scratch/registry/services/$service/internal/svc/"
-done
-go build -o "$scratch/registry/skill-transfer" ./tools/skill-transfer
-docker create --name "$registry_tool" --network "$net" \
-  -e 'HHUB_ADMIN_DSN=postgres://postgres@postgres:5432/postgres?sslmode=disable' \
-  --entrypoint /src/skill-transfer "hhub-dev@$(cat /src/deploy/dev-image.ref)" cutover >/dev/null
-docker cp "$scratch/registry/." "$registry_tool:/src/"
-docker start -a "$registry_tool"
-test "$(docker inspect -f '{{.State.ExitCode}}' "$registry_tool")" = 0
-docker rm "$registry_tool" >/dev/null
+# Current archives already carry the tool-hub catalogue and revision files.
+if test "$workspace_format" != 3; then
+  for service in spawn-controller tool-hub; do
+    mkdir -p "$scratch/registry/services/$service/internal/svc"
+    cp -R "/src/services/$service/internal/svc/migrations" "$scratch/registry/services/$service/internal/svc/"
+  done
+  go build -o "$scratch/registry/skill-transfer" ./tools/skill-transfer
+  docker create --name "$registry_tool" --network "$net" \
+    -e 'HHUB_ADMIN_DSN=postgres://postgres@postgres:5432/postgres?sslmode=disable' \
+    --entrypoint /src/skill-transfer "hhub-dev@$(cat /src/deploy/dev-image.ref)" cutover >/dev/null
+  docker cp "$scratch/registry/." "$registry_tool:/src/"
+  docker start -a "$registry_tool"
+  test "$(docker inspect -f '{{.State.ExitCode}}' "$registry_tool")" = 0
+  docker rm "$registry_tool" >/dev/null
+fi
 skill_file_mode=migrate
 if test "$workspace_format" = 3; then
   skill_file_mode=verify

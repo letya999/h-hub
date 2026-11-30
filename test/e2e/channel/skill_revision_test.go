@@ -143,7 +143,7 @@ func assertScopedSkillMount(t *testing.T, cid, target, subpath string) {
 	}
 	count := 0
 	for _, m := range mounts {
-		if m.Source != "hhub_hhub-skill-projections" {
+		if m.Source != StackVolume("hhub-skill-projections") {
 			continue
 		}
 		count++

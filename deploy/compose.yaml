@@ -1,9 +1,9 @@
 # GENERATED from deploy/descriptor.yaml by tools/descriptor - do not edit.
-name: hhub
+name: ${HHUB_PROJECT:-hhub}
 services:
   postgres:
     image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
-    container_name: postgres
+    container_name: ${HHUB_CONTAINER_PREFIX:-}postgres
     restart: unless-stopped
     mem_limit: 512m
     cpus: 1
@@ -18,9 +18,23 @@ services:
       timeout: 3s
       retries: 12
     networks: [hhub]
+  init:
+    image: hhub-hubctl:local
+    command: ["init"]
+    profiles: [install]
+    environment:
+      HHUB_ADMIN_DSN: postgres://postgres@postgres:5432/postgres?sslmode=disable
+      HHUB_CONFIG_DIR: /etc/hhub
+      HHUB_DESCRIPTOR: /descriptor.yaml
+      HHUB_KEK_DIR: /run/hhub-secrets
+    volumes:
+      - hhub-conf:/etc/hhub
+      - ./descriptor.yaml:/descriptor.yaml:ro
+      - ${HHUB_DATA_DIR:-./../../h-hub-data}/secrets:/run/hhub-secrets
+    networks: [hhub]
   keydist:
     image: hhub-hubctl:local
-    container_name: keydist
+    container_name: ${HHUB_CONTAINER_PREFIX:-}keydist
     entrypoint: ["keydist"]
     command: ["--conf", "/conf", "--keys", "/keys", "--descriptor", "/descriptor.yaml"]
     volumes:
@@ -35,8 +49,8 @@ services:
       - keys-credential-broker:/keys/keys-credential-broker
     networks: [hhub]
   spawn-controller:
-    image: hhub-spawn-controller:local
-    container_name: spawn-controller
+    image: hhub-spawn-controller:${HHUB_IMAGE_TAG:-local}
+    container_name: ${HHUB_CONTAINER_PREFIX:-}spawn-controller
     restart: unless-stopped
     mem_limit: 128m
     cpus: 0.5
@@ -45,13 +59,13 @@ services:
       HHUB_SUB: spawn-controller
       HHUB_DSN: postgres://spawn_controller@postgres:5432/spawn_controller?sslmode=disable
       HHUB_KEYS: /etc/hhub
-      HHUB_RUNTIME_IMAGE: hhub-harness-runtime:local
+      HHUB_RUNTIME_IMAGE: hhub-harness-runtime:${HHUB_IMAGE_TAG:-local}
       HHUB_DOCKER_SOCK: /var/run/docker.sock
       HHUB_ENDPOINTS: channel-hub=http://channel-hub:9000 credential-broker=http://credential-broker:9000 identity-hub=http://identity-hub:9000 model-gateway=http://model-gateway:9000 spawn-controller=http://spawn-controller:9000 task-engine=http://task-engine:9000 tool-hub=http://tool-hub:9000
       HHUB_WORKER_POLICY: /etc/hhub/worker-policy.json
-      HHUB_STORAGE: hhub_hhub-render:/render hhub_hhub-workspace:/workspace-data
-      HHUB_SKILL_PROJECTIONS: hhub_hhub-skill-projections:/skill-projections
-      HHUB_NETWORK: hhub-space
+      HHUB_STORAGE: ${HHUB_PROJECT:-hhub}_hhub-render:/render ${HHUB_PROJECT:-hhub}_hhub-workspace:/workspace-data
+      HHUB_SKILL_PROJECTIONS: ${HHUB_PROJECT:-hhub}_hhub-skill-projections:/skill-projections
+      HHUB_NETWORK: ${HHUB_PROJECT:-hhub}-space
     volumes:
       - keys-spawn-controller:/etc/hhub:ro
       - hhub-render:/render
@@ -65,8 +79,8 @@ services:
       hhub:
       hhub-space:
   identity-hub:
-    image: hhub-identity-hub:local
-    container_name: identity-hub
+    image: hhub-identity-hub:${HHUB_IMAGE_TAG:-local}
+    container_name: ${HHUB_CONTAINER_PREFIX:-}identity-hub
     restart: unless-stopped
     mem_limit: 128m
     cpus: 0.5
@@ -78,15 +92,15 @@ services:
       HHUB_KEK_PATH: /run/hhub-secrets/seal-kek
     volumes:
       - keys-identity-hub:/etc/hhub:ro
-      - ./../../h-hub-data/secrets:/run/hhub-secrets
+      - ${HHUB_DATA_DIR:-./../../h-hub-data}/secrets:/run/hhub-secrets
     depends_on:
       postgres: {condition: service_healthy}
       keydist: {condition: service_completed_successfully}
     networks:
       hhub:
   task-engine:
-    image: hhub-task-engine:local
-    container_name: task-engine
+    image: hhub-task-engine:${HHUB_IMAGE_TAG:-local}
+    container_name: ${HHUB_CONTAINER_PREFIX:-}task-engine
     restart: unless-stopped
     mem_limit: 128m
     cpus: 0.5
@@ -105,8 +119,8 @@ services:
       hhub:
       hhub-space:
   tool-hub:
-    image: hhub-tool-hub:local
-    container_name: tool-hub
+    image: hhub-tool-hub:${HHUB_IMAGE_TAG:-local}
+    container_name: ${HHUB_CONTAINER_PREFIX:-}tool-hub
     restart: unless-stopped
     mem_limit: 128m
     cpus: 0.5
@@ -131,8 +145,8 @@ services:
       hhub:
       hhub-space:
   channel-hub:
-    image: hhub-channel-hub:local
-    container_name: channel-hub
+    image: hhub-channel-hub:${HHUB_IMAGE_TAG:-local}
+    container_name: ${HHUB_CONTAINER_PREFIX:-}channel-hub
     restart: unless-stopped
     mem_limit: 128m
     cpus: 0.5
@@ -151,8 +165,8 @@ services:
       hhub:
       hhub-egress:
   credential-broker:
-    image: hhub-credential-broker:local
-    container_name: credential-broker
+    image: hhub-credential-broker:${HHUB_IMAGE_TAG:-local}
+    container_name: ${HHUB_CONTAINER_PREFIX:-}credential-broker
     restart: unless-stopped
     mem_limit: 128m
     cpus: 0.5
@@ -166,15 +180,15 @@ services:
     volumes:
       - keys-credential-broker:/etc/hhub:ro
       - broker-data:/data
-      - ./../../h-hub-data/secrets:/run/hhub-secrets
+      - ${HHUB_DATA_DIR:-./../../h-hub-data}/secrets:/run/hhub-secrets
     depends_on:
       postgres: {condition: service_healthy}
       keydist: {condition: service_completed_successfully}
     networks:
       hhub:
   model-gateway:
-    image: hhub-model-gateway:local
-    container_name: model-gateway
+    image: hhub-model-gateway:${HHUB_IMAGE_TAG:-local}
+    container_name: ${HHUB_CONTAINER_PREFIX:-}model-gateway
     restart: unless-stopped
     mem_limit: 128m
     cpus: 0.5
@@ -243,7 +257,7 @@ volumes:
   # hhub-conf is shared with install-time hubctl runs outside compose;
   # pin the name so the project prefix does not split it in two.
   hhub-conf:
-    name: hhub-conf
+    name: ${HHUB_PROJECT:-hhub}-conf
   postgres-data:
   broker-data:
   memory-vault:
@@ -251,6 +265,7 @@ volumes:
   hhub-workspace:
   hhub-skill-projections:
   hhub-space-worker-sockets:
+    name: hhub_${HHUB_PROJECT:-hhub}-space-worker-sockets
   cliproxy-auth:
   keys-identity-hub:
   keys-task-engine:
@@ -263,14 +278,14 @@ volumes:
   test-docker-sock:
 networks:
   hhub:
-    name: hhub
+    name: ${HHUB_PROJECT:-hhub}
     internal: true
   # hhub-space is the space zone: runtimes join only this net and can
   # reach just the services their descriptor edges name.
   hhub-space:
-    name: hhub-space
+    name: ${HHUB_PROJECT:-hhub}-space
     internal: true
   # hhub-egress is the only net with outbound; egress-zone services
   # and the cliproxy upstream live here.
   hhub-egress:
-    name: hhub-egress
+    name: ${HHUB_PROJECT:-hhub}-egress

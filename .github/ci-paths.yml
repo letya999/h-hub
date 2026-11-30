@@ -1,0 +1,40 @@
+any:
+  - '**'
+shared:
+  - 'shared/**'
+  - 'contracts/**'
+  - 'internal/**'
+  - 'deploy/**'
+  - 'cmd/hubctl/**'
+  - 'go.*'
+  - 'docker-bake.hcl'
+  - '.dockerignore'
+  - '.github/**'
+  - 'tools/ci/**'
+  - 'test/e2e/harness/**'
+  - 'test/fixtures/worker-recipes.yaml'
+control:
+  - 'services/**'
+  - 'test/e2e/channel/**'
+  - 'test/e2e/lifecycle/**'
+hermes:
+  - 'services/**'
+  - 'test/scripted-model/**'
+  - 'test/e2e/channel/**'
+  - 'test/e2e/lifecycle/**'
+  - 'test/e2e/capability/**'
+terminal:
+  - 'cmd/cellinit/**'
+  - 'services/tool-hub/**'
+  - 'services/spawn-controller/**'
+  - 'test/e2e/channel/**'
+  - 'test/e2e/lifecycle/**'
+connectors:
+  - 'services/tool-hub/**'
+  - 'services/spawn-controller/**'
+  - 'services/credential-broker/**'
+  - 'test/fixtures/**'
+  - 'test/e2e/channel/**'
+disrupt:
+  - 'services/**'
+  - 'test/e2e/disrupt/**'

@@ -353,7 +353,7 @@ func TestMissingConfigRefused(t *testing.T) {
 		Image:    "hhub-task-engine:local",
 		Name:     "e2e-store-missing",
 		Labels:   map[string]string{"hhub.test": "store-missing"},
-		Networks: []string{"hhub"},
+		Networks: []string{StackName()},
 	})
 	if err != nil {
 		t.Fatalf("run: %v", err)

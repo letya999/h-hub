@@ -232,8 +232,8 @@ func TestProviderSecretsAbsent(t *testing.T) {
 			t.Fatalf("canary write %s: %v: %s", file, err, out)
 		}
 	}
-	write("hhub_keys-model-gateway", "routes", "cliproxy.key", routeCanary)
-	write("hhub_cliproxy-auth", "session", "oauth.json", oauthCanary)
+	write(StackVolume("keys-model-gateway"), "routes", "cliproxy.key", routeCanary)
+	write(StackVolume("cliproxy-auth"), "session", "oauth.json", oauthCanary)
 	canaries := []string{routeCanary, oauthCanary}
 	leaks := func(where string, blob []byte) {
 		t.Helper()
@@ -245,10 +245,10 @@ func TestProviderSecretsAbsent(t *testing.T) {
 	}
 	for _, c := range []string{"model-gateway", "channel-hub", "task-engine"} {
 		leaks("logs "+c, DockerOutput(t, "logs", c))
-		leaks("inspect "+c, DockerOutput(t, "inspect", c))
+		leaks("inspect "+c, DockerOutput(t, "inspect", StackContainer(c)))
 	}
 	for _, db := range []string{"model_gateway", "identity_hub", "task_engine"} {
-		leaks("dump "+db, DockerOutput(t, "exec", "postgres", "pg_dump", "-U", "postgres", db))
+		leaks("dump "+db, DockerOutput(t, "exec", StackContainer("postgres"), "pg_dump", "-U", "postgres", db))
 	}
 	owner := "sl6_" + Nonce
 	_, code := AddUser(t, owner)

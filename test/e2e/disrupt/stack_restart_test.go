@@ -42,7 +42,7 @@ func TestStackRestart(t *testing.T) {
 	d := testkit.NewDocker(t)
 	for _, name := range []string{"task-engine", "spawn-controller",
 		"identity-hub", "channel-hub", "postgres"} {
-		if err := d.Restart(context.Background(), name); err != nil {
+		if err := d.Restart(context.Background(), StackContainer(name)); err != nil {
 			t.Fatalf("restart %s: %v", name, err)
 		}
 	}

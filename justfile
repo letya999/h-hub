@@ -1,150 +1,78 @@
-# just check: same gate set locally and in CI (rule 23).
-# On Windows this file only launches the pinned hhub-dev container
-# (pwsh, never Git Bash); inside Linux it runs the gates directly.
+# Linux tooling runs in the pinned hhub-dev image.
 set windows-shell := ["pwsh.exe", "-NoProfile", "-Command"]
 
-img      := "hhub-dev@" + `cat deploy/dev-image.ref`
-sqlciph  := `cat deploy/sqlcipher-base.ref`
-src      := justfile_directory()
-data     := src + "/../h-hub-data"
-gocache  := env_var_or_default("HHUB_GO_CACHE", "hhub-gocache")
-rootcache := env_var_or_default("HHUB_ROOT_CACHE", "hhub-cache")
-cachevols := "-v " + gocache + ":/go -v " + rootcache + ":/root/.cache "
-run      := "docker run --rm -v " + src + ":/src:ro " + cachevols
-runnet   := "docker run --rm --network hhub -e HHUB_TEST_DSN=" + dsn + \
-            " -v " + src + ":/src:ro " + cachevols
-confvol  := "hhub-conf"
-dsn      := "postgres://postgres@postgres:5432/postgres?sslmode=disable"
-hubctl   := "docker run --rm -i --network hhub -e HHUB_ADMIN_DSN=" + dsn + \
-            " -e HHUB_CONFIG_DIR=/etc/hhub -e HHUB_DESCRIPTOR=/src/deploy/descriptor.yaml -e HHUB_KEK_DIR=/run/hhub-secrets" + \
-            " -v " + confvol + ":/etc/hhub -v " + src + ":/src:ro -v " + data + "/secrets:/run/hhub-secrets hhub-hubctl:local"
+export HHUB_PROJECT := env_var_or_default("HHUB_PROJECT", "hhub")
+export HHUB_CONTAINER_PREFIX := if HHUB_PROJECT == "hhub" { "" } else { HHUB_PROJECT + "-" }
+export SQLCIPHER_BASE := trim(read("deploy/sqlcipher-base.ref"))
+export HERMES_BASE := trim(read("deploy/hermes-image.ref"))
+img := env_var_or_default("HHUB_DEV_IMAGE", "hhub-dev@" + trim(read("deploy/dev-image.ref")))
+src := justfile_directory()
+data := src + "/../" + HHUB_PROJECT + "-data"
+export HHUB_DATA_DIR := data
+gocache := env_var_or_default("HHUB_GO_CACHE", HHUB_PROJECT + "-gocache")
+rootcache := env_var_or_default("HHUB_ROOT_CACHE", HHUB_PROJECT + "-cache")
+run := "docker run --init --rm -v " + src + ":/src:ro -v " + gocache + ":/go -v " + rootcache + ":/root/.cache "
+compose := "docker compose -f deploy/compose.yaml"
+confvol := HHUB_PROJECT + "-conf"
+dsn := "postgres://postgres@postgres:5432/postgres?sslmode=disable"
+hubctl := "docker run --rm -i --network " + HHUB_PROJECT + " -e HHUB_ADMIN_DSN=" + dsn + " -e HHUB_CONFIG_DIR=/etc/hhub -e HHUB_DESCRIPTOR=/src/deploy/descriptor.yaml -e HHUB_KEK_DIR=/run/hhub-secrets -v " + confvol + ":/etc/hhub -v " + src + ":/src:ro -v " + data + "/secrets:/run/hhub-secrets hhub-hubctl:local"
+testdock := "-e HHUB_TEST_DOCKER_SOCK=/run/hhub-test-docker/docker.sock -v " + HHUB_PROJECT + "_test-docker-sock:/run/hhub-test-docker "
+e2erun := run + "--network " + HHUB_PROJECT + " -e HHUB_PROJECT -e HHUB_CONTAINER_PREFIX -v /var/run/docker.sock:/var/run/docker.sock -e HHUB_ADMIN_DSN=" + dsn + " -e HHUB_TEST_DSN=" + dsn + " -v " + confvol + ":/etc/hhub:ro -v " + data + "/secrets:/run/hhub-secrets:ro -v hhub_" + HHUB_PROJECT + "-space-worker-sockets:/run/hhub-worker-slots:ro " + testdock
+dbcompose := "docker compose -p " + HHUB_PROJECT + "-fast -f deploy/test-db.yaml"
 
-testdock := "-e HHUB_TEST_DOCKER_SOCK=/run/hhub-test-docker/docker.sock " + \
-            "-v hhub_test-docker-sock:/run/hhub-test-docker "
-checkrun := "docker run --rm --network hhub -v /var/run/docker.sock:/var/run/docker.sock " + \
-            "-e HHUB_TEST_DSN=" + dsn + " -e HHUB_ADMIN_DSN=" + dsn + \
-            " -v hhub-conf:/etc/hhub:ro -v " + data + "/secrets:/run/hhub-secrets:ro" + \
-            " -v hhub_hhub-space-worker-sockets:/run/hhub-worker-slots:ro" + \
-            " -v " + src + ":/src:ro " + cachevols + testdock
-check_line := if os() == "windows" { "just stack-test && " + checkrun + img + " just _check" } else { "just _check" }
-fast_line  := if os() == "windows" { run + img + " just check-fast" } else { "just _check-fast" }
-commit_line := if os() == "windows" { run + "-e HHUB_COMMIT_MSG_FILE " + img + " just _check-commit" } else { "just _check-commit" }
+fast: db
+    {{ run }}--network {{ HHUB_PROJECT }}-fast_default -e HHUB_TEST_DSN={{ dsn }} {{ img }} sh -ec 'golangci-lint run --build-tags libsqlite3 ./... & lint=$!; result=0; sh tools/ci/check.sh fast || result=$?; wait "$lint" || result=$?; exit "$result"'
 
-# every gate, same locally and in CI
-check:
-    {{ check_line }}
+db:
+    {{ dbcompose }} up -d --wait postgres
 
-# the full gate inside the pinned container from any docker host;
-# CI runs this so the container invocation lives in exactly one place
-check-container:
-    {{ checkrun }}{{ img }} just _check
+gates:
+    {{ run }}{{ img }} sh tools/ci/check.sh hooks
 
-# fast part for pre-commit
-check-fast:
-    {{ fast_line }}
-
-# rule-21 gate for .githooks/commit-msg: the commit being created
 check-commit:
-    {{ commit_line }}
+    {{ run }}-e HHUB_COMMIT_MSG_FILE {{ img }} sh -ec 'go test ./tools/gates -run "^TestFixNeedsTestCommit$" -count=1 -args -commit-msg "$HHUB_COMMIT_MSG_FILE"'
 
-# build the pinned dev image and record its digest
-dev-image:
-    docker build -f deploy/dev.Dockerfile --build-arg SQLCIPHER_BASE={{ sqlciph }} -t hhub-dev:build .
-    docker images -q --no-trunc hhub-dev:build > deploy/dev-image.ref
-    docker tag hhub-dev:build hhub-dev:0.0.1
+images:
+    docker buildx bake --load
+    {{ run }}-v /var/run/docker.sock:/var/run/docker.sock {{ img }} sh tools/hermes/verify-pin.sh
 
-# --- inner recipes, executed inside the container (Linux) ---
+# Reuse the current images. Init is idempotent and does not run transfers.
+up:
+    {{ compose }} up -d --wait postgres
+    {{ compose }} --profile install run --rm --no-deps init
+    {{ compose }} up -d --wait
 
-_check:
-    go build -tags libsqlite3 ./...
-    golangci-lint run --build-tags libsqlite3 ./...
-    go vet -tags "hhube2e hhubdb libsqlite3" ./...
-    sh /src/tools/tracecheck/run.sh
-    gitleaks git .
-    go run ./tools/descriptor check
+down:
+    {{ compose }} --profile test down
 
-_check-fast:
-    golangci-lint run ./...
-    go test $(go list ./... | grep -v /tools/proof)
-    gitleaks protect --staged
+_test-stack:
+    {{ compose }} up -d --wait postgres
+    {{ compose }} --profile install run --rm --no-deps init
+    {{ compose }} -f deploy/compose-test.yaml --profile test up -d --wait
+    {{ run }}-e HHUB_PROJECT -v /var/run/docker.sock:/var/run/docker.sock -v {{ HHUB_PROJECT }}_test-docker-sock:/run/test-docker {{ img }} sh tools/testdocker/load-image.sh
+    docker run --rm --entrypoint sh -v {{ gocache }}:/go hhub-hubctl:local -ec 'mkdir -p /go/bin; cp /usr/local/bin/hubctl /go/bin/hubctl'
 
-_check-commit:
-    go test ./tools/gates -run '^TestFixNeedsTestCommit$' -count=1 -args -commit-msg "$HHUB_COMMIT_MSG_FILE"
+e2e group: _test-stack
+    {{ e2erun }}{{ img }} sh tools/ci/e2e.sh {{ group }}
 
-# --- stack operations (host side, docker commands work in both shells) ---
+load: (e2e "load")
 
-# verify and fetch the official Hermes release before building the stack
-hermes-image:
-    docker run --rm -v {{ src }}:/src:ro -v /var/run/docker.sock:/var/run/docker.sock {{ trim(read("deploy/dev-image.ref")) }} sh tools/hermes/verify-pin.sh
-
-# build every service/runtime/test image the stack needs
-images: hermes-image
-    docker build -f deploy/hubctl.Dockerfile -t hhub-hubctl:local .
-    docker build -f deploy/svc.Dockerfile --build-arg SVC=identity-hub -t hhub-identity-hub:local .
-    docker build -f deploy/svc.Dockerfile --build-arg SVC=channel-hub -t hhub-channel-hub:local .
-    docker build -f deploy/svc.Dockerfile --build-arg SVC=task-engine -t hhub-task-engine:local .
-    docker build -f deploy/svc.Dockerfile --build-arg SVC=spawn-controller -t hhub-spawn-controller:local .
-    docker build -f deploy/terminal-worker.Dockerfile -t hhub-terminal-worker:local .
-    docker build -f deploy/svc.Dockerfile --build-arg SVC=harness-runtime -t hhub-harness-runtime:local .
-    docker build -f deploy/svc.Dockerfile --build-arg SVC=model-gateway -t hhub-model-gateway:local .
-    docker build -f deploy/svc.Dockerfile --build-arg SVC=tool-hub -t hhub-tool-hub:local .
-    docker build -f deploy/broker.Dockerfile --build-arg SQLCIPHER_BASE={{ sqlciph }} -t hhub-credential-broker:local .
-    docker build -f test/scripted-model/Dockerfile -t hhub-scripted-model:local .
-    # Superseded :local builds go dangling on every rebuild; reclaim them.
-    # Only dangling (untagged, unreferenced) layers go — tagged and pinned
-    # images of any project stay.
-    docker image prune -f
-
-# bring the product stack up: postgres -> init -> services. Idempotent.
-# Test infrastructure stays behind the compose `test` profile.
-stack: images
-    docker compose -f deploy/compose.yaml up -d --wait postgres
-    just init
-    {{ run }}--network hhub -e HHUB_ADMIN_DSN={{ dsn }} {{ img }} go run ./tools/skill-transfer bootstrap
-    docker compose -f deploy/compose.yaml up -d --wait
-    # Reload the approved local executor image when only that image changed.
-    docker compose -f deploy/compose.yaml up -d --wait --no-deps --force-recreate spawn-controller
-
-# add the deterministic model and the isolated container-engine fixture
-stack-test: stack
-    docker compose -f deploy/compose.yaml run --rm --no-deps -v {{ src }}/test/fixtures/worker-recipes.yaml:/recipes.yaml:ro keydist --conf /conf --keys /keys --descriptor /descriptor.yaml --worker-recipes /recipes.yaml
-    docker compose -f deploy/compose.yaml up -d --wait --no-deps --force-recreate spawn-controller tool-hub
-    -docker rm -f scripted-model
-    docker compose -f deploy/compose.yaml --profile test up -d --wait scripted-model test-dockerd
-    sh tools/testdocker/load-image.sh
-
-# run the acceptance suite against the live test stack
-e2e: stack-test
-    docker run --rm --network hhub \
-      -v /var/run/docker.sock:/var/run/docker.sock \
-      -e HHUB_ADMIN_DSN={{ dsn }} \
-      -e HHUB_TEST_DOCKER_SOCK=/run/hhub-test-docker/docker.sock \
-      -v hhub_test-docker-sock:/run/hhub-test-docker \
-      -v hhub-conf:/etc/hhub:ro \
-      -v hhub_hhub-space-worker-sockets:/run/hhub-worker-slots:ro \
-      -v {{ data }}/secrets:/run/hhub-secrets:ro \
-      -v {{ src }}:/src:ro -v {{ gocache }}:/go -v {{ rootcache }}:/root/.cache \
-      {{ img }} sh /src/tools/tracecheck/e2e.sh
-
-# optional three-user load measurement, separate from mandatory e2e
-load: stack-test
-    docker run --rm --network hhub \
-      -e HHUB_ADMIN_DSN={{ dsn }} \
-      -v hhub-conf:/etc/hhub:ro \
-      -v {{ src }}:/src:ro -v {{ gocache }}:/go -v {{ rootcache }}:/root/.cache \
-      {{ img }} go test -tags hhube2e,hhubload -run '^TestThreeUserLoad$' -v -count=1 -timeout 10m ./test/e2e/channel
+# Build one output and place it on the last baked image.
+dev svc:
+    {{ run }}-v /var/run/docker.sock:/var/run/docker.sock -v {{ data }}:/state {{ img }} sh tools/ci/dev-overlay.sh {{ svc }} {{ HHUB_PROJECT }}
+    {{ compose }} -f {{ data }}/dev-compose.yaml up -d --no-deps --force-recreate {{ svc }}
 
 # capture all databases, installation config and host KEK outside git
 backup mode="plain":
-    docker run --rm --network hhub -v /var/run/docker.sock:/var/run/docker.sock \
+    docker run --rm --network {{ HHUB_PROJECT }} -e HHUB_PROJECT -v /var/run/docker.sock:/var/run/docker.sock \
       -v {{ src }}:/src:ro -v {{ data }}/backups:/backup \
-      -v {{ data }}/secrets:/run/hhub-secrets:ro -v hhub-conf:/etc/hhub:ro \
+      -v {{ data }}/secrets:/run/hhub-secrets:ro -v {{ confvol }}:/etc/hhub:ro \
       -v {{ gocache }}:/go -v {{ rootcache }}:/root/.cache \
       {{ img }} sh /src/tools/backup/backup.sh {{ mode }}
 
 # restore the latest backup into fresh, isolated Docker resources
 restore-drill:
-    docker run --rm --network none -v /var/run/docker.sock:/var/run/docker.sock \
+    docker run --rm --network none -e HHUB_PROJECT -v /var/run/docker.sock:/var/run/docker.sock \
       -v {{ src }}:/src:ro -v {{ data }}/backups:/backup:ro \
       -v {{ gocache }}:/go -v {{ rootcache }}:/root/.cache \
       {{ img }} sh /src/tools/backup/restore-drill.sh
@@ -161,7 +89,7 @@ skill-projections-transfer:
 
 # Switch registry ownership with both database writers stopped.
 skill-cutover:
-    {{ run }}--network hhub -e HHUB_ADMIN_DSN={{ dsn }} {{ img }} go run ./tools/skill-transfer cutover
+    {{ run }}--network {{ HHUB_PROJECT }} -e HHUB_ADMIN_DSN={{ dsn }} {{ img }} go run ./tools/skill-transfer cutover
 
 # live-install upgrade: drain runtimes, activate new images, smoke,
 # roll back to the previous pins on failure
@@ -189,25 +117,6 @@ cliproxy-test-up:
 # one real conversation through hubctl chat on the devin route
 chat-real user='manual' msg='say hello in one short sentence':
     sh tools/cliproxy/chat-real.sh {{ user }} "{{ msg }}"
-
-# locally smoke the frozen 0.0.4 identity image on the restored 0.0.5 backup
-nminus1-smoke:
-    docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
-      -e GHCR_TOKEN \
-      -v {{ src }}:/src:ro -v {{ data }}/backups:/backup:ro \
-      -v {{ gocache }}:/go -v {{ rootcache }}:/root/.cache \
-      {{ img }} sh /src/tools/backup/nminus1-smoke.sh
-
-# start postgres from the generated compose
-up:
-    docker compose -f deploy/compose.yaml up -d
-
-down:
-    docker compose -f deploy/compose.yaml down
-
-# build hubctl into the go cache volume
-hubctl-build:
-    {{ run }}{{ img }} go build -o /go/bin/hubctl ./cmd/hubctl
 
 init:
     {{ hubctl }} init

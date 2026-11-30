@@ -35,7 +35,7 @@ func TestTerminalWorkerFaults(t *testing.T) {
 	killed.waitForRetirement(t)
 
 	restarted := startFaultTerminal(t, "restarted")
-	if err := restarted.docker.Restart(t.Context(), "tool-hub"); err != nil {
+	if err := restarted.docker.Restart(t.Context(), StackContainer("tool-hub")); err != nil {
 		t.Fatal(err)
 	}
 	if err := <-restarted.done; err == nil {
@@ -209,7 +209,7 @@ func TestTerminalSessionRecovery(t *testing.T) {
 		}
 		return err == nil && strings.Contains(first.Output, "first")
 	})
-	if err := testkit.NewDocker(t).Restart(t.Context(), "tool-hub"); err != nil {
+	if err := testkit.NewDocker(t).Restart(t.Context(), StackContainer("tool-hub")); err != nil {
 		t.Fatal(err)
 	}
 	var continuation wv1.SessionResp

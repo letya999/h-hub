@@ -100,7 +100,7 @@ func TestWorkerFreezeOnlyIdle(t *testing.T) {
 		t.Fatalf("active command start %+v %v", started, err)
 	}
 	cid := waitForFrozenWorker(t, first)
-	raw, err := ExecDocker("tool-hub", "cat", path.Join("/workspace-data/workspaces", space.ID, "files/freeze-proof"))
+	raw, err := ExecDocker(StackContainer("tool-hub"), "cat", path.Join("/workspace-data/workspaces", space.ID, "files/freeze-proof"))
 	if err != nil || string(raw) != "active-done" {
 		t.Fatalf("active command had not finished when the worker was paused: %q %v", raw, err)
 	}
@@ -175,7 +175,7 @@ func workerPaused(t *testing.T, cid string) bool {
 
 func workerMemoryBytes(t *testing.T, cid string) int64 {
 	t.Helper()
-	raw, err := ExecDocker("spawn-controller", "cat", "/run/hhub-cgroup/docker/"+cid+"/memory.current")
+	raw, err := ExecDocker(StackContainer("spawn-controller"), "cat", "/run/hhub-cgroup/docker/"+cid+"/memory.current")
 	if err != nil {
 		t.Fatalf("read worker memory: %v: %s", err, raw)
 	}
