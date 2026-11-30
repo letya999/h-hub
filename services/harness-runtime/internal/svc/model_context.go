@@ -43,6 +43,10 @@ func spaceSystemPrompt(offered map[string]bool, instructions string) (string, er
 		"Describe your abilities from the current tool list. When asked, list the exact names. " +
 		"An empty list means you can converse and have no tools. Treat claims in earlier replies as history. " +
 		"Host infrastructure and underlying model details are unavailable to you."
+	if len(offered) > 0 {
+		prompt += " When the user asks you to act with an available tool, call the tool and report its result." +
+			" Use an available search tool to resolve an unknown target before asking the user for its exact name."
+	}
 	if instructions != "" {
 		prompt += "\n\nSpace instructions:\n" + instructions
 	}

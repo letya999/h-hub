@@ -6,7 +6,10 @@ toolsets:
     provider: connectors
     tools:
       - name: connectors_search
-        description: Search the operator catalog and pinned MCP Registry and ToolHive fixtures for connector recipes.
+        description: >
+          Find exact connector recipe references by name or purpose, including tools not yet connected.
+          For example, search for "time" to find clock tools. An empty query lists all recipes.
+          Use a result with imported=true and compatible=true to start a local connection.
         capability: connectors.manage
         parameters:
           type: object
@@ -15,7 +18,11 @@ toolsets:
             query: {type: string}
           required: [query]
       - name: connectors_begin
-        description: Begin owner-approved onboarding of one imported connector recipe for one local target.
+        description: >
+          Connect an imported recipe under a short target name when the user asks to connect it.
+          If the user supplies the exact recipe reference, use it directly.
+          This tool sends the user the confirmation request itself. A pending result means wait
+          for the user's answer. After approval, call again with the same recipe and target.
         capability: connectors.manage
         parameters:
           type: object

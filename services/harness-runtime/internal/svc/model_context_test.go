@@ -67,6 +67,10 @@ func checkModelContext(t *testing.T, raw json.RawMessage, original, inventory st
 	if !ok || got.Messages[0]["role"] != "system" || !strings.Contains(system, "Available tools: "+inventory) {
 		t.Fatalf("provider system message lacks the current inventory %s: %q", inventory, system)
 	}
+	const action = "call the tool and report its result"
+	if strings.Contains(system, action) != (inventory != "[]") {
+		t.Fatalf("provider action guidance does not match the offered tools %s", inventory)
+	}
 	if err := json.Unmarshal([]byte(original), &before); err != nil {
 		t.Fatal(err)
 	}
