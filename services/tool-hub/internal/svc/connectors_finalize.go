@@ -30,14 +30,10 @@ func runConnectorFinalizerPass(s *Server, ctx context.Context, l *log.L) {
 	if _, err := connectorMachine().Sweep(ctx, s.db, s.deps.Now(), 16, connectorDeadlineHook); err != nil {
 		l.Error(ctx, "connector sweep", err)
 	}
-	effects, err := fsm.DueEffectsKind(ctx, s.db, connectorKind, s.deps.Now(), 16)
-	if err != nil {
-		l.Error(ctx, "connector outbox read", err)
-		return
-	}
-	for _, effect := range effects {
-		applyConnectorEffect(s, ctx, l, effect)
-	}
+	pass := fsm.OutboxPass{Now: s.deps.Now, Kind: connectorKind, Limit: 16, Retry: time.Second}
+	fsm.DispatchOutbox(ctx, s.db, pass, fsm.ApplyEffect(func(ctx context.Context, effect fsm.OutEffect) error {
+		return runConnectorEffect(ctx, s, effect)
+	}), l)
 }
 
 func connectorDeadlineHook(ctx context.Context, tx *sql.Tx, ch fsm.Change) error {
@@ -53,19 +49,6 @@ func connectorDeadlineHook(ctx context.Context, tx *sql.Tx, ch fsm.Change) error
 		}
 	}
 	return nil
-}
-
-func applyConnectorEffect(s *Server, ctx context.Context, l *log.L, effect fsm.OutEffect) {
-	if err := runConnectorEffect(ctx, s, effect); err != nil {
-		l.Error(ctx, effect.Topic, err, "connector", effect.MachineID)
-		if err := fsm.DeferEffect(ctx, s.db, "fsm", effect.Seq, s.deps.Now().Add(time.Second)); err != nil {
-			l.Error(ctx, "connector effect defer", err)
-		}
-		return
-	}
-	if err := fsm.MarkDone(ctx, s.db, "fsm", effect.Seq); err != nil {
-		l.Error(ctx, "connector effect done", err)
-	}
 }
 
 func runConnectorEffect(ctx context.Context, s *Server, effect fsm.OutEffect) error {

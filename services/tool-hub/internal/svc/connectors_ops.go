@@ -8,8 +8,10 @@ import (
 
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
+	"github.com/letya999/h-hub/shared/auth"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
+	"github.com/letya999/h-hub/shared/httpapi"
 )
 
 func connectorHandlers(s *Server) thv1.ConnectorHandlers {
@@ -28,8 +30,7 @@ func connectorHandlers(s *Server) thv1.ConnectorHandlers {
 
 func recipeImport(ctx context.Context, s *Server, r thv1.RecipeImportReq) (thv1.RecipeImportResp, error) {
 	var out thv1.RecipeImportResp
-	scope, err := idv1.ScopeFrom(ctx)
-	if err != nil || scope.Sub != "operator" {
+	if !auth.CanAct(httpapi.CallerScope(ctx), auth.Scope{Purpose: "operator", Subject: "operator"}) {
 		return out, herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
 	ref, err := parseRecipeRef(r.Ref)
@@ -99,7 +100,7 @@ func deleteConnector(ctx context.Context, s *Server, r thv1.DeleteConnectorReq) 
 	if err != nil {
 		return out, err
 	}
-	if c.owner != scope.Owner || c.space != scope.Space {
+	if !auth.CanAct(auth.Scope{Owner: scope.Owner, Space: scope.Space}, auth.Scope{Owner: c.owner, Space: c.space}) {
 		return out, herrors.New(herrors.CodeNotFound, "err.not-found")
 	}
 	if c.state == "gone" {

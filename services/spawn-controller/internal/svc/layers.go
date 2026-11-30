@@ -8,6 +8,7 @@ import (
 
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
+	"github.com/letya999/h-hub/shared/auth"
 	herrors "github.com/letya999/h-hub/shared/errors"
 )
 
@@ -21,7 +22,7 @@ func layerAuth(scope idv1.OwnerClaims, sp spaceRow, role string) error {
 			return herrors.New(herrors.CodeForbidden, "err.forbidden")
 		}
 	case "user":
-		if scope.Owner != sp.owner || scope.Space != sp.id {
+		if !auth.CanAct(auth.Scope{Owner: scope.Owner, Space: scope.Space}, auth.Scope{Owner: sp.owner, Space: sp.id}) {
 			return herrors.New(herrors.CodeForbidden, "err.forbidden")
 		}
 	default:

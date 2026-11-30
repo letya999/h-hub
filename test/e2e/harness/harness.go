@@ -371,6 +371,23 @@ func WorkerControlClient(t *testing.T) *sv1.Client {
 	return &sv1.Client{T: sv1.HTTP{C: httpapi.NewClient(SpawnURL, tok.Token)}}
 }
 
+func SignWorkerClaim(t *testing.T, req sv1.ClaimWorkerReq) sv1.ClaimWorkerReq {
+	t.Helper()
+	key, err := auth.LoadPrivateKey("/etc/hhub/services/tool-hub/service.key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := req.AdmissionBody(sv1.ClaimWorkerOp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Admission, err = auth.SignWorkerAdmission(key, body, time.Now().Add(2*time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return req
+}
+
 func MintRunToken(t *testing.T, scope OwnerSpace, job, run, digest string) string {
 	t.Helper()
 	key, err := auth.LoadPrivateKey("/etc/hhub/services/task-engine/service.key")

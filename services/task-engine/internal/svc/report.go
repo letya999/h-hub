@@ -13,6 +13,7 @@ import (
 
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
 	tv1 "github.com/letya999/h-hub/contracts/task/v1"
+	"github.com/letya999/h-hub/shared/auth"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
 )
@@ -49,7 +50,8 @@ func (rep *runReporter) reportRun(ctx context.Context, r tv1.ReportRunReq) (tv1.
 }
 
 func (r runRow) matchesScope(c idv1.RunClaims) bool {
-	return c.Job == r.job && c.Owner == r.owner && c.Space == r.space && c.Digest == r.digest
+	return c.Job == r.job && c.Digest == r.digest &&
+		auth.CanAct(auth.Scope{Owner: c.Owner, Space: c.Space}, auth.Scope{Owner: r.owner, Space: r.space})
 }
 
 func (r runRow) conversationKey() string {

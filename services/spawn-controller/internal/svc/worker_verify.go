@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
+	"github.com/letya999/h-hub/shared/auth"
 	herrors "github.com/letya999/h-hub/shared/errors"
 )
 
@@ -37,7 +38,7 @@ func workerMachineAbsence(s *Server, ctx context.Context, r sv1.VerifyWorkerReq)
 	if err != nil {
 		return sv1.VerifyWorkerResp{}, fmt.Errorf("lookup worker absence: %w", err)
 	}
-	if w.Owner != r.Owner || w.Space != r.Space {
+	if !auth.CanAct(auth.Scope{Owner: r.Owner, Space: r.Space}, auth.Scope{Owner: w.Owner, Space: w.Space}) {
 		return sv1.VerifyWorkerResp{}, herrors.New(herrors.CodeNotFound, "err.not-found")
 	}
 	if w.State != "absent" {

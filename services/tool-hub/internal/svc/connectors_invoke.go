@@ -67,9 +67,13 @@ func searchConnectorRecipes(ctx context.Context, s *Server, query string) ([]thv
 	query = strings.ToLower(query)
 	out := []thv1.RecipeCandidate{}
 	seen := map[string]bool{}
-	for _, recipe := range mustOperatorCatalog() {
+	installed, err := installedRecipes(ctx, s.db)
+	if err != nil {
+		return nil, err
+	}
+	for _, recipe := range installed {
+		seen[recipeKey(recipe)] = true
 		if matchRecipe(recipe, query) {
-			seen[recipeKey(recipe)] = true
 			out = append(out, thv1.RecipeCandidate{Recipe: recipe, Imported: true, Compatible: localRecipe(recipe), Reason: compatibilityReason(recipe)})
 		}
 	}
@@ -80,11 +84,10 @@ func searchConnectorRecipes(ctx context.Context, s *Server, query string) ([]thv
 		}
 		for _, server := range servers {
 			draft, err := draftRecipe(source, server)
-			if err != nil || !matchRecipe(draft, query) {
+			if err != nil || seen[recipeKey(draft)] || !matchRecipe(draft, query) {
 				continue
 			}
-			key := recipeKey(draft)
-			out = append(out, thv1.RecipeCandidate{Recipe: draft, Imported: seen[key] || recipeImported(ctx, s, key), Compatible: localRecipe(draft), Reason: compatibilityReason(draft)})
+			out = append(out, thv1.RecipeCandidate{Recipe: draft, Compatible: localRecipe(draft), Reason: compatibilityReason(draft)})
 		}
 	}
 	slices.SortFunc(out, func(a, b thv1.RecipeCandidate) int { return strings.Compare(recipeKey(a.Recipe), recipeKey(b.Recipe)) })
@@ -94,11 +97,6 @@ func searchConnectorRecipes(ctx context.Context, s *Server, query string) ([]thv
 func matchRecipe(r thv1.Recipe, query string) bool {
 	text := strings.ToLower(r.Registry + " " + r.Name + " " + r.Description)
 	return query == "" || strings.Contains(text, query)
-}
-
-func recipeImported(ctx context.Context, s *Server, key string) bool {
-	_, err := loadRecipe(ctx, s.db, key)
-	return err == nil
 }
 
 func localRecipe(r thv1.Recipe) bool {
@@ -138,6 +136,9 @@ func beginConnector(ctx context.Context, s *Server, c toolCall, key, targetRaw s
 	}
 	if !localRecipe(recipe) {
 		return out, herrors.New(herrors.CodeForbidden, "err.tool-denied").With("reason", "remote-target") //nolint:wrapcheck // shared error form
+	}
+	if err := requireConnectorGrants(s, ctx, c, recipe); err != nil {
+		return out, err
 	}
 	existing, err := connectorSlot(ctx, s.db, c.claims.Owner, c.claims.Space, target)
 	if err == nil {
@@ -208,6 +209,9 @@ func probeConnector(ctx context.Context, s *Server, c toolCall, conn connectorRo
 		Profile: "connector", Key: "connector-probe-" + conn.id, Launch: &profile, Scope: connectorScopeOf(conn.id)}
 	probe := connectorActivation{ID: conn.id,
 		Restart: sv1.RestartReq{Space: conn.space, Digest: c.specDigest, Key: req.Key, CatalogChanged: true}}
+	if err := activateConnectorImage(s, ctx, req); err != nil {
+		return probe, err
+	}
 	err := useOCIWorker(ctx, s, req, func(w sv1.ClaimWorkerResp) error {
 		var err error
 		probe.Worker = w
@@ -215,6 +219,22 @@ func probeConnector(ctx context.Context, s *Server, c toolCall, conn connectorRo
 		return err
 	})
 	return probe, err
+}
+
+func requireConnectorGrants(s *Server, ctx context.Context, c toolCall, recipe thv1.Recipe) error {
+	spec, digest, err := s.spec(ctx, c.claims.Space)
+	if err != nil {
+		return err
+	}
+	if digest != c.specDigest {
+		return herrors.ErrStale
+	}
+	for _, cap := range recipe.Tools {
+		if slices.Contains(spec.Grants.Allow, cap) {
+			return nil
+		}
+	}
+	return herrors.New(herrors.CodeForbidden, "err.tool-denied")
 }
 
 func probeConnectorInventory(ctx context.Context, conn connectorRow, recipe thv1.Recipe, w sv1.ClaimWorkerResp, key string) (map[string]string, string, error) {

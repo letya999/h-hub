@@ -58,7 +58,6 @@ func startWorker(s *Server, ctx context.Context, w worker.Record) error {
 
 type workerPlan struct {
 	launch backend.WorkerLaunch
-	grants []string
 	lease  skillLease
 }
 
@@ -71,12 +70,15 @@ func launchProfile(s *Server, ctx context.Context, w worker.Record) (wv1.Profile
 		return p, nil
 	}
 	var p wv1.Profile
-	if err := json.Unmarshal([]byte(w.SpecRaw), &p); err != nil || p.Image != w.Image {
+	if err := json.Unmarshal([]byte(w.SpecRaw), &p); err != nil {
 		return wv1.Profile{}, herrors.ErrStale
 	}
-	id, err := s.deps.Docker.ActivateOCI(ctx, p.Image)
+	id, err := installedWorkerImage(ctx, s.db, p.Image)
 	if err != nil {
-		return wv1.Profile{}, fmt.Errorf("activate connector worker image: %w", err)
+		return wv1.Profile{}, err
+	}
+	if id != w.Image {
+		return wv1.Profile{}, herrors.ErrStale
 	}
 	p.Image = id
 	return p, nil
@@ -109,7 +111,6 @@ func workerLaunch(s *Server, ctx context.Context, w worker.Record) (workerPlan, 
 	if p.OCI != nil {
 		mounts = skillWorkerMounts(doc, "oci", mounts)
 	}
-	out.grants = doc.Grants.Allow
 	out.launch = backend.WorkerLaunch{Ref: backend.WorkerRef{Key: w.ID, Generation: w.Generation},
 		Profile: p, Adapter: s.deps.WorkerPolicy.Profiles["terminal"].Image, WorkspaceVol: s.deps.Storage.Workspace.Volume,
 		Workspace: skillWorkerMounts(doc, w.Scope, mounts), Slot: w.Slot}

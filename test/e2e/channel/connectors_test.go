@@ -37,12 +37,12 @@ func TestConnectorLifecycle(t *testing.T) {
 	activation := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","gitlab.read","skills.read"]},"config":{"approvals":{"mode":"ask"}}}`)
 	digest := activation.Digest
 	assertUnapprovedConnectorRefused(t, f, digest)
-	imported := importConnectorRecipe(t, f.scope, connectorTimeRecipe)
-	repeated := importConnectorRecipe(t, f.scope, connectorTimeRecipe)
+	imported := importConnectorRecipe(t, connectorTimeRecipe)
+	repeated := importConnectorRecipe(t, connectorTimeRecipe)
 	if !reflect.DeepEqual(imported, repeated) || imported.Digest == "" {
 		t.Fatalf("recipe import is not deterministic: %+v vs %+v", imported, repeated)
 	}
-	github := importConnectorRecipe(t, f.scope, "toolhive:io.github.stacklok/github@1.0.0")
+	github := importConnectorRecipe(t, "toolhive:io.github.stacklok/github@1.0.0")
 	if !containsString(github.SecretFields, "GITHUB_PERSONAL_ACCESS_TOKEN") || !containsString(github.Hosts, ".github.com") {
 		t.Fatalf("registry hosts or secret fields missing: %+v", github)
 	}
@@ -61,9 +61,9 @@ func TestConnectorLifecycle(t *testing.T) {
 	deleteConnectorAndVerifyZero(t, f, digest, "clock", targetTool)
 }
 
-func importConnectorRecipe(t *testing.T, scope OwnerSpace, ref string) thv1.Recipe {
+func importConnectorRecipe(t *testing.T, ref string) thv1.Recipe {
 	t.Helper()
-	out := HubctlExit(t, "recipe", "import", scope.Owner, scope.Space, ref)
+	out := HubctlExit(t, "recipe", "import", ref)
 	var res thv1.RecipeImportResp
 	if err := json.Unmarshal([]byte(out), &res); err != nil {
 		t.Fatalf("decode recipe import %q: %v", out, err)
@@ -234,9 +234,9 @@ func connectorRecipeDigest(recipe thv1.Recipe) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func installBrokenConnectorRecipe(t *testing.T, scope OwnerSpace) thv1.Recipe {
+func installBrokenConnectorRecipe(t *testing.T) thv1.Recipe {
 	t.Helper()
-	base := importConnectorRecipe(t, scope, connectorTimeRecipe)
+	base := importConnectorRecipe(t, connectorTimeRecipe)
 	base.Name += "-broken-probe-" + strings.ToLower(Nonce)
 	base.Version = "broken"
 	base.Argv = []string{"/bin/sh"}
@@ -254,7 +254,7 @@ func installBrokenConnectorRecipe(t *testing.T, scope OwnerSpace) thv1.Recipe {
 
 func assertFailedProbeLeavesNoActiveConnector(t *testing.T, f *workspaceProof, digest string) {
 	t.Helper()
-	bad := installBrokenConnectorRecipe(t, f.scope)
+	bad := installBrokenConnectorRecipe(t)
 	key := bad.Registry + ":" + bad.Name + "@" + bad.Version
 	args := fmt.Sprintf(`{"recipe":%q,"target":"broken"}`, key)
 	call := workspaceCall{"connectors_begin", args}

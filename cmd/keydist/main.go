@@ -94,7 +94,21 @@ func distribute(conf, dst, name string, f *descriptor.File, rendered string) err
 	if err := os.WriteFile(filepath.Join(dst, "edges"), []byte(rendered), 0o644); err != nil {
 		return fmt.Errorf("keydist: edges: %w", err)
 	}
+	if name == "credential-broker" {
+		return writeCredentialRefs(dst, f)
+	}
 	return writeWorkerPolicy(dst, name, f)
+}
+
+func writeCredentialRefs(dst string, f *descriptor.File) error {
+	data, err := json.Marshal(f.CredentialRefs())
+	if err != nil {
+		return fmt.Errorf("keydist: credential references: %w", err)
+	}
+	if err := os.WriteFile(filepath.Join(dst, "credential-refs.json"), data, 0o644); err != nil {
+		return fmt.Errorf("keydist: credential references: %w", err)
+	}
+	return nil
 }
 
 func workerPolicy(f *descriptor.File) (wv1.Policy, error) {
@@ -155,7 +169,7 @@ func distributePublicKeys(conf, pubs string, f *descriptor.File) error {
 }
 
 var operatorPubRecipients = map[string]bool{
-	"identity-hub": true, "channel-hub": true, "credential-broker": true,
+	"identity-hub": true, "channel-hub": true, "credential-broker": true, "tool-hub": true,
 }
 
 // renderEdges flattens all declared pairs to the canonical env form.

@@ -27,6 +27,14 @@ type Principal struct {
 	Payload []byte
 }
 
+// CallerScope returns the authenticated purpose and subject of a caller.
+func CallerScope(ctx context.Context) auth.Scope {
+	if p := PrincipalFrom(ctx); p != nil {
+		return auth.Scope{Purpose: p.Purpose, Subject: p.Sub}
+	}
+	return auth.Scope{}
+}
+
 // Verifier authenticates a request and returns its principal.
 type Verifier func(r *http.Request) (Principal, error)
 

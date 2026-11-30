@@ -124,6 +124,10 @@ func resolveOCI(ctx context.Context, s *Server, req sv1.ClaimWorkerReq, recipe *
 }
 
 func useOCIWorker(ctx context.Context, s *Server, req sv1.ClaimWorkerReq, use func(sv1.ClaimWorkerResp) error) error {
+	req, err := admitWorker(s, req, sv1.ClaimWorkerOp)
+	if err != nil {
+		return err
+	}
 	controller, err := s.spawnClient(ctx)
 	if err != nil {
 		return err

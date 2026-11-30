@@ -61,10 +61,10 @@ type Deps struct {
 
 // New builds a Server.
 func New(sub string, db *sql.DB, deps Deps) *Server {
-	issuer := idv1.NewIssuer(deps.Sign, deps.Kid, deps.Pubs, deps.Now)
+	issuer := tokenIssuer{sign: deps.Sign, kid: deps.Kid, pubs: deps.Pubs, now: deps.Now}
 	s := &Server{sub: sub, db: db, pub: deps.Pub, opPub: deps.OperatorPub, pubs: deps.Pubs, tab: deps.Tab,
 		nonce: deps.Nonce, now: deps.Now, seal: deps.Seal, sign: deps.Sign, kid: deps.Kid}
-	h := issuer.Handlers()
+	h := issuer.handlers()
 	base := h.IssueServiceToken
 	h.IssueServiceToken = func(ctx context.Context, r idv1.IssueServiceTokenReq) (idv1.IssueServiceTokenResp, error) {
 		if err := deps.Nonce.Claim(ctx, r.Sub, r.Nonce, time.Unix(deps.Now()+idv1.ServiceTTL, 0)); err != nil {
@@ -157,7 +157,7 @@ func (s *Server) issueVerifier(r *http.Request) (httpapi.Principal, error) {
 	if err := json.Unmarshal(data, &req); err != nil {
 		return p, herrors.Wrap(herrors.CodeInvalid, "err.decode", err)
 	}
-	if err := idv1.VerifyServiceProof(req, s.pubs); err != nil {
+	if err := verifyServiceProof(req, s.pubs); err != nil {
 		return p, fmt.Errorf("issue proof: %w", err)
 	}
 	return httpapi.Principal{Sub: req.Sub, Purpose: "proof"}, nil

@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"path"
@@ -116,9 +117,9 @@ func draftRecipe(source string, server registryServer) (thv1.Recipe, error) {
 		return thv1.Recipe{}, err
 	}
 	meta := registryMeta(server.Meta)
-	tools := recipeTools(server.Name, meta.tools)
-	if len(tools) == 0 {
-		return thv1.Recipe{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("field", "tools") //nolint:wrapcheck // shared error form
+	tools, err := reviewedRecipeTools(recipeRef{registry: source, name: server.Name, version: server.Version}, meta.tools)
+	if err != nil {
+		return thv1.Recipe{}, err
 	}
 	out := thv1.Recipe{Registry: source, Name: server.Name, Version: server.Version,
 		Description: server.Description, Image: selected.Identifier, Executor: "mcp",
@@ -146,12 +147,25 @@ func selectOCIRecipePackage(packages []registryPkg) (*registryPkg, error) {
 	return selected, nil
 }
 
-func recipeTools(server string, names []string) map[string]string {
-	out := map[string]string{}
-	for _, name := range names {
-		out[name] = toolCapability(server, name)
+func reviewedRecipeTools(ref recipeRef, names []string) (map[string]string, error) {
+	data, err := platformFS.ReadFile("platform/registry-tools.yaml")
+	if err != nil {
+		return nil, fmt.Errorf("read tool grants: %w", err)
 	}
-	return out
+	var reviews map[string]map[string]string
+	if err := yaml.Unmarshal(data, &reviews); err != nil {
+		return nil, fmt.Errorf("parse tool grants: %w", err)
+	}
+	out := reviews[ref.registry+":"+ref.name+"@"+ref.version]
+	if len(out) == 0 || len(out) != len(names) {
+		return nil, herrors.New(herrors.CodeForbidden, "err.forbidden")
+	}
+	for _, name := range names {
+		if out[name] == "" {
+			return nil, herrors.New(herrors.CodeForbidden, "err.forbidden")
+		}
+	}
+	return out, nil
 }
 
 func recipeSecretFields(p *registryPkg) []string {
@@ -250,19 +264,6 @@ func outboundHosts(m map[string]any) []string {
 	return out
 }
 
-func toolCapability(server, tool string) string {
-	if strings.Contains(server, "filesystem") {
-		verb, _, _ := strings.Cut(tool, "_")
-		switch verb {
-		case "write", "create", "edit", "move":
-			return "workspace.write"
-		default:
-			return "workspace.read"
-		}
-	}
-	return "tools.use"
-}
-
 func recipeDigest(r thv1.Recipe) string {
 	copy := r
 	copy.Digest = ""
@@ -293,17 +294,38 @@ func operatorCatalog() ([]thv1.Recipe, error) {
 	return doc.Recipes, nil
 }
 
+// SeedOperatorRecipes installs the bundled approved recipes in the catalog.
+func SeedOperatorRecipes(ctx context.Context, db *sql.DB) error {
+	recipes, err := operatorCatalog()
+	if err != nil {
+		return err
+	}
+	for _, recipe := range recipes {
+		if err := putRecipe(ctx, db, recipe); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func putRecipe(ctx context.Context, db *sql.DB, r thv1.Recipe) error {
 	raw, err := json.Marshal(r)
 	if err != nil {
 		return fmt.Errorf("recipe encode: %w", err)
 	}
-	_, err = db.ExecContext(ctx, `INSERT INTO recipe_catalog(registry,name,version,digest,recipe)
+	result, err := db.ExecContext(ctx, `INSERT INTO recipe_catalog(registry,name,version,digest,recipe)
 		VALUES($1,$2,$3,$4,$5) ON CONFLICT(registry,name,version) DO UPDATE
-		SET digest=excluded.digest,recipe=excluded.recipe WHERE recipe_catalog.digest<>excluded.digest`,
+		SET digest=recipe_catalog.digest WHERE recipe_catalog.digest=excluded.digest`,
 		r.Registry, r.Name, r.Version, r.Digest, raw)
 	if err != nil {
 		return fmt.Errorf("recipe import store: %w", err)
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("recipe import result: %w", err)
+	}
+	if count == 0 {
+		return herrors.New(herrors.CodeConflict, "err.stale")
 	}
 	return nil
 }
@@ -313,16 +335,14 @@ func loadRecipe(ctx context.Context, db *sql.DB, key string) (thv1.Recipe, error
 	if err != nil {
 		return thv1.Recipe{}, err
 	}
-	for _, r := range mustOperatorCatalog() {
-		if r.Registry == ref.registry && r.Name == ref.name && r.Version == ref.version {
-			return r, nil
-		}
-	}
 	var raw []byte
 	err = db.QueryRowContext(ctx, `SELECT recipe FROM recipe_catalog WHERE registry=$1 AND name=$2 AND version=$3`,
 		ref.registry, ref.name, ref.version).Scan(&raw)
-	if err != nil {
+	if errors.Is(err, sql.ErrNoRows) {
 		return thv1.Recipe{}, herrors.New(herrors.CodeNotFound, "err.not-found").With("kind", "recipe") //nolint:wrapcheck // shared error form
+	}
+	if err != nil {
+		return thv1.Recipe{}, fmt.Errorf("read recipe: %w", err)
 	}
 	var out thv1.Recipe
 	if err := json.Unmarshal(raw, &out); err != nil {
@@ -331,10 +351,26 @@ func loadRecipe(ctx context.Context, db *sql.DB, key string) (thv1.Recipe, error
 	return out, nil
 }
 
-func mustOperatorCatalog() []thv1.Recipe {
-	recipes, err := operatorCatalog()
+func installedRecipes(ctx context.Context, db *sql.DB) ([]thv1.Recipe, error) {
+	rows, err := db.QueryContext(ctx, "SELECT recipe FROM recipe_catalog")
 	if err != nil {
-		panic(err.Error())
+		return nil, fmt.Errorf("list installed recipes: %w", err)
 	}
-	return recipes
+	defer rows.Close() //nolint:errcheck // read-only rows
+	var out []thv1.Recipe
+	for rows.Next() {
+		var raw []byte
+		if err := rows.Scan(&raw); err != nil {
+			return nil, fmt.Errorf("read installed recipe: %w", err)
+		}
+		var recipe thv1.Recipe
+		if err := json.Unmarshal(raw, &recipe); err != nil {
+			return nil, fmt.Errorf("decode installed recipe: %w", err)
+		}
+		out = append(out, recipe)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list installed recipes: %w", err)
+	}
+	return out, nil
 }

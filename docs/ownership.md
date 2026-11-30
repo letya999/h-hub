@@ -68,13 +68,13 @@ Control plane · Postgres. Own the Docker lifecycle of spaces and workers.
 
 | Status | Kind | Items |
 |---|---|---|
-| built | table | `activations`, `effective_specs`, `intents`, `layer_revisions`, `runtimes`, `spaces` |
+| built | table | `activations`, `effective_specs`, `image_pins`, `intents`, `layer_revisions`, `runtimes`, `spaces` |
 | retired | table | `skill_change_receipts`, `skill_choices`, `skill_imports`, `skill_revisions`, `skill_selections`, `skill_sources` |
 | built | volume | `keys-spawn-controller`, `hhub-render`, `hhub-space-worker-sockets` |
 | built | contract | `spawn` |
 | built | operation | `spawn.Activate`, `spawn.ClaimWorker`, `spawn.CreateSpace`, `spawn.DestroySpace`, `spawn.DrainRuntime`, `spawn.EditConfig` |
 | built | operation | `spawn.EnsureRuntime`, `spawn.Explain`, `spawn.GetSpace`, `spawn.Preview`, `spawn.ReleaseRuntime`, `spawn.ResolveSpec` |
-| built | operation | `spawn.RestartRequest`, `spawn.Rollback`, `spawn.SetModel`, `spawn.SkillImage`, `spawn.SubmitLayers`, `spawn.VerifyWorker` |
+| built | operation | `spawn.RestartRequest`, `spawn.Rollback`, `spawn.SetModel`, `spawn.SkillImage`, `spawn.SubmitLayers`, `spawn.VerifyWorker`, `spawn.PinWorkerImage` |
 | built | operation | `spawn.WatchdogStatus`, `spawn.WorkerLease` |
 
 ## channel-hub
@@ -231,7 +231,6 @@ Agent zone · target Postgres service.
 
 | Status | Kind | Items |
 |---|---|---|
-| target | volume | `memory-vault` |
 
 ## egress-gateway
 

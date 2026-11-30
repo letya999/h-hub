@@ -30,19 +30,10 @@ func DueEffects(ctx context.Context, db *sql.DB, schema string,
 	return readEffects(rows, err)
 }
 
-// DueEffectsKind keeps executors that share the service fsm schema isolated.
-func DueEffectsKind(ctx context.Context, db *sql.DB, kind string, now time.Time, limit int) ([]OutEffect, error) {
+func dueEffectsByKind(ctx context.Context, db *sql.DB, now time.Time, pass OutboxPass) ([]OutEffect, error) {
 	rows, err := db.QueryContext(ctx, `SELECT seq, kind, machine_id, topic, payload
 		FROM fsm.outbox
-		WHERE done_at IS NULL AND due_at <= $1 AND kind=$2 ORDER BY seq LIMIT $3`, now, kind, limit)
-	return readEffects(rows, err)
-}
-
-// DueEffectsExceptKind reads effects not handled by the separate kind dispatcher.
-func DueEffectsExceptKind(ctx context.Context, db *sql.DB, kind string, now time.Time, limit int) ([]OutEffect, error) {
-	rows, err := db.QueryContext(ctx, `SELECT seq, kind, machine_id, topic, payload
-		FROM fsm.outbox
-		WHERE done_at IS NULL AND due_at <= $1 AND kind<>$2 ORDER BY seq LIMIT $3`, now, kind, limit)
+		WHERE done_at IS NULL AND due_at <= $1 AND (kind=$2)=$4 ORDER BY seq LIMIT $3`, now, pass.Kind, pass.Limit, !pass.OtherKind)
 	return readEffects(rows, err)
 }
 

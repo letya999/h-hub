@@ -132,7 +132,7 @@ func checkCLITransport(t *testing.T, f *workspaceProof, digest, secret string) {
 	req := sv1.ClaimWorkerReq{Owner: f.scope.Owner, Space: f.scope.Space, Digest: digest, Profile: "local-gitlab", Key: rand.Text()}
 	unknown := req
 	unknown.Profile = "unregistered-oci"
-	if _, err := controller.ClaimWorker(t.Context(), unknown); herrors.CodeOf(err) != herrors.CodeInvalid {
+	if _, err := controller.ClaimWorker(t.Context(), SignWorkerClaim(t, unknown)); herrors.CodeOf(err) != herrors.CodeInvalid {
 		t.Fatalf("claim unregistered OCI image: %v", err)
 	}
 	unknown.Profile = "local-time"
@@ -142,7 +142,7 @@ func checkCLITransport(t *testing.T, f *workspaceProof, digest, secret string) {
 	var w sv1.ClaimWorkerResp
 	testkit.Poll(t, 15*time.Second, 100*time.Millisecond, func() bool {
 		var err error
-		w, err = controller.ClaimWorker(t.Context(), req)
+		w, err = controller.ClaimWorker(t.Context(), SignWorkerClaim(t, req))
 		return err == nil && w.Ready
 	})
 	id := strings.TrimSpace(string(DockerOutput(t, "ps", "-q", "--filter", "label=hhub.generation="+w.Generation)))

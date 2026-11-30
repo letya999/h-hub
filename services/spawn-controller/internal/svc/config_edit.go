@@ -9,6 +9,7 @@ import (
 	"math"
 
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
+	"github.com/letya999/h-hub/shared/auth"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
 )
@@ -75,8 +76,7 @@ func reviewedConfigPatch(key string, raw json.RawMessage) (DocSet, error) {
 }
 
 func editConfig(s *Server, ctx context.Context, r sv1.EditConfigReq) (sv1.ActivateResp, error) {
-	p := httpapi.PrincipalFrom(ctx)
-	if p == nil || p.Purpose != "service" || p.Sub != "tool-hub" {
+	if !auth.CanAct(httpapi.CallerScope(ctx), auth.Scope{Purpose: "service", Subject: "tool-hub"}) {
 		return sv1.ActivateResp{}, herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
 	if r.Key == "" || r.Digest == "" {

@@ -56,9 +56,6 @@ func appendSkillWorker(s *Server, ctx context.Context, w worker.Record, plan *wo
 	if err != nil {
 		return err
 	}
-	if err := wv1.ValidateSkillGrants(plan.grants, len(lease.slots) > 0); err != nil {
-		return fmt.Errorf("skill worker grants: %w", err)
-	}
 	if len(lease.slots) > 0 {
 		for i := range plan.launch.Workspace {
 			plan.launch.Workspace[i].ReadOnly = true

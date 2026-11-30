@@ -8,6 +8,7 @@ import (
 	"fmt"
 
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
+	"github.com/letya999/h-hub/shared/auth"
 	herrors "github.com/letya999/h-hub/shared/errors"
 )
 
@@ -46,7 +47,7 @@ func loadTerminalSession(s *Server, ctx context.Context, c toolCall, id string) 
 	if err != nil {
 		return row, fmt.Errorf("read terminal session: %w", err)
 	}
-	if row.owner != c.claims.Owner || row.space != c.claims.Space {
+	if !auth.CanAct(auth.Scope{Owner: c.claims.Owner, Space: c.claims.Space}, auth.Scope{Owner: row.owner, Space: row.space}) {
 		return row, herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
 	if row.digest != c.specDigest {

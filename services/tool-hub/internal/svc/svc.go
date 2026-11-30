@@ -42,6 +42,7 @@ type Deps struct {
 	WorkspaceDir        string
 	SkillProjectionsDir string
 	Issuer              ed25519.PublicKey
+	OperatorPub         ed25519.PublicKey
 	SelfKey             ed25519.PrivateKey
 	Edges               edges.Table
 	Now                 func() time.Time
@@ -118,6 +119,7 @@ func (s *Server) Mux() *http.ServeMux {
 	runVer := httpapi.RunVerifier(s.deps.Issuer, s.deps.Now)
 	svcVer := httpapi.ServiceVerifier(s.deps.Issuer, s.sub, s.deps.Edges, s.deps.Now)
 	ownerVer := httpapi.EdgeVerifier(s.deps.Issuer, "owner", s.sub, s.deps.Edges, s.deps.Now)
+	opVer := httpapi.EdgeVerifier(s.deps.OperatorPub, "operator", s.sub, s.deps.Edges, s.deps.Now)
 	dual := func(r *http.Request) (httpapi.Principal, error) {
 		if p, err := runVer(r); err == nil {
 			return p, nil
@@ -131,7 +133,9 @@ func (s *Server) Mux() *http.ServeMux {
 			v = dual
 		case "NotifyProjection":
 			v = svcVer
-		case "RecipeImport", "ListConnectors", "DeleteConnector":
+		case "RecipeImport":
+			v = opVer
+		case "ListConnectors", "DeleteConnector":
 			v = ownerVer
 		}
 		mux.Handle("/v1/"+name, httpapi.HandleAuth(v,

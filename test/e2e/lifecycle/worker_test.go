@@ -48,11 +48,11 @@ func workerClaimAndDestroy(t *testing.T) time.Duration {
 	client := WorkerControlClient(t)
 	req := sv1.ClaimWorkerReq{Owner: "boris", Space: space.ID, Digest: space.Digest,
 		Profile: "terminal", Key: Idem("worker-claim")}
-	_, cross := client.ClaimWorker(ctx, req)
+	_, cross := client.ClaimWorker(ctx, SignWorkerClaim(t, req))
 	testkit.Deny(t, "sys.worker-tenant", cross != nil && herrors.CodeOf(cross) == herrors.CodeNotFound)
 	req.Owner = "alice"
 	began := time.Now()
-	first, err := client.ClaimWorker(ctx, req)
+	first, err := client.ClaimWorker(ctx, SignWorkerClaim(t, req))
 	if err != nil || first.Ready || first.Generation == "" {
 		t.Fatalf("first claim ready=%t generation=%q err=%v", first.Ready, first.Generation, err)
 	}
@@ -85,7 +85,7 @@ func TestWorkerFreezeOnlyIdle(t *testing.T) {
 	client := WorkerControlClient(t)
 	req := sv1.ClaimWorkerReq{Owner: "alice", Space: space.ID, Digest: space.Digest,
 		Profile: "terminal", Key: Idem("freeze-claim")}
-	first, err := client.ClaimWorker(ctx, req)
+	first, err := client.ClaimWorker(ctx, SignWorkerClaim(t, req))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestWorkerFreezeOnlyIdle(t *testing.T) {
 	if err != nil || string(raw) != "active-done" {
 		t.Fatalf("active command had not finished when the worker was paused: %q %v", raw, err)
 	}
-	again, err := client.ClaimWorker(ctx, req)
+	again, err := client.ClaimWorker(ctx, SignWorkerClaim(t, req))
 	if err != nil || !again.Ready || again.Generation != first.Generation {
 		t.Fatalf("wake generation %+v %v", again, err)
 	}
@@ -234,7 +234,7 @@ func waitWorker(t *testing.T, client *sv1.Client, req sv1.ClaimWorkerReq, first 
 	t.Helper()
 	var ready sv1.ClaimWorkerResp
 	testkit.Poll(t, 8*time.Second, 50*time.Millisecond, func() bool {
-		out, err := client.ClaimWorker(t.Context(), req)
+		out, err := client.ClaimWorker(t.Context(), SignWorkerClaim(t, req))
 		ready = out
 		return err == nil && out.Ready && out.Generation == first.Generation && out.Lease == first.Lease &&
 			out.SocketSlot > 0 && out.Token != ""

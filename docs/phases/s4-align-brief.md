@@ -18,6 +18,8 @@ Ownership base: 0bbba5113e39d24c0ce4e214172798acaebe9208
 | concept | agent loop | harness-runtime |
 | concept | outbox | shared |
 | concept | credential lease | credential-broker |
+| table | image_pins | spawn-controller |
+| operation | spawn.PinWorkerImage | spawn-controller |
 
 ## Readiness
 

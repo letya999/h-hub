@@ -83,8 +83,9 @@ type Mount struct {
 }
 
 type Edge struct {
-	To  string   `yaml:"to"`
-	Ops []string `yaml:"ops"`
+	To             string   `yaml:"to"`
+	Ops            []string `yaml:"ops"`
+	CredentialRefs []string `yaml:"credential_refs,omitempty"`
 }
 
 var (
@@ -308,8 +309,44 @@ func (s *Service) checkEdges() error {
 				return fmt.Errorf("descriptor: %s: bad op %q", s.Name, op)
 			}
 		}
+		if err := checkCredentialRefs(s.Name, e); err != nil {
+			return err
+		}
 	}
 	return nil
+}
+
+var installationRef = regexp.MustCompile(`^cred://builtin/platform/[a-z][a-z0-9_-]*$`)
+
+func checkCredentialRefs(caller string, edge Edge) error {
+	acquires := edge.To == "credential-broker" && slices.Contains(edge.Ops, "Acquire")
+	if acquires != (len(edge.CredentialRefs) != 0) {
+		return fmt.Errorf("descriptor: %s Acquire requires an explicit broker reference list", caller)
+	}
+	seen := map[string]bool{}
+	for _, ref := range edge.CredentialRefs {
+		if !installationRef.MatchString(ref) || seen[ref] {
+			return fmt.Errorf("descriptor: %s invalid or duplicate credential reference %q", caller, ref)
+		}
+		seen[ref] = true
+	}
+	return nil
+}
+
+// CredentialRefs returns the installation references granted on service edges.
+func (f *File) CredentialRefs() map[string]map[string]bool {
+	byCaller := map[string]map[string]bool{}
+	for _, service := range f.Services {
+		for _, edge := range service.Edges {
+			for _, ref := range edge.CredentialRefs {
+				if byCaller[service.Name] == nil {
+					byCaller[service.Name] = map[string]bool{}
+				}
+				byCaller[service.Name][ref] = true
+			}
+		}
+	}
+	return byCaller
 }
 
 // checkClients validates non-container principals: unique names that
@@ -341,6 +378,9 @@ func (c Client) checkEdges() error {
 			if !opRe.MatchString(op) {
 				return fmt.Errorf("descriptor: %s: bad op %q", c.Name, op)
 			}
+		}
+		if len(e.CredentialRefs) > 0 || e.To == "credential-broker" && slices.Contains(e.Ops, "Acquire") {
+			return fmt.Errorf("descriptor: %s cannot acquire installation credentials", c.Name)
 		}
 	}
 	return nil

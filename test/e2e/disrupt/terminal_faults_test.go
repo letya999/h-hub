@@ -148,10 +148,10 @@ func (f *terminalFault) assertLive(t *testing.T) {
 	if got := f.dispatches(t); got != 1 {
 		t.Fatalf("restart issued %d command attempts", got)
 	}
-	state, err := WorkerControlClient(t).ClaimWorker(t.Context(), sv1.ClaimWorkerReq{
+	state, err := WorkerControlClient(t).ClaimWorker(t.Context(), SignWorkerClaim(t, sv1.ClaimWorkerReq{
 		Owner: f.scope.Owner, Space: f.scope.Space, Profile: "terminal",
 		Digest: f.req.Digest, Key: f.lease,
-	})
+	}))
 	if err != nil || !state.Ready || state.Generation != f.generation || state.Worker != f.worker {
 		t.Fatalf("restart lost the active lease: ready=%t generation=%q err=%v", state.Ready, state.Generation, err)
 	}

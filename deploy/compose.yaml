@@ -260,7 +260,6 @@ volumes:
     name: ${HHUB_PROJECT:-hhub}-conf
   postgres-data:
   broker-data:
-  memory-vault:
   hhub-render:
   hhub-workspace:
   hhub-skill-projections:

@@ -5,29 +5,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"time"
 
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 	"github.com/letya999/h-hub/services/spawn-controller/internal/backend"
 	"github.com/letya999/h-hub/services/spawn-controller/internal/worker"
-	herrors "github.com/letya999/h-hub/shared/errors"
 )
 
 func deliverCLI(s *Server, ctx context.Context, w worker.Record, recipe *wv1.OCI) (retErr error) {
-	space, err := getSpace(ctx, s.db, w.Owner, w.Space)
-	if err != nil {
-		return err
-	}
-	doc, err := specPassports(space)
-	if err != nil {
-		return err
-	}
-	if staleDigest(w.Digest, space.digest) {
-		return herrors.ErrStale
-	}
-	if err := authorizeWorkerRecipe(doc, w.Profile, recipe, w.SpecRaw != ""); err != nil {
+	if err := verifyWorkerDigest(s, ctx, w); err != nil {
 		return err
 	}
 	client, err := workerBrokerClient(s, ctx)
@@ -56,28 +43,4 @@ func deliverCLI(s *Server, ctx context.Context, w worker.Record, recipe *wv1.OCI
 		return fmt.Errorf("deliver one-call credential: %w", err)
 	}
 	return nil
-}
-
-func authorizeOCI(doc Passports, profile string, recipe *wv1.OCI) error {
-	if slices.Contains(doc.Tools.Names(), profile) && doc.Tools.Executor(profile) == recipe.Executor {
-		for _, capability := range recipe.Tools {
-			if slices.Contains(doc.Grants.Allow, capability) {
-				return nil
-			}
-		}
-	}
-	return herrors.New(herrors.CodeForbidden, "err.tool-denied")
-}
-
-// authorizeConnectorOCI admits a dynamic connector profile through the connectors toolset selection.
-func authorizeConnectorOCI(doc Passports, recipe *wv1.OCI) error {
-	if !slices.Contains(doc.Tools.Names(), "connectors") || doc.Tools.Executor("connectors") != "toolhub" {
-		return herrors.New(herrors.CodeForbidden, "err.tool-denied")
-	}
-	for _, capability := range recipe.Tools {
-		if slices.Contains(doc.Grants.Allow, capability) {
-			return nil
-		}
-	}
-	return herrors.New(herrors.CodeForbidden, "err.tool-denied")
 }

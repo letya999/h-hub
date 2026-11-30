@@ -29,7 +29,7 @@ func (s *Server) Loops(ctx context.Context, l *log.L) {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			s.outboxPass(ctx, l)
+			fsm.DispatchOutbox(ctx, s.db, fsm.OutboxPass{Now: s.now, Limit: 32, Retry: time.Second}, s.execEffect, l)
 		case <-sweep.C:
 			s.sweepPass(ctx, l)
 		}
@@ -47,29 +47,6 @@ func (s *Server) sweepPass(ctx context.Context, l *log.L) {
 	}
 	if err := checkSpawnWatchdog(s, ctx); err != nil {
 		l.Error(ctx, "spawn watchdog", err)
-	}
-}
-
-func (s *Server) outboxPass(ctx context.Context, l *log.L) {
-	fx, err := fsm.DueEffects(ctx, s.db, "fsm", s.now(), 32)
-	if err != nil {
-		l.Error(ctx, "outbox read", err)
-		return
-	}
-	for _, f := range fx {
-		done, err := s.execEffect(ctx, f)
-		if err != nil {
-			l.Error(ctx, "effect "+f.Topic, err)
-		}
-		if !done || err != nil {
-			if err := fsm.DeferEffect(ctx, s.db, "fsm", f.Seq, s.now().Add(time.Second)); err != nil {
-				l.Error(ctx, "effect defer", err)
-			}
-			continue
-		}
-		if err := fsm.MarkDone(ctx, s.db, "fsm", f.Seq); err != nil {
-			l.Error(ctx, "effect done", err)
-		}
 	}
 }
 

@@ -3,6 +3,7 @@ package svc
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
@@ -27,10 +28,15 @@ func authorizeRegistrySkillRun(s *Server, ctx context.Context, scope thv1.SkillI
 	if err != nil {
 		return err
 	}
-	if err := wv1.ValidateSkillGrants(spec.Grants.Allow, len(slots) > 0); err != nil {
-		return fmt.Errorf("skill run grants: %w", err)
+	if !permitsSkillRun(spec.Grants.Allow, len(slots) > 0) {
+		return herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
 	return nil
+}
+
+func permitsSkillRun(grants []string, needsCredentials bool) bool {
+	return slices.Contains(grants, "terminal.exec") && slices.Contains(grants, "skills.read") &&
+		(!needsCredentials || slices.Contains(grants, "skills.use_credentials"))
 }
 
 type skillCredentialManifest struct {

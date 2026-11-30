@@ -93,23 +93,43 @@ func run(ctx context.Context, l *log.L) error {
 	if err := svc.RestoreSkillViews(ctx, db, cfg.SkillProjectionsDir); err != nil {
 		return fmt.Errorf("restore registry views: %w", err)
 	}
+	s, err := openServer(ctx, cfg, db, l)
+	if err != nil {
+		return err
+	}
+	sctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	g := lifecycle.NewGroup(sctx)
+	defer g.Stop()
+	g.Go(func(ctx context.Context) { s.Loops(ctx, l) })
+	return serve(sctx, l, s.Mux())
+}
+
+func openServer(ctx context.Context, cfg config.C, db *sql.DB, l *log.L) (*svc.Server, error) {
+	if err := svc.SeedOperatorRecipes(ctx, db); err != nil {
+		return nil, fmt.Errorf("seed operator recipes: %w", err)
+	}
 	key, err := auth.LoadPrivateKey(filepath.Join(cfg.Keys, "service.key"))
 	if err != nil {
-		return fmt.Errorf("service key: %w", err)
+		return nil, fmt.Errorf("service key: %w", err)
 	}
 	issuer, err := auth.LoadPublicKey(filepath.Join(cfg.Keys, "pubs", "identity-hub.pub"))
 	if err != nil {
-		return fmt.Errorf("issuer key: %w", err)
+		return nil, fmt.Errorf("issuer key: %w", err)
+	}
+	operator, err := auth.LoadPublicKey(filepath.Join(cfg.Keys, "pubs", "operator.pub"))
+	if err != nil {
+		return nil, fmt.Errorf("operator key: %w", err)
 	}
 	edgeData, err := os.ReadFile(filepath.Join(cfg.Keys, "edges"))
 	if err != nil {
-		return fmt.Errorf("edges: %w", err)
+		return nil, fmt.Errorf("edges: %w", err)
 	}
 	tab, err := edges.Parse(string(edgeData))
 	if err != nil {
-		return fmt.Errorf("edge table: %w", err)
+		return nil, fmt.Errorf("edge table: %w", err)
 	}
-	s := svc.New(cfg.Sub, db, svc.Deps{
+	return svc.New(cfg.Sub, db, svc.Deps{
 		WorkerProfiles:      cfg.Workers.Profiles,
 		IdentityURL:         cfg.IdentityURL,
 		SpawnURL:            cfg.SpawnURL,
@@ -118,16 +138,11 @@ func run(ctx context.Context, l *log.L) error {
 		WorkspaceDir:        cfg.WorkspaceDir,
 		SkillProjectionsDir: cfg.SkillProjectionsDir,
 		Issuer:              issuer,
+		OperatorPub:         operator,
 		SelfKey:             key,
 		Edges:               tab.For(cfg.Sub),
 		Now:                 time.Now,
-	}, l)
-	sctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
-	g := lifecycle.NewGroup(sctx)
-	defer g.Stop()
-	g.Go(func(ctx context.Context) { s.Loops(ctx, l) })
-	return serve(sctx, l, s.Mux())
+	}, l), nil
 }
 
 func serve(ctx context.Context, l *log.L, h http.Handler) error {

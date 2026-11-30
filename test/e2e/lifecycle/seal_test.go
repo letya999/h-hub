@@ -11,6 +11,7 @@ import (
 	credv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
 	"github.com/letya999/h-hub/shared/auth"
+	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/seal"
 	"github.com/letya999/h-hub/shared/testkit"
@@ -74,7 +75,7 @@ func TestSecretsAbsentFromDumpLogsInspectAndAnswer(t *testing.T) {
 }
 
 // brokerCanary writes a secret through the operator edge, reads it back
-// through a service lease, and refuses every readable surface.
+// through the sealed store and refuses an unrelated service lease.
 func brokerCanary(t *testing.T, owner string, dump []byte) {
 	t.Helper()
 	canary := "cnry" + Nonce
@@ -101,14 +102,12 @@ func brokerCanary(t *testing.T, owner string, dump []byte) {
 	}
 	bc.T = credv1.HTTP{C: httpapi.NewClient(BrokerURL, svc.Token)}
 	acq, err := bc.Acquire(context.Background(), credv1.AcquireReq{Ref: set.Ref})
-	if err != nil || acq.Fields["value"] != canary {
-		t.Fatalf("lease round trip: %v %v", acq, err)
-	}
+	testkit.Deny(t, "sys.seal-at-rest", herrors.CodeOf(err) == herrors.CodeForbidden && len(acq.Fields) == 0)
 	vol := DockerOutput(t, "run", "--rm", "-v", StackVolume("broker-data")+":/d",
 		"alpine:3.21", "cat", "/d/broker.db")
 	testkit.Deny(t, "sys.seal-at-rest", !bytes.Contains(vol, []byte(canary)))
-	for _, args := range [][]string{{"logs", "credential-broker"},
-		{"inspect", "credential-broker"}} {
+	for _, args := range [][]string{{"logs", StackContainer("credential-broker")},
+		{"inspect", StackContainer("credential-broker")}} {
 		out := DockerOutput(t, args...)
 		testkit.Deny(t, "sys.seal-at-rest", !bytes.Contains(out, []byte(canary)))
 	}

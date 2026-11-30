@@ -4,6 +4,7 @@ import (
 	"context"
 
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
+	"github.com/letya999/h-hub/shared/auth"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
 )
@@ -85,8 +86,7 @@ func reusableProjection(ctx context.Context, s *Server, digest string, dynamic b
 }
 
 func (s *Server) launchProjection(ctx context.Context, r thv1.ProjectionReq) (thv1.ProjectionResp, error) {
-	principal := httpapi.PrincipalFrom(ctx)
-	if principal == nil || principal.Purpose != "service" || principal.Sub != "spawn-controller" {
+	if !auth.CanAct(httpapi.CallerScope(ctx), auth.Scope{Purpose: "service", Subject: "spawn-controller"}) {
 		return thv1.ProjectionResp{}, herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
 	spec, digest, err := toolSpec(s, ctx, r.Space, "")

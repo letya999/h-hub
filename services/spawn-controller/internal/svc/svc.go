@@ -48,6 +48,7 @@ type Deps struct {
 	Log          *log.L // op errors are logged, never swallowed
 	Now          func() time.Time
 	WorkerPolicy wv1.Policy
+	ToolKey      ed25519.PublicKey
 }
 
 // Server owns the operation table.
