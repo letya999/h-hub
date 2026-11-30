@@ -17,12 +17,9 @@ var (
 	// rule, so prose like [Tests](...) is not a reference.
 	testRefRe = regexp.MustCompile("`Test[A-Z][A-Za-z0-9_]*`|\\[Test[A-Z][A-Za-z0-9_]*\\]")
 	testDefRe = regexp.MustCompile(`func\s+(Test[A-Za-z0-9_]+)\s*\(`)
-	headingRe = regexp.MustCompile(`^#{1,6}\s+\S`)
 )
 
-// Docs is the docs gate (rule 25): AGENTS.md <= 150 lines, service
-// READMEs follow the template headings, and every test reference in a
-// document resolves to an existing test.
+// Docs checks agent instructions, test references and service ownership links.
 func Docs(root string) error {
 	if err := agentsLen(root); err != nil {
 		return err
@@ -34,7 +31,7 @@ func Docs(root string) error {
 	if err := testLinks(root, defs); err != nil {
 		return err
 	}
-	return readmeTemplate(root)
+	return serviceReadmes(root)
 }
 
 func agentsLen(root string) error {
@@ -42,7 +39,7 @@ func agentsLen(root string) error {
 	if err != nil {
 		return fmt.Errorf("docs: %w", err)
 	}
-	if n := strings.Count(string(data), "\n") + 1; n > agentsMaxLines {
+	if n := documentLines(data); n > agentsMaxLines {
 		return fmt.Errorf("docs: AGENTS.md has %d lines, max %d", n, agentsMaxLines)
 	}
 	return nil
@@ -79,50 +76,19 @@ func testLinks(root string, defs map[string]bool) error {
 	})
 }
 
-// readmeTemplate enforces the template headings on service READMEs.
-// The template itself ships in the docs phase; until it exists a
-// missing template makes the check vacuous.
-func readmeTemplate(root string) error {
-	headings, err := templateHeadings(root)
-	if err != nil || headings == nil {
-		return err
-	}
+func serviceReadmes(root string) error {
 	return walk(root, func(rel string, d fs.DirEntry) error {
-		if d.IsDir() || !strings.HasPrefix(rel, "services/") || !strings.HasSuffix(rel, "/README.md") {
+		path := strings.Split(rel, "/")
+		if d.IsDir() || len(path) != 3 || path[0] != "services" || path[2] != "README.md" {
 			return nil
 		}
 		data, err := os.ReadFile(filepath.Join(root, rel))
 		if err != nil {
 			return fmt.Errorf("docs: read %s: %w", rel, err)
 		}
-		got := headingsOf(string(data))
-		if strings.Join(got, "\n") != strings.Join(headings, "\n") {
-			return fmt.Errorf("docs: %s headings do not match the service template", rel)
+		if !strings.Contains(string(data), "](../../docs/ownership.md#"+path[1]+")") {
+			return fmt.Errorf("docs: %s must link to its ownership section", rel)
 		}
 		return nil
 	})
-}
-
-func templateHeadings(root string) ([]string, error) {
-	data, err := os.ReadFile(filepath.Join(root, "docs", "templates", "service-README.md"))
-	if os.IsNotExist(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("docs: read template: %w", err)
-	}
-	return headingsOf(string(data)), nil
-}
-
-func headingsOf(doc string) []string {
-	var out []string
-	for _, line := range strings.Split(doc, "\n") {
-		if strings.HasPrefix(line, "# ") {
-			continue
-		}
-		if headingRe.MatchString(line) {
-			out = append(out, line)
-		}
-	}
-	return out
 }

@@ -1,6 +1,7 @@
 package gates
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -42,6 +43,9 @@ func Trace(root string) error {
 	if err != nil {
 		return err
 	}
+	if err := indexCondensedDecisions(root, adrs); err != nil {
+		return err
+	}
 	rows, err := invariantRows(root)
 	if err != nil {
 		return err
@@ -69,6 +73,9 @@ func Trace(root string) error {
 func checkID(id string, adrs map[string]map[string]bool,
 	caps map[string]bool) error {
 	parts := strings.SplitN(id, ".", 2)
+	if len(parts) != 2 {
+		return fmt.Errorf("invalid trace ID %s", id)
+	}
 	switch parts[0] {
 	case "sys":
 		return checkSysID(parts[1], id)
@@ -97,8 +104,26 @@ func checkADRID(id, tail string, adrs map[string]map[string]bool) error {
 	if !ok {
 		return fmt.Errorf("unknown ADR %s", id)
 	}
-	if len(parts) != 2 || !invs[parts[1]] {
+	if len(parts) != 2 || adrInvRe.FindString(id) != id || (invs != nil && !invs[parts[1]]) {
 		return fmt.Errorf("ADR %s declares no invariant %s", parts[0], id)
+	}
+	return nil
+}
+
+func indexCondensedDecisions(root string, adrs map[string]map[string]bool) error {
+	data, err := os.ReadFile(filepath.Join(root, "docs", "decisions.md"))
+	if err != nil {
+		return fmt.Errorf("trace: read decisions: %w", err)
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		cells := markdownCells(line)
+		if len(cells) != 3 || !strings.HasPrefix(cells[1], "`") {
+			continue
+		}
+		slug := strings.Trim(cells[1], "`")
+		if _, retained := adrs[slug]; !retained {
+			adrs[slug] = nil // The proof register owns invariant names for condensed ADRs.
+		}
 	}
 	return nil
 }
@@ -108,7 +133,7 @@ func checkADRID(id, tail string, adrs map[string]map[string]bool) error {
 func capabilityNames(root string) (map[string]bool, error) {
 	names, err := loadCapabilities(root)
 	if err != nil {
-		if os.IsNotExist(err) {
+		if errors.Is(err, os.ErrNotExist) {
 			return map[string]bool{}, nil
 		}
 		return nil, err

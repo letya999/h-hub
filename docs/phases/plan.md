@@ -1,53 +1,29 @@
-# Build plan
+# Phase plan
 
-One phase per release. A phase is closed when its readiness criteria are
-green in CI, merged to `main` and tagged. Phase N ships `v0.0.N`; phase 21
-ships `v0.1.0`.
+[Vision](../vision.md) defines scope. [Ownership](../ownership.md) defines
+placement. Each phase has one brief, a green CI result, independent review
+and a report in its PR. Historical briefs and reports remain in Git.
 
-Source of truth for scope: `h-hub-blueprint.md` section 9 in the design
-archive. This file is the short index.
+| Phase | Scope | Release |
+|---|---|---|
+| S1 | Preserve and consolidate 15a skill files and 16 connectors | — |
+| S2 | Publish ownership, decisions, proof and phase gates | — |
+| S3 | Build once, parallelize CI, add fast local and targeted e2e recipes | — |
+| S4 | Align implemented service boundaries with the ownership map | — |
+| S5 | Real MCP and CLI, live integrations, 14b evidence and deferred proof review | v0.0.16 |
+| 17 | Memory-hub and governed vault operations | v0.0.17 |
+| 18 | Egress, external MCP and CLI, SSH by grant, package recipes | v0.0.18 |
+| 19 | Ingress, verified forms and user secrets | v0.0.19 |
+| 20 | Proactive-engine, assignments and attention budget | v0.0.20 |
+| 21 | Hardening, elapsed-time checks and real-user acceptance on published digests | v0.1.0 |
 
-## Renumbering, 2026-11-26
+## Prior proof assignments
 
-A review found that `harness-runtime` had been a self-contained agent loop
-since phase 3 instead of an adapter over pinned Hermes: no Hermes image and
-no version pin existed in the repository. h-hub is a control layer over AI
-assistants, not an assistant, so Hermes returns as its own phase.
+| Phase | Recorded scope |
+|---|---|
+| 14c | Historical ownership and proof assignments. S5 reviews outstanding rows against CI evidence and owner decisions. |
+| unscheduled | Persona editing remains outside the current phase sequence. Its invariant has no assigned delivery phase. |
 
-- Phases 1-10 keep their numbers; their briefs and reports stand unchanged.
-- The former phases 11-20 became 12-21.
-- The new phase 11 is the Hermes integration.
-
-Readiness criteria from now on name an external dependency by image, version
-and digest — not by observed behaviour alone. A stub passes a behavioural
-criterion exactly as well as the real component, which is how this gap
-survived eight phases.
-
-## Phases
-
-| # | Version | Scope | State |
-|---|---|---|---|
-| 1 | v0.0.1 | repository, gates, descriptor, `hubctl init`/`doctor` | done |
-| 2 | v0.0.2 | documents, `shared/*`, shared ADRs | done |
-| 3 | v0.0.3 | spawn-controller, task-engine, harness-runtime, fake identity | done |
-| 4 | v0.0.4 | mock channel, identity-hub, scripted model, `hubctl chat` | done |
-| 5 | v0.0.5 | fault matrix without an LLM, backup and restore drill | done |
-| 6 | v0.0.6 | model-gateway, CLIProxyAPI, spend ceilings | done |
-| 7 | v0.0.7 | Telegram adapter, credential-broker, upgrade/rollback | done |
-| 8 | v0.0.8 | full-form passports, layers, templates, effect classes | done |
-| 9 | v0.0.9 | capability catalog, admission, projection, triples | done |
-| 10 | v0.0.10 | owner request, approval modes, `job.waiting_owner` | done |
-| 11 | v0.0.11 | **Hermes in the loop: adapter over the pinned image** | done |
-| 12 | v0.0.12 | [Tool-hub files, workspace layout, reviewed self-edit, idle respawn, and approval mode tests](12-report.md) | done |
-| 13 | v0.0.13 | [Skills](13-report.md) | done |
-| 14 | v0.0.14 | [Workers and terminal](14-report.md) | done |
-| 15 | v0.0.15 | [MCP and CLI in local OCI workers](15-report.md) | done |
-| 16 | v0.0.16 | recipes, connectors, registry search | planned |
-| 17 | v0.0.17 | memory-hub | planned |
-| 18 | v0.0.18 | egress-gateway, internet, SSH, `package` recipes | planned |
-| 19 | v0.0.19 | ingress-gateway, forms, user secrets, webhooks | planned |
-| 20 | v0.0.20 | proactive-engine, mandates, attention budget | planned |
-| 21 | v0.1.0 | hardening and acceptance on a published digest | planned |
-
-Deferred invariants in `docs/invariants.md` name the phase that will prove
-them; those numbers follow this table.
+Add a phase insertion here in the same change. A changed proof assignment
+requires an owner decision. Phase 21 includes the live-user and elapsed-time
+criteria for v0.1.0.

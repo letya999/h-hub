@@ -238,7 +238,7 @@ func builtinEcho(_ context.Context, args json.RawMessage) (json.RawMessage, erro
 // registry, its toolset must be selected by the spec, and the tool's
 // capability must be granted. The caller reads the spec first and
 // decides after — never under a lock (step-4 rule).
-func (c toolCatalog) decide(selected map[string]bool, grants map[string]bool,
+func (c toolCatalog) decideToolRights(selected map[string]bool, grants map[string]bool,
 	tsName, name string) (allowed bool, caps []string, reason string) {
 	t, ok := c.tool(tsName, name)
 	if !ok {

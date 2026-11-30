@@ -43,7 +43,7 @@ func TestDecideMatrix(t *testing.T) {
 		{"unknown_tool", "probe", "nope", selected, granted, false},
 		{"unknown_toolset", "nope", "probe_echo", selected, granted, false},
 	} {
-		got, caps, reason := registry.decide(tc.sel, tc.gr, tc.ts, tc.tl)
+		got, caps, reason := registry.decideToolRights(tc.sel, tc.gr, tc.ts, tc.tl)
 		if got != tc.allowed {
 			t.Fatalf("%s: decide=%v want %v", tc.name, got, tc.allowed)
 		}
@@ -152,7 +152,7 @@ func TestBypassStaysWithinGrants(t *testing.T) {
 		{"granted", granted, true},
 		{"ungranted", nil, false},
 	} {
-		if got, _, _ := registry.decide(selected, tc.gr, "probe", "probe_echo"); got != tc.want {
+		if got, _, _ := registry.decideToolRights(selected, tc.gr, "probe", "probe_echo"); got != tc.want {
 			t.Fatalf("%s under any mode: decide=%v want %v", tc.name, got, tc.want)
 		}
 	}

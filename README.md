@@ -17,17 +17,12 @@ on one Linux host with Docker and Postgres.
 - `shared/` — infrastructure packages only: store, fsm, httpapi,
   errors, auth, log, locale, clock, proctree, lifecycle, seal, testkit.
   No domain code, no service imports.
-- `contracts/` — service contracts with fakes (later phases).
-- `services/` — one directory per service (later phases).
+- `contracts/` — wire contracts, clients and fakes.
+- `services/` — binaries and internal code by service.
 - `tools/` — repository gates, meta-test, proof runner, archtest.
-- `docs/` — vision, architecture, passports, engineering, validation,
-  threat model, glossary, invariants, templates, phase briefs and
-  reports.
-- `adr/` — accepted architecture decisions (owner-controlled).
-
-The [phase 14c architecture review](docs/phases/14c-adr-review.md) maps 29
-design questions to decision records, evidence and open acceptance checks.
-It identifies which records await owner review.
+- [docs](docs/ownership.md) — ownership, product vision, decisions, proof,
+  passports, threat model, engineering pitfalls and the phase plan.
+- [adr/](adr/) — retained architecture decisions.
 
 ## Checks
 
@@ -49,5 +44,4 @@ just hubctl doctor
 - One owner per state, rule, mechanism and concept.
 - Every gate is proven by a minimal broken example under
   `testdata/broken/`.
-- See `AGENTS.md` for the enforced contract and `docs/glossary.md`
-  for vocabulary.
+- See [AGENTS.md](AGENTS.md) for the enforced contract and [ownership](docs/ownership.md#concepts) for vocabulary.

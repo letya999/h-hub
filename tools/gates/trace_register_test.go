@@ -10,29 +10,42 @@ import (
 func TestTraceRejectsUnknownReferenceAndMissingID(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name, omitted, ref string
+		name, omitted, ref, phase, want string
 	}{
-		{"unknown test reference", "", "sys.unregistered"},
-		{"missing declared ID", "store-missing", ""},
+		{"unknown test reference", "", "sys.unregistered", "S5", "unregistered sys.unregistered"},
+		{"missing declared ID", "store-missing", "", "6", "unregistered sys.store-missing"},
+		{"unknown phase", "", "", "7", "assigned to unknown phase 7"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()
-			mustTraceDir(t, filepath.Join(root, "docs"))
+			writeFixture(t, root, "docs/decisions.md", "# Decisions\n")
+			writeFixture(t, root, "docs/phases/plan.md", "| 6 | Known phase |\n| S5 | Proof review |\n")
 			var register strings.Builder
 			for slug := range sysIDs {
 				if slug != tc.omitted {
-					register.WriteString("| `sys." + slug + "` | deferred:6 | owner | — | Forbidden path must fail. |\n")
+					register.WriteString("| `sys." + slug + "` | deferred:" + tc.phase + " | owner | — | Forbidden path must fail. |\n")
 				}
 			}
-			mustTraceFile(t, filepath.Join(root, "docs", "invariants.md"), register.String())
+			mustTraceFile(t, filepath.Join(root, "docs", "proof.md"), register.String())
 			if tc.ref != "" {
 				mustTraceFile(t, filepath.Join(root, "x_test.go"), "// req: "+tc.ref)
 			}
-			if err := Trace(root); err == nil {
-				t.Fatal("trace accepted broken register or test reference")
+			if err := Trace(root); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("Trace() = %v, want %q", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestCondensedDecisionRequiresCompleteID(t *testing.T) {
+	t.Parallel()
+	adrs := map[string]map[string]bool{"archived": nil}
+	if err := checkADRID("adr.archived.invariant", "archived.invariant", adrs); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkADRID("adr.archived.invariant.extra", "archived.invariant.extra", adrs); err == nil {
+		t.Fatal("accepted an ID with an extra segment")
 	}
 }
 

@@ -13,7 +13,7 @@ func TestTraceExecutedRequiresPassedRefusal(t *testing.T) {
 	mustTraceDir(t, filepath.Join(root, "docs"))
 	mustTraceFile(t, filepath.Join(root, "go.mod"), "module example.test\n")
 	row := "| `sys.store-missing` | proved | task-engine | [TestMissing](../test/e2e/missing_test.go#TestMissing) | Missing database refuses startup. |\n"
-	mustTraceFile(t, filepath.Join(root, "docs", "invariants.md"), row)
+	mustTraceFile(t, filepath.Join(root, "docs", "proof.md"), row)
 	for _, tc := range []struct {
 		name, action string
 		deny         bool

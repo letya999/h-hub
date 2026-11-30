@@ -20,7 +20,7 @@ A timer or the translated status text is a poor source of truth about job comple
 
 ## Invariants
 
-See the [proof register](../docs/invariants.md).
+See the [proof register](../docs/proof.md).
 
 - `adr.channel-delivery.terminal-progress` — Restart and delayed status delivery must preserve the final answer in the correct topic and recipient language.
 

@@ -4,15 +4,10 @@ package recipe
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
-
-	"github.com/letya999/h-hub/cmd/hubctl/endpoints"
 	"github.com/letya999/h-hub/cmd/hubctl/operator"
-	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
-	"github.com/letya999/h-hub/shared/httpapi"
+	"io"
 )
 
 // Run imports one pinned registry record. Secret values are never accepted here.
@@ -35,16 +30,9 @@ func Run(ctx context.Context, args []string, out io.Writer) error {
 }
 
 func recipeClient(ctx context.Context, owner, space string) (*thv1.Client, error) {
-	token, tokenErr := operator.Token(owner, space, "tool-hub", "identity-hub", "/etc/hhub/keys/operator.key")
-	identityEndpoint, identityErr := endpoints.URL("identity-hub")
-	if err := errors.Join(tokenErr, identityErr); err != nil {
-		return nil, fmt.Errorf("recipe identity client: %w", err)
+	peer, err := operator.DelegatedClient(ctx, owner, space, "tool-hub")
+	if err != nil {
+		return nil, fmt.Errorf("recipe client: %w", err)
 	}
-	id := &idv1.Client{T: idv1.HTTP{C: httpapi.NewClient(identityEndpoint, token)}}
-	delegated, actErr := id.ActAs(ctx, idv1.ActAsReq{Owner: owner, Space: space, Aud: "tool-hub"})
-	toolEndpoint, toolErr := endpoints.URL("tool-hub")
-	if err := errors.Join(actErr, toolErr); err != nil {
-		return nil, fmt.Errorf("recipe tool client: %w", err)
-	}
-	return &thv1.Client{T: thv1.HTTP{C: httpapi.NewClient(toolEndpoint, delegated.Token)}}, nil
+	return &thv1.Client{T: thv1.HTTP{C: peer}}, nil
 }

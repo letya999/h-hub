@@ -16,6 +16,8 @@ import (
 	"github.com/letya999/h-hub/cmd/hubctl/user"
 )
 
+const usage = "usage: hubctl init|doctor|job|user|chat|secret|skills|recipe|model ..."
+
 func main() {
 	os.Exit(run(os.Args))
 }
@@ -26,7 +28,7 @@ func stderr(a ...any) {
 
 func run(args []string) int {
 	if len(args) < 2 {
-		stderr("usage: hubctl init|doctor|job|user|chat|secret|skills|recipe ...")
+		stderr(usage)
 		return 2
 	}
 	ctx := context.Background()
@@ -46,8 +48,10 @@ func run(args []string) int {
 		err = skills.Run(ctx, args[2:], os.Stdin, os.Stdout)
 	case "recipe":
 		err = recipe.Run(ctx, args[2:], os.Stdout)
+	case "model":
+		err = runModel(ctx, args[2:], os.Stdout)
 	default:
-		stderr("usage: hubctl init|doctor|job|user|chat|secret|skills|recipe ...")
+		stderr(usage)
 		return 2
 	}
 	if err != nil {
