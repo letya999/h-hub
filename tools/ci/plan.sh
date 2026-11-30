@@ -21,6 +21,8 @@ for group in control hermes terminal connectors disrupt; do
     fi
     if [[ "$group" == hermes ]]; then
         groups+=(hermes-channel-a hermes-channel-b hermes-core)
+    elif [[ "$group" == terminal ]]; then
+        groups+=(terminal worker-start)
     else
         groups+=("$group")
     fi

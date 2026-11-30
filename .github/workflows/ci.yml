@@ -84,7 +84,7 @@ jobs:
           bash tools/ci/dev-image.sh
           docker run --init --rm -v "$PWD:/src:ro" hhub-dev:local sh tools/ci/check.sh static
           if [[ "$CODE_CHANGED" == true ]]; then
-            docker run --init --rm -v "$PWD:/src:ro" hhub-dev:local sh tools/ci/coverage.sh
+            docker run --init --rm -v "$PWD:/src:ro" hhub-dev:local sh tools/ci/e2e-coverage.sh
           fi
           if [[ -n "$BASE" && "$BASE" != 0000000000000000000000000000000000000000 ]]; then
             docker run --rm -v "$PWD:/src:ro" hhub-dev:local gitleaks git . --redact --log-opts="$BASE..HEAD"
