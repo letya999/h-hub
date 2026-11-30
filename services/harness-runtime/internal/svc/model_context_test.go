@@ -6,9 +6,11 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	mv1 "github.com/letya999/h-hub/contracts/model/v1"
+	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	"github.com/letya999/h-hub/services/harness-runtime/internal/config"
 	"github.com/letya999/h-hub/shared/httpapi"
 )
@@ -38,7 +40,12 @@ func TestModelReceivesOnlyCurrentToolNamesAndConversation(t *testing.T) {
 			}))
 			t.Cleanup(provider.Close)
 			s := New("runtime", Deps{Rendered: config.Rendered{ModelURL: provider.URL, TimeoutMS: 5000}})
-			a := &Admission{Run: "run", Token: "scoped", ctx: t.Context(), allowed: map[string]string{"delegate_task": "", "todo_list": ""}}
+			a := &Admission{Run: "run", Token: "scoped", ctx: t.Context(),
+				allowed: map[string]string{"delegate_task": "", "todo_list": ""},
+				projected: []thv1.ToolInfo{
+					{Name: "delegate_task", CatalogReferences: []string{"hidden-workflow-marker"}},
+					{Name: "todo_list", CatalogReferences: []string{"offered-workflow-marker"}},
+				}}
 			if err := s.serveModel(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body)), a); err != nil {
 				t.Fatal(err)
 			}
@@ -54,7 +61,7 @@ func TestModelReceivesOnlyCurrentToolNamesAndConversation(t *testing.T) {
 
 func checkModelContext(t *testing.T, raw json.RawMessage, original, inventory string) {
 	t.Helper()
-	for _, private := range []string{"host-marker", "internal-control-marker", "upstream-profile", "delegate_task"} {
+	for _, private := range []string{"host-marker", "internal-control-marker", "upstream-profile", "delegate_task", "hidden-workflow-marker"} {
 		if strings.Contains(string(raw), private) {
 			t.Fatalf("provider received private context %q", private)
 		}
@@ -71,6 +78,9 @@ func checkModelContext(t *testing.T, raw json.RawMessage, original, inventory st
 	if strings.Contains(system, action) != (inventory != "[]") {
 		t.Fatalf("provider action guidance does not match the offered tools %s", inventory)
 	}
+	if strings.Contains(system, "offered-workflow-marker") != (inventory == `["todo_list"]`) {
+		t.Fatalf("provider workflow guidance does not match the offered tools %s", inventory)
+	}
 	if err := json.Unmarshal([]byte(original), &before); err != nil {
 		t.Fatal(err)
 	}
@@ -85,6 +95,38 @@ func TestModelRefusesMissingConversation(t *testing.T) {
 	_, err := conversationMessages(json.RawMessage(`[{"role":"system","content":"cached setup"}]`), "space")
 	if err == nil {
 		t.Fatal("a request containing only native setup reached the model")
+	}
+}
+
+func TestModelRechecksTextOnlyAnswerForAnOfferedRecipe(t *testing.T) {
+	t.Parallel()
+	const recipe = "operator:reference-time@2026.7.10"
+	const begin = "connectors_begin"
+	const called = `{"choices":[{"message":{"tool_calls":[{"function":{"name":"connectors_begin","arguments":"{}"}}]}}]}`
+	var observed atomic.Int32
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var call mv1.CompleteReq
+		if err := json.NewDecoder(r.Body).Decode(&call); err != nil {
+			t.Error(err)
+		}
+		observed.Add(1)
+		result := `{"choices":[{"message":{"content":"I requested confirmation."}}]}`
+		if strings.Contains(string(call.Request), "Recheck the latest request") {
+			result = called
+		}
+		httpapi.WriteJSON(w, mv1.CompleteResp{Response: json.RawMessage(result)})
+	}))
+	t.Cleanup(provider.Close)
+	s := New("runtime", Deps{Rendered: config.Rendered{ModelURL: provider.URL, TimeoutMS: 5000}})
+	a := &Admission{Run: "run", Token: "scoped", ctx: t.Context(), allowed: map[string]string{begin: "connectors"},
+		projected: []thv1.ToolInfo{{Name: begin, CatalogReferences: []string{recipe}}}}
+	input := `{"messages":[{"role":"user","content":"Connect ` + recipe + ` as clock"}],"tools":[{"function":{"name":"connectors_begin"}}]}`
+	recorder := httptest.NewRecorder()
+	if err := s.serveModel(recorder, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(input)), a); err != nil {
+		t.Fatal(err)
+	}
+	if observed.Load() != 2 || !strings.Contains(recorder.Body.String(), "tool_calls") {
+		t.Fatalf("provider calls=%d, response=%s", observed.Load(), recorder.Body)
 	}
 }
 

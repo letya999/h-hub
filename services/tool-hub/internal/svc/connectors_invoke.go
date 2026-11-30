@@ -65,7 +65,7 @@ func marshalConnectorSearch(items []thv1.RecipeCandidate, err error) (json.RawMe
 }
 
 func searchConnectorRecipes(ctx context.Context, s *Server, query string) ([]thv1.RecipeCandidate, error) {
-	query = strings.ToLower(query)
+	query = strings.ToLower(strings.TrimSpace(query))
 	out := []thv1.RecipeCandidate{}
 	seen := map[string]bool{}
 	installed, err := installedRecipes(ctx, s.db)
@@ -96,8 +96,32 @@ func searchConnectorRecipes(ctx context.Context, s *Server, query string) ([]thv
 }
 
 func matchRecipe(r thv1.Recipe, query string) bool {
-	text := strings.ToLower(r.Registry + " " + r.Name + " " + r.Description)
-	return query == "" || strings.Contains(text, query)
+	if _, err := parseRecipeRef(query); err == nil {
+		return strings.EqualFold(recipeKey(r), query)
+	}
+	return strings.Contains(strings.ToLower(r.Registry+" "+r.Name+" "+r.Description), query)
+}
+
+func connectorRecipeGuidance(ctx context.Context, s *Server, p thv1.ProjectionResp) error {
+	for _, tools := range [][]thv1.ToolInfo{p.Core, p.Extended} {
+		i := slices.IndexFunc(tools, func(tool thv1.ToolInfo) bool { return tool.Name == "connectors_begin" })
+		if i < 0 {
+			continue
+		}
+		recipes, err := installedRecipes(ctx, s.db)
+		if err != nil {
+			return err
+		}
+		var refs []string
+		for _, recipe := range recipes {
+			if localRecipe(recipe) {
+				refs = append(refs, recipeKey(recipe))
+			}
+		}
+		slices.Sort(refs)
+		tools[i].CatalogReferences = refs[:min(len(refs), 32)]
+	}
+	return nil
 }
 
 func localRecipe(r thv1.Recipe) bool {

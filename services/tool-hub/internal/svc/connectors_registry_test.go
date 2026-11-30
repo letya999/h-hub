@@ -4,7 +4,20 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+
+	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 )
+
+func TestConnectorSearchMatchesFullRecipeReference(t *testing.T) {
+	t.Parallel()
+	recipe := thv1.Recipe{Registry: "operator", Name: "reference-time", Version: "2026.7.10"}
+	if !matchRecipe(recipe, "operator:reference-time@2026.7.10") {
+		t.Fatal("an exact recipe reference must find its catalog entry")
+	}
+	if matchRecipe(recipe, "operator:reference-time@2026.7.1") {
+		t.Fatal("a different version must not find this catalog entry")
+	}
+}
 
 func TestRegistryDraftsAreDeterministic(t *testing.T) {
 	t.Parallel()
