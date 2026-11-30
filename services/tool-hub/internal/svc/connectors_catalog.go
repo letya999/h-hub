@@ -2,11 +2,11 @@ package svc
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"maps"
 	"regexp"
-	"strings"
 
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 )
@@ -63,19 +63,11 @@ func connectorDefinitions(conn connectorRow, recipe thv1.Recipe, schemas map[str
 
 func connectorProjectionName(target, tool string) string {
 	name := "conn_" + target + "_" + tool
-	var b strings.Builder
-	for _, r := range name {
-		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-' || r == '.' {
-			b.WriteRune(r)
-		} else {
-			b.WriteByte('_')
-		}
+	if projectedConnectorName.MatchString(name) {
+		return name
 	}
-	out := b.String()
-	if len(out) > 64 {
-		out = out[:64]
-	}
-	return out
+	sum := sha256.Sum256([]byte(name))
+	return fmt.Sprintf("conn__%s_%x", target[:min(len(target), 18)], sum[:18])
 }
 
 func connectorSchemas(ctx context.Context, s *Server, conn connectorRow, recipe thv1.Recipe, digest string) (map[string]json.RawMessage, error) {

@@ -3,10 +3,33 @@ package svc
 import (
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 )
+
+func TestConnectorProjectionKeepsDistinctToolNames(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("a", 59)
+	names := []string{
+		connectorProjectionName(long, "get_current_time"),
+		connectorProjectionName(long, "convert_time"),
+		connectorProjectionName(long+"b", "get_current_time"),
+		connectorProjectionName("clock", "get/time"),
+		connectorProjectionName("clock", "get_time"),
+	}
+	seen := map[string]bool{}
+	for _, name := range names {
+		if !projectedConnectorName.MatchString(name) || seen[name] {
+			t.Fatalf("invalid or duplicate connector tool name %q", name)
+		}
+		seen[name] = true
+	}
+	if got := connectorProjectionName("clock", "get_current_time"); got != "conn_clock_get_current_time" {
+		t.Fatalf("short connector tool name changed to %q", got)
+	}
+}
 
 func TestConnectorSearchMatchesFullRecipeReference(t *testing.T) {
 	t.Parallel()
