@@ -185,7 +185,7 @@ func (s *Server) serveTool(w http.ResponseWriter, r *http.Request, a *Admission)
 	}
 	c := toolClient(s, a)
 	res, err := c.Invoke(a.ctx, thv1.InvokeReq{Run: a.Run, Digest: a.Digest, Toolset: set,
-		Tool: call.Name, Arguments: call.Arguments, Key: call.Key})
+		Tool: call.Name, Arguments: call.Arguments, Key: call.Key, Language: string(a.language)})
 	if err != nil {
 		if set == "terminal" && herrors.CodeOf(err) == herrors.CodeUnavailable {
 			err = herrors.New(herrors.CodeUncertain, "err.terminal-uncertain")

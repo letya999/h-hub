@@ -18,6 +18,7 @@ import (
 	"github.com/letya999/h-hub/services/tool-hub/internal/ownerreq"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
+	"github.com/letya999/h-hub/shared/locale"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -173,7 +174,8 @@ func beginConnector(ctx context.Context, s *Server, c toolCall, key, targetRaw s
 		return out, err
 	}
 	approval, err := ownerreq.ApproveHumanAction(s.oreq, ctx, c.claims, ownerreq.ActionProposal{
-		Group: "connector:" + target + ":", Key: recipe.Digest, Prompt: "Connect local target " + target + " with reviewed recipe " + key + "?",
+		Group: "connector:" + target + ":", Key: recipe.Digest,
+		Prompt: locale.T(locale.FromCode(c.language), "tool.connector-approval", "target", target, "recipe", key),
 	})
 	if err != nil {
 		return out, fmt.Errorf("connector approval: %w", err)

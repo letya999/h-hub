@@ -17,6 +17,7 @@ import (
 	"github.com/letya999/h-hub/services/harness-runtime/internal/hermes"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
+	"github.com/letya999/h-hub/shared/locale"
 	"github.com/letya999/h-hub/shared/log"
 )
 
@@ -42,6 +43,7 @@ type Admission struct {
 	native    hermes.Run
 	allowed   map[string]string
 	projected []thv1.ToolInfo
+	language  locale.Lang
 	fault     error
 	done      bool
 	expires   int64

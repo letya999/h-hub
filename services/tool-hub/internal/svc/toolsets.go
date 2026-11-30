@@ -184,7 +184,6 @@ func (c toolCatalog) tool(tsName, name string) (toolDef, bool) {
 	return toolDef{}, false
 }
 
-// toolCall bundles what an executor needs for one admitted call.
 type toolCall struct {
 	ts         toolset
 	name       string
@@ -193,6 +192,7 @@ type toolCall struct {
 	receipt    thv1.Receipt
 	specDigest string
 	key        string
+	language   string
 }
 
 // toolhubExec is the toolhub executor's provider dispatch: builtin

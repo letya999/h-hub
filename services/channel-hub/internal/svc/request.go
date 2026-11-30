@@ -60,7 +60,11 @@ func (o *requestOps) deliverRequest(ctx context.Context, r cv1.DeliverRequestReq
 		return cv1.DeliverRequestResp{}, fmt.Errorf("request begin: %w", err)
 	}
 	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
-	if err := o.insertRequestDelivery(ctx, tx, id, t, requestText(r)); err != nil {
+	if t.channel == "telegram" && r.Kind == orv1.KindApproval && len(r.Options) == 2 {
+		lang := locale.FromText(r.Prompt, locale.EN)
+		r.Options = []string{locale.T(lang, "channel.request-yes"), locale.T(lang, "channel.request-no")}
+	}
+	if err := o.insertRequestDelivery(ctx, tx, id, t, requestText(r, t.channel)); err != nil {
 		return cv1.DeliverRequestResp{}, err
 	}
 	if err := insertRequestLink(ctx, tx, id, t, r); err != nil {
@@ -137,12 +141,9 @@ func (o *requestOps) convTarget(ctx context.Context, conv string) (reqTarget, bo
 	return reqTarget{channel: res.Channel, chat: res.Peer, topic: res.Topic}, true, nil
 }
 
-// requestText renders the channel body: a bare prompt for a
-// question, a numbered list for a choice or approval — the mock
-// channel answers with the number, telegram carries the same text
-// under its buttons.
-func requestText(r cv1.DeliverRequestReq) string {
-	if r.Kind == orv1.KindQuestion || len(r.Options) == 0 {
+// requestText adds a numbered list only on channels without buttons.
+func requestText(r cv1.DeliverRequestReq, channel string) string {
+	if channel == "telegram" || r.Kind == orv1.KindQuestion || len(r.Options) == 0 {
 		return r.Prompt
 	}
 	var b strings.Builder
@@ -206,13 +207,16 @@ func (o *requestOps) retractRequest(ctx context.Context, r cv1.RetractRequestReq
 	}
 	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
 	var delivery string
-	err = tx.QueryRowContext(ctx, `UPDATE request_links SET deadline_at=now()
-		WHERE request_id=$1 AND answered_at IS NULL
+	err = tx.QueryRowContext(ctx, `UPDATE request_links SET deadline_at=LEAST(deadline_at,now())
+		WHERE request_id=$1
 		RETURNING delivery_id`, r.Request).Scan(&delivery)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return cv1.RetractRequestResp{}, fmt.Errorf("retract link: %w", err)
 	}
 	if err := o.retireDelivery(ctx, tx, delivery); err != nil {
+		return cv1.RetractRequestResp{}, err
+	}
+	if err := enqueueKeyboardRemoval(ctx, tx, delivery); err != nil {
 		return cv1.RetractRequestResp{}, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -229,7 +233,7 @@ func (o *requestOps) retireDelivery(ctx context.Context, tx *sql.Tx, id string) 
 	}
 	var state string
 	if err := tx.QueryRowContext(ctx, `SELECT state FROM fsm.machines
-		WHERE kind='delivery' AND id=$1`, id).Scan(&state); err != nil {
+		WHERE kind='delivery' AND id=$1 FOR UPDATE`, id).Scan(&state); err != nil {
 		return fmt.Errorf("retract delivery: %w", err)
 	}
 	if o.delivery.Terminal(state) {
@@ -245,6 +249,7 @@ func (o *requestOps) retireDelivery(ctx context.Context, tx *sql.Tx, id string) 
 type linkRow struct {
 	request, owner string
 	open           bool
+	prompt         string
 }
 
 type replyReceipt struct {
@@ -276,21 +281,21 @@ func (o *requestOps) tryAnswer(ctx context.Context, r inputRow) (bool, error) {
 
 func (o *requestOps) unmatchedAnswer(ctx context.Context, r inputRow) (bool, error) {
 	if r.kind == "answer" || (r.channel == "mock" && r.payload != "") {
-		return true, o.refuseClosed(ctx, r)
+		return true, o.refuseClosed(ctx, r, linkRow{}.language(r))
 	}
 	return false, nil
 }
 
 func (o *requestOps) answerReceipt(ctx context.Context, r inputRow, l linkRow, receipt replyReceipt) error {
 	if !l.open || (r.kind == "answer" && receipt.Request != l.request) {
-		return o.refuseClosed(ctx, r)
+		return o.refuseClosed(ctx, r, l.language(r))
 	}
 	resolved, err := (&commandOps{o.Server}).resolveExternal(ctx, r.channel, r.external)
 	if err != nil {
 		return err
 	}
 	if !auth.CanAct(auth.Scope{Owner: resolved.Owner}, auth.Scope{Owner: l.owner}) {
-		return o.refuseClosed(ctx, r)
+		return o.refuseClosed(ctx, r, r.telegramLanguage())
 	}
 	raw := r.body
 	if r.kind == "answer" {
@@ -301,17 +306,17 @@ func (o *requestOps) answerReceipt(ctx context.Context, r inputRow, l linkRow, r
 
 func (o *requestOps) replyLink(ctx context.Context, r inputRow, receipt int64) (linkRow, error) {
 	var l linkRow
-	query := `SELECT request_id,owner,(answered_at IS NULL AND deadline_at > $1)
+	query := `SELECT request_id,owner,(answered_at IS NULL AND deadline_at > $1),m.body
 		FROM request_links l JOIN mock_outbox m ON m.delivery_id=l.delivery_id
 		WHERE l.channel='mock' AND l.external_id=$2 AND m.external_id=$2 AND m.seq=$3`
 	args := []any{o.now(), r.external, receipt}
 	if r.channel == "telegram" {
-		query = `SELECT request_id,owner,(answered_at IS NULL AND deadline_at > $1)
+		query = `SELECT request_id,owner,(answered_at IS NULL AND deadline_at > $1),d.body
 			FROM request_links l JOIN deliveries d ON d.id=l.delivery_id
 			WHERE l.channel='telegram' AND l.chat_id=$2 AND l.topic=$4 AND d.telegram_message_id=$3`
 		args = []any{o.now(), r.chat, receipt, r.topic}
 	}
-	err := o.db.QueryRowContext(ctx, query, args...).Scan(&l.request, &l.owner, &l.open)
+	err := o.db.QueryRowContext(ctx, query, args...).Scan(&l.request, &l.owner, &l.open, &l.prompt)
 	if err != nil {
 		return l, fmt.Errorf("delivery receipt: %w", err)
 	}
@@ -319,8 +324,8 @@ func (o *requestOps) replyLink(ctx context.Context, r inputRow, receipt int64) (
 }
 
 // refuseClosed completes the intake with the closed-request notice.
-func (o *requestOps) refuseClosed(ctx context.Context, r inputRow) error {
-	return o.completeText(ctx, r, locale.T(locale.EN, "channel.request-closed"),
+func (o *requestOps) refuseClosed(ctx context.Context, r inputRow, lang locale.Lang) error {
+	return o.completeText(ctx, r, locale.T(lang, "channel.request-closed"),
 		"channel.phase.refused")
 }
 
@@ -333,17 +338,21 @@ func (o *requestOps) answerLink(ctx context.Context, r inputRow, l linkRow, raw 
 	if err != nil {
 		return err
 	}
-	_, err = client.AnswerRequest(ctx, orv1.AnswerReq{
+	res, err := client.AnswerRequest(ctx, orv1.AnswerReq{
 		Request: l.request, Channel: r.channel, External: r.external, Answer: raw})
+	lang := l.language(r)
 	if err == nil {
+		if r.channel == "telegram" && res.State == "denied" {
+			return o.completeAnswer(ctx, r, l, "channel.request-denied")
+		}
 		return o.completeAnswer(ctx, r, l, "channel.request-accepted")
 	}
 	switch herrors.CodeOf(err) {
 	case herrors.CodeInvalid:
-		return o.completeText(ctx, r, locale.T(locale.EN, "channel.request-invalid"),
+		return o.completeText(ctx, r, locale.T(lang, "channel.request-invalid"),
 			"channel.phase.refused")
 	case herrors.CodeConflict, herrors.CodeForbidden:
-		return o.completeText(ctx, r, locale.T(locale.EN, "channel.request-closed"),
+		return o.completeText(ctx, r, locale.T(lang, "channel.request-closed"),
 			"channel.phase.refused")
 	default:
 		return fmt.Errorf("answer request: %w", err)
@@ -353,7 +362,7 @@ func (o *requestOps) answerLink(ctx context.Context, r inputRow, l linkRow, raw 
 // completeAnswer marks the link answered and completes the intake
 // with the accepted notice in one transaction.
 func (o *requestOps) completeAnswer(ctx context.Context, r inputRow, l linkRow, key string) error {
-	parts := renderAnswer(r.channel, locale.T(locale.EN, key))
+	parts := renderAnswer(r.channel, locale.T(l.language(r), key))
 	tx, err := o.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("answer begin: %w", err)
@@ -374,6 +383,13 @@ func (o *requestOps) completeAnswer(ctx context.Context, r inputRow, l linkRow, 
 		return fmt.Errorf("answer commit: %w", err)
 	}
 	return nil
+}
+
+func (l linkRow) language(r inputRow) locale.Lang {
+	if r.channel == "telegram" {
+		return locale.FromText(l.prompt, r.telegramLanguage())
+	}
+	return locale.EN
 }
 
 // ownerreqClient builds a tool-hub client with a service token.

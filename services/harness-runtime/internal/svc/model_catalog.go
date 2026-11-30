@@ -83,11 +83,19 @@ func catalogRetryMessages(raw json.RawMessage, offered map[string]bool, projecte
 		return nil, fmt.Errorf("encode model prompt for catalog check: %w", err)
 	}
 	messages[0]["content"] = prologue
+	messages = slices.DeleteFunc(messages, func(m map[string]json.RawMessage) bool {
+		return catalogGuess(m, offered, projected)
+	})
 	retry, err := json.Marshal(messages)
 	if err != nil {
 		return nil, fmt.Errorf("encode admitted conversation for catalog check: %w", err)
 	}
 	return retry, nil
+}
+
+func catalogGuess(message map[string]json.RawMessage, offered map[string]bool, projected []thv1.ToolInfo) bool {
+	return string(message["role"]) == `"assistant"` && len(message["tool_calls"]) == 0 &&
+		hasCatalogReference(string(message["content"]), offered, projected)
 }
 
 func hasCatalogReference(input string, offered map[string]bool, projected []thv1.ToolInfo) bool {

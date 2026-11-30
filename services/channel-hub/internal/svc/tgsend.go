@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
-	"strings"
 	"time"
 
 	credv1 "github.com/letya999/h-hub/contracts/cred/v1"
@@ -42,14 +41,11 @@ func tgPayloadOf(raw string) tgPayload {
 }
 
 func telegramLanguage(code string) locale.Lang {
-	if language, _, _ := strings.Cut(code, "-"); strings.EqualFold(language, string(locale.RU)) {
-		return locale.RU
-	}
-	return locale.EN
+	return locale.FromCode(code)
 }
 
 func (r inputRow) telegramLanguage() locale.Lang {
-	return telegramLanguage(tgPayloadOf(r.payload).Language)
+	return locale.FromText(r.body, telegramLanguage(tgPayloadOf(r.payload).Language))
 }
 
 // tgToken fetches the live bot token for a provider call — same

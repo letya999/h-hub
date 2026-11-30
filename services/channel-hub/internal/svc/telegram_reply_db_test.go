@@ -13,7 +13,11 @@ import (
 	"testing"
 	"time"
 
+	cv1 "github.com/letya999/h-hub/contracts/channel/v1"
+	orv1 "github.com/letya999/h-hub/contracts/ownerreq/v1"
+	"github.com/letya999/h-hub/shared/fsm"
 	"github.com/letya999/h-hub/shared/httpapi"
+	"github.com/letya999/h-hub/shared/locale"
 	"github.com/letya999/h-hub/shared/testkit"
 )
 
@@ -21,6 +25,56 @@ type telegramReplyCall struct {
 	method, text string
 	messageID    int64
 	threadID     int64
+}
+
+func TestTelegramClosesOneLocalizedApprovalKeyboard(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	calls := make(chan telegramReplyCall, 3)
+	s := telegramReplyServer(t, calls)
+	o := &requestOps{s}
+	prompt := locale.T(locale.RU, "tool.connector-approval", "target", "clock", "recipe", "operator:time@1")
+	req := cv1.DeliverRequestReq{Request: "req-time", Owner: "owner", Kind: orv1.KindApproval, Prompt: prompt,
+		Options: []string{"yes", "no"}, Deadline: s.now().Add(time.Minute).Unix(), Channel: "telegram", Chat: "81"}
+	delivery, err := o.deliverRequest(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done, err := s.send(ctx, delivery.Delivery); !done || err != nil {
+		t.Fatalf("approval delivery finished=%v, err=%v", done, err)
+	}
+	if _, err := s.db.ExecContext(ctx, `UPDATE request_links SET answered_at=now() WHERE request_id=$1`, req.Request); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := o.retractRequest(ctx, cv1.RetractRequestReq{Request: req.Request}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	assertOneKeyboardRemoval(t, s, delivery.Delivery)
+	assertTelegramCalls(t, calls, []telegramReplyCall{
+		{method: "sendMessage", text: prompt},
+		{method: "editMessageReplyMarkup", messageID: 71},
+	})
+	var labels string
+	if err := s.db.QueryRowContext(ctx, `SELECT options::text FROM request_links WHERE request_id=$1`, req.Request).Scan(&labels); err != nil ||
+		labels != `["Да", "Нет"]` {
+		t.Fatalf("approval labels = %q, err=%v", labels, err)
+	}
+}
+
+func assertOneKeyboardRemoval(t *testing.T, s *Server, delivery string) {
+	t.Helper()
+	const topic = "tg-close-request"
+	var n int
+	if err := s.db.QueryRowContext(t.Context(), `SELECT count(*) FROM fsm.outbox WHERE machine_id=$1 AND topic=$2`,
+		delivery, topic).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("keyboard removal effects = %d, err=%v", n, err)
+	}
+	done, err := s.execEffect(t.Context(), fsm.OutEffect{Topic: topic, MachineID: delivery})
+	if !done || err != nil {
+		t.Fatalf("keyboard removal finished=%v, err=%v", done, err)
+	}
 }
 
 func TestTelegramSuccessLeavesOnePlainAnswer(t *testing.T) {

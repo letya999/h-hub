@@ -62,6 +62,9 @@ func (s *Server) execEffect(ctx context.Context, f fsm.OutEffect) (bool, error) 
 		return s.tg.tgDelete(ctx, f.MachineID)
 	case "tg-photo":
 		return s.tg.tgPhoto(ctx, f.MachineID)
+	case "tg-close-request":
+		err := s.tg.closeRequestKeyboard(ctx, f.MachineID)
+		return err == nil, err
 	default:
 		return true, fmt.Errorf("unknown channel effect %q", f.Topic)
 	}

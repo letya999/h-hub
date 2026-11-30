@@ -104,6 +104,7 @@ type InvokeReq struct {
 	Tool      string          `json:"tool"`
 	Arguments json.RawMessage `json:"arguments"`
 	Key       string          `json:"key,omitempty"`
+	Language  string          `json:"language,omitempty"`
 }
 
 // InvokeResp is the executor result plus the admission receipt.

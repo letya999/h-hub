@@ -98,8 +98,6 @@ func (s *Server) launchProjection(ctx context.Context, r thv1.ProjectionReq) (th
 	return p, nil
 }
 
-// invoke runs one call through tool-hub, after
-// the same admission AdmitCall would give. A denial is forbidden.
 func (s *Server) invoke(ctx context.Context, r thv1.InvokeReq) (thv1.InvokeResp, error) {
 	if err := herrors.Require(r.Run != "" && r.Digest != "" && r.Toolset != "" && r.Tool != "",
 		"err.invalid-arg"); err != nil {
@@ -115,7 +113,7 @@ func (s *Server) invoke(ctx context.Context, r thv1.InvokeReq) (thv1.InvokeResp,
 	ts := d.toolset
 	res, err := toolhubExec(ctx, s,
 		toolCall{ts: ts, name: r.Tool, claims: d.claims, args: r.Arguments, receipt: d.receipt,
-			specDigest: d.specDigest, key: r.Key})
+			specDigest: d.specDigest, key: r.Key, language: r.Language})
 	if err != nil {
 		return thv1.InvokeResp{}, err
 	}

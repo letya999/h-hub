@@ -112,6 +112,10 @@ func TestModelRechecksTextOnlyAnswerForAnOfferedRecipe(t *testing.T) {
 		observed.Add(1)
 		result := `{"choices":[{"message":{"content":"I requested confirmation."}}]}`
 		if strings.Contains(string(call.Request), "Recheck the latest request") {
+			raw := string(call.Request)
+			if strings.Contains(raw, "prior-refusal") || !strings.Contains(raw, "verified-catalog-result") || !strings.Contains(raw, "Keep my timezone") {
+				t.Error("catalog retry must keep conversation context and real tool evidence without the prior catalog guess")
+			}
 			result = called
 		}
 		httpapi.WriteJSON(w, mv1.CompleteResp{Response: json.RawMessage(result)})
@@ -120,7 +124,11 @@ func TestModelRechecksTextOnlyAnswerForAnOfferedRecipe(t *testing.T) {
 	s := New("runtime", Deps{Rendered: config.Rendered{ModelURL: provider.URL, TimeoutMS: 5000}})
 	a := &Admission{Run: "run", Token: "scoped", ctx: t.Context(), allowed: map[string]string{begin: "connectors"},
 		projected: []thv1.ToolInfo{{Name: begin, CatalogReferences: []string{recipe}}}}
-	input := `{"messages":[{"role":"user","content":"Connect ` + recipe + ` as clock"}],"tools":[{"function":{"name":"connectors_begin"}}]}`
+	input := `{"messages":[{"role":"user","content":"Keep my timezone"},
+		{"role":"assistant","tool_calls":[{"id":"call-1","function":{"name":"connectors_begin","arguments":"{}"}}]},
+		{"role":"tool","tool_call_id":"call-1","content":"verified-catalog-result"},
+		{"role":"assistant","content":"prior-refusal ` + recipe + `"},
+		{"role":"user","content":"Connect ` + recipe + ` as clock"}],"tools":[{"function":{"name":"connectors_begin"}}]}`
 	recorder := httptest.NewRecorder()
 	if err := s.serveModel(recorder, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(input)), a); err != nil {
 		t.Fatal(err)
