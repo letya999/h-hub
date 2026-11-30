@@ -227,10 +227,7 @@ Opt-in provider infrastructure. Runs the pinned CLIProxyAPI integration.
 Agent zone · target Postgres service.
 
 - Boundary. Tool-hub owns tool calls. Credential-broker owns secrets.
-- Target. Phase 17 owns the vault, approved revisions, ingest, retrieval and governed publication. The descriptor already reserves its volume.
-
-| Status | Kind | Items |
-|---|---|---|
+- Target. Phase 17 owns the vault, its volume, approved revisions, ingest, retrieval and governed publication.
 
 ## egress-gateway
 
