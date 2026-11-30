@@ -12,6 +12,7 @@ type Recipe struct {
 	Image        string            `json:"image"`
 	Executor     string            `json:"executor"`
 	Argv         []string          `json:"argv"`
+	Inventory    string            `json:"inventory,omitempty"`
 	Tools        map[string]string `json:"tools"`
 	Hosts        []string          `json:"hosts"`
 	SecretFields []string          `json:"secret_fields"`

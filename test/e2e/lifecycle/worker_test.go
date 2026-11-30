@@ -44,7 +44,7 @@ func TestWorkerClaimAndDestroy(t *testing.T) {
 func workerClaimAndDestroy(t *testing.T) time.Duration {
 	t.Helper()
 	ctx := t.Context()
-	space := createWorkerSpace(t)
+	space := createWorkerSpace(t, "alice")
 	client := WorkerControlClient(t)
 	req := sv1.ClaimWorkerReq{Owner: "boris", Space: space.ID, Digest: space.Digest,
 		Profile: "terminal", Key: Idem("worker-claim")}
@@ -81,7 +81,7 @@ func TestWorkerFreezeOnlyIdle(t *testing.T) {
 	t.Parallel()
 	testkit.Req(t, "adr.worker-lifecycle.freeze-only-idle")
 	ctx := t.Context()
-	space := createWorkerSpace(t)
+	space := createWorkerSpace(t, "alice")
 	client := WorkerControlClient(t)
 	req := sv1.ClaimWorkerReq{Owner: "alice", Space: space.ID, Digest: space.Digest,
 		Profile: "terminal", Key: Idem("freeze-claim")}
@@ -258,9 +258,9 @@ func checkWorkerTransport(t *testing.T, ready sv1.ClaimWorkerResp) {
 	}
 }
 
-func createWorkerSpace(t *testing.T) sv1.CreateSpaceResp {
+func createWorkerSpace(t *testing.T, owner string) sv1.CreateSpaceResp {
 	t.Helper()
-	scope := OwnerSpace{Owner: "alice"}
+	scope := OwnerSpace{Owner: owner}
 	space, err := SpawnClient(t, scope).CreateSpace(t.Context(),
 		sv1.CreateSpaceReq{Name: "worker-space-" + rand.Text(), Template: "assistant"})
 	if err != nil {

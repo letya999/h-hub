@@ -253,6 +253,9 @@ func probeConnectorInventory(ctx context.Context, conn connectorRow, recipe thv1
 	if err != nil {
 		return nil, "", fmt.Errorf("probe connector worker: %w", err)
 	}
+	if recipe.Inventory != "" && found.Digest != recipe.Inventory {
+		return nil, "", herrors.New(herrors.CodeConflict, "err.stale")
+	}
 	for name := range recipe.Tools {
 		if found.Tools[name] == nil {
 			return nil, "", fmt.Errorf("declared connector tool %s missing", name)

@@ -25,6 +25,8 @@ hermes:
   - 'test/e2e/capability/**'
 terminal:
   - 'cmd/cellinit/**'
+  - 'test/reference/terminalprobe/**'
+  - 'test/e2e/disrupt/frozen_terminal_test.go'
   - 'services/tool-hub/**'
   - 'services/spawn-controller/**'
   - 'test/e2e/channel/**'
@@ -34,6 +36,7 @@ connectors:
   - 'services/spawn-controller/**'
   - 'services/credential-broker/**'
   - 'test/fixtures/**'
+  - 'test/reference/**'
   - 'test/e2e/channel/**'
 disrupt:
   - 'services/**'

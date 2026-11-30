@@ -28,7 +28,9 @@ Ownership base: ea08bd34e162cbbbcb1226f112be2711952cc5c4
 |---|---|---|
 | Public MCP inventory, real tool calls and revocation | TestReferenceMCPConnectors | connectors |
 | Exact registry records and content digests | TestOfficialRegistrySnapshots | unit-db |
-| Linux terminal confinement and durable session | terminal hardening tests | terminal |
+| Linux terminal confinement | TestTerminalConfinementDeniesKernelOperations | terminal |
+| Kernel OOM leaves cellinit and a sibling session alive | TestTerminalOOMPreservesCellinitAndSibling | terminal |
+| Shell state survives worker freeze and restart of tool-hub | TestFrozenTerminalSessionSurvivesToolHubRestart | terminal |
 | CLIProxyAPI chat and live registry import | live.yml | live |
 
 Pin the registry responses and OCI artifacts separately. Update a deferred

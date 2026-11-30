@@ -19,7 +19,7 @@ func TestWorkerStopQuarantine(t *testing.T) {
 	t.Parallel()
 	testkit.Req(t, "sys.worker-stop-confirmed")
 	ctx := t.Context()
-	space := createWorkerSpace(t)
+	space := createWorkerSpace(t, "alice")
 	c := WorkerControlClient(t)
 	req := sv1.ClaimWorkerReq{Owner: "alice", Space: space.ID, Digest: space.Digest,
 		Profile: "terminal", Key: Idem("worker-before-stop")}
