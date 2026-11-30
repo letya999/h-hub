@@ -30,6 +30,10 @@ func startWorker(s *Server, ctx context.Context, w worker.Record) error {
 		return err
 	}
 	launch := plan.launch
+	hardening, err := workerHardening(launch)
+	if err != nil {
+		return err
+	}
 	if _, err := s.deps.Docker.CreateAndStartWorker(ctx, launch); err != nil {
 		return fmt.Errorf("start worker container: %w", err)
 	}
@@ -37,7 +41,7 @@ func startWorker(s *Server, ctx context.Context, w worker.Record) error {
 	if err := s.deps.Docker.InstallWorkerToken(ctx, launch.Ref, token); err != nil {
 		return fmt.Errorf("install worker generation token: %w", err)
 	}
-	if err := s.deps.Docker.InstallHardening(ctx, launch.Ref, workerHardening(launch)); err != nil {
+	if err := s.deps.Docker.InstallHardening(ctx, launch.Ref, hardening); err != nil {
 		return fmt.Errorf("install worker hardening policy: %w", err)
 	}
 	if recipe := launch.Profile.OCI; recipe != nil && recipe.Executor == "cli" {
@@ -128,26 +132,18 @@ func workerToken(key []byte, generation string) string {
 	return hex.EncodeToString(tag.Sum(nil))
 }
 
-// hardeningPolicy renders the Landlock workspace layout for cellinit:
+// workerHardening renders the Landlock workspace layout for cellinit:
 // read-write mounts are the only writable workspace paths; read-only
 // mounts stay reachable but immutable.
-func workerHardening(l backend.WorkerLaunch) string {
-	if l.Profile.OCI != nil {
-		return renderHardening(l.Workspace, []string{"/app"})
-	}
-	return hardeningPolicy(l.Workspace)
-}
-
-func hardeningPolicy(mounts []backend.WorkspaceMount) string {
-	return renderHardening(mounts, []string{})
-}
-
-func renderHardening(mounts []backend.WorkspaceMount, imagePaths []string) string {
+func workerHardening(l backend.WorkerLaunch) (string, error) {
 	policy := struct {
 		RO []string `json:"ro"`
 		RW []string `json:"rw"`
-	}{RO: imagePaths, RW: []string{"/workspace"}}
-	for _, m := range mounts {
+	}{RO: []string{}, RW: []string{"/workspace"}}
+	if l.Profile.OCI != nil {
+		policy.RO = append(policy.RO, "/app")
+	}
+	for _, m := range l.Workspace {
 		target := "/workspace" + m.Path
 		if m.ReadOnly {
 			policy.RO = append(policy.RO, target)
@@ -157,7 +153,7 @@ func renderHardening(mounts []backend.WorkspaceMount, imagePaths []string) strin
 	}
 	raw, err := json.Marshal(policy)
 	if err != nil {
-		return `{"ro":[],"rw":["/workspace"]}`
+		return "", fmt.Errorf("encode worker hardening policy: %w", err)
 	}
-	return string(raw)
+	return string(raw), nil
 }

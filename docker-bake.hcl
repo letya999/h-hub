@@ -30,7 +30,7 @@ target "services" {
     service = ["identity-hub", "task-engine", "channel-hub", "spawn-controller", "harness-runtime", "model-gateway", "tool-hub"]
   }
   args = { SVC = service }
-  target = "service"
+  target = contains(["tool-hub", "harness-runtime"], service) ? service : "service"
   tags = ["${IMAGE_PREFIX}${service}:${IMAGE_TAG}"]
 }
 

@@ -57,6 +57,7 @@ type Launch struct {
 	ConfigDir    string // directory inside RenderVol with config.json
 	WorkspaceVol string
 	Workspace    []WorkspaceMount
+	mounts       runtimeMounts
 }
 
 type WorkspaceMount struct {
@@ -121,10 +122,15 @@ func (d *Docker) CreateAndStart(ctx context.Context, l Launch) (string, error) {
 	if l.Network == "" || l.Network != d.network {
 		return "", fmt.Errorf("docker launch outside network %q", d.network)
 	}
+	var err error
+	l.mounts, err = loadRuntimeMounts(d, ctx, l.Adapter)
+	if err != nil {
+		return "", err
+	}
 	spec := runtimeSpec(l)
 	var upstream struct{ Config struct{ Env []string } }
 	if err := d.req(ctx, http.MethodGet, "/images/"+l.Image+"/json", nil, &upstream); err != nil {
-		return "", fmt.Errorf("inspect pinned Hermes: %w", err)
+		return "", fmt.Errorf("inspect pinned runtime: %w", err)
 	}
 	if err := ensureVolume(ctx, d, sessionVolume(l.Network, l.Space), map[string]string{
 		"hhub.managed": "true", "hhub.space": l.Space,
@@ -201,23 +207,10 @@ func runtimeSpec(l Launch) createReq {
 			Memory:         l.MemBytes,
 			NanoCPUs:       l.NanoCPUs,
 			PidsLimit:      l.Pids,
-			Tmpfs: map[string]string{
-				"/tmp":                        "rw,noexec,nosuid,size=16m",
-				"/var/tmp/skills":             "ro,nodev,noexec,nosuid,mode=0555,size=1m",
-				"/opt/hermes/skills":          "ro,nodev,noexec,nosuid,mode=0555,size=1m",
-				"/opt/hermes/optional-skills": "ro,nodev,noexec,nosuid,mode=0555,size=1m",
-				"/opt/data":                   "rw,nodev,noexec,nosuid,uid=65534,gid=65534,mode=0700,size=64m",
-			},
-			Init: true,
-			Mounts: append([]mount{
-				{Type: "volume", Source: sessionVolume(l.Network, l.Space), Target: "/var/tmp"},
-				{Type: "image", Source: l.Adapter, Target: "/hhub-adapter", ReadOnly: true, ImageOptions: &mountPath{"svc"}},
-				{Type: "image", Source: l.Adapter, Target: "/var/tmp/plugins", ReadOnly: true, ImageOptions: &mountPath{"hhub-plugins"}},
-				{Type: "image", Source: l.Adapter, Target: "/var/tmp/.env", ReadOnly: true, ImageOptions: &mountPath{"hhub-empty-env"}},
-				{Type: "image", Source: l.Adapter, Target: "/var/tmp/.op.env", ReadOnly: true, ImageOptions: &mountPath{"hhub-empty-env"}},
-				{Type: "volume", Source: l.RenderVol, Target: "/etc/hhub/render", ReadOnly: true, VolumeOptions: &mountPath{l.ConfigDir}},
-			}, workspaceMounts(l.WorkspaceVol, l.Workspace)...),
-			SecurityOpt: []string{"no-new-privileges"},
+			Tmpfs:          l.mounts.Tmpfs,
+			Init:           true,
+			Mounts:         append(l.adapterMounts(), workspaceMounts(l.WorkspaceVol, l.Workspace)...),
+			SecurityOpt:    []string{"no-new-privileges"},
 		},
 		Healthcheck: healthCheck{
 			Test: []string{"CMD", "curl", "-fsS", "-o", "/dev/null",

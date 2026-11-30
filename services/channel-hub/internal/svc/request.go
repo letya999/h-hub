@@ -17,6 +17,7 @@ import (
 
 	cv1 "github.com/letya999/h-hub/contracts/channel/v1"
 	orv1 "github.com/letya999/h-hub/contracts/ownerreq/v1"
+	"github.com/letya999/h-hub/shared/auth"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
 	"github.com/letya999/h-hub/shared/httpapi"
@@ -95,7 +96,7 @@ func (o *requestOps) verifyAddressee(ctx context.Context, t reqTarget, owner str
 	if err != nil {
 		return err
 	}
-	if resolved.Owner != owner {
+	if !auth.CanAct(auth.Scope{Owner: resolved.Owner}, auth.Scope{Owner: owner}) {
 		return herrors.New(herrors.CodeForbidden, "err.request-addressee")
 	}
 	return nil
@@ -295,7 +296,7 @@ func (o *requestOps) answerReceipt(ctx context.Context, r inputRow, l linkRow, r
 	if err != nil {
 		return err
 	}
-	if resolved.Owner != l.owner {
+	if !auth.CanAct(auth.Scope{Owner: resolved.Owner}, auth.Scope{Owner: l.owner}) {
 		return o.refuseClosed(ctx, r)
 	}
 	raw := r.body

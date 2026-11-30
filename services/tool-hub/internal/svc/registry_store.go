@@ -15,6 +15,7 @@ import (
 
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
+	"github.com/letya999/h-hub/shared/auth"
 	herrors "github.com/letya999/h-hub/shared/errors"
 )
 
@@ -294,7 +295,7 @@ func registrySkillScope(s *Server, ctx context.Context, scope thv1.SkillInventor
 	if err != nil {
 		return out, err
 	}
-	if spec.owner != scope.Owner {
+	if !auth.CanAct(auth.Scope{Owner: scope.Owner}, auth.Scope{Owner: spec.owner}) {
 		return out, herrors.New(herrors.CodeNotFound, "err.not-found")
 	}
 	if scope.Digest != digest {

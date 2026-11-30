@@ -9,6 +9,7 @@ import (
 
 	cv1 "github.com/letya999/h-hub/contracts/channel/v1"
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
+	"github.com/letya999/h-hub/shared/auth"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
 )
@@ -18,7 +19,8 @@ func operatorScope(ctx context.Context, external, op string) error {
 	if err != nil {
 		return fmt.Errorf("operator scope: %w", err)
 	}
-	if c.Sub != "operator" || c.Owner != external || c.Space != "" || c.Target != op {
+	if !auth.CanAct(auth.Scope{Subject: c.Sub, Owner: c.Owner, Space: c.Space, Target: c.Target},
+		auth.Scope{Subject: "operator", Owner: external, Target: op}) {
 		return herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
 	return nil

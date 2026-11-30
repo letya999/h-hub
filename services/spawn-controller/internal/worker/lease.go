@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/letya999/h-hub/shared/auth"
 	herrors "github.com/letya999/h-hub/shared/errors"
 )
 
@@ -61,7 +62,7 @@ func (r *Registry) applyLeaseChange(ctx context.Context, tx *sql.Tx, w Record, e
 }
 
 func verifyLease(w Record, l Lease) error {
-	if w.Owner != l.Owner || w.Space != l.Space {
+	if !auth.CanAct(auth.Scope{Owner: l.Owner, Space: l.Space}, auth.Scope{Owner: w.Owner, Space: w.Space}) {
 		return herrors.New(herrors.CodeNotFound, "err.not-found")
 	}
 	if w.Generation != l.Generation || w.Lease != l.ID {

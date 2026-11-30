@@ -14,8 +14,8 @@ import (
 	"strings"
 
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
-	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
+	"github.com/letya999/h-hub/shared/auth"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
 )
@@ -43,7 +43,7 @@ func ownerSkillSpace(s *Server, ctx context.Context, requested string) (skillSpa
 	if err != nil {
 		return skillSpace{}, err
 	}
-	if doc.owner != scope.Owner {
+	if !auth.CanAct(auth.Scope{Owner: scope.Owner}, auth.Scope{Owner: doc.owner}) {
 		return skillSpace{}, herrors.New(herrors.CodeNotFound, "err.not-found")
 	}
 	if err := requireSkillMount(doc.Workspace); err != nil {
@@ -161,18 +161,9 @@ func chooseSkillSource(ctx context.Context, tx *sql.Tx, space skillSpace, r thv1
 
 func harnessSkillSource(s *Server, ctx context.Context, space skillSpace, r thv1.SkillSourceReq) (thv1.SkillSourceResp, error) {
 	var out thv1.SkillSourceResp
-	root, ok := sv1.SkillImageDirectory(r.Source)
-	if !ok {
-		return out, fileRefusal("err.invalid-arg")
-	}
-	var archive skillTree
-	image, err := readRegistryImage(s, ctx, r.Source, func(rd io.Reader) error {
-		var err error
-		archive, err = readHarnessSkillArchive(rd, root)
-		return err
-	})
+	archive, image, err := readSkillBundle("/usr/share/hhub/skill-bundle", r.Source)
 	if err != nil {
-		return out, fmt.Errorf("read image skill archive: %w", err)
+		return out, err
 	}
 	out.Image = image
 	if r.Action == "install" {
