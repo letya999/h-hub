@@ -49,10 +49,12 @@ Control plane · Postgres. Orchestrate durable jobs, run admission and receipts.
 | Status | Kind | Items |
 |---|---|---|
 | built | table | `conversations`, `holds`, `jobs`, `operator_alerts`, `run_events`, `runs` |
+| target | table | `channel_conversations` |
 | built | volume | `keys-task-engine` |
 | built | contract | `task` |
 | built | operation | `task.CancelJob`, `task.CreateJob`, `task.GetJob`, `task.GetRequestTurn`, `task.GetRun`, `task.ListJobs` |
 | built | operation | `task.ReportRun`, `task.RetryJob`, `task.SetHold`, `task.UnquarantineJob` |
+| target | operation | `task.ChannelConversation` |
 
 ## spawn-controller
 

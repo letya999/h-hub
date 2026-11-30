@@ -8,9 +8,9 @@ version. Keep CLI, model-provider and registry checks separate from the
 acceptance tests that run with worker network disabled. Exercise terminal
 isolation and session durability on Linux.
 
-The first local S4 checkpoint is ea08bd34e162cbbbcb1226f112be2711952cc5c4.
-Conversation routing, runtime masks and the remaining writer moves still
-require S4 work. S5 evidence does not close those criteria.
+Before validating the upgrade on the running dev stack, move channel
+conversation bindings to task-engine and preserve their existing IDs.
+Keep the former tables available to the installer for the transfer.
 
 ## Owners
 
@@ -21,6 +21,8 @@ Ownership base: ea08bd34e162cbbbcb1226f112be2711952cc5c4
 | concept | recipe catalog | tool-hub |
 | concept | agent loop | harness-runtime |
 | concept | worker generation | spawn-controller |
+| table | channel_conversations | task-engine |
+| operation | task.ChannelConversation | task-engine |
 
 ## Readiness
 
@@ -28,6 +30,7 @@ Ownership base: ea08bd34e162cbbbcb1226f112be2711952cc5c4
 |---|---|---|
 | Public MCP inventory, real tool calls and revocation | TestReferenceMCPConnectors | connectors |
 | Exact registry records and content digests | TestOfficialRegistrySnapshots | unit-db |
+| Existing conversation survives moving its channel binding | TestHermesConversationAfterRespawn | hermes |
 | Linux terminal confinement | TestTerminalConfinementDeniesKernelOperations | terminal |
 | Kernel OOM leaves cellinit and a sibling session alive | TestTerminalOOMPreservesCellinitAndSibling | terminal |
 | Shell state survives worker freeze and restart of tool-hub | TestFrozenTerminalSessionSurvivesToolHubRestart | terminal |
