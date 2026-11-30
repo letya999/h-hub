@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-const agentsMaxLines = 150
+const agentsMaxLines = 120
 
 var (
 	// A test reference is a Go test name in backticks or in markdown
