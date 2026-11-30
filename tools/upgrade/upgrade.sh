@@ -10,8 +10,7 @@ export HHUB_PROJECT=${HHUB_PROJECT:-hhub}
 prefix="$HHUB_PROJECT-"
 if [ "$HHUB_PROJECT" = hhub ]; then prefix=; fi
 export HHUB_CONTAINER_PREFIX="$prefix"
-
-compose() { docker compose -f deploy/compose.yaml "$@"; }
+export COMPOSE_FILE=${COMPOSE_FILE:-deploy/compose.yaml}
 
 if ! docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "${prefix}tool-hub" \
     | grep -q '^HHUB_SKILL_PROJECTIONS_DIR='; then
@@ -35,14 +34,14 @@ for row in $spaces; do
 done
 
 activate() {
-  compose run --rm --no-deps keydist &&
-    compose stop channel-hub &&
-    compose up -d --wait --no-deps task-engine &&
+  docker compose run --rm --no-deps keydist &&
+    docker compose stop channel-hub &&
+    docker compose up -d --wait --no-deps task-engine &&
     sh tools/upgrade/conversation-transfer.sh &&
-    compose up -d --wait
+    docker compose up -d --wait
 }
 
-devimg="hhub-dev@$(cat deploy/dev-image.ref)"
+devimg="${HHUB_DEV_IMAGE:-hhub-dev@$(cat deploy/dev-image.ref)}"
 probe="upgrade-probe-$$"
 hctl() {
   docker run --rm --network "$HHUB_PROJECT" -v "$HHUB_PROJECT-conf:/etc/hhub:ro" \
@@ -70,6 +69,6 @@ echo "upgrade: activation or smoke failed; restoring previous pins" >&2
 while read -r s img; do
   docker tag "$img" "hhub-$s:${HHUB_IMAGE_TAG:-local}"
 done <"$prev"
-compose up -d --wait
+docker compose up -d --wait
 echo "upgrade: rolled back" >&2
 exit 1
