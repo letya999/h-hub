@@ -158,16 +158,20 @@ func checkReturnedTools(raw json.RawMessage, offered map[string]bool) (bool, err
 	if err := json.Unmarshal(raw, &res); err != nil {
 		return false, fmt.Errorf("read model gateway response: %w", err)
 	}
-	called := false
+	acted := false
 	for _, choice := range res.Choices {
 		for _, call := range choice.Message.ToolCalls {
 			if !offered[call.Function.Name] {
 				return false, fmt.Errorf("model requested an unprojected tool %q", call.Function.Name)
 			}
-			called = true
+			acted = acted || !isQuestionTool(call.Function.Name)
 		}
 	}
-	return called, nil
+	return acted, nil
+}
+
+func isQuestionTool(name string) bool {
+	return name == "ask" || name == "choose"
 }
 
 func (s *Server) serveTool(w http.ResponseWriter, r *http.Request, a *Admission) error {

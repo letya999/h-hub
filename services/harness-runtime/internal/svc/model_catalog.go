@@ -12,8 +12,8 @@ import (
 )
 
 func completeModel(ctx context.Context, c *mv1.Client, req mv1.CompleteReq, offered map[string]bool, projected []thv1.ToolInfo) (json.RawMessage, error) {
-	first, called, err := checkedCompletion(ctx, c, req, offered)
-	if called || err != nil {
+	first, acted, err := checkedCompletion(ctx, c, req, offered)
+	if acted || err != nil {
 		return first, err
 	}
 	retry, err := catalogRetry(req.Request, offered, projected)
@@ -30,8 +30,8 @@ func checkedCompletion(ctx context.Context, c *mv1.Client, req mv1.CompleteReq, 
 	if err != nil {
 		return nil, false, fmt.Errorf("complete admitted turn: %w", err)
 	}
-	called, err := checkReturnedTools(res.Response, offered)
-	return res.Response, called, err
+	acted, err := checkReturnedTools(res.Response, offered)
+	return res.Response, acted, err
 }
 
 func catalogRetry(body json.RawMessage, offered map[string]bool, projected []thv1.ToolInfo) (json.RawMessage, error) {
@@ -72,10 +72,11 @@ func catalogRetryMessages(raw json.RawMessage, offered map[string]bool, projecte
 	if err := json.Unmarshal(messages[0]["content"], &prompt); err != nil {
 		return nil, fmt.Errorf("read the admitted system prompt for catalog check: %w", err)
 	}
-	// A text-only answer has not taken effect. Recheck the request without
+	// A text reply or a generic question has not performed the action. Recheck without
 	// passing that answer back as evidence or issuing an application-side call.
 	prompt += "\n\nRecheck the latest request against the live tool catalog. No action has been taken for this message. " +
 		"For an explicit connection request, emit the native tool call before replying. " +
+		"The connection tool itself requests confirmation when both arguments are known. " +
 		"Use its result before claiming that confirmation was requested or that an entry is missing. " +
 		"If the user only asked a question, answer it."
 	prologue, err := json.Marshal(prompt)

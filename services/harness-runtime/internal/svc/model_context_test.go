@@ -98,7 +98,7 @@ func TestModelRefusesMissingConversation(t *testing.T) {
 	}
 }
 
-func TestModelRechecksTextOnlyAnswerForAnOfferedRecipe(t *testing.T) {
+func TestModelRechecksGenericApprovalForAnOfferedRecipe(t *testing.T) {
 	t.Parallel()
 	const recipe = "operator:reference-time@2026.7.10"
 	const begin = "connectors_begin"
@@ -110,7 +110,7 @@ func TestModelRechecksTextOnlyAnswerForAnOfferedRecipe(t *testing.T) {
 			t.Error(err)
 		}
 		observed.Add(1)
-		result := `{"choices":[{"message":{"content":"I requested confirmation."}}]}`
+		result := `{"choices":[{"message":{"tool_calls":[{"function":{"name":"ask","arguments":"{}"}}]}}]}`
 		if strings.Contains(string(call.Request), "Recheck the latest request") {
 			raw := string(call.Request)
 			if strings.Contains(raw, "prior-refusal") || !strings.Contains(raw, "verified-catalog-result") || !strings.Contains(raw, "Keep my timezone") {
@@ -122,18 +122,18 @@ func TestModelRechecksTextOnlyAnswerForAnOfferedRecipe(t *testing.T) {
 	}))
 	t.Cleanup(provider.Close)
 	s := New("runtime", Deps{Rendered: config.Rendered{ModelURL: provider.URL, TimeoutMS: 5000}})
-	a := &Admission{Run: "run", Token: "scoped", ctx: t.Context(), allowed: map[string]string{begin: "connectors"},
+	a := &Admission{Run: "run", Token: "scoped", ctx: t.Context(), allowed: map[string]string{begin: "connectors", "ask": "ownerreq"},
 		projected: []thv1.ToolInfo{{Name: begin, CatalogReferences: []string{recipe}}}}
 	input := `{"messages":[{"role":"user","content":"Keep my timezone"},
 		{"role":"assistant","tool_calls":[{"id":"call-1","function":{"name":"connectors_begin","arguments":"{}"}}]},
 		{"role":"tool","tool_call_id":"call-1","content":"verified-catalog-result"},
 		{"role":"assistant","content":"prior-refusal ` + recipe + `"},
-		{"role":"user","content":"Connect ` + recipe + ` as clock"}],"tools":[{"function":{"name":"connectors_begin"}}]}`
+		{"role":"user","content":"Connect ` + recipe + ` as clock"}],"tools":[{"function":{"name":"connectors_begin"}},{"function":{"name":"ask"}}]}`
 	recorder := httptest.NewRecorder()
 	if err := s.serveModel(recorder, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(input)), a); err != nil {
 		t.Fatal(err)
 	}
-	if observed.Load() != 2 || !strings.Contains(recorder.Body.String(), "tool_calls") {
+	if observed.Load() != 2 || !strings.Contains(recorder.Body.String(), `"name":"connectors_begin"`) {
 		t.Fatalf("provider calls=%d, response=%s", observed.Load(), recorder.Body)
 	}
 }
