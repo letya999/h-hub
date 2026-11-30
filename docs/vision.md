@@ -46,7 +46,8 @@ glossary with one owner per term.
   by passport; admission by grants; toolset -> executor -> provider; a
   reviewed operator recipe catalog; MCP (remote by URL including
   private by user approval, container, bounded CLI); web search through
-  a provider; SSH by grant; one terminal worker.
+  a provider; SSH by grant; one terminal worker for PTY, REPL, long-running commands,
+  freeze/reclaim and the Go, Python, Node.js and Rust toolchains.
 - Memory: vault, ingest, BM25, governed writer, pre-turn context,
   consolidation by system assignment.
 - Proactivity: assignments (schedule, poll, signed webhook, gates with
@@ -72,7 +73,7 @@ The return of any item is an owner decision only, on top of a green
 core, with its own e2e and an update of this page in the same change.
 
 - Model catalogs, UI model selection, team quotas, response cache.
-- Deep research, terminal background commands, ssh shell and tunnel,
+- Deep research, SSH shell and tunnel,
   incident replay, a Prometheus/Grafana stack, native-subagent
   delegation.
 - A second database server or dialect beyond Postgres plus the
