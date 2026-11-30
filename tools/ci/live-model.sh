@@ -37,7 +37,7 @@ if grep -Fq -f "$tmp/proxy.key" "$tmp/model.log" || grep -Fq -f "$tmp/auth-value
     echo 'A provider credential appeared in captured output.'
     exit 1
 fi
-if [ "$status" -ne 0 ] || ! grep -Fiq 'answer: live provider reached' "$tmp/model.log"; then
+if [ "$status" -ne 0 ] || ! grep -Fixq 'live provider reached' "$tmp/model.log"; then
     echo 'The real model conversation failed. Provider output was kept private.'
     exit 1
 fi

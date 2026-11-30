@@ -192,6 +192,7 @@ jobs:
       - run: bash tools/ci/restore.sh
 
   ci-ok:
+    name: check
     needs: [changes, build, static, unit-db, e2e, rehearsal]
     if: always()
     runs-on: ubuntu-latest
