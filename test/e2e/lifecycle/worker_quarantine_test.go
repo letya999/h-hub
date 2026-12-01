@@ -19,11 +19,11 @@ func TestWorkerStopQuarantine(t *testing.T) {
 	t.Parallel()
 	testkit.Req(t, "sys.worker-stop-confirmed")
 	ctx := t.Context()
-	space := createWorkerSpace(t)
+	space := createWorkerSpace(t, "alice")
 	c := WorkerControlClient(t)
 	req := sv1.ClaimWorkerReq{Owner: "alice", Space: space.ID, Digest: space.Digest,
 		Profile: "terminal", Key: Idem("worker-before-stop")}
-	first, err := c.ClaimWorker(ctx, req)
+	first, err := c.ClaimWorker(ctx, SignWorkerClaim(t, req))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +38,7 @@ func TestWorkerStopQuarantine(t *testing.T) {
 	}
 	waitWorkerQuarantine(t, w.Worker)
 	req.Key = Idem("worker-while-quarantined")
-	_, denied := c.ClaimWorker(ctx, req)
+	_, denied := c.ClaimWorker(ctx, SignWorkerClaim(t, req))
 	old, observed := d.ContainerInspect(ctx, real)
 	testkit.Deny(t, "sys.worker-stop-confirmed", denied != nil && herrors.CodeOf(denied) == herrors.CodeConflict &&
 		observed == nil && old.State.Running)

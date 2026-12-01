@@ -10,7 +10,6 @@ postgres:
 volumes:
   - name: postgres-data
   - name: broker-data
-  - name: memory-vault
   - name: hhub-render
   - name: hhub-workspace
   - name: hhub-skill-projections
@@ -95,8 +94,10 @@ services:
     edges:
       - to: credential-broker
         ops: [Acquire, AcquireSkill, Revoke]
+        credential_refs:
+          - cred://builtin/platform/cli-gitlab
       - to: tool-hub
-        ops: [Projection, NotifyProjection, PrepareWorkspace, PurgeWorkspace, PrepareSkillWorker, PurgeSkillWorker]
+        ops: [Projection, NotifyProjection, PrepareWorkspace, PurgeWorkspace, PrepareSkillWorker]
       - to: harness-runtime
         ops: [PrepareRestart]
   - name: identity-hub
@@ -142,7 +143,7 @@ services:
       - to: harness-runtime
         ops: [SubmitRun, CancelRun]
       - to: tool-hub
-        ops: [CreateRequest, GetRequest, BindRequest]
+        ops: [GetRequest, BindRequest]
   - name: harness-runtime
     zone: space
     deploy: false
@@ -160,7 +161,7 @@ services:
       - to: model-gateway
         ops: [Complete]
       - to: tool-hub
-        ops: [AdmitCall, Projection, Invoke, SkillPrompt]
+        ops: [Projection, Invoke, SkillPrompt]
   - name: proactive-engine
     zone: control
     database: postgres
@@ -200,7 +201,7 @@ services:
         rw: true
     edges:
       - to: spawn-controller
-        ops: [ResolveSpec, EditConfig, RestartRequest, SkillImage, ClaimWorker, WorkerLease]
+        ops: [ResolveSpec, EditConfig, RestartRequest, ClaimWorker, PinWorkerImage, WorkerLease, VerifyWorker]
       - to: identity-hub
         ops: [Resolve]
       - to: channel-hub
@@ -214,9 +215,6 @@ services:
     cpu: 0.5
     pids: 256
     env: []
-    volumes:
-      - name: memory-vault
-        path: /vault
     edges: []
   - name: channel-hub
     endpoint: http://channel-hub:9000
@@ -238,15 +236,17 @@ services:
       - to: identity-hub
         ops: [LinkConfirm, Resolve, MintLinkToken]
       - to: task-engine
-        ops: [CreateJob, GetJob, ListJobs, CancelJob]
+        ops: [CreateJob, GetJob, ListJobs, CancelJob, ChannelConversation]
       - to: spawn-controller
         ops: [WatchdogStatus, SetModel]
       - to: model-gateway
         ops: [Usage, Routes]
       - to: credential-broker
         ops: [Acquire, Revoke]
+        credential_refs:
+          - cred://builtin/platform/telegram-bot-token
       - to: tool-hub
-        ops: [AnswerRequest]
+        ops: [AnswerRequest, ListConnectors, DeleteConnector]
   - name: ingress-gateway
     zone: edge
     database: none
@@ -307,6 +307,8 @@ services:
         ops: [ResolveSpec]
       - to: credential-broker
         ops: [Acquire, Revoke]
+        credential_refs:
+          - cred://builtin/platform/cliproxy-key
 clients:
   - name: operator
     edges:
@@ -319,7 +321,7 @@ clients:
         ops: [CreateSpace, GetSpace, DestroySpace, DrainRuntime,
               SubmitLayers, Preview, Activate, Rollback, Explain]
       - to: tool-hub
-        ops: [SkillSource]
+        ops: [SkillSource, RecipeImport, ListConnectors, DeleteConnector]
       - to: channel-hub
         ops: [Inject, ReadOutbox]
       - to: model-gateway

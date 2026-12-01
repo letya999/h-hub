@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"strconv"
+	"strings"
 	"text/template"
 )
 
@@ -57,11 +58,11 @@ const (
 var composeTpl = template.Must(template.New("compose").Funcs(template.FuncMap{
 	"quote": strconv.Quote,
 }).Parse(`# GENERATED from deploy/descriptor.yaml by tools/descriptor - do not edit.
-name: ` + composeProject + `
+name: ${HHUB_PROJECT:-hhub}
 services:
   postgres:
     image: {{ .Postgres.Image }}
-    container_name: postgres
+    container_name: ${HHUB_CONTAINER_PREFIX:-}postgres
     restart: unless-stopped
     mem_limit: {{ .Postgres.Mem }}
     cpus: {{ .Postgres.CPU }}
@@ -76,9 +77,23 @@ services:
       timeout: 3s
       retries: 12
     networks: [hhub]
+  init:
+    image: hhub-hubctl:local
+    command: ["init"]
+    profiles: [install]
+    environment:
+      HHUB_ADMIN_DSN: postgres://postgres@postgres:5432/postgres?sslmode=disable
+      HHUB_CONFIG_DIR: /etc/hhub
+      HHUB_DESCRIPTOR: /descriptor.yaml
+      HHUB_KEK_DIR: /run/hhub-secrets
+    volumes:
+      - hhub-conf:/etc/hhub
+      - ./descriptor.yaml:/descriptor.yaml:ro
+      - ${HHUB_DATA_DIR:-./../../h-hub-data}/secrets:/run/hhub-secrets
+    networks: [hhub]
   keydist:
     image: hhub-hubctl:local
-    container_name: keydist
+    container_name: ${HHUB_CONTAINER_PREFIX:-}keydist
     entrypoint: ["keydist"]
     command: ["--conf", "/conf", "--keys", "/keys", "--descriptor", "/descriptor.yaml"]
     volumes:
@@ -90,8 +105,8 @@ services:
     networks: [hhub]
 {{- range .Services }}
   {{ .Name }}:
-    image: hhub-{{ .Name }}:local
-    container_name: {{ .Name }}
+    image: hhub-{{ .Name }}:${HHUB_IMAGE_TAG:-local}
+    container_name: ${HHUB_CONTAINER_PREFIX:-}{{ .Name }}
     restart: unless-stopped
     mem_limit: {{ .Mem }}
     cpus: {{ .CPU }}
@@ -156,23 +171,26 @@ volumes:
   # hhub-conf is shared with install-time hubctl runs outside compose;
   # pin the name so the project prefix does not split it in two.
   hhub-conf:
-    name: hhub-conf
+    name: ${HHUB_PROJECT:-hhub}-conf
 {{- range .Volumes }}
   {{ .Name }}:
+{{- if eq .Name "hhub-space-worker-sockets" }}
+    name: hhub_${HHUB_PROJECT:-hhub}-space-worker-sockets
+{{- end }}
 {{- end }}
 networks:
   hhub:
-    name: hhub
+    name: ${HHUB_PROJECT:-hhub}
     internal: true
   # hhub-space is the space zone: runtimes join only this net and can
   # reach just the services their descriptor edges name.
   hhub-space:
-    name: hhub-space
+    name: ${HHUB_PROJECT:-hhub}-space
     internal: true
   # hhub-egress is the only net with outbound; egress-zone services
   # and the cliproxy upstream live here.
   hhub-egress:
-    name: hhub-egress
+    name: ${HHUB_PROJECT:-hhub}-egress
 `))
 
 // Compose renders deploy/compose.yaml: postgres, the key materializer
@@ -307,7 +325,7 @@ func (s Service) mounts() []string {
 			"/sys/fs/cgroup/docker:/run/hhub-cgroup/docker")
 	}
 	if s.Name == "identity-hub" || s.Name == "credential-broker" {
-		mounts = append(mounts, "./../../h-hub-data/secrets:/run/hhub-secrets")
+		mounts = append(mounts, "${HHUB_DATA_DIR:-./../../h-hub-data}/secrets:/run/hhub-secrets")
 	}
 	return mounts
 }
@@ -320,11 +338,10 @@ var envFixed = map[string]string{
 	"HHUB_KEK_PATH":      "/run/hhub-secrets/seal-kek",
 	"HHUB_CONFIG":        keysPath + "/config.json",
 	"HHUB_WORKER_POLICY": keysPath + "/worker-policy.json",
-	"HHUB_RUNTIME_IMAGE": "hhub-harness-runtime:local",
+	"HHUB_RUNTIME_IMAGE": "hhub-harness-runtime:${HHUB_IMAGE_TAG:-local}",
 	"HHUB_DOCKER_SOCK":   "/var/run/docker.sock",
 	"HHUB_DB_PATH":       "/data/broker.db",
-	// Compose prefixes volume names with the project name "hhub".
-	"HHUB_NETWORK": "hhub-space",
+	"HHUB_NETWORK":       "${HHUB_PROJECT:-hhub}-space",
 }
 
 // envValue resolves each declared variable to its compose value.
@@ -336,7 +353,8 @@ func (s Service) envValue(e, endpointTable string, f *File) (string, error) {
 		return endpointTable, nil
 	}
 	if e == "HHUB_STORAGE" {
-		return f.Storage()
+		value, err := f.Storage()
+		return composeStorage(value), err
 	}
 	if e == "HHUB_WORKSPACE_DIR" {
 		mount, err := f.storageMount("tool-hub", "hhub-workspace")
@@ -347,7 +365,8 @@ func (s Service) envValue(e, endpointTable string, f *File) (string, error) {
 		return mount.Path, err
 	}
 	if e == "HHUB_SKILL_PROJECTIONS" {
-		return f.SkillProjections()
+		value, err := f.SkillProjections()
+		return composeStorage(value), err
 	}
 	if e == "HHUB_DSN" {
 		db := dbIdent(s.Name)
@@ -360,6 +379,10 @@ func (s Service) envValue(e, endpointTable string, f *File) (string, error) {
 		return v, nil
 	}
 	return "", fmt.Errorf("descriptor: %s: no compose value for env %q", s.Name, e)
+}
+
+func composeStorage(value string) string {
+	return strings.ReplaceAll(value, composeProject+"_", "${HHUB_PROJECT:-hhub}_")
 }
 
 // Storage returns the render and workspace volume/path pairs in that order.

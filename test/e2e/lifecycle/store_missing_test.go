@@ -18,7 +18,7 @@ func TestStoreMissingDatabaseRefusesStartup(t *testing.T) {
 	db := "hhub_missing_" + Nonce
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "docker", "run", "--rm", "--network", "hhub",
+	cmd := exec.CommandContext(ctx, "docker", "run", "--rm", "--network", StackName(),
 		"-e", "HHUB_SUB=task-engine",
 		"-e", "HHUB_DSN=postgres://task_engine@postgres:5432/"+db+"?sslmode=disable",
 		"-e", "HHUB_KEYS=/etc/hhub",

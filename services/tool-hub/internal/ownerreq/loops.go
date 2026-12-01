@@ -24,34 +24,12 @@ func (s *Server) Loops(ctx context.Context, l *log.L) {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			s.outboxPass(ctx, l)
+			pass := fsm.OutboxPass{Now: s.deps.Now, Kind: requestMachineKind, Limit: 32, Retry: time.Second}
+			fsm.DispatchOutbox(ctx, s.db, pass, s.execEffect, l)
 		case <-sweep.C:
 			if _, err := s.m.Sweep(ctx, s.db, s.deps.Now(), 32, retractOnFinal); err != nil {
 				l.Error(ctx, "request sweep", err)
 			}
-		}
-	}
-}
-
-func (s *Server) outboxPass(ctx context.Context, l *log.L) {
-	fx, err := fsm.DueEffectsKind(ctx, s.db, requestMachineKind, s.deps.Now(), 32)
-	if err != nil {
-		l.Error(ctx, "request outbox read", err)
-		return
-	}
-	for _, f := range fx {
-		done, err := s.execEffect(ctx, f)
-		if err != nil {
-			l.Error(ctx, "request effect "+f.Topic, err)
-		}
-		if !done || err != nil {
-			if err := fsm.DeferEffect(ctx, s.db, "fsm", f.Seq, s.deps.Now().Add(time.Second)); err != nil {
-				l.Error(ctx, "request defer", err)
-			}
-			continue
-		}
-		if err := fsm.MarkDone(ctx, s.db, "fsm", f.Seq); err != nil {
-			l.Error(ctx, "request done", err)
 		}
 	}
 }

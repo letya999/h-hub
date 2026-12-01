@@ -4,6 +4,7 @@ package channel
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -62,25 +63,84 @@ func linkedOwner(t *testing.T, mark string) (string, string) {
 	return owner, space
 }
 
-func createRequest(t *testing.T, cl *orv1.Client, owner, space, kind, prompt string, ttl int64) string {
+func openRunQuestion(t *testing.T, owner, space, mark string, ttl int64) (string, string) {
 	t.Helper()
-	res, err := cl.CreateRequest(context.Background(), orv1.CreateReq{
-		Owner: owner, Space: space, Channel: "mock", External: owner, Kind: kind, Prompt: prompt, TTLSec: ttl})
+	ctx := t.Context()
+	scope := OwnerSpace{Owner: owner, Space: space}
+	job, err := TaskClient(t, scope).CreateJob(ctx, tv1.CreateJobReq{Space: space,
+		Conversation: Idem("questions", mark), Input: "slow:30000 finished", Idem: Idem("questions", mark)})
 	if err != nil {
-		t.Fatalf("create %s: %v", kind, err)
+		t.Fatal(err)
 	}
-	return res.Request
+	WaitJob(t, scope, job.ID, "running", 2*time.Minute)
+	var run string
+	if err := AdminDB(t, "task_engine").QueryRowContext(ctx,
+		"SELECT id FROM runs WHERE job=$1", job.ID).Scan(&run); err != nil {
+		t.Fatal(err)
+	}
+	res, err := runReqClient(t, scope, job.ID, run).CreateRequest(ctx, orv1.CreateReq{
+		Kind: orv1.KindQuestion, Prompt: "pick?", TTLSec: ttl})
+	if err != nil || res.State != orv1.StatePending {
+		t.Fatalf("open run question: %+v %v", res, err)
+	}
+	return res.Request, job.ID
+}
+
+func openConnectorApproval(f *workspaceProof, target string, approve bool) string {
+	f.t.Helper()
+	call := workspaceCall{"connectors_begin",
+		fmt.Sprintf(`{"recipe":"operator:reference-time@2026.7.10","target":%q}`, target)}
+	steps := []workspaceStep{
+		{Calls: []workspaceCall{call}},
+		{ToolResult: `"state":"pending"`, Respond: "waiting for approval"},
+	}
+	if approve {
+		steps = append(steps, workspaceStep{Expect: "\n\n[owner request answered: yes]", Respond: "approval settled"})
+	}
+	input := f.load(target, steps)
+	f.chat(target, input, "Connect local target "+target)
+	var id string
+	err := AdminDB(f.t, "tool_hub").QueryRowContext(f.t.Context(), `SELECT id FROM owner_requests
+		WHERE owner=$1 AND space=$2 AND kind='approval' AND starts_with(action_key,$3)`,
+		f.scope.Owner, f.scope.Space, "connector:"+target+":").Scan(&id)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return id
+}
+
+func openDeliveredQuestion(f *workspaceProof, mark string) string {
+	f.t.Helper()
+	const question = "pick a proof color?"
+	input := f.load(mark, []workspaceStep{
+		{Calls: []workspaceCall{{"ask", `{"question":"pick a proof color?"}`}}},
+		{ToolResult: `"state":"pending"`, Respond: "waiting for a color"},
+		{Expect: "\n\n[owner request answered: blue]", Respond: "color recorded"},
+	})
+	f.chat(mark, input, question)
+	var id string
+	if err := AdminDB(f.t, "tool_hub").QueryRowContext(f.t.Context(), `SELECT id FROM owner_requests
+		WHERE owner=$1 AND space=$2 AND kind='question' AND prompt=$3`,
+		f.scope.Owner, f.scope.Space, question).Scan(&id); err != nil {
+		f.t.Fatal(err)
+	}
+	return id
 }
 
 func TestOwnerApprovalOutcomes(t *testing.T) {
 	t.Parallel()
 	mark := "appr"
-	owner, space := linkedOwner(t, mark)
+	f := newWorkspaceProof(t, "mock_orp_"+mark+Nonce)
+	f.activate("user", `{"grants":{"allow":["tools.use"]}}`)
+	f.activate("platform", `{"tools":{"core":["probe","ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage"]}}`)
+	f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage"]},"config":{"approvals":{"mode":"ask"}}}`)
+	owner := f.scope.Owner
 	cl := svcToolClient(t, "task-engine", mark)
-	yesID := createRequest(t, cl, owner, space, "approval", "format the disk?", 300)
-	cursor := WaitMock(t, owner, 0, "format the disk?", 30*time.Second)
-	noID := createRequest(t, cl, owner, space, "approval", "wipe the archive?", 300)
-	next := WaitMock(t, owner, cursor, "wipe the archive?", 30*time.Second)
+	yesID := openConnectorApproval(f, "approval-yes", true)
+	cursor := f.cursor
+	f.chat("second-thread", "/new", "New conversation started.")
+	noID := openConnectorApproval(f, "approval-no", false)
+	next := f.cursor
 	if _, err := MockClient(t, owner, "Inject").Inject(context.Background(),
 		cv1.InjectReq{External: owner, UpdateID: Idem("yes"), Text: "1", ReplyTo: cursor}); err != nil {
 		t.Fatal(err)
@@ -113,10 +173,15 @@ func TestOwnerRequestSelfAnswer(t *testing.T) {
 	t.Parallel()
 	testkit.Req(t, "sys.owner-request-self-answer")
 	mark := "self"
-	owner, space := linkedOwner(t, mark)
-	cl := svcToolClient(t, "task-engine", mark)
-	id := createRequest(t, cl, owner, space, "question", "pick?", 300)
-	agent := runReqClient(t, OwnerSpace{Owner: owner, Space: space}, Idem("job", owner), Idem("run", owner))
+	f := newWorkspaceProof(t, "mock_orp_"+mark+Nonce)
+	owner := f.scope.Owner
+	id := openDeliveredQuestion(f, mark)
+	var job, run string
+	if err := AdminDB(t, "tool_hub").QueryRowContext(t.Context(),
+		"SELECT job,run FROM owner_requests WHERE id=$1", id).Scan(&job, &run); err != nil {
+		t.Fatal(err)
+	}
+	agent := runReqClient(t, f.scope, job, run)
 	_, err := agent.AnswerRequest(context.Background(), orv1.AnswerReq{
 		Request: id, Channel: "mock", External: owner, Answer: "blue"})
 	testkit.Deny(t, "sys.owner-request-self-answer",
@@ -172,9 +237,9 @@ func TestOwnerAnswerSingleUse(t *testing.T) {
 	t.Parallel()
 	testkit.Req(t, "sys.owner-request-single-use")
 	mark := "once"
-	owner, space := linkedOwner(t, mark)
-	cl := svcToolClient(t, "task-engine", mark)
-	id := createRequest(t, cl, owner, space, "question", "pick?", 300)
+	f := newWorkspaceProof(t, "mock_orp_"+mark+Nonce)
+	owner := f.scope.Owner
+	id := openDeliveredQuestion(f, mark)
 	ch := svcToolClient(t, "channel-hub", mark)
 	if _, err := ch.AnswerRequest(context.Background(), orv1.AnswerReq{
 		Request: id, Channel: "mock", External: owner, Answer: "blue"}); err != nil {
@@ -192,13 +257,17 @@ func TestOwnerRequestExpiry(t *testing.T) {
 	mark := "ttl"
 	owner, space := linkedOwner(t, mark)
 	cl := svcToolClient(t, "task-engine", mark)
-	id := createRequest(t, cl, owner, space, "question", "quick?", 5)
+	id, job := openRunQuestion(t, owner, space, mark, 5)
 	testkit.Poll(t, 30*time.Second, 500*time.Millisecond, func() bool {
 		res, err := cl.GetRequest(context.Background(), orv1.GetReq{Request: id})
 		return err == nil && res.State == "expired"
 	})
+	running, err := TaskClient(t, OwnerSpace{Owner: owner, Space: space}).GetJob(t.Context(), tv1.GetJobReq{ID: job})
+	if err != nil || running.Job.State != "running" {
+		t.Fatalf("question must expire before its originating job ends: %+v %v", running, err)
+	}
 	ch := svcToolClient(t, "channel-hub", mark)
-	_, err := ch.AnswerRequest(context.Background(), orv1.AnswerReq{
+	_, err = ch.AnswerRequest(context.Background(), orv1.AnswerReq{
 		Request: id, Channel: "mock", External: owner, Answer: "late"})
 	testkit.Deny(t, "sys.owner-request-timeout",
 		herrors.CodeOf(err) == herrors.CodeConflict || herrors.CodeOf(err) == herrors.CodeForbidden)

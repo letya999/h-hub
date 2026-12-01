@@ -53,7 +53,7 @@ func TestWorkspacePrepareAndPurgeAreSpaceScoped(t *testing.T) {
 	assertPathAbsent(t, durable)
 	assertPathAbsent(t, projected)
 	assertDirectoryMode(t, other, 0o755)
-	if _, err := effectiveSkill(ctx, db, req.Space, platformSkill); herrors.CodeOf(err) != herrors.CodeNotFound {
+	if _, err := effectiveSkill(ctx, db, skillSpace{id: req.Space, volume: projections}, platformSkill); herrors.CodeOf(err) != herrors.CodeNotFound {
 		t.Fatalf("purged registry lookup returned %v", err)
 	}
 }
@@ -62,12 +62,12 @@ func TestSkillWorkerPreparationPinsSelectedRevisionAndSlots(t *testing.T) {
 	t.Parallel()
 	ctx, db := toolDB(t)
 	projections := t.TempDir()
-	client := startWorkspaceEndpoint(t, db, t.TempDir(), projections, "PrepareSkillWorker", "PurgeSkillWorker")
+	client := startWorkspaceEndpoint(t, db, t.TempDir(), projections, "PrepareSkillWorker")
 	spawn := thv1.Client{T: thv1.HTTP{C: client("spawn-controller")}}
-	item := installWorkerFixtureSkill(t, db)
+	item := installWorkerFixtureSkill(t, db, projections)
 	req := thv1.PrepareSkillWorkerReq{Space: "space-1", Worker: "worker-1", Key: "worker-1",
 		Skill: wv1.SkillRun{Name: item.entry.Name, Revision: item.entry.Revision, Script: "scripts/run.sh"}}
-	path := "workspaces/space-1/.hhub-skill-workers/worker-1"
+	path := "workspaces/space-1/" + thv1.SkillRevisionDirectory + "/" + item.entry.Revision
 	target := filepath.Join(projections, path)
 	for range 2 {
 		res, err := spawn.PrepareSkillWorker(ctx, req)
@@ -88,16 +88,9 @@ func TestSkillWorkerPreparationPinsSelectedRevisionAndSlots(t *testing.T) {
 	if _, err := spawn.PrepareSkillWorker(ctx, req); herrors.CodeOf(err) != herrors.CodeNotFound {
 		t.Fatalf("unselected package returned %v, want not found", err)
 	}
-	purge := thv1.PurgeSkillWorkerReq{Space: req.Space, Worker: req.Worker, Key: "purge"}
-	for range 2 {
-		if err := spawn.PurgeSkillWorker(ctx, purge); err != nil {
-			t.Fatal(err)
-		}
-	}
-	assertPathAbsent(t, target)
 }
 
-func installWorkerFixtureSkill(t *testing.T, db *sql.DB) storedSkill {
+func installWorkerFixtureSkill(t *testing.T, db *sql.DB, volume string) storedSkill {
 	t.Helper()
 	tree := skillTree{
 		thv1.SkillFile:    []byte("---\nname: report\ndescription: Fixture\n---\n\nGenerate a report.\n"),
@@ -114,7 +107,7 @@ func installWorkerFixtureSkill(t *testing.T, db *sql.DB) storedSkill {
 		t.Fatal(err)
 	}
 	defer tx.Rollback() //nolint:errcheck // closed by commit
-	if err := saveSkillRevision(ctx, tx, "space-1", item); err != nil {
+	if err := saveSkillRevision(ctx, tx, skillSpace{id: "space-1", volume: volume}, item); err != nil {
 		t.Fatal(err)
 	}
 	if err := selectSkillRevision(ctx, tx, "space-1", item.entry); err != nil {

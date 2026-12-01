@@ -42,6 +42,7 @@ type Deps struct {
 	WorkspaceDir        string
 	SkillProjectionsDir string
 	Issuer              ed25519.PublicKey
+	OperatorPub         ed25519.PublicKey
 	SelfKey             ed25519.PrivateKey
 	Edges               edges.Table
 	Now                 func() time.Time
@@ -109,13 +110,16 @@ func (m specMode) ApprovalsMode(ctx context.Context, space string) (string, erro
 func (s *Server) Mux() *http.ServeMux {
 	mux := http.NewServeMux()
 	ops := thv1.Ops(thv1.Handlers{
-		AdmitCall: s.admitCall, Projection: s.projection, Invoke: s.invoke,
+		Connectors: connectorHandlers(s),
+		AdmitCall:  s.admitCall, Projection: s.projection, Invoke: s.invoke,
 		SkillPrompt: func(ctx context.Context, r thv1.SkillPromptReq) (thv1.SkillPromptResp, error) {
 			return skillPrompt(s, ctx, r)
 		},
 		NotifyProjection: s.notifyProjection})
 	runVer := httpapi.RunVerifier(s.deps.Issuer, s.deps.Now)
 	svcVer := httpapi.ServiceVerifier(s.deps.Issuer, s.sub, s.deps.Edges, s.deps.Now)
+	ownerVer := httpapi.EdgeVerifier(s.deps.Issuer, "owner", s.sub, s.deps.Edges, s.deps.Now)
+	opVer := httpapi.EdgeVerifier(s.deps.OperatorPub, "operator", s.sub, s.deps.Edges, s.deps.Now)
 	dual := func(r *http.Request) (httpapi.Principal, error) {
 		if p, err := runVer(r); err == nil {
 			return p, nil
@@ -129,6 +133,10 @@ func (s *Server) Mux() *http.ServeMux {
 			v = dual
 		case "NotifyProjection":
 			v = svcVer
+		case "RecipeImport":
+			v = opVer
+		case "ListConnectors", "DeleteConnector":
+			v = ownerVer
 		}
 		mux.Handle("/v1/"+name, httpapi.HandleAuth(v,
 			func(w http.ResponseWriter, r *http.Request, _ httpapi.Principal) error {
@@ -156,7 +164,7 @@ func (s *Server) Mux() *http.ServeMux {
 // Loops runs tool-hub's effect executors and sweepers.
 func (s *Server) Loops(ctx context.Context, l *log.L) {
 	go sweepTerminals(s, ctx, l)
-	go registryPublicationLoop(s, ctx, l)
+	go connectorFinalizerLoop(s, ctx, l)
 	s.oreq.Loops(ctx, l)
 }
 

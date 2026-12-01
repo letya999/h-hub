@@ -8,6 +8,7 @@ import (
 	"time"
 
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
+	"github.com/letya999/h-hub/shared/auth"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
 )
@@ -21,7 +22,8 @@ func checkOperator(ctx context.Context, owner, space, operation string) error {
 	if err != nil {
 		return fmt.Errorf("operator scope: %w", err)
 	}
-	if c.Owner != owner || c.Space != space || c.Target != operation {
+	if !auth.CanAct(auth.Scope{Owner: c.Owner, Space: c.Space, Target: c.Target},
+		auth.Scope{Owner: owner, Space: space, Target: operation}) {
 		return herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
 	return nil

@@ -6,62 +6,23 @@ on:
 
 permissions:
   contents: read
+  packages: write
+  pull-requests: read
   issues: write
-  packages: read
 
 jobs:
-  matrix:
+  checks:
+    uses: ./.github/workflows/ci.yml
+    with:
+      rehearsal: true
+  alert:
+    needs: checks
+    if: failure()
     runs-on: ubuntu-latest
-    timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - name: Build pinned dev tools
-        env:
-          GHCR_TOKEN: ${{ github.token }}
-        run: |
-          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          docker build -f deploy/dev.Dockerfile --build-arg "SQLCIPHER_BASE=$(cat deploy/sqlcipher-base.ref)" -t hhub-dev:ci .
-          id=$(docker create hhub-dev:ci)
-          mkdir -p "$RUNNER_TEMP/bin"
-          docker cp "$id:/usr/local/bin/just" "$RUNNER_TEMP/bin/just"
-          docker rm "$id"
-          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-          docker images -q --no-trunc hhub-dev:ci > deploy/dev-image.ref
-          docker tag hhub-dev:ci hhub-dev:0.0.1
-      - name: Check
-        run: |
-          just stack-test
-          docker run --rm --network hhub \
-            -v /var/run/docker.sock:/var/run/docker.sock \
-            -e 'HHUB_TEST_DSN=postgres://postgres@postgres:5432/postgres?sslmode=disable' \
-            -e 'HHUB_ADMIN_DSN=postgres://postgres@postgres:5432/postgres?sslmode=disable' \
-            -e HHUB_TEST_DOCKER_SOCK=/run/hhub-test-docker/docker.sock \
-            -v hhub_test-docker-sock:/run/hhub-test-docker \
-            -e HHUB_TASK_URL=http://task-engine:9000 \
-            -e HHUB_SPAWN_URL=http://spawn-controller:9000 \
-            -e HHUB_IDENTITY_URL=http://identity-hub:9000 \
-            -e HHUB_MODEL_URL=http://model-gateway:9000 \
-            -e HHUB_BROKER_URL=http://credential-broker:9000 \
-            -v hhub-conf:/etc/hhub:ro \
-            -v hhub_hhub-space-worker-sockets:/run/hhub-worker-slots:ro \
-            -v "$PWD/../h-hub-data/secrets:/run/hhub-secrets:ro" \
-            -v "$PWD:/src:ro" -v hhub-gocache:/go -v hhub-cache:/root/.cache \
-            hhub-dev:ci just check
-      - name: Build stack and run fault scenarios
-        env:
-          GHCR_TOKEN: ${{ github.token }}
-        run: |
-          just load
-          just backup with-session
-          just restore-drill
-          just nminus1-smoke
-      - name: Alert on failure
-        if: ${{ failure() }}
-        env:
+      - env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh issue create --repo "$GITHUB_REPOSITORY" \
             --title 'Nightly fault matrix failed' \
-            --body "Run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            --body "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

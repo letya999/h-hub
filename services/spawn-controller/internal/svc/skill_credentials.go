@@ -22,7 +22,7 @@ type skillLease struct {
 }
 
 func deliverSkillCredentials(s *Server, ctx context.Context, w worker.Record, ref backend.WorkerRef, input skillLease) (retErr error) {
-	if err := recheckSkillWorkerGrants(s, ctx, w); err != nil {
+	if err := verifyWorkerDigest(s, ctx, w); err != nil {
 		return err
 	}
 	client, err := workerBrokerClient(s, ctx)
@@ -61,20 +61,13 @@ func workerBrokerClient(s *Server, ctx context.Context) (*cv1.Client, error) {
 	return &cv1.Client{T: cv1.HTTP{C: httpapi.NewClient(s.deps.BrokerURL, token.Token)}}, nil
 }
 
-func recheckSkillWorkerGrants(s *Server, ctx context.Context, w worker.Record) error {
+func verifyWorkerDigest(s *Server, ctx context.Context, w worker.Record) error {
 	space, err := getSpace(ctx, s.db, w.Owner, w.Space)
 	if err != nil {
 		return err
 	}
 	if staleDigest(w.Digest, space.digest) {
 		return herrors.New(herrors.CodeForbidden, "err.tool-denied")
-	}
-	passports, err := specPassports(space)
-	if err != nil {
-		return err
-	}
-	if err := wv1.ValidateSkillGrants(passports.Grants.Allow, true); err != nil {
-		return fmt.Errorf("skill credential grants: %w", err)
 	}
 	return nil
 }

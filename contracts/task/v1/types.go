@@ -130,33 +130,51 @@ type RequestTurnResp struct {
 	Introduction string `json:"introduction,omitempty"`
 }
 
+// ChannelConversationReq resolves an address, rotates it for Update, or looks up Conversation.
+type ChannelConversationReq struct {
+	Channel      string `json:"channel,omitempty"`
+	Peer         string `json:"peer,omitempty"`
+	Topic        string `json:"topic,omitempty"`
+	Update       string `json:"update,omitempty"`
+	Conversation string `json:"conversation,omitempty"`
+}
+
+type ChannelConversationResp struct {
+	Channel      string `json:"channel"`
+	Peer         string `json:"peer"`
+	Topic        string `json:"topic,omitempty"`
+	Conversation string `json:"conversation"`
+}
+
 // Handlers is the server-side operation table.
 type Handlers struct {
-	CreateJob       func(context.Context, CreateJobReq) (CreateJobResp, error)
-	GetJob          func(context.Context, GetJobReq) (GetJobResp, error)
-	ListJobs        func(context.Context, ListJobsReq) (ListJobsResp, error)
-	CancelJob       func(context.Context, JobReq) (JobInfo, error)
-	RetryJob        func(context.Context, JobReq) (JobInfo, error)
-	UnquarantineJob func(context.Context, JobReq) (JobInfo, error)
-	SetHold         func(context.Context, SetHoldReq) (SetHoldResp, error)
-	ReportRun       func(context.Context, ReportRunReq) (ReportRunResp, error)
-	GetRun          func(context.Context, GetRunReq) (GetRunResp, error)
-	GetRequestTurn  func(context.Context, RequestTurnReq) (RequestTurnResp, error)
+	ChannelConversation func(context.Context, ChannelConversationReq) (ChannelConversationResp, error)
+	CreateJob           func(context.Context, CreateJobReq) (CreateJobResp, error)
+	GetJob              func(context.Context, GetJobReq) (GetJobResp, error)
+	ListJobs            func(context.Context, ListJobsReq) (ListJobsResp, error)
+	CancelJob           func(context.Context, JobReq) (JobInfo, error)
+	RetryJob            func(context.Context, JobReq) (JobInfo, error)
+	UnquarantineJob     func(context.Context, JobReq) (JobInfo, error)
+	SetHold             func(context.Context, SetHoldReq) (SetHoldResp, error)
+	ReportRun           func(context.Context, ReportRunReq) (ReportRunResp, error)
+	GetRun              func(context.Context, GetRunReq) (GetRunResp, error)
+	GetRequestTurn      func(context.Context, RequestTurnReq) (RequestTurnResp, error)
 }
 
 // Ops maps operation names to request handlers.
 func Ops(h Handlers) map[string]httpapi.Handler {
 	return map[string]httpapi.Handler{
-		"CreateJob":       op(h.CreateJob),
-		"GetJob":          op(h.GetJob),
-		"ListJobs":        op(h.ListJobs),
-		"CancelJob":       op(h.CancelJob),
-		"RetryJob":        op(h.RetryJob),
-		"UnquarantineJob": op(h.UnquarantineJob),
-		"SetHold":         op(h.SetHold),
-		"ReportRun":       op(h.ReportRun),
-		"GetRun":          op(h.GetRun),
-		"GetRequestTurn":  op(h.GetRequestTurn),
+		"ChannelConversation": op(h.ChannelConversation),
+		"CreateJob":           op(h.CreateJob),
+		"GetJob":              op(h.GetJob),
+		"ListJobs":            op(h.ListJobs),
+		"CancelJob":           op(h.CancelJob),
+		"RetryJob":            op(h.RetryJob),
+		"UnquarantineJob":     op(h.UnquarantineJob),
+		"SetHold":             op(h.SetHold),
+		"ReportRun":           op(h.ReportRun),
+		"GetRun":              op(h.GetRun),
+		"GetRequestTurn":      op(h.GetRequestTurn),
 	}
 }
 

@@ -65,7 +65,8 @@ func (lp *loopRunner) maintenance(ctx context.Context, l *log.L) {
 		case <-swp.C:
 			lp.sweepPass(ctx, l)
 		case <-out.C:
-			lp.outboxPass(ctx, l)
+			pass := fsm.OutboxPass{Now: lp.s.deps.Now, Limit: 32, Retry: 5 * time.Second}
+			fsm.DispatchOutbox(ctx, lp.s.db, pass, fsm.ApplyEffect(lp.execEffect), l)
 		case <-tick.C:
 			if err := fsm.WriteTick(ctx, lp.s.db, "fsm", tickName, lp.s.deps.Now()); err != nil {
 				l.Error(ctx, "watchdog tick", err)
@@ -240,29 +241,6 @@ func (lp *loopRunner) runSweepHook(ctx context.Context, tx *sql.Tx, ch fsm.Chang
 		return fmt.Errorf("lost: %w", err)
 	}
 	return nil
-}
-
-// outboxPass executes due effects. cancel-run calls the runtime then
-// settles the run; release-runtime frees the runtime claim.
-func (lp *loopRunner) outboxPass(ctx context.Context, l *log.L) {
-	fx, err := fsm.DueEffects(ctx, lp.s.db, "fsm", lp.s.deps.Now(), 32)
-	if err != nil {
-		l.Error(ctx, "outbox read", err)
-		return
-	}
-	for _, f := range fx {
-		if err := lp.execEffect(ctx, f); err != nil {
-			l.Error(ctx, "effect "+f.Topic, err)
-			if err := fsm.DeferEffect(ctx, lp.s.db, "fsm", f.Seq,
-				lp.s.deps.Now().Add(5*time.Second)); err != nil {
-				l.Error(ctx, "effect defer", err)
-			}
-			continue
-		}
-		if err := fsm.MarkDone(ctx, lp.s.db, "fsm", f.Seq); err != nil {
-			l.Error(ctx, "effect done", err)
-		}
-	}
 }
 
 func (lp *loopRunner) execEffect(ctx context.Context, f fsm.OutEffect) error {

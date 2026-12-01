@@ -31,7 +31,7 @@ A product-name blacklist would silently admit a new harness. Reimplementing the 
 
 ## Invariants
 
-Acceptance is deferred to phase 14c. See the [proof register](../docs/invariants.md).
+Acceptance is deferred to phase 14c. See the [proof register](../docs/proof.md).
 
 - `adr.harness-boundary.adapter-ownership` — A harness-specific config or inventory change must have one adapter owner and pass a real pinned-process projection check.
 

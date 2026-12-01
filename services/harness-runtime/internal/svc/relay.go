@@ -115,20 +115,17 @@ func (s *Server) serveModel(w http.ResponseWriter, r *http.Request, a *Admission
 	if err := resolveSkillHistory(s, r.Context(), a, request); err != nil {
 		return err
 	}
-	body, err := spaceModelRequest(request, offered, s.deps.Rendered.Instructions+"\n\n"+catalog)
+	body, err := spaceModelRequest(request, offered, s.deps.Rendered.Instructions+"\n\n"+catalog, a.projected)
 	if err != nil {
 		return fmt.Errorf("encode Hermes model request: %w", err)
 	}
 	c := &mv1.Client{T: mv1.HTTP{C: httpapi.NewClientTimeout(s.deps.Rendered.ModelURL, a.Token,
 		time.Duration(s.deps.Rendered.TimeoutMS)*time.Millisecond)}}
-	res, err := c.Complete(a.ctx, mv1.CompleteReq{Run: a.Run, Request: body})
+	res, err := completeModel(a.ctx, c, mv1.CompleteReq{Run: a.Run, Request: body}, offered, a.projected)
 	if err != nil {
 		return fmt.Errorf("model gateway: %w", err)
 	}
-	if err := checkReturnedTools(res.Response, offered); err != nil {
-		return err
-	}
-	return writeCompletion(w, res.Response, stream)
+	return writeCompletion(w, res, stream)
 }
 
 // A child may offer fewer tools than its parent. Each response is bound to its own request.
@@ -150,7 +147,7 @@ func modelTools(raw json.RawMessage, allowed map[string]string) (map[string]bool
 	return seen, nil
 }
 
-func checkReturnedTools(raw json.RawMessage, offered map[string]bool) error {
+func checkReturnedTools(raw json.RawMessage, offered map[string]bool) (bool, error) {
 	var res struct {
 		Choices []struct {
 			Message struct {
@@ -159,16 +156,22 @@ func checkReturnedTools(raw json.RawMessage, offered map[string]bool) error {
 		}
 	}
 	if err := json.Unmarshal(raw, &res); err != nil {
-		return fmt.Errorf("read model gateway response: %w", err)
+		return false, fmt.Errorf("read model gateway response: %w", err)
 	}
+	acted := false
 	for _, choice := range res.Choices {
 		for _, call := range choice.Message.ToolCalls {
 			if !offered[call.Function.Name] {
-				return fmt.Errorf("model requested an unprojected tool %q", call.Function.Name)
+				return false, fmt.Errorf("model requested an unprojected tool %q", call.Function.Name)
 			}
+			acted = acted || !isQuestionTool(call.Function.Name)
 		}
 	}
-	return nil
+	return acted, nil
+}
+
+func isQuestionTool(name string) bool {
+	return name == "ask" || name == "choose"
 }
 
 func (s *Server) serveTool(w http.ResponseWriter, r *http.Request, a *Admission) error {
@@ -186,7 +189,7 @@ func (s *Server) serveTool(w http.ResponseWriter, r *http.Request, a *Admission)
 	}
 	c := toolClient(s, a)
 	res, err := c.Invoke(a.ctx, thv1.InvokeReq{Run: a.Run, Digest: a.Digest, Toolset: set,
-		Tool: call.Name, Arguments: call.Arguments, Key: call.Key})
+		Tool: call.Name, Arguments: call.Arguments, Key: call.Key, Language: string(a.language)})
 	if err != nil {
 		if set == "terminal" && herrors.CodeOf(err) == herrors.CodeUnavailable {
 			err = herrors.New(herrors.CodeUncertain, "err.terminal-uncertain")
@@ -198,7 +201,7 @@ func (s *Server) serveTool(w http.ResponseWriter, r *http.Request, a *Admission)
 
 func writeSkillToolResult(s *Server, w http.ResponseWriter, a *Admission, name string, result json.RawMessage) error {
 	switch a.allowed[name] {
-	case "ownerreq", "files", "terminal", "skills":
+	case "ownerreq", "files", "terminal", "skills", "connectors":
 		if err := s.ownerEvent(a, result); err != nil {
 			return err
 		}

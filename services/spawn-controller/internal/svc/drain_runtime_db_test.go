@@ -94,6 +94,40 @@ func TestPendingRuntimeCreateIsNotMarkedMissing(t *testing.T) {
 	}
 }
 
+func TestCatalogRefreshIsQueuedOnceAndPreservesQuarantine(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	fixture, db, _ := ensureSvc(t, ctx)
+	s := fixture.s
+	space, runtime := newID("space"), newID("rt")
+	seedRuntimeState(t, ctx, s, space, runtime, "quarantined")
+	req := sv1.RestartReq{Space: space, Digest: "digest", Key: "catalog", CatalogChanged: true}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback() //nolint:errcheck // the test owns this transaction
+	for range 2 {
+		if err := queueRestart(ctx, tx, restartIdle, req); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	var effects int
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM fsm.outbox WHERE machine_id=$1 AND topic=$2`, space, restartIdle).Scan(&effects); err != nil || effects != 1 {
+		t.Fatalf("catalog refresh queued %d times: %v", effects, err)
+	}
+	if err := restartWhenIdle(s, ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	state, err := s.runM.State(ctx, db, runtime)
+	if err != nil || state != "quarantined" {
+		t.Fatalf("catalog refresh released runtime quarantine: %s, %v", state, err)
+	}
+}
+
 func seedRuntimeState(t *testing.T, ctx context.Context, s *Server, space, runtime, state string) {
 	t.Helper()
 	seedRuntimeActor(t, ctx, s, space, runtime, state, "test")

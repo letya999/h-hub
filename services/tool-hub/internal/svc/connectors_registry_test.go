@@ -1,0 +1,103 @@
+package svc
+
+import (
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
+)
+
+func TestConnectorProjectionKeepsDistinctToolNames(t *testing.T) {
+	t.Parallel()
+	long := strings.Repeat("a", 59)
+	names := []string{
+		connectorProjectionName(long, "get_current_time"),
+		connectorProjectionName(long, "convert_time"),
+		connectorProjectionName(long+"b", "get_current_time"),
+		connectorProjectionName("clock", "get/time"),
+		connectorProjectionName("clock", "get_time"),
+	}
+	seen := map[string]bool{}
+	for _, name := range names {
+		if !projectedConnectorName.MatchString(name) || seen[name] {
+			t.Fatalf("invalid or duplicate connector tool name %q", name)
+		}
+		seen[name] = true
+	}
+	if got := connectorProjectionName("clock", "get_current_time"); got != "conn_clock_get_current_time" {
+		t.Fatalf("short connector tool name changed to %q", got)
+	}
+}
+
+func TestConnectorSearchMatchesFullRecipeReference(t *testing.T) {
+	t.Parallel()
+	recipe := thv1.Recipe{Registry: "operator", Name: "reference-time", Version: "2026.7.10"}
+	if !matchRecipe(recipe, "operator:reference-time@2026.7.10") {
+		t.Fatal("an exact recipe reference must find its catalog entry")
+	}
+	if matchRecipe(recipe, "operator:reference-time@2026.7.1") {
+		t.Fatal("a different version must not find this catalog entry")
+	}
+}
+
+func TestRegistryDraftsAreDeterministic(t *testing.T) {
+	t.Parallel()
+	cases := []struct{ source, name, version string }{
+		{"mcp", "io.github.modelcontextprotocol/server-time", "2026.11.27"},
+		{"mcp", "ai.aliengiraffe/spotdb", "0.1.0"},
+		{"toolhive", "io.github.stacklok/time", "1.0.0"},
+		{"toolhive", "io.github.stacklok/github", "1.0.0"},
+	}
+	for _, tc := range cases {
+		assertDeterministicDraft(t, tc.source, tc.name, tc.version)
+	}
+	assertRegistryMetadata(t)
+}
+
+func assertDeterministicDraft(t *testing.T, source, name, version string) {
+	t.Helper()
+	record := mustRecord(t, source, name, version)
+	a, err := draftRecipe(source, record)
+	if err != nil {
+		t.Fatalf("draft %s: %v", name, err)
+	}
+	b, err := draftRecipe(source, record)
+	if err != nil {
+		t.Fatalf("redraft %s: %v", name, err)
+	}
+	if a.Digest == "" || !reflect.DeepEqual(a, b) {
+		t.Fatalf("nondeterministic recipe %+v vs %+v", a, b)
+	}
+	if len(a.Tools) == 0 || a.Image == "" || len(a.Argv) == 0 {
+		t.Fatalf("incomplete recipe %+v", a)
+	}
+}
+
+func assertRegistryMetadata(t *testing.T) {
+	t.Helper()
+	github, err := draftRecipe("toolhive", mustRecord(t, "toolhive", "io.github.stacklok/github", "1.0.0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(github.SecretFields, "GITHUB_PERSONAL_ACCESS_TOKEN") || !slices.Contains(github.Hosts, ".github.com") {
+		t.Fatalf("github metadata lost: %+v", github)
+	}
+	spot, err := draftRecipe("mcp", mustRecord(t, "mcp", "ai.aliengiraffe/spotdb", "0.1.0"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(spot.SecretFields, "X-API-Key") {
+		t.Fatalf("secret field lost: %+v", spot)
+	}
+}
+
+func mustRecord(t *testing.T, source, name, version string) registryServer {
+	t.Helper()
+	record, err := registryRecord(source, name, version)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return record
+}

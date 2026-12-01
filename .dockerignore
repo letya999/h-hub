@@ -1,0 +1,6 @@
+.git
+.github
+docs
+adr
+testdata
+services/*/README.md

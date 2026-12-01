@@ -69,10 +69,15 @@ func run(ctx context.Context, l *log.L) error {
 	if err != nil {
 		return fmt.Errorf("operator key: %w", err)
 	}
+	refs, err := config.AcquireRefs(cfg.Keys)
+	if err != nil {
+		return fmt.Errorf("credential policy: %w", err)
+	}
 	s := svc.New(cfg.Sub, db, svc.Deps{
 		Issuer:      issuer,
 		OperatorPub: opPub,
 		EdgeTab:     tab.For(cfg.Sub),
+		AcquireRefs: refs,
 		Sealer:      sealer,
 		DBPath:      cfg.DBPath,
 		Now:         time.Now,

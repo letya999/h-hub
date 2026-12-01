@@ -19,7 +19,7 @@ func TestOrphanWorkerRemoved(t *testing.T) {
 	id, err := d.CreateRun(t.Context(), testkit.CreateSpec{
 		Image: "hhub-task-engine:local", Name: "orphan-" + generation, Networks: []string{"none"},
 		Labels: map[string]string{
-			"hhub.worker": key, "hhub.generation": generation, "hhub.installation": "hhub-space",
+			"hhub.worker": key, "hhub.generation": generation, "hhub.installation": StackName() + "-space",
 		},
 	})
 	if err != nil {

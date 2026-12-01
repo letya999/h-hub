@@ -17,10 +17,10 @@ type invariantRow struct {
 }
 
 var scenarioRe = regexp.MustCompile(`\]\(\.\./([^)#]+_test\.go)#(Test[A-Za-z0-9_]+)\)`)
-var deferredRe = regexp.MustCompile(`^deferred(:[0-9]+[a-z]?(,[0-9]+[a-z]?)*|, consumer not planned yet)$`)
+var deferredRe = regexp.MustCompile(`^deferred:(?:(?:S?[0-9]+[a-z]?)(?:,S?[0-9]+[a-z]?)*|unscheduled)$`)
 
 func invariantRows(root string) (map[string]invariantRow, error) {
-	data, err := os.ReadFile(filepath.Join(root, "docs", "invariants.md"))
+	data, err := os.ReadFile(filepath.Join(root, "docs", "proof.md"))
 	if err != nil {
 		return nil, fmt.Errorf("trace: read register: %w", err)
 	}
@@ -66,6 +66,10 @@ func checkRegister(root string, rows map[string]invariantRow,
 	if err := checkDeclared(rows, adrs, caps); err != nil {
 		return err
 	}
+	phases, err := proofPhases(root)
+	if err != nil {
+		return err
+	}
 	for id, row := range rows {
 		if err := checkID(id, adrs, caps); err != nil {
 			return err
@@ -75,8 +79,39 @@ func checkRegister(root string, rows map[string]invariantRow,
 				return err
 			}
 		}
+		if err := checkProofPhase(id, row.status, phases); err != nil {
+			return err
+		}
 	}
 	return nil
+}
+
+func checkProofPhase(id, status string, phases map[string]bool) error {
+	assigned, deferred := strings.CutPrefix(status, "deferred:")
+	if !deferred {
+		return nil
+	}
+	for _, phase := range strings.Split(assigned, ",") {
+		if !phases[phase] {
+			return fmt.Errorf("trace: %s is assigned to unknown phase %s", id, phase)
+		}
+	}
+	return nil
+}
+
+func proofPhases(root string) (map[string]bool, error) {
+	data, err := os.ReadFile(filepath.Join(root, "docs", "phases", "plan.md"))
+	if err != nil {
+		return nil, fmt.Errorf("trace: read phase plan: %w", err)
+	}
+	phases := map[string]bool{}
+	for _, line := range strings.Split(string(data), "\n") {
+		cells := markdownCells(line)
+		if len(cells) >= 2 && cells[0] != "Phase" && cells[0] != "---" {
+			phases[cells[0]] = true
+		}
+	}
+	return phases, nil
 }
 
 func checkDeclared(rows map[string]invariantRow, adrs map[string]map[string]bool,

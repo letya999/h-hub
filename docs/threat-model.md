@@ -1,11 +1,8 @@
 # Threat model
 
-Scope: what the built system defends today. Open claims are not
-listed in prose here — every `deferred` row in `docs/invariants.md` is
-a boundary nobody must assume holding; the current concentration is
-phase 14c (terminal hardening, freeze/reclaim admission, workspace
-durability across restore, consistent-release recovery, nonce proof
-freshness).
+The trust boundaries below describe the built system. [Proof](proof.md)
+records proved and deferred claims. [Ownership](ownership.md) names the
+service responsible for each decision.
 
 ## Trust boundaries
 
@@ -72,7 +69,7 @@ refusal, not a quiet mode: a missing database refuses startup
 and refuses blind retry (`TestKillUncertain`); a late receipt does not
 reopen settled work (`TestLateReceiptRecordedWithoutReopening`). Every
 forbidden path above has a test that must reject it; the register is
-`docs/invariants.md`, and the trace gate fails on an invariant without
+[proof](proof.md), and the trace gate fails on an invariant without
 an executed check.
 
 ## Trusted base

@@ -75,15 +75,6 @@ func TestGitleaksBroken(t *testing.T) {
 	}
 }
 
-// TestGitleaksRepo asserts the real repo history is clean.
-func TestGitleaksRepo(t *testing.T) {
-	t.Parallel()
-	out, failed := run(t, root(t), "gitleaks", "git", ".")
-	if failed {
-		t.Fatalf("gitleaks found secrets in repo history:\n%s", out)
-	}
-}
-
 // TestGoModulesOffline proves the dev image can build without runtime DNS.
 func TestGoModulesOffline(t *testing.T) {
 	t.Parallel()

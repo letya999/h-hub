@@ -11,6 +11,7 @@ import (
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	tv1 "github.com/letya999/h-hub/contracts/task/v1"
+	"github.com/letya999/h-hub/shared/auth"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
 )
@@ -18,16 +19,17 @@ import (
 // handlers implements the contract's operation table.
 func (s *Server) handlers() tv1.Handlers {
 	return tv1.Handlers{
-		CreateJob:       s.ops.createJob,
-		GetJob:          s.ops.getJob,
-		ListJobs:        s.ops.listJobs,
-		CancelJob:       s.ops.cancelJob,
-		RetryJob:        s.ops.retryJob,
-		UnquarantineJob: s.ops.unquarantineJob,
-		SetHold:         s.ops.setHold,
-		ReportRun:       s.rep.reportRun,
-		GetRun:          s.ops.getRun,
-		GetRequestTurn:  s.ops.getRequestTurn,
+		ChannelConversation: s.channelConversation,
+		CreateJob:           s.ops.createJob,
+		GetJob:              s.ops.getJob,
+		ListJobs:            s.ops.listJobs,
+		CancelJob:           s.ops.cancelJob,
+		RetryJob:            s.ops.retryJob,
+		UnquarantineJob:     s.ops.unquarantineJob,
+		SetHold:             s.ops.setHold,
+		ReportRun:           s.rep.reportRun,
+		GetRun:              s.ops.getRun,
+		GetRequestTurn:      s.ops.getRequestTurn,
 	}
 }
 
@@ -278,7 +280,7 @@ func (o *jobOps) getRun(ctx context.Context, r tv1.GetRunReq) (tv1.GetRunResp, e
 	if err != nil {
 		return tv1.GetRunResp{}, err
 	}
-	if run.owner != scope.Owner || run.space != scope.Space {
+	if !auth.CanAct(auth.Scope{Owner: scope.Owner, Space: scope.Space}, auth.Scope{Owner: run.owner, Space: run.space}) {
 		return tv1.GetRunResp{}, herrors.New(herrors.CodeNotFound, "err.not-found").With("run", r.Run) //nolint:wrapcheck // shared error form
 	}
 	st, err := o.s.runM.State(ctx, o.s.db, r.Run)

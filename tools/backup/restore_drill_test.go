@@ -89,13 +89,13 @@ func TestRestoreDrillKeepsWorkspaceAndProjectionsWithTheirOwners(t *testing.T) {
 	}
 }
 
-func TestBackupChecksumsUserAndProjectionArchives(t *testing.T) {
+func TestBackupChecksumsUserAndRevisionArchives(t *testing.T) {
 	t.Parallel()
 	backup := readBackupScript(t, "backup.sh")
 	for _, want := range []string{
 		`workspace_archive user-capture "$workspace_volume" > "$dest/workspace.tar.gz"`,
-		`workspace_archive projection-capture "$projection_volume" > "$dest/skill-projections.tar.gz"`,
-		"workspace-format workspace.tar.gz skill-projections.tar.gz",
+		`capture_skill_files "$dest" "$projection_volume"`,
+		"workspace-format workspace.tar.gz skill-revisions.tar.gz",
 	} {
 		if !strings.Contains(backup, want) {
 			t.Fatalf("backup.sh missing %q", want)
@@ -104,6 +104,7 @@ func TestBackupChecksumsUserAndProjectionArchives(t *testing.T) {
 	restore := readBackupScript(t, "restore-drill.sh")
 	for _, want := range []string{
 		"2) verify_backup_member skill-projections.tar.gz",
+		"3) verify_backup_member skill-revisions.tar.gz",
 		`workspace_archive user-restore "$workspace" < "$dir/workspace.tar.gz"`,
 		`workspace_archive projection-restore "$projections" < "$dir/skill-projections.tar.gz"`,
 	} {
@@ -123,6 +124,7 @@ func TestRestoreDrillVerifiesDumpsAndCompletesOfflineRegistryCutover(t *testing.
 		`workspace_archive projection-restore "$projections"`,
 		`--entrypoint /src/skill-transfer "hhub-dev@$(cat /src/deploy/dev-image.ref)" cutover`,
 		`test "$(docker inspect -f '{{.State.ExitCode}}' "$registry_tool")" = 0`,
+		`skill-files "$skill_file_mode"`,
 		`--name "$spawn" --network "$net"`,
 		`--name "$toolhub" --network "$net"`,
 	} {

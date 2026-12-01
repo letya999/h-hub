@@ -31,7 +31,6 @@ func mountWorkspace(s *Server, mux *http.ServeMux, verify httpapi.Verifier) {
 		func(ctx context.Context, req thv1.PrepareSkillWorkerReq) (thv1.PrepareSkillWorkerResp, error) {
 			return prepareSkillWorker(s, ctx, req)
 		},
-		func(ctx context.Context, req thv1.PurgeSkillWorkerReq) error { return purgeSkillWorker(s, ctx, req) },
 	))
 	for name, op := range ops {
 		mux.Handle("POST /v1/"+name, httpapi.HandleAuth(verify,

@@ -40,6 +40,8 @@ type toolDef struct {
 	Capability  string          `yaml:"capability"`
 	Params      map[string]any  `yaml:"parameters"`
 	Parameters  json.RawMessage `yaml:"-"`
+	Target      string          `yaml:"-"`
+	Actual      string          `yaml:"-"`
 }
 
 var registry = mustToolsets()
@@ -182,7 +184,6 @@ func (c toolCatalog) tool(tsName, name string) (toolDef, bool) {
 	return toolDef{}, false
 }
 
-// toolCall bundles what an executor needs for one admitted call.
 type toolCall struct {
 	ts         toolset
 	name       string
@@ -191,6 +192,7 @@ type toolCall struct {
 	receipt    thv1.Receipt
 	specDigest string
 	key        string
+	language   string
 }
 
 // toolhubExec is the toolhub executor's provider dispatch: builtin
@@ -212,6 +214,8 @@ func toolhubExec(ctx context.Context, s *Server, c toolCall) (json.RawMessage, e
 		return s.invokeConfigEdit(ctx, c)
 	case "ownerreq":
 		return invokeOwnerRequest(ctx, s, c)
+	case "connectors":
+		return invokeConnectorTool(ctx, s, c)
 	}
 	return nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg"). //nolint:wrapcheck // shared error form
 										With("provider", c.ts.Provider)
@@ -234,7 +238,7 @@ func builtinEcho(_ context.Context, args json.RawMessage) (json.RawMessage, erro
 // registry, its toolset must be selected by the spec, and the tool's
 // capability must be granted. The caller reads the spec first and
 // decides after — never under a lock (step-4 rule).
-func (c toolCatalog) decide(selected map[string]bool, grants map[string]bool,
+func (c toolCatalog) decideToolRights(selected map[string]bool, grants map[string]bool,
 	tsName, name string) (allowed bool, caps []string, reason string) {
 	t, ok := c.tool(tsName, name)
 	if !ok {

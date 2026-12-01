@@ -115,11 +115,11 @@ func (f *workspaceProof) checkWorkspaceMounts() {
 	for _, m := range mounts {
 		switch m.Destination {
 		case "/workspace/files":
-			found[m.Destination] = m.Name == "hhub_hhub-workspace" && m.RW
+			found[m.Destination] = m.Name == StackVolume("hhub-workspace") && m.RW
 		case "/workspace/skills":
-			found[m.Destination] = m.Name == "hhub_hhub-skill-projections" && !m.RW
+			found[m.Destination] = m.Name == StackVolume("hhub-skill-projections") && !m.RW
 		case "/etc/hhub/render":
-			found[m.Destination] = m.Name == "hhub_hhub-render" && !m.RW
+			found[m.Destination] = m.Name == StackVolume("hhub-render") && !m.RW
 		}
 	}
 	for _, dst := range []string{"/workspace/files", "/workspace/skills", "/etc/hhub/render"} {

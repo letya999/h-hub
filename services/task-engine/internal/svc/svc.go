@@ -143,6 +143,10 @@ func (s *Server) Mux() *http.ServeMux {
 			return ops["ReportRun"](w, r)
 		}))
 	svcVer := httpapi.ServiceVerifier(s.deps.Issuer, s.sub, s.deps.EdgeTab, s.deps.Now)
+	mux.Handle("/v1/ChannelConversation", httpapi.HandleAuth(svcVer,
+		func(w http.ResponseWriter, r *http.Request, _ httpapi.Principal) error {
+			return ops["ChannelConversation"](w, r)
+		}))
 	mux.Handle("/v1/GetRequestTurn", httpapi.HandleAuth(svcVer,
 		func(w http.ResponseWriter, r *http.Request, _ httpapi.Principal) error {
 			return ops["GetRequestTurn"](w, r)

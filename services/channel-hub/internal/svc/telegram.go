@@ -186,6 +186,7 @@ func largestPhoto(m *tgRawMessage) tgRawPhoto {
 // presser's addressee check happens in dispatch.
 func normalizeCallback(out tgUpdate, cq *tgRawCallback) tgUpdate {
 	out.FromID, out.QueryID = cq.From.ID, cq.ID
+	out.Language = cq.From.LanguageCode
 	if cq.Message != nil {
 		out.ChatID = cq.Message.Chat.ID
 		out.Topic = messageTopic(cq.Message)
@@ -222,8 +223,8 @@ func (ad *tgAdapter) admitUpdate(ctx context.Context, u tgUpdate) error {
 	payload := fmt.Sprintf(`{"message_id":%d,"file_id":%q,"file_size":%d,"reply_to":%d,"language":%q}`,
 		u.MessageID, u.FileID, u.FileSize, u.ReplyTo, telegramLanguage(u.Language))
 	if u.Kind == "answer" {
-		payload = fmt.Sprintf(`{"request":%q,"choice":%d,"reply_to":%d}`,
-			u.RequestID, u.Choice, u.ReplyTo)
+		payload = fmt.Sprintf(`{"request":%q,"choice":%d,"reply_to":%d,"language":%q}`,
+			u.RequestID, u.Choice, u.ReplyTo, telegramLanguage(u.Language))
 	}
 	res, err := tx.ExecContext(ctx, `INSERT INTO inbound_updates(
 		id,channel,update_id,external_id,body,kind,chat_id,topic,payload)

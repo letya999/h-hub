@@ -21,6 +21,12 @@ const (
 	MaxSkillTree  = 4 << 20
 )
 
+const SkillRevisionDirectory = ".hhub-revisions"
+
+var skillRevision = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+func ValidSkillRevision(revision string) bool { return skillRevision.MatchString(revision) }
+
 var skillName = regexp.MustCompile(`^[a-z0-9]+(?:-[a-z0-9]+)*$`)
 
 func packageRefusal(key string) error { return herrors.New(herrors.CodeInvalid, key) }

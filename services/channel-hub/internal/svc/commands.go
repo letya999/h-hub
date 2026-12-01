@@ -9,7 +9,9 @@ import (
 	mv1 "github.com/letya999/h-hub/contracts/model/v1"
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	tv1 "github.com/letya999/h-hub/contracts/task/v1"
+	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
+	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/locale"
 )
 
@@ -25,6 +27,8 @@ func (s *commandOps) command(ctx context.Context, r inputRow) error {
 		return s.statusCommand(ctx, r)
 	case r.body == "/stop":
 		return s.stopCommand(ctx, r)
+	case r.body == "/connectors" || strings.HasPrefix(r.body, "/connectors "):
+		return s.connectorsCommand(ctx, r)
 	case r.body == "/usage":
 		return s.usageCommand(ctx, r)
 	case r.body == "/model" || strings.HasPrefix(r.body, "/model "):
@@ -47,10 +51,12 @@ func (s *commandOps) startCommand(ctx context.Context, r inputRow) error {
 }
 
 func (s *commandOps) newCommand(ctx context.Context, r inputRow) error {
-	if _, _, err := s.taskClient(ctx, r.channel, r.external); err != nil {
+	if _, err := s.resolveExternal(ctx, r.channel, r.external); err != nil {
 		return s.linkError(ctx, r, err)
 	}
-	if err := (&threadOps{s.Server}).newConversation(ctx, r); err != nil {
+	address := conversationAddress(r)
+	address.Update = r.id
+	if _, err := channelConversation(s.Server, ctx, address); err != nil {
 		return err
 	}
 	return s.completeText(ctx, r, locale.T(locale.EN, "channel.new"))
@@ -169,4 +175,38 @@ func (s *commandOps) linkError(ctx context.Context, r inputRow, err error) error
 		return s.completeText(ctx, r, locale.T(locale.EN, "channel.link-required"))
 	}
 	return err
+}
+
+func (s *commandOps) toolOwnerClient(ctx context.Context, channel, external string) (*thv1.Client, error) {
+	tok, err := s.linkToken(ctx, channel, external, "tool-hub")
+	if err != nil {
+		return nil, err
+	}
+	return &thv1.Client{T: thv1.HTTP{C: httpapi.NewClient(s.deps.ToolURL, tok)}}, nil
+}
+
+// connectorsCommand lists owner connectors and optionally retries verified deletion.
+func (s *commandOps) connectorsCommand(ctx context.Context, r inputRow) error {
+	client, err := s.toolOwnerClient(ctx, r.channel, r.external)
+	if err != nil {
+		return s.linkError(ctx, r, err)
+	}
+	parts := strings.Fields(r.body)
+	if len(parts) == 3 && parts[1] == "delete" {
+		if _, err := client.DeleteConnector(ctx, thv1.DeleteConnectorReq{Target: parts[2]}); err != nil {
+			return fmt.Errorf("delete connector: %w", err)
+		}
+	}
+	res, err := client.ListConnectors(ctx, thv1.ListConnectorsReq{})
+	if err != nil {
+		return fmt.Errorf("list connectors: %w", err)
+	}
+	if len(res.Connectors) == 0 {
+		return s.completeText(ctx, r, locale.T(locale.EN, "channel.connectors-empty"))
+	}
+	lines := []string{locale.T(locale.EN, "channel.connectors-title")}
+	for _, item := range res.Connectors {
+		lines = append(lines, fmt.Sprintf("%s — %s (%s)", item.Target, item.State, item.Recipe))
+	}
+	return s.completeText(ctx, r, strings.Join(lines, "\n"))
 }

@@ -19,22 +19,20 @@ type Signer func(purpose string, payload []byte) (string, error)
 // caller's signature against registered public keys and mints tokens
 // through the injected signer. Contract-conformant by the suite.
 type Fake struct {
-	sign   Signer
-	kid    string
-	pubs   map[string]ed25519.PublicKey
-	now    func() int64
-	mu     sync.Mutex
-	people map[string]fakePerson
-	codes  map[string]string
-	links  map[string]string
+	sign     Signer
+	kid      string
+	issuance Handlers
+	now      func() int64
+	mu       sync.Mutex
+	people   map[string]fakePerson
+	codes    map[string]string
+	links    map[string]string
 }
 
-// NewFake builds a Fake: sign mints tokens, kid marks the issuer,
-// pubs maps each known subject to its public key, now supplies unix
-// seconds.
-func NewFake(sign Signer, kid string, pubs map[string]ed25519.PublicKey,
+// NewFake keeps links in memory and calls the supplied issuance handlers.
+func NewFake(issuance Handlers, sign Signer, kid string,
 	now func() int64) *Fake {
-	return &Fake{sign: sign, kid: kid, pubs: pubs, now: now,
+	return &Fake{sign: sign, kid: kid, now: now, issuance: issuance,
 		people: map[string]fakePerson{}, codes: map[string]string{}, links: map[string]string{}}
 }
 
@@ -46,7 +44,7 @@ func Kid(pub ed25519.PublicKey) string {
 
 // Handlers exposes the fake as the contract operation table.
 func (f *Fake) Handlers() Handlers {
-	h := NewIssuer(f.sign, f.kid, f.pubs, f.now).Handlers()
+	h := f.issuance
 	return Handlers{
 		IssueServiceToken: h.IssueServiceToken,
 		MintRunToken:      h.MintRunToken,

@@ -3,12 +3,15 @@ package svc
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
+	"regexp"
 
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 	"github.com/letya999/h-hub/services/spawn-controller/internal/backend"
 	"github.com/letya999/h-hub/services/spawn-controller/internal/worker"
+	"github.com/letya999/h-hub/shared/auth"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
 )
@@ -21,55 +24,103 @@ func workerHandlers(s *Server) sv1.WorkerHandlers {
 		Lease: func(ctx context.Context, r sv1.WorkerLeaseReq) (sv1.WorkerLeaseResp, error) {
 			return changeWorkerLease(s, ctx, r)
 		},
+		Verify: func(ctx context.Context, r sv1.VerifyWorkerReq) (sv1.VerifyWorkerResp, error) {
+			return verifyWorkerAbsence(s, ctx, r)
+		},
+		Pin: func(ctx context.Context, r sv1.ClaimWorkerReq) (struct{}, error) {
+			return struct{}{}, pinWorkerImage(s, ctx, r)
+		},
 	}
 }
 
 func workerCaller(ctx context.Context) error {
-	principal := httpapi.PrincipalFrom(ctx)
-	if principal == nil || principal.Purpose != "service" || principal.Sub != "tool-hub" {
+	if !auth.CanAct(httpapi.CallerScope(ctx), auth.Scope{Purpose: "service", Subject: "tool-hub"}) {
 		return herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
 	return nil
 }
 
 func claimWorker(s *Server, ctx context.Context, req sv1.ClaimWorkerReq) (sv1.ClaimWorkerResp, error) {
-	var out sv1.ClaimWorkerResp
 	if err := workerCaller(ctx); err != nil {
-		return out, err
+		return sv1.ClaimWorkerResp{}, err
+	}
+	if err := verifyWorkerAdmission(s, req, sv1.ClaimWorkerOp); err != nil {
+		return sv1.ClaimWorkerResp{}, err
 	}
 	if req.Owner == "" || req.Space == "" || req.Digest == "" || req.Key == "" {
-		return out, herrors.New(herrors.CodeInvalid, "err.missing-input")
+		return sv1.ClaimWorkerResp{}, herrors.New(herrors.CodeInvalid, "err.missing-input")
 	}
-	profile, ok := s.deps.WorkerPolicy.Profiles[req.Profile]
-	if !ok {
-		return out, herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("profile", req.Profile) //nolint:wrapcheck // shared error form
+	profile, spec, err := claimProfile(s, req)
+	if err != nil {
+		return sv1.ClaimWorkerResp{}, err
 	}
 	scope, err := workerScope(req, profile)
 	if err != nil {
-		return out, err
+		return sv1.ClaimWorkerResp{}, err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return out, fmt.Errorf("begin worker claim: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
-	if err := workerSpace(ctx, tx, req, profile.OCI); err != nil {
-		return out, err
-	}
-	w, err := s.workers.Reserve(ctx, tx, worker.Claim{
+	claim := worker.Claim{
 		Key:   worker.Key{Owner: req.Owner, Space: req.Space, Profile: req.Profile, Digest: req.Digest, Scope: scope},
-		Image: profile.Image, Lease: req.Key,
-	})
+		Image: profile.Image, Lease: req.Key, Spec: spec,
+	}
+	w, err := reserveClaim(s, ctx, req, claim)
 	if err != nil {
-		return out, fmt.Errorf("reserve worker: %w", err)
+		return sv1.ClaimWorkerResp{}, err
 	}
-	if err := tx.Commit(); err != nil {
-		return out, fmt.Errorf("commit worker claim: %w", err)
-	}
-	return claimedWorkerAwake(s, ctx, w, out)
+	return claimedWorkerAwake(s, ctx, w, sv1.ClaimWorkerResp{})
 }
 
+func reserveClaim(s *Server, ctx context.Context, req sv1.ClaimWorkerReq, claim worker.Claim) (worker.Record, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return worker.Record{}, fmt.Errorf("begin worker claim: %w", err)
+	}
+	defer tx.Rollback() //nolint:errcheck // best-effort close
+	if err := workerSpace(ctx, tx, req); err != nil {
+		return worker.Record{}, err
+	}
+	if req.Launch != nil {
+		claim.Image, err = installedWorkerImage(ctx, tx, claim.Image)
+		if err != nil {
+			return worker.Record{}, err
+		}
+	}
+	w, err := s.workers.Reserve(ctx, tx, claim)
+	if err != nil {
+		return worker.Record{}, fmt.Errorf("reserve worker: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return worker.Record{}, fmt.Errorf("commit worker claim: %w", err)
+	}
+	return w, nil
+}
+
+func claimProfile(s *Server, req sv1.ClaimWorkerReq) (wv1.Profile, string, error) {
+	if req.Launch == nil {
+		profile, ok := s.deps.WorkerPolicy.Profiles[req.Profile]
+		if !ok {
+			return wv1.Profile{}, "", herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("profile", req.Profile) //nolint:wrapcheck // shared error form
+		}
+		return profile, "", nil
+	}
+	if req.Scope == "" || !connectorScope.MatchString(req.Scope) || req.Skill != nil || req.Launch.OCI == nil {
+		return wv1.Profile{}, "", herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+	}
+	if err := req.Launch.Validate(); err != nil {
+		return wv1.Profile{}, "", herrors.Wrap(herrors.CodeInvalid, "err.invalid-arg", err)
+	}
+	raw, err := json.Marshal(req.Launch)
+	if err != nil {
+		return wv1.Profile{}, "", fmt.Errorf("worker profile encode: %w", err)
+	}
+	return *req.Launch, string(raw), nil
+}
+
+var connectorScope = regexp.MustCompile(`^connector/[a-z0-9-]{8,80}$`)
+
 func workerScope(req sv1.ClaimWorkerReq, profile wv1.Profile) (string, error) {
+	if req.Launch != nil {
+		return req.Scope, nil
+	}
 	if profile.OCI == nil {
 		return skillWorkerKey(req)
 	}
@@ -110,7 +161,7 @@ func claimedWorker(s *Server, w worker.Record) sv1.ClaimWorkerResp {
 	return out
 }
 
-func workerSpace(ctx context.Context, tx *sql.Tx, req sv1.ClaimWorkerReq, recipe *wv1.OCI) error {
+func workerSpace(ctx context.Context, tx *sql.Tx, req sv1.ClaimWorkerReq) error {
 	sp, err := ownedSpaceForUpdate(ctx, tx, req.Owner, req.Space)
 	if err != nil {
 		return err
@@ -118,17 +169,19 @@ func workerSpace(ctx context.Context, tx *sql.Tx, req sv1.ClaimWorkerReq, recipe
 	if staleDigest(req.Digest, sp.digest) {
 		return herrors.ErrStale
 	}
-	if req.Skill != nil || recipe != nil {
-		doc, err := specPassports(sp)
-		if err != nil {
-			return err
-		}
-		if recipe != nil {
-			return authorizeOCI(doc, req.Profile, recipe)
-		}
-		if err := wv1.ValidateSkillGrants(doc.Grants.Allow, false); err != nil {
-			return fmt.Errorf("skill worker grants: %w", err)
-		}
+	if req.Launch != nil {
+		return requireOpenWorkerScope(ctx, tx, req.Space, req.Scope)
+	}
+	return nil
+}
+
+func verifyWorkerAdmission(s *Server, req sv1.ClaimWorkerReq, operation string) error {
+	body, err := req.AdmissionBody(operation)
+	if err != nil {
+		return fmt.Errorf("read admission body: %w", err)
+	}
+	if err := auth.VerifyWorkerAdmission(s.deps.ToolKey, req.Admission, body, s.deps.Now()); err != nil {
+		return fmt.Errorf("verify worker admission: %w", err)
 	}
 	return nil
 }

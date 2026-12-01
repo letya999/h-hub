@@ -104,7 +104,13 @@ func (a *tgAPI) post(ctx context.Context, token, method string, body tgBody, out
 
 // A retried edit whose text already matches has reached its destination.
 func (e tgEnvelope) unchangedEdit(method string) bool {
-	return method == "editMessageText" && e.ErrorCode == http.StatusBadRequest &&
+	if e.ErrorCode != http.StatusBadRequest {
+		return false
+	}
+	if method == "editMessageReplyMarkup" && e.Description == "Bad Request: message to edit not found" {
+		return true
+	}
+	return (method == "editMessageText" || method == "editMessageReplyMarkup") &&
 		strings.HasPrefix(e.Description, "Bad Request: message is not modified")
 }
 
@@ -151,11 +157,9 @@ type tgRawPhoto struct {
 
 // tgRawCallback is the wire shape of a button press.
 type tgRawCallback struct {
-	ID   string `json:"id"`
-	Data string `json:"data"`
-	From struct {
-		ID int64 `json:"id"`
-	} `json:"from"`
+	ID      string        `json:"id"`
+	Data    string        `json:"data"`
+	From    tgRawUser     `json:"from"`
 	Message *tgRawMessage `json:"message"`
 }
 
@@ -187,6 +191,13 @@ func (a *tgAPI) editMessageText(ctx context.Context, token string,
 	chat, msg int64, text string) error {
 	return a.call(ctx, token, "editMessageText", map[string]any{
 		"chat_id": chat, "message_id": msg, "text": text}, nil)
+}
+
+func (a *tgAPI) clearRequestKeyboard(ctx context.Context, token string, chat, msg int64) error {
+	return a.call(ctx, token, "editMessageReplyMarkup", map[string]any{
+		"chat_id": chat, "message_id": msg,
+		"reply_markup": map[string]any{"inline_keyboard": [][]string{}},
+	}, nil)
 }
 
 func (a *tgAPI) deleteMessage(ctx context.Context, token string, chat, msg int64) error {

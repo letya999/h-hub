@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
+	"github.com/letya999/h-hub/shared/auth"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
 )
@@ -32,8 +33,7 @@ func (s *Server) spec(ctx context.Context, space string) (specView, string, erro
 }
 
 func (s *Server) notifyProjection(ctx context.Context, r sv1.RestartReq) (sv1.RestartResp, error) {
-	p := httpapi.PrincipalFrom(ctx)
-	if p == nil || p.Purpose != "service" || p.Sub != "spawn-controller" {
+	if !auth.CanAct(httpapi.CallerScope(ctx), auth.Scope{Purpose: "service", Subject: "spawn-controller"}) {
 		return sv1.RestartResp{}, herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
 	c, err := s.spawnClient(ctx)

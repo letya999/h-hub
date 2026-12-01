@@ -25,6 +25,15 @@ type proofState struct {
 
 // TraceExecuted verifies that each proved scenario passed and exercised refusal.
 func TraceExecuted(root string, r io.Reader) error {
+	return traceExecuted(root, r, nil)
+}
+
+// TraceSelected verifies the scenarios selected by the jobs that ran.
+func TraceSelected(root string, r io.Reader, selected map[string]bool) error {
+	return traceExecuted(root, r, selected)
+}
+
+func traceExecuted(root string, r io.Reader, selected map[string]bool) error {
 	rows, err := invariantRows(root)
 	if err != nil {
 		return err
@@ -45,6 +54,9 @@ func TraceExecuted(root string, r io.Reader) error {
 		}
 		pkg := module + "/" + filepath.ToSlash(filepath.Dir(row.file))
 		state := states[proofKey(pkg, row.test)]
+		if selected != nil && !selected[row.test] {
+			continue
+		}
 		if !state.passed || !state.req[id] || !state.deny[id] {
 			missing = append(missing, id+" ("+row.test+")")
 		}

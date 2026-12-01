@@ -6,6 +6,7 @@ package locale
 import (
 	"fmt"
 	"strings"
+	"unicode"
 )
 
 // Lang is a supported UI language.
@@ -15,6 +16,21 @@ const (
 	RU Lang = "ru"
 	EN Lang = "en"
 )
+
+// FromText uses Russian for Cyrillic messages, including those containing technical names.
+func FromText(text string, otherwise Lang) Lang {
+	if strings.ContainsFunc(text, func(r rune) bool { return unicode.Is(unicode.Cyrillic, r) }) {
+		return RU
+	}
+	return otherwise
+}
+
+func FromCode(code string) Lang {
+	if language, _, _ := strings.Cut(code, "-"); strings.EqualFold(language, string(RU)) {
+		return RU
+	}
+	return EN
+}
 
 // Lookup resolves a catalog key for a language. The boolean reports
 // whether the key exists.

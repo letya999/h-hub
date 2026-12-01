@@ -59,6 +59,15 @@ type MintLinkTokenReq struct {
 	Aud      string `json:"aud"`
 }
 
+func LinkTokenAudience(service string) bool {
+	switch service {
+	case "task-engine", "model-gateway", "spawn-controller", "tool-hub":
+		return true
+	default:
+		return false
+	}
+}
+
 type MintLinkTokenResp struct {
 	Token     string `json:"token"`
 	ExpiresAt int64  `json:"expires_at"`

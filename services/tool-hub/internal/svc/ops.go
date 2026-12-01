@@ -4,6 +4,7 @@ import (
 	"context"
 
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
+	"github.com/letya999/h-hub/shared/auth"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
 )
@@ -27,10 +28,7 @@ func (s *Server) admitCall(ctx context.Context, r thv1.AdmitCallReq) (thv1.Admit
 	return out, nil
 }
 
-// projection lists the tools the model may see under the caller's
-// spec: every selected toolset, each tool filtered by the spec's
-// grants. An ungranted tool does not exist for the model — it is
-// absent, not refused. An empty projection is itself a refusal.
+// projection filters tools by the current grants and enriches opted-in run requests.
 func (s *Server) projection(ctx context.Context, r thv1.ProjectionReq) (thv1.ProjectionResp, error) {
 	if err := r.Validate(); err != nil {
 		return thv1.ProjectionResp{}, err //nolint:wrapcheck // contract error
@@ -46,33 +44,35 @@ func (s *Server) projection(ctx context.Context, r thv1.ProjectionReq) (thv1.Pro
 	if err != nil {
 		return thv1.ProjectionResp{}, err
 	}
-	if spec.catalog != nil {
-		p, err := project(spec)
-		p.Digest = specDigest
+	p, err := projectSpec(ctx, s, claims.Space, spec, specDigest)
+	if err != nil || !r.IncludeGuidance {
 		return p, err
 	}
-	if p, ok, err := s.cachedProjection(ctx, specDigest); err != nil {
-		return thv1.ProjectionResp{}, err
-	} else if ok {
-		return p, nil
+	return p, connectorRecipeGuidance(ctx, s, p)
+}
+
+func projectSpec(ctx context.Context, s *Server, space string, spec specView, specDigest string) (thv1.ProjectionResp, error) {
+	if spec.catalog == nil {
+		if p, ok, err := s.cachedProjection(ctx, specDigest); err != nil || ok {
+			return p, err
+		}
 	}
 	p, err := project(spec)
 	if err != nil {
 		return thv1.ProjectionResp{}, err
 	}
+	p.Digest = specDigest
+	if spec.catalog != nil {
+		return p, nil
+	}
 	if len(p.Core)+len(p.Extended)+len(p.Native) == 0 {
 		return thv1.ProjectionResp{}, thv1.EmptyProjection() //nolint:wrapcheck // preserve the typed contract refusal
 	}
-	p.Digest = specDigest
-	if err := s.cacheProjection(ctx, claims.Space, specDigest, p); err != nil {
-		return thv1.ProjectionResp{}, err
-	}
-	return p, nil
+	return p, s.cacheProjection(ctx, space, specDigest, p)
 }
 
 func (s *Server) launchProjection(ctx context.Context, r thv1.ProjectionReq) (thv1.ProjectionResp, error) {
-	principal := httpapi.PrincipalFrom(ctx)
-	if principal == nil || principal.Purpose != "service" || principal.Sub != "spawn-controller" {
+	if !auth.CanAct(httpapi.CallerScope(ctx), auth.Scope{Purpose: "service", Subject: "spawn-controller"}) {
 		return thv1.ProjectionResp{}, herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
 	spec, digest, err := toolSpec(s, ctx, r.Space, "")
@@ -98,8 +98,6 @@ func (s *Server) launchProjection(ctx context.Context, r thv1.ProjectionReq) (th
 	return p, nil
 }
 
-// invoke runs one call through tool-hub, after
-// the same admission AdmitCall would give. A denial is forbidden.
 func (s *Server) invoke(ctx context.Context, r thv1.InvokeReq) (thv1.InvokeResp, error) {
 	if err := herrors.Require(r.Run != "" && r.Digest != "" && r.Toolset != "" && r.Tool != "",
 		"err.invalid-arg"); err != nil {
@@ -115,7 +113,7 @@ func (s *Server) invoke(ctx context.Context, r thv1.InvokeReq) (thv1.InvokeResp,
 	ts := d.toolset
 	res, err := toolhubExec(ctx, s,
 		toolCall{ts: ts, name: r.Tool, claims: d.claims, args: r.Arguments, receipt: d.receipt,
-			specDigest: d.specDigest, key: r.Key})
+			specDigest: d.specDigest, key: r.Key, language: r.Language})
 	if err != nil {
 		return thv1.InvokeResp{}, err
 	}

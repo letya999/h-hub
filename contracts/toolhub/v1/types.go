@@ -31,10 +31,11 @@ type Receipt struct {
 // ToolInfo is one tool as the model sees it: name, human text and
 // the argument schema.
 type ToolInfo struct {
-	Toolset     string          `json:"toolset"`
-	Name        string          `json:"name"`
-	Description string          `json:"description"`
-	Parameters  json.RawMessage `json:"parameters"`
+	Toolset           string          `json:"toolset"`
+	Name              string          `json:"name"`
+	Description       string          `json:"description"`
+	Parameters        json.RawMessage `json:"parameters"`
+	CatalogReferences []string        `json:"catalog_references,omitempty"`
 }
 
 // AdmitCallReq asks whether one call is allowed for the caller's
@@ -57,9 +58,10 @@ type AdmitCallResp struct {
 
 // ProjectionReq asks for the tools the model may see under digest.
 type ProjectionReq struct {
-	Run    string `json:"run,omitempty"`
-	Space  string `json:"space,omitempty"` // service-authorized container preparation
-	Digest string `json:"digest"`
+	Run             string `json:"run,omitempty"`
+	Space           string `json:"space,omitempty"` // service-authorized container preparation
+	Digest          string `json:"digest"`
+	IncludeGuidance bool   `json:"include_guidance,omitempty"`
 }
 
 // Validate requires exactly one scope for a projection.
@@ -102,6 +104,7 @@ type InvokeReq struct {
 	Tool      string          `json:"tool"`
 	Arguments json.RawMessage `json:"arguments"`
 	Key       string          `json:"key,omitempty"`
+	Language  string          `json:"language,omitempty"`
 }
 
 // InvokeResp is the executor result plus the admission receipt.
@@ -112,6 +115,7 @@ type InvokeResp struct {
 
 // Handlers is the server-side operation table.
 type Handlers struct {
+	Connectors       ConnectorHandlers
 	AdmitCall        func(context.Context, AdmitCallReq) (AdmitCallResp, error)
 	Projection       func(context.Context, ProjectionReq) (ProjectionResp, error)
 	SkillPrompt      func(context.Context, SkillPromptReq) (SkillPromptResp, error)
@@ -122,6 +126,9 @@ type Handlers struct {
 // Ops maps operation names to request handlers.
 func Ops(h Handlers) map[string]httpapi.Handler {
 	return map[string]httpapi.Handler{
+		"RecipeImport":     op(h.Connectors.RecipeImport),
+		"ListConnectors":   op(h.Connectors.ListConnectors),
+		"DeleteConnector":  op(h.Connectors.DeleteConnector),
 		"AdmitCall":        op(h.AdmitCall),
 		"Projection":       op(h.Projection),
 		"SkillPrompt":      op(h.SkillPrompt),

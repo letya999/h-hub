@@ -14,8 +14,8 @@ import (
 	"strings"
 
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
-	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
+	"github.com/letya999/h-hub/shared/auth"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
 )
@@ -43,13 +43,13 @@ func ownerSkillSpace(s *Server, ctx context.Context, requested string) (skillSpa
 	if err != nil {
 		return skillSpace{}, err
 	}
-	if doc.owner != scope.Owner {
+	if !auth.CanAct(auth.Scope{Owner: scope.Owner}, auth.Scope{Owner: doc.owner}) {
 		return skillSpace{}, herrors.New(herrors.CodeNotFound, "err.not-found")
 	}
 	if err := requireSkillMount(doc.Workspace); err != nil {
 		return skillSpace{}, err
 	}
-	return skillSpace{id: requested, files: &s.workspace}, nil
+	return skillSpace{id: requested, files: &s.workspace, volume: s.deps.SkillProjectionsDir}, nil
 }
 
 func registrySkillSource(s *Server, ctx context.Context, r thv1.SkillSourceReq) (thv1.SkillSourceResp, error) {
@@ -107,7 +107,7 @@ func withSkillSourceTx(s *Server, ctx context.Context, run func(*sql.Tx) error) 
 }
 
 func withRegistryMutation(s *Server, ctx context.Context, space string, run func(*sql.Tx) error) error {
-	return withSkillSourceTx(s, ctx, func(tx *sql.Tx) error {
+	if err := withSkillSourceTx(s, ctx, func(tx *sql.Tx) error {
 		var ready bool
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM skill_imports
 		    WHERE space=$1 AND sources='null'::jsonb)`, space).Scan(&ready); err != nil {
@@ -117,7 +117,10 @@ func withRegistryMutation(s *Server, ctx context.Context, space string, run func
 			return herrors.New(herrors.CodeNotFound, "err.not-found")
 		}
 		return run(tx)
-	})
+	}); err != nil {
+		return err
+	}
+	return ensureRegistrySpace(s, ctx, space)
 }
 
 func setHarnessSource(ctx context.Context, tx *sql.Tx, space skillSpace, on bool) error {
@@ -125,36 +128,7 @@ func setHarnessSource(ctx context.Context, tx *sql.Tx, space skillSpace, on bool
         ON CONFLICT(space) DO UPDATE SET harness=excluded.harness`, space.id, on); err != nil {
 		return fmt.Errorf("set harness skill source: %w", err)
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT DISTINCT name FROM skill_selections WHERE space=$1 AND origin LIKE 'harness-%'`, space.id)
-	if err != nil {
-		return fmt.Errorf("list harness skill projections: %w", err)
-	}
-	names, err := scanSkillNames(rows)
-	if err != nil {
-		return err
-	}
-	for _, name := range names {
-		if err := projectSelectedSkill(ctx, tx, space, name); err != nil {
-			return err
-		}
-	}
 	return nil
-}
-
-func scanSkillNames(rows *sql.Rows) ([]string, error) {
-	defer rows.Close() //nolint:errcheck // read-only cursor
-	var names []string
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			return nil, fmt.Errorf("scan skill name: %w", err)
-		}
-		names = append(names, name)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("read skill names: %w", err)
-	}
-	return names, nil
 }
 
 func chooseSkillSource(ctx context.Context, tx *sql.Tx, space skillSpace, r thv1.SkillSourceReq) error {
@@ -182,23 +156,14 @@ func chooseSkillSource(ctx context.Context, tx *sql.Tx, space skillSpace, r thv1
 			return fmt.Errorf("choose skill source: %w", err)
 		}
 	}
-	return projectSelectedSkill(ctx, tx, space, r.Name)
+	return nil
 }
 
 func harnessSkillSource(s *Server, ctx context.Context, space skillSpace, r thv1.SkillSourceReq) (thv1.SkillSourceResp, error) {
 	var out thv1.SkillSourceResp
-	root, ok := sv1.SkillImageDirectory(r.Source)
-	if !ok {
-		return out, fileRefusal("err.invalid-arg")
-	}
-	var archive skillTree
-	image, err := readRegistryImage(s, ctx, r.Source, func(rd io.Reader) error {
-		var err error
-		archive, err = readHarnessSkillArchive(rd, root)
-		return err
-	})
+	archive, image, err := readSkillBundle("/usr/share/hhub/skill-bundle", r.Source)
 	if err != nil {
-		return out, fmt.Errorf("read image skill archive: %w", err)
+		return out, err
 	}
 	out.Image = image
 	if r.Action == "install" {

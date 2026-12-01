@@ -1,0 +1,47 @@
+name: live integrations
+on:
+  workflow_dispatch: {}
+  schedule:
+    - cron: '47 2 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: docker/setup-buildx-action@e468171a9de216ec08956ac3ada2f0791b6bd435
+      - run: bash tools/ci/cgroups.sh
+      - name: Build isolated live stack
+        run: |
+          export SQLCIPHER_BASE="$(cat deploy/sqlcipher-base.ref)"
+          export HERMES_BASE="$(cat deploy/hermes-image.ref)"
+          docker buildx bake --load
+          sh tools/ci/stack.sh
+      - name: Verify official registry responses
+        run: |
+          docker run --rm -v "$PWD:/src:ro" hhub-dev:local go test -tags hhublive -count=1 -timeout 45s ./test/reference -run '^TestLiveOfficialRegistry$'
+      - name: Probe reviewed reference workers
+        run: bash tools/ci/run-e2e.sh connectors
+      - name: Converse through CLIProxyAPI
+        env:
+          LIVE_PROXY_KEY: ${{ secrets.HHUB_LIVE_CLIPROXY_KEY }}
+          LIVE_PROXY_AUTH: ${{ secrets.HHUB_LIVE_CLIPROXY_AUTH }}
+        run: sh tools/ci/live-model.sh
+      # Phase 18 owns GitHub and GitLab MCP and CLI authentication through egress.
+  alert:
+    needs: integration
+    if: failure()
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create --repo "$GITHUB_REPOSITORY" \
+            --title 'Live integrations failed' \
+            --body "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

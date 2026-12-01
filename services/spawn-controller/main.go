@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"net/http"
 	"os"
@@ -49,28 +50,43 @@ func run(ctx context.Context, l *log.L) error {
 	if err := store.Migrate(ctx, db, svc.Migrations(), "migrations"); err != nil {
 		return fmt.Errorf("migrations: %w", err)
 	}
+	s, err := openServer(ctx, cfg, db, l)
+	if err != nil {
+		return err
+	}
+	sctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	go s.Loops(sctx, l)
+	return serve(sctx, l, s.Mux())
+}
+
+func openServer(ctx context.Context, cfg config.C, db *sql.DB, l *log.L) (*svc.Server, error) {
 	issuer, err := auth.LoadPublicKey(filepath.Join(cfg.Keys, "pubs", "identity-hub.pub"))
 	if err != nil {
-		return fmt.Errorf("issuer key: %w", err)
+		return nil, fmt.Errorf("issuer key: %w", err)
+	}
+	toolKey, err := auth.LoadPublicKey(filepath.Join(cfg.Keys, "pubs", "tool-hub.pub"))
+	if err != nil {
+		return nil, fmt.Errorf("tool-hub key: %w", err)
 	}
 	key, err := auth.LoadPrivateKey(filepath.Join(cfg.Keys, "service.key"))
 	if err != nil {
-		return fmt.Errorf("service key: %w", err)
+		return nil, fmt.Errorf("service key: %w", err)
 	}
 	edgeData, err := os.ReadFile(filepath.Join(cfg.Keys, "edges"))
 	if err != nil {
-		return fmt.Errorf("edges: %w", err)
+		return nil, fmt.Errorf("edges: %w", err)
 	}
 	tab, err := edges.Parse(string(edgeData))
 	if err != nil {
-		return fmt.Errorf("edges: %w", err)
+		return nil, fmt.Errorf("edges: %w", err)
 	}
 	docker := backend.New(cfg.DockerSock, cfg.NetworkName)
 	workers, err := docker.ActivateWorkerProfiles(ctx, cfg.Workers)
 	if err != nil {
-		return fmt.Errorf("worker startup: %w", err)
+		return nil, fmt.Errorf("worker startup: %w", err)
 	}
-	s := svc.New(cfg.Sub, db, svc.Deps{
+	return svc.New(cfg.Sub, db, svc.Deps{
 		Docker:       docker,
 		Hermes:       cfg.HermesImage,
 		Image:        cfg.RuntimeImg,
@@ -83,16 +99,13 @@ func run(ctx context.Context, l *log.L) error {
 		SelfKey:      key,
 		Network:      cfg.NetworkName,
 		Issuer:       issuer,
+		ToolKey:      toolKey,
 		EdgeTab:      tab.For(cfg.Sub),
 		RuntimeEdges: tab.For("harness-runtime"),
 		Log:          l,
 		Now:          time.Now,
 		WorkerPolicy: workers,
-	})
-	sctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
-	go s.Loops(sctx, l)
-	return serve(sctx, l, s.Mux())
+	}), nil
 }
 
 func serve(ctx context.Context, l *log.L, h http.Handler) error {

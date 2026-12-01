@@ -3,6 +3,7 @@ package svc
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
@@ -19,7 +20,7 @@ func authorizeRegistrySkillRun(s *Server, ctx context.Context, scope thv1.SkillI
 	if err != nil {
 		return err
 	}
-	item, err := selectedWorkerSkill(ctx, s.db, scope.Space, skill)
+	item, err := selectedWorkerSkill(ctx, s.db, skillSpace{id: scope.Space, volume: s.deps.SkillProjectionsDir}, skill)
 	if err != nil {
 		return err
 	}
@@ -27,10 +28,15 @@ func authorizeRegistrySkillRun(s *Server, ctx context.Context, scope thv1.SkillI
 	if err != nil {
 		return err
 	}
-	if err := wv1.ValidateSkillGrants(spec.Grants.Allow, len(slots) > 0); err != nil {
-		return fmt.Errorf("skill run grants: %w", err)
+	if !permitsSkillRun(spec.Grants.Allow, len(slots) > 0) {
+		return herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
 	return nil
+}
+
+func permitsSkillRun(grants []string, needsCredentials bool) bool {
+	return slices.Contains(grants, "terminal.exec") && slices.Contains(grants, "skills.read") &&
+		(!needsCredentials || slices.Contains(grants, "skills.use_credentials"))
 }
 
 type skillCredentialManifest struct {
@@ -70,7 +76,7 @@ func validSkillRecipe(tree skillTree, script string, slots []string) bool {
 	return true
 }
 
-func selectedWorkerSkill(ctx context.Context, db skillQueryer, space string, skill wv1.SkillRun) (storedSkill, error) {
+func selectedWorkerSkill(ctx context.Context, db skillQueryer, space skillSpace, skill wv1.SkillRun) (storedSkill, error) {
 	item, err := effectiveSkill(ctx, db, space, skill.Name)
 	if err != nil {
 		return item, err

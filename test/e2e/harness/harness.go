@@ -57,6 +57,14 @@ func Idem(parts ...string) string {
 
 type OwnerSpace struct{ Owner, Space string }
 
+func StackName() string { return testkit.Env("HHUB_PROJECT", "hhub") }
+
+func StackContainer(service string) string {
+	return testkit.Env("HHUB_CONTAINER_PREFIX", "") + service
+}
+
+func StackVolume(volume string) string { return StackName() + "_" + volume }
+
 func readEndpointTable() endpoints.Table {
 	data, err := os.ReadFile("/etc/hhub/endpoints")
 	if err != nil {
@@ -167,8 +175,9 @@ func Runtimes(t *testing.T) []testkit.ContainerSummary {
 		t.Fatalf("list runtimes: %v", err)
 	}
 	var out []testkit.ContainerSummary
+	network := StackName() + "-space"
 	for _, c := range cs {
-		if c.State == "running" {
+		if _, attached := c.NetworkSettings.Networks[network]; attached && c.State == "running" {
 			out = append(out, c)
 		}
 	}
@@ -227,7 +236,7 @@ func AddUser(t *testing.T, id string) (string, string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "go", "run", "./cmd/hubctl", "user", "add", id)
+	cmd := exec.CommandContext(ctx, "hubctl", "user", "add", id)
 	cmd.Dir = "/src"
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -362,6 +371,23 @@ func WorkerControlClient(t *testing.T) *sv1.Client {
 	return &sv1.Client{T: sv1.HTTP{C: httpapi.NewClient(SpawnURL, tok.Token)}}
 }
 
+func SignWorkerClaim(t *testing.T, req sv1.ClaimWorkerReq) sv1.ClaimWorkerReq {
+	t.Helper()
+	key, err := auth.LoadPrivateKey("/etc/hhub/services/tool-hub/service.key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err := req.AdmissionBody(sv1.ClaimWorkerOp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Admission, err = auth.SignWorkerAdmission(key, body, time.Now().Add(2*time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return req
+}
+
 func MintRunToken(t *testing.T, scope OwnerSpace, job, run, digest string) string {
 	t.Helper()
 	key, err := auth.LoadPrivateKey("/etc/hhub/services/task-engine/service.key")
@@ -389,7 +415,7 @@ func HubctlExit(t *testing.T, args ...string) string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "go", append([]string{"run", "./cmd/hubctl"}, args...)...)
+	cmd := exec.CommandContext(ctx, "hubctl", args...)
 	cmd.Dir = "/src"
 	out, err := cmd.CombinedOutput()
 	if err != nil {

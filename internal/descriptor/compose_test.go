@@ -35,7 +35,7 @@ func TestComposeDerivesEndpointsAndStorageMounts(t *testing.T) {
 	for _, want := range []string{
 		"HHUB_ENDPOINTS: spawn-controller=http://broker-side-spawn:9000",
 		"HHUB_WORKER_POLICY: /etc/hhub/worker-policy.json",
-		"HHUB_STORAGE: hhub_hhub-render:/var/lib/hhub/render hhub_hhub-workspace:/var/lib/hhub/files",
+		"HHUB_STORAGE: ${HHUB_PROJECT:-hhub}_hhub-render:/var/lib/hhub/render ${HHUB_PROJECT:-hhub}_hhub-workspace:/var/lib/hhub/files",
 		"HHUB_WORKSPACE_DIR: /var/lib/hhub/files",
 		"hhub-render:/var/lib/hhub/render",
 		"hhub-workspace:/var/lib/hhub/files",

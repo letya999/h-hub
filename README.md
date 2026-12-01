@@ -17,31 +17,33 @@ on one Linux host with Docker and Postgres.
 - `shared/` — infrastructure packages only: store, fsm, httpapi,
   errors, auth, log, locale, clock, proctree, lifecycle, seal, testkit.
   No domain code, no service imports.
-- `contracts/` — service contracts with fakes (later phases).
-- `services/` — one directory per service (later phases).
+- `contracts/` — wire contracts, clients and fakes.
+- `services/` — binaries and internal code by service.
 - `tools/` — repository gates, meta-test, proof runner, archtest.
-- `docs/` — vision, architecture, passports, engineering, validation,
-  threat model, glossary, invariants, templates, phase briefs and
-  reports.
-- `adr/` — accepted architecture decisions (owner-controlled).
-
-The [phase 14c architecture review](docs/phases/14c-adr-review.md) maps 29
-design questions to decision records, evidence and open acceptance checks.
-It identifies which records await owner review.
+- [docs](docs/ownership.md) — ownership, product vision, decisions, proof,
+  passports, threat model, engineering pitfalls and the phase plan.
+- [adr/](adr/) — retained architecture decisions.
 
 ## Checks
 
-`just check` is the single local/CI gate set. On Windows it only wraps
-PowerShell + Docker Desktop: the pinned `hhub-dev` container runs the
-same recipe as CI. `just check-fast` is the pre-commit subset.
+`just fast` runs lint and race tests against a persistent test Postgres.
+Targeted e2e run in pinned Linux tooling. GitHub runs the same test groups
+in parallel and aggregates them in `ci-ok`.
 
 ```powershell
-just check       # full gates incl. Postgres-backed tests
-just check-fast  # offline subset (pre-commit)
-just up          # bring the compose stack up
-just hubctl init
-just hubctl doctor
+just fast
+just images
+just e2e connectors
+just up
+just dev tool-hub
+just doctor
+just down
 ```
+
+Set `HHUB_PROJECT` before running local recipes to use a separate stack
+and data directory. `just dev` overlays one Compose service for the
+current run. `just up` selects the baked images. The backup and restore
+recipes operate on the default `hhub` installation.
 
 ## Rules
 
@@ -49,5 +51,4 @@ just hubctl doctor
 - One owner per state, rule, mechanism and concept.
 - Every gate is proven by a minimal broken example under
   `testdata/broken/`.
-- See `AGENTS.md` for the enforced contract and `docs/glossary.md`
-  for vocabulary.
+- See [AGENTS.md](AGENTS.md) for the enforced contract and [ownership](docs/ownership.md#concepts) for vocabulary.

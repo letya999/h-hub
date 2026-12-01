@@ -15,6 +15,7 @@ type OCI struct {
 	Credential string            `yaml:"credential,omitempty" json:"credential,omitempty"`
 	Executor   string            `yaml:"executor" json:"executor"`
 	Argv       []string          `yaml:"argv" json:"argv"`
+	Probe      bool              `yaml:"probe,omitempty" json:"probe,omitempty"`
 }
 
 var toolName = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,64}$`)
@@ -40,7 +41,7 @@ func (r OCI) validTools() bool {
 func (r OCI) validCommand() bool {
 	switch r.Executor {
 	case "mcp":
-		if !digestHex.MatchString(r.Inventory) || r.Credential != "" {
+		if r.Credential != "" || (r.Probe && r.Inventory != "") || (!r.Probe && !digestHex.MatchString(r.Inventory)) {
 			return false
 		}
 	case "cli":

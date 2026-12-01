@@ -24,6 +24,7 @@ type Deps struct {
 	Issuer      ed25519.PublicKey // verifies service tokens
 	OperatorPub ed25519.PublicKey // verifies operator tokens
 	EdgeTab     edges.Table
+	AcquireRefs map[string]map[string]bool
 	Sealer      *seal.Seal
 	DBPath      string // for the VACUUM INTO snapshot destination
 	Now         func() time.Time

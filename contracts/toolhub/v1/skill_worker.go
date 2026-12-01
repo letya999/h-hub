@@ -19,28 +19,12 @@ type PrepareSkillWorkerResp struct {
 	Slots   []string `json:"slots,omitempty"`
 }
 
-type PurgeSkillWorkerReq struct {
-	Space  string `json:"space"`
-	Worker string `json:"worker"`
-	Key    string `json:"key"`
-}
-
 func (c *Client) PrepareSkillWorker(ctx context.Context, req PrepareSkillWorkerReq) (PrepareSkillWorkerResp, error) {
 	var out PrepareSkillWorkerResp
 	err := c.call(ctx, "PrepareSkillWorker", req, &out)
 	return out, err
 }
 
-func (c *Client) PurgeSkillWorker(ctx context.Context, req PurgeSkillWorkerReq) error {
-	return c.call(ctx, "PurgeSkillWorker", req, &struct{}{})
-}
-
-func SkillWorkerOps(prepare func(context.Context, PrepareSkillWorkerReq) (PrepareSkillWorkerResp, error),
-	purge func(context.Context, PurgeSkillWorkerReq) error) map[string]httpapi.Handler {
-	return map[string]httpapi.Handler{
-		"PrepareSkillWorker": op(prepare),
-		"PurgeSkillWorker": op(func(ctx context.Context, req PurgeSkillWorkerReq) (struct{}, error) {
-			return struct{}{}, purge(ctx, req)
-		}),
-	}
+func SkillWorkerOps(prepare func(context.Context, PrepareSkillWorkerReq) (PrepareSkillWorkerResp, error)) map[string]httpapi.Handler {
+	return map[string]httpapi.Handler{"PrepareSkillWorker": op(prepare)}
 }

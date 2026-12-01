@@ -3,6 +3,7 @@ package gates
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -27,75 +28,55 @@ func TestWorkflowYAML(t *testing.T) {
 	}
 }
 
-func TestRollbackSmokeFindsNestedJust(t *testing.T) {
+func TestWorkflowGraph(t *testing.T) {
 	t.Parallel()
-	for _, step := range checkWorkflowSteps(t) {
-		if step.Name == "N-1 rollback smoke" {
-			if !strings.Contains(step.Run, `export PATH="$RUNNER_TEMP:$PATH"`) {
-				t.Fatal("nested just recipes cannot find the copied executable")
-			}
-			checkRestoreOrder(t, step.Run)
-			return
+	body, err := os.ReadFile(filepath.Join(repoRoot(t), ".github", "workflows", "ci.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var graph struct {
+		Jobs map[string]struct {
+			Needs yaml.Node `yaml:"needs"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal(body, &graph); err != nil {
+		t.Fatal(err)
+	}
+	node := graph.Jobs["ci-ok"].Needs
+	var needs []string
+	if err := node.Decode(&needs); err != nil {
+		t.Fatal(err)
+	}
+	for _, job := range []string{"changes", "build", "static", "unit-db", "e2e", "rehearsal"} {
+		if _, exists := graph.Jobs[job]; !exists || !slices.Contains(needs, job) {
+			t.Errorf("ci-ok must aggregate %s", job)
 		}
 	}
-	t.Fatal("rollback smoke step is absent")
 }
 
-func TestCIConfiguresWorkerReclaimBeforeStack(t *testing.T) {
+func TestLiveRegistryStepRunsGoInDevImage(t *testing.T) {
 	t.Parallel()
-	for _, step := range checkWorkflowSteps(t) {
-		switch step.Name {
-		case "Configure worker cgroups":
-			if !strings.Contains(step.Run, "native.cgroupdriver=cgroupfs") ||
-				!strings.Contains(step.Run, "sudo systemctl restart docker") ||
-				!strings.Contains(step.Run, "docker info --format '{{.CgroupDriver}} {{.CgroupVersion}}'") ||
-				!strings.Contains(step.Run, "= 'cgroupfs 2'") {
-				t.Fatal("worker reclaim requires a verified cgroupfs v2 daemon")
-			}
-			return
-		case "Prepare stack":
-			t.Fatal("worker cgroups must be configured before the stack starts")
-		}
-	}
-	t.Fatal("worker cgroup setup is absent")
-}
-
-type workflowStep struct {
-	Name string `yaml:"name"`
-	Run  string `yaml:"run"`
-}
-
-func checkWorkflowSteps(t *testing.T) []workflowStep {
-	t.Helper()
-	data, err := os.ReadFile(filepath.Join(repoRoot(t), ".github", "workflows", "ci.yml"))
+	body, err := os.ReadFile(filepath.Join(repoRoot(t), ".github", "workflows", "live.yml"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	var workflow struct {
 		Jobs map[string]struct {
-			Steps []workflowStep `yaml:"steps"`
-		} `yaml:"jobs"`
-	}
-	if err := yaml.Unmarshal(data, &workflow); err != nil {
-		t.Fatal(err)
-	}
-	return workflow.Jobs["check"].Steps
-}
-
-func checkRestoreOrder(t *testing.T, commands string) {
-	t.Helper()
-	want := []string{
-		`"$RUNNER_TEMP/just" backup with-session`,
-		`"$RUNNER_TEMP/just" restore-drill`,
-		`"$RUNNER_TEMP/just" nminus1-smoke`,
-	}
-	for line := range strings.SplitSeq(commands, "\n") {
-		if strings.TrimSpace(line) == want[0] {
-			want = want[1:]
-			if len(want) == 0 {
-				return
-			}
+			Steps []struct{ Name, Run string } `yaml:"steps"`
 		}
 	}
-	t.Fatalf("missing or out-of-order CI command %s", want[0])
+	if err := yaml.Unmarshal(body, &workflow); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range workflow.Jobs["integration"].Steps {
+		if step.Name == "Verify official registry responses" {
+			cmd := strings.Fields(step.Run)
+			image := slices.Index(cmd, "hhub-dev:local")
+			if image < 0 || len(cmd) <= image+2 || cmd[image+1] != "go" || cmd[image+2] != "test" {
+				t.Fatalf("expected go test directly after the dev image, got %q", step.Run)
+			}
+			return
+		}
+	}
+	t.Fatal("missing live registry step")
 }

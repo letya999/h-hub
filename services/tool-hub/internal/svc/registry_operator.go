@@ -47,9 +47,9 @@ func skillZip(item storedSkill) ([]byte, error) {
 
 func exportSkill(ctx context.Context, tx *sql.Tx, space skillSpace, req thv1.SkillChangeReq) (thv1.SkillChangeResp, error) {
 	var out thv1.SkillChangeResp
-	item, err := effectiveSkill(ctx, tx, space.id, req.Name)
+	item, err := effectiveSkill(ctx, tx, space, req.Name)
 	if req.Revision != "" {
-		item, err = storedOwnSkill(ctx, tx, space.id, req.Name, req.Revision)
+		item, err = storedOwnSkill(ctx, tx, space, req.Name, req.Revision)
 	}
 	if err != nil {
 		return out, err

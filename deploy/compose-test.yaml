@@ -1,0 +1,13 @@
+services:
+  keydist:
+    command:
+      - --conf
+      - /conf
+      - --keys
+      - /keys
+      - --descriptor
+      - /descriptor.yaml
+      - --worker-recipes
+      - /recipes.yaml
+    volumes:
+      - ../test/fixtures/worker-recipes.yaml:/recipes.yaml:ro

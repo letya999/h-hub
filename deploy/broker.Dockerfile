@@ -2,8 +2,6 @@
 # SQLCipher engine comes from the pinned GHCR base
 # (deploy/sqlcipher-base.ref) and links statically, so the runtime
 # carries no sqlite/openssl shared libs.
-# docker build --build-arg SQLCIPHER_BASE=$(cat deploy/sqlcipher-base.ref) \
-#   -f deploy/broker.Dockerfile -t hhub-credential-broker:local .
 ARG SQLCIPHER_BASE
 FROM ${SQLCIPHER_BASE} AS sqlcipher
 
@@ -17,7 +15,9 @@ COPY --from=sqlcipher /include/sqlite3.h /sqlcipher/include/sqlite3.h
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
-COPY . .
+COPY shared ./shared
+COPY contracts ./contracts
+COPY services/credential-broker ./services/credential-broker
 RUN CGO_ENABLED=1 \
     CGO_CFLAGS="-I/sqlcipher/include" \
     CGO_LDFLAGS="-L/sqlcipher/lib -static" \

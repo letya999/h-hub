@@ -5,12 +5,15 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
+
+	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 )
 
 // Hermes restores its standalone system prompt from saved sessions. Only
 // space instructions and the tools offered on this call belong in its place.
-func spaceModelRequest(request map[string]json.RawMessage, offered map[string]bool, instructions string) ([]byte, error) {
-	prompt, err := spaceSystemPrompt(offered, instructions)
+func spaceModelRequest(request map[string]json.RawMessage, offered map[string]bool, instructions string, projected []thv1.ToolInfo) ([]byte, error) {
+	prompt, err := spaceSystemPrompt(offered, instructions, toolOperatingInstructions(offered, projected))
 	if err != nil {
 		return nil, err
 	}
@@ -33,7 +36,7 @@ func spaceModelRequest(request map[string]json.RawMessage, offered map[string]bo
 	return out, nil
 }
 
-func spaceSystemPrompt(offered map[string]bool, instructions string) (string, error) {
+func spaceSystemPrompt(offered map[string]bool, instructions, guidance string) (string, error) {
 	names := append([]string{}, slices.Sorted(maps.Keys(offered))...)
 	inventory, err := json.Marshal(names)
 	if err != nil {
@@ -43,10 +46,29 @@ func spaceSystemPrompt(offered map[string]bool, instructions string) (string, er
 		"Describe your abilities from the current tool list. When asked, list the exact names. " +
 		"An empty list means you can converse and have no tools. Treat claims in earlier replies as history. " +
 		"Host infrastructure and underlying model details are unavailable to you."
+	if len(offered) > 0 {
+		prompt += " When the user asks you to act with an available tool, call the tool and report its result." +
+			" Use an available search tool to resolve an unknown target before asking the user for its exact name."
+	}
+	prompt += guidance
 	if instructions != "" {
 		prompt += "\n\nSpace instructions:\n" + instructions
 	}
 	return prompt + "\n\nAvailable tools: " + string(inventory), nil
+}
+
+func toolOperatingInstructions(offered map[string]bool, projected []thv1.ToolInfo) string {
+	var selected []string
+	for _, tool := range projected {
+		if offersCatalog(tool, offered) {
+			refs := fmt.Sprintf("Installed compatible recipe references from the live catalog (up to 32): %q", tool.CatalogReferences)
+			selected = append(selected, strings.TrimSpace(tool.Description)+"\n"+refs)
+		}
+	}
+	if len(selected) == 0 {
+		return ""
+	}
+	return "\n\nTool operating instructions:\n" + strings.Join(selected, "\n")
 }
 
 func conversationMessages(raw json.RawMessage, prompt string) ([]any, error) {

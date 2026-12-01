@@ -28,6 +28,12 @@ func (t HTTP) Call(ctx context.Context, op string, req, resp any) error {
 // Client is the typed caller surface of the contract.
 type Client struct{ T Transport }
 
+func (c *Client) ChannelConversation(ctx context.Context, r ChannelConversationReq) (ChannelConversationResp, error) {
+	var out ChannelConversationResp
+	err := c.call(ctx, "ChannelConversation", r, &out)
+	return out, err
+}
+
 // CreateJob submits a job.
 func (c *Client) CreateJob(ctx context.Context, r CreateJobReq) (CreateJobResp, error) {
 	var out CreateJobResp

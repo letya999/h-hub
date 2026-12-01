@@ -70,7 +70,7 @@ func invokeTerminalExec(s *Server, ctx context.Context, c toolCall) (json.RawMes
 	if err != nil {
 		return nil, err
 	}
-	worker, err := claimReadyWorker(ctx, controller, sv1.ClaimWorkerReq{
+	worker, err := claimTerminalWorker(s, ctx, controller, sv1.ClaimWorkerReq{
 		Owner: c.claims.Owner, Space: c.claims.Space, Digest: c.specDigest, Profile: "terminal", Key: terminalWorkerLease(c, call), Skill: call.req.Skill,
 	})
 	if err != nil {
@@ -147,6 +147,14 @@ func claimReadyWorker(ctx context.Context, controller *sv1.Client, req sv1.Claim
 		case <-wait.C:
 		}
 	}
+}
+
+func claimTerminalWorker(s *Server, ctx context.Context, controller *sv1.Client, req sv1.ClaimWorkerReq) (sv1.ClaimWorkerResp, error) {
+	req, err := admitWorker(s, req, sv1.ClaimWorkerOp)
+	if err != nil {
+		return sv1.ClaimWorkerResp{}, err
+	}
+	return claimReadyWorker(ctx, controller, req)
 }
 
 type terminalWorker struct {
@@ -302,7 +310,7 @@ func prepareTerminalSessionOp(s *Server, ctx context.Context, c toolCall) (termi
 		return target, err
 	}
 	target.controller = controller
-	worker, err := claimReadyWorker(ctx, controller, sv1.ClaimWorkerReq{
+	worker, err := claimTerminalWorker(s, ctx, controller, sv1.ClaimWorkerReq{
 		Owner: c.claims.Owner, Space: c.claims.Space, Digest: c.specDigest, Profile: "terminal", Key: terminalWorkerLease(c, terminalCall{}),
 	})
 	if err != nil {

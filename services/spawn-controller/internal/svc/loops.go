@@ -43,15 +43,12 @@ type rmEffect struct {
 // ticks until ctx ends. Each gets its own goroutine: a deep outbox
 // (real Docker calls) must not starve the deadline sweeper.
 func (s *Server) Loops(ctx context.Context, l *log.L) {
-	go every(ctx, outboxEvery, func() {
-		effects, err := fsm.DueEffectsExceptKind(ctx, s.db, "worker", s.deps.Now(), 16)
-		s.outboxPass(ctx, l, effects, err)
-	})
-	// A runtime launch may wait for a worker to probe its selected MCP tools.
-	go every(ctx, outboxEvery, func() {
-		effects, err := fsm.DueEffectsKind(ctx, s.db, "worker", s.deps.Now(), 16)
-		s.outboxPass(ctx, l, effects, err)
-	})
+	pass := fsm.OutboxPass{Now: s.deps.Now, Kind: "worker", Limit: 16, Retry: 5 * time.Second}
+	runtimePass := pass
+	runtimePass.OtherKind = true
+	go every(ctx, outboxEvery, func() { fsm.DispatchOutbox(ctx, s.db, runtimePass, s.applyEffect, l) })
+	// Runtime admission may wait for a worker to probe its selected MCP tools.
+	go every(ctx, outboxEvery, func() { fsm.DispatchOutbox(ctx, s.db, pass, s.applyEffect, l) })
 	go every(ctx, reconcileEvery, func() { s.reconcilePass(ctx, l) })
 	go every(ctx, reconcileEvery, func() { reconcileWorkers(s, ctx, l) })
 	go every(ctx, tickEvery, func() {
@@ -77,26 +74,12 @@ func every(ctx context.Context, d time.Duration, f func()) {
 	}
 }
 
-func (s *Server) outboxPass(ctx context.Context, l *log.L, fx []fsm.OutEffect, err error) {
-	if err != nil {
-		l.Error(ctx, "outbox read", err)
-		return
+func (s *Server) applyEffect(ctx context.Context, effect fsm.OutEffect) (bool, error) {
+	err := s.execEffect(ctx, effect)
+	if errors.Is(err, errRestartBusy) {
+		return false, nil
 	}
-	for _, f := range fx {
-		if err := s.execEffect(ctx, f); err != nil {
-			if !errors.Is(err, errRestartBusy) {
-				l.Error(ctx, "effect "+f.Topic, err)
-			}
-			if err := fsm.DeferEffect(ctx, s.db, "fsm", f.Seq,
-				s.deps.Now().Add(5*time.Second)); err != nil {
-				l.Error(ctx, "effect defer", err)
-			}
-			continue
-		}
-		if err := fsm.MarkDone(ctx, s.db, "fsm", f.Seq); err != nil {
-			l.Error(ctx, "effect done", err)
-		}
-	}
+	return err == nil, err
 }
 
 func (s *Server) execEffect(ctx context.Context, f fsm.OutEffect) error {

@@ -2,6 +2,53 @@
 # Every tool names exactly one capability from the platform catalog;
 # a tool cannot introduce a new right.
 toolsets:
+  - name: connectors
+    provider: connectors
+    tools:
+      - name: connectors_search
+        description: >
+          Find exact connector recipe references by name or purpose, including tools not yet connected.
+          For example, search for "time" to find clock tools. An empty query lists all recipes.
+          Use a result with imported=true and compatible=true to start a local connection.
+        capability: connectors.manage
+        parameters:
+          type: object
+          additionalProperties: false
+          properties:
+            query: {type: string}
+          required: [query]
+      - name: connectors_begin
+        description: >
+          For a connection request with an exact recipe reference and a target label, call
+          connectors_begin with both values. The target label is chosen at connection time.
+          Use the tool result to determine availability, including after earlier replies without a tool result.
+          For a connector named only by purpose, look up its recipe using catalog search if offered.
+          The call requests confirmation. If it returns pending, wait. After approval, call again
+          with the same recipe and target. A live result adds the tools on the next conversation turn.
+        capability: connectors.manage
+        parameters:
+          type: object
+          additionalProperties: false
+          properties:
+            recipe: {type: string}
+            target: {type: string}
+          required: [recipe, target]
+      - name: connectors_list
+        description: List connector states for this owner scope without secret material.
+        capability: connectors.manage
+        parameters:
+          type: object
+          additionalProperties: false
+          properties: {}
+      - name: connectors_delete
+        description: Revoke admission, remove projection and start verified deletion for one connector target.
+        capability: connectors.manage
+        parameters:
+          type: object
+          additionalProperties: false
+          properties:
+            target: {type: string}
+          required: [target]
   - name: probe
     provider: builtin
     tools:

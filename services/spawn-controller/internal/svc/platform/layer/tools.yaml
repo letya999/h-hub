@@ -1,5 +1,6 @@
-core: [probe, ownerreq]
+core: [probe, ownerreq, connectors]
 extended: []
 executors:
   probe: {executor: toolhub}
   ownerreq: {executor: toolhub}
+  connectors: {executor: toolhub}

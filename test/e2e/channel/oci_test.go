@@ -24,18 +24,12 @@ import (
 	. "github.com/letya999/h-hub/test/e2e/harness"
 )
 
+const cliTestSecretPrefix = "cli-fixture-"
+
 func TestLocalOCIExecutorsUseReviewedTools(t *testing.T) {
 	t.Parallel()
 	testkit.Req(t, "cap.gitlab.read")
-	key, err := operator.Token("", "", "SetSecret", "credential-broker", "/etc/hhub/keys/operator.key")
-	if err != nil {
-		t.Fatal(err)
-	}
-	secret := rand.Text()
-	broker := &cv1.Client{T: cv1.HTTP{C: httpapi.NewClient(BrokerURL, key)}}
-	if _, err := broker.SetSecret(t.Context(), cv1.SetSecretReq{Name: "cli-gitlab", Value: secret}); err != nil {
-		t.Fatal(err)
-	}
+	secret := installCLITestSecret(t)
 	f := newWorkspaceProof(t, "oci_"+Nonce)
 	f.activate("user", `{"grants":{"allow":["tools.use","workspace.read","workspace.write"]},"config":{"approvals":{"mode":"auto"}}}`)
 	f.activate("platform", `{"tools":{"core":["files","local-gitlab"],"executors":{"local-gitlab":{"executor":"cli"}}},
@@ -51,6 +45,20 @@ func TestLocalOCIExecutorsUseReviewedTools(t *testing.T) {
 	if err != nil || strings.Contains(string(inspected), secret) {
 		t.Fatal("CLI credential present in channel data or channel check failed")
 	}
+}
+
+func installCLITestSecret(t *testing.T) string {
+	t.Helper()
+	key, err := operator.Token("", "", "SetSecret", "credential-broker", "/etc/hhub/keys/operator.key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret := cliTestSecretPrefix + Nonce
+	broker := &cv1.Client{T: cv1.HTTP{C: httpapi.NewClient(BrokerURL, key)}}
+	if _, err := broker.SetSecret(t.Context(), cv1.SetSecretReq{Name: "cli-gitlab", Value: secret}); err != nil {
+		t.Fatal(err)
+	}
+	return secret
 }
 
 func checkOCIChannel(t *testing.T, f *workspaceProof, base string) {
@@ -124,7 +132,7 @@ func checkCLITransport(t *testing.T, f *workspaceProof, digest, secret string) {
 	req := sv1.ClaimWorkerReq{Owner: f.scope.Owner, Space: f.scope.Space, Digest: digest, Profile: "local-gitlab", Key: rand.Text()}
 	unknown := req
 	unknown.Profile = "unregistered-oci"
-	if _, err := controller.ClaimWorker(t.Context(), unknown); herrors.CodeOf(err) != herrors.CodeInvalid {
+	if _, err := controller.ClaimWorker(t.Context(), SignWorkerClaim(t, unknown)); herrors.CodeOf(err) != herrors.CodeInvalid {
 		t.Fatalf("claim unregistered OCI image: %v", err)
 	}
 	unknown.Profile = "local-time"
@@ -134,7 +142,7 @@ func checkCLITransport(t *testing.T, f *workspaceProof, digest, secret string) {
 	var w sv1.ClaimWorkerResp
 	testkit.Poll(t, 15*time.Second, 100*time.Millisecond, func() bool {
 		var err error
-		w, err = controller.ClaimWorker(t.Context(), req)
+		w, err = controller.ClaimWorker(t.Context(), SignWorkerClaim(t, req))
 		return err == nil && w.Ready
 	})
 	id := strings.TrimSpace(string(DockerOutput(t, "ps", "-q", "--filter", "label=hhub.generation="+w.Generation)))

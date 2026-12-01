@@ -12,9 +12,9 @@ import (
 	"time"
 )
 
-// activateOCI installs a reviewed digest during policy activation. Claims
-// receive its local content ID and never contact the registry.
-func (d *Docker) activateOCI(ctx context.Context, ref string) (string, error) {
+// ActivateOCI installs a reviewed digest during policy or dynamic-profile activation.
+// Claims receive its local content ID and never contact the registry.
+func (d *Docker) ActivateOCI(ctx context.Context, ref string) (string, error) {
 	name, digest, ok := strings.Cut(ref, "@")
 	if !ok || !imageID.MatchString(digest) {
 		return "", errors.New("OCI image is missing its reviewed digest")

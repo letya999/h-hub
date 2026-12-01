@@ -2,65 +2,30 @@ package svc
 
 import (
 	"context"
-	"database/sql"
-	"encoding/base64"
-	"encoding/json"
-	"errors"
-	"fmt"
-	"path"
 
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 )
 
-func loadSkillResource(ctx context.Context, db skillQueryer, req thv1.SkillResourceReq) (thv1.SkillResourceResp, error) {
-	p := req.Path
-	if p == "" {
-		p = thv1.SkillFile
+func loadSkillResource(ctx context.Context, s *Server, req thv1.SkillResourceReq) (thv1.SkillResourceResp, error) {
+	space := skillSpace{id: req.Space, volume: s.deps.SkillProjectionsDir}
+	if req.Revision == "" {
+		item, err := effectiveSkill(ctx, s.db, space, req.Name)
+		if err != nil {
+			return thv1.SkillResourceResp{}, err
+		}
+		return readSkillResource(item, req)
 	}
-	item, err := querySkillResource(ctx, db, req, p)
+	item, err := readStoredSkill(space, s.db.QueryRowContext(ctx, `SELECT metadata,revision,origin
+		FROM skill_revisions WHERE space=$1 AND name=$2 AND revision=$3 AND
+		(origin='own' OR EXISTS (SELECT 1 FROM visible_skill_revisions v
+		WHERE v.space=$1 AND v.name=$2 AND v.revision=$3 AND v.origin=skill_revisions.origin))
+		ORDER BY (origin='own') DESC LIMIT 1`, req.Space, req.Name, req.Revision))
+	if herrors.CodeOf(err) == herrors.CodeNotFound {
+		return thv1.SkillResourceResp{}, herrors.ErrStale
+	}
 	if err != nil {
 		return thv1.SkillResourceResp{}, err
 	}
-	if req.Revision != "" && req.Revision != item.entry.Revision {
-		return thv1.SkillResourceResp{}, herrors.ErrStale
-	}
-	if req.Path == "" {
-		return thv1.SkillResourceResp{Entry: item.entry, Root: path.Join(thv1.SkillWorkspace, item.entry.Name), Files: item.files, Data: item.data}, nil
-	}
-	return readSkillResource(storedSkill{entry: item.entry, tree: skillTree{p: item.data}}, req)
-}
-
-type skillResourceData struct {
-	entry thv1.SkillEntry
-	files []string
-	data  []byte
-}
-
-func querySkillResource(ctx context.Context, db skillQueryer, req thv1.SkillResourceReq, p string) (skillResourceData, error) {
-	var item skillResourceData
-	var metadata, files []byte
-	var data sql.NullString
-	err := db.QueryRowContext(ctx, `SELECT metadata,revision,origin,content->>$3::text,
-        CASE WHEN $4 THEN (SELECT jsonb_agg(key ORDER BY key) FROM jsonb_object_keys(content) AS f(key))
-            ELSE '[]'::jsonb END
-        FROM visible_skill_revisions WHERE space=$1 AND name=$2`, req.Space, req.Name, p, req.Path == "").
-		Scan(&metadata, &item.entry.Revision, &item.entry.Origin, &data, &files)
-	if errors.Is(err, sql.ErrNoRows) || (err == nil && !data.Valid) {
-		return item, herrors.New(herrors.CodeNotFound, "err.not-found")
-	}
-	if err != nil {
-		return item, fmt.Errorf("fetch skill resource: %w", err)
-	}
-	if err := json.Unmarshal(metadata, &item.entry.SkillMetadata); err != nil {
-		return item, fmt.Errorf("decode skill metadata: %w", err)
-	}
-	if err := json.Unmarshal(files, &item.files); err != nil {
-		return item, fmt.Errorf("decode resource list: %w", err)
-	}
-	item.data, err = base64.StdEncoding.DecodeString(data.String)
-	if err != nil {
-		return item, fmt.Errorf("decode skill file: %w", err)
-	}
-	return item, nil
+	return readSkillResource(item, req)
 }

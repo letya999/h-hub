@@ -35,7 +35,7 @@ func TestTerminalWorkerFaults(t *testing.T) {
 	killed.waitForRetirement(t)
 
 	restarted := startFaultTerminal(t, "restarted")
-	if err := restarted.docker.Restart(t.Context(), "tool-hub"); err != nil {
+	if err := restarted.docker.Restart(t.Context(), StackContainer("tool-hub")); err != nil {
 		t.Fatal(err)
 	}
 	if err := <-restarted.done; err == nil {
@@ -148,10 +148,10 @@ func (f *terminalFault) assertLive(t *testing.T) {
 	if got := f.dispatches(t); got != 1 {
 		t.Fatalf("restart issued %d command attempts", got)
 	}
-	state, err := WorkerControlClient(t).ClaimWorker(t.Context(), sv1.ClaimWorkerReq{
+	state, err := WorkerControlClient(t).ClaimWorker(t.Context(), SignWorkerClaim(t, sv1.ClaimWorkerReq{
 		Owner: f.scope.Owner, Space: f.scope.Space, Profile: "terminal",
 		Digest: f.req.Digest, Key: f.lease,
-	})
+	}))
 	if err != nil || !state.Ready || state.Generation != f.generation || state.Worker != f.worker {
 		t.Fatalf("restart lost the active lease: ready=%t generation=%q err=%v", state.Ready, state.Generation, err)
 	}
@@ -209,7 +209,7 @@ func TestTerminalSessionRecovery(t *testing.T) {
 		}
 		return err == nil && strings.Contains(first.Output, "first")
 	})
-	if err := testkit.NewDocker(t).Restart(t.Context(), "tool-hub"); err != nil {
+	if err := testkit.NewDocker(t).Restart(t.Context(), StackContainer("tool-hub")); err != nil {
 		t.Fatal(err)
 	}
 	var continuation wv1.SessionResp

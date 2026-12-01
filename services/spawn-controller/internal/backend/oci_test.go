@@ -68,7 +68,7 @@ func TestApprovedImagePulledAtActivationAndClaimedByContentID(t *testing.T) {
 	if _, err := d.CreateAndStartWorker(t.Context(), l); err != nil || e.created != e.id || e.pulls != 1 {
 		t.Fatalf("offline claim: created=%q pulls=%d err=%v", e.created, e.pulls, err)
 	}
-	if _, err := d.activateOCI(t.Context(), e.name+":latest"); err == nil || e.pulls != 1 {
+	if _, err := d.ActivateOCI(t.Context(), e.name+":latest"); err == nil || e.pulls != 1 {
 		t.Fatalf("mutable reference: pulls=%d err=%v", e.pulls, err)
 	}
 }

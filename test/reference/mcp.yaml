@@ -1,0 +1,25 @@
+servers:
+  - target: reference-clock
+    recipe: operator:reference-time@2026.7.10
+    image: ghcr.io/stacklok/dockyard/uvx/mcp-server-time@sha256:5cca77dec3fefbacad35e3008ab1660f8725ef246213afb24231504fc73c999d
+    inventory: 02684665760fb06e678636be87e89363acb94948b37d861edd8caea130bf6cab
+    snapshot:
+      file: registry/time.registry
+      url: https://registry.modelcontextprotocol.io/v0.1/servers/io.github.modelcontextprotocol%2Fserver-time/versions/2026.11.27
+      sha256: d6bd21fb44e9f11debd86ad5d1303939de72623f5229e56ec6aa9d0af2df82ee
+  - target: reference-files
+    recipe: operator:reference-filesystem@0.6.2
+    image: docker.io/mcp/filesystem@sha256:35fcf0217ca0d5bf7b0a5bd68fb3b89e08174676c0e0b4f431604512cf7b3f67
+    inventory: a6a2eb6b486a198d43f5322d0f61257f0d506164227669732921e06bab6743a2
+    snapshot:
+      file: registry/filesystem.registry
+      url: https://registry.modelcontextprotocol.io/v0.1/servers/io.github.modelcontextprotocol%2Fserver-filesystem/versions/2.4.1
+      sha256: 2cc7bd7546f5b7ec83ea6ea22d5276f9a3c7bc68cc6c270679f20d298a80bab5
+  - target: reference-memory
+    recipe: operator:reference-memory@2025.4.25
+    image: docker.io/mcp/memory@sha256:db0c2db07a44b6797eba7a832b1bda142ffc899588aae82c92780cbb2252407f
+    inventory: 8f8070fe124339b23ac72a61bd71f60ad7b8509bd5a28bbefe0621d3dcda1d37
+    snapshot:
+      file: registry/memory.registry
+      url: https://registry.modelcontextprotocol.io/v0.1/servers/io.github.modelcontextprotocol%2Fserver-memory/versions/2.2.2
+      sha256: 24ae47dea7d7770573734906606d17cf638463064f35a1b584cc95cde2bf1814

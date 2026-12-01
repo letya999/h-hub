@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	hv1 "github.com/letya999/h-hub/contracts/harness/v1"
@@ -11,6 +12,7 @@ import (
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	"github.com/letya999/h-hub/services/harness-runtime/internal/hermes"
 	"github.com/letya999/h-hub/shared/httpapi"
+	"github.com/letya999/h-hub/shared/locale"
 )
 
 func (s *Server) runAdmission(a *Admission, request hv1.SubmitRunReq) {
@@ -50,7 +52,11 @@ func (s *Server) runAdmission(a *Admission, request hv1.SubmitRunReq) {
 }
 
 func (s *Server) runHermes(ctx context.Context, a *Admission, request hv1.SubmitRunReq, session string) (answer string, err error) {
-	allowed, err := s.projection(ctx, a)
+	projection, err := s.projection(ctx, a)
+	if err != nil {
+		return "", err
+	}
+	allowed, err := approvedTools(projection)
 	if err != nil {
 		return "", err
 	}
@@ -75,6 +81,8 @@ func (s *Server) runHermes(ctx context.Context, a *Admission, request hv1.Submit
 	}
 	s.mu.Lock()
 	a.native, a.allowed = run, allowed
+	a.projected = slices.Concat(projection.Core, projection.Extended)
+	a.language = locale.FromText(request.Input, "")
 	close(s.changed)
 	s.changed = make(chan struct{})
 	s.mu.Unlock()
@@ -144,24 +152,19 @@ func (s *Server) reportReceipt(a *Admission, kind, data string) (tv1.ReportRunRe
 	return tv1.ReportRunResp{}, fmt.Errorf("journal Hermes event: %w", err)
 }
 
-func (s *Server) projection(ctx context.Context, a *Admission) (map[string]string, error) {
-	allowed := map[string]string{}
+func (s *Server) projection(ctx context.Context, a *Admission) (thv1.ProjectionResp, error) {
 	if s.deps.Rendered.ToolURL == "" {
-		return allowed, nil
+		return thv1.ProjectionResp{}, nil
 	}
 	c := &thv1.Client{T: thv1.HTTP{C: httpapi.NewClientTimeout(s.deps.Rendered.ToolURL, a.Token, thv1.ProjectionTimeout)}}
-	p, err := c.Projection(ctx, thv1.ProjectionReq{Run: a.Run, Digest: a.Digest})
+	p, err := c.Projection(ctx, thv1.ProjectionReq{Run: a.Run, Digest: a.Digest, IncludeGuidance: true})
 	if err != nil {
 		if thv1.IsEmptyProjection(err) {
-			return allowed, nil
+			return thv1.ProjectionResp{}, nil
 		}
-		return nil, fmt.Errorf("project admitted tools: %w", err)
+		return thv1.ProjectionResp{}, fmt.Errorf("project admitted tools: %w", err)
 	}
-	allowed, err = approvedTools(p)
-	if err != nil {
-		return nil, err
-	}
-	return allowed, nil
+	return p, nil
 }
 
 func loadSkillPrompt(ctx context.Context, c *thv1.Client, a *Admission, allowed map[string]string) (string, error) {

@@ -7,92 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"time"
 
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
-	"github.com/letya999/h-hub/shared/fsm"
-	"github.com/letya999/h-hub/shared/log"
 )
-
-const (
-	skillProjectionTopic = "project-skill"
-	skillProjectionKind  = "space"
-)
-
-func projectSelectedSkill(ctx context.Context, tx *sql.Tx, space skillSpace, name string) error {
-	payload, err := json.Marshal(struct{ Name string }{Name: name})
-	if err != nil {
-		return fmt.Errorf("encode skill projection intent: %w", err)
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO fsm.outbox(kind,machine_id,topic,payload)
-        VALUES ($1,$2,$3,$4)`, skillProjectionKind, space.id, skillProjectionTopic, payload); err != nil {
-		return fmt.Errorf("queue skill projection: %w", err)
-	}
-	return nil
-}
-
-func applySkillProjection(s *Server, ctx context.Context, e fsm.OutEffect) error {
-	if e.Topic != skillProjectionTopic {
-		return fmt.Errorf("unexpected registry effect %q", e.Topic)
-	}
-	var payload struct{ Name string }
-	if err := json.Unmarshal(e.Payload, &payload); err != nil {
-		return fmt.Errorf("decode skill projection intent: %w", err)
-	}
-	if !thv1.ValidSkillName(payload.Name) {
-		return fileRefusal("err.skill-format")
-	}
-	skillWrites.Lock()
-	defer skillWrites.Unlock()
-	var active bool
-	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM skill_imports
-	    WHERE space=$1 AND sources <> 'false'::jsonb)`, e.MachineID).Scan(&active); err != nil {
-		return fmt.Errorf("find skill space for effect: %w", err)
-	}
-	if !active {
-		return nil
-	}
-	root, err := openRegistrySkills(s, e.MachineID)
-	if err != nil {
-		return err
-	}
-	defer root.Close() //nolint:errcheck // directory handle
-	return syncSkillProjection(ctx, s.db, e.MachineID, payload.Name, root)
-}
-
-func registryPublicationLoop(s *Server, ctx context.Context, l *log.L) {
-	tick := time.NewTicker(250 * time.Millisecond)
-	defer tick.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-			registryPublicationPass(s, ctx, l)
-		}
-	}
-}
-
-func registryPublicationPass(s *Server, ctx context.Context, l *log.L) {
-	effects, err := fsm.DueEffectsKind(ctx, s.db, skillProjectionKind, s.deps.Now(), 32)
-	if err != nil {
-		l.Error(ctx, "registry outbox read", err)
-		return
-	}
-	for _, effect := range effects {
-		if err := applySkillProjection(s, ctx, effect); err != nil {
-			l.Error(ctx, "skill projection effect", err)
-			if err := fsm.DeferEffect(ctx, s.db, "fsm", effect.Seq, s.deps.Now().Add(time.Second)); err != nil {
-				l.Error(ctx, "skill projection defer", err)
-			}
-			continue
-		}
-		if err := fsm.MarkDone(ctx, s.db, "fsm", effect.Seq); err != nil {
-			l.Error(ctx, "skill projection done", err)
-		}
-	}
-}
 
 func changeSkillOnce(ctx context.Context, tx *sql.Tx, space skillSpace, req thv1.SkillChangeReq) (thv1.SkillChangeResp, error) {
 	var out thv1.SkillChangeResp

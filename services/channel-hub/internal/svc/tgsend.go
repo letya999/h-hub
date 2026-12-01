@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
-	"strings"
 	"time"
 
 	credv1 "github.com/letya999/h-hub/contracts/cred/v1"
@@ -42,14 +41,11 @@ func tgPayloadOf(raw string) tgPayload {
 }
 
 func telegramLanguage(code string) locale.Lang {
-	if language, _, _ := strings.Cut(code, "-"); strings.EqualFold(language, string(locale.RU)) {
-		return locale.RU
-	}
-	return locale.EN
+	return locale.FromCode(code)
 }
 
 func (r inputRow) telegramLanguage() locale.Lang {
-	return telegramLanguage(tgPayloadOf(r.payload).Language)
+	return locale.FromText(r.body, telegramLanguage(tgPayloadOf(r.payload).Language))
 }
 
 // tgToken fetches the live bot token for a provider call — same
@@ -381,7 +377,7 @@ func (ad *tgAdapter) tgPhoto(ctx context.Context, intakeID string) (bool, error)
 	if err != nil {
 		return false, err
 	}
-	conv, err := (&threadOps{ad.s}).conversation(ctx, r)
+	conv, err := channelConversation(ad.s, ctx, conversationAddress(r))
 	if err != nil {
 		return false, err
 	}
@@ -390,7 +386,7 @@ func (ad *tgAdapter) tgPhoto(ctx context.Context, intakeID string) (bool, error)
 		input = "photo"
 	}
 	job, err := client.CreateJob(ctx, tv1.CreateJobReq{
-		Space: resolved.Space, Conversation: conv, Input: input, Idem: r.id,
+		Space: resolved.Space, Conversation: conv.Conversation, Input: input, Idem: r.id,
 		Attachments: []tv1.Attachment{
 			{Mime: "image/jpeg", Data: base64.StdEncoding.EncodeToString(data)}}})
 	if err != nil {

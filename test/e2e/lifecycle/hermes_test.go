@@ -250,7 +250,7 @@ func rejectStartupFault(t *testing.T, space, digest, cid string, digestFault boo
 		t.Fatal(err)
 	}
 	write := func(value []byte) error {
-		_, err := ExecDocker("spawn-controller", "sh", "-c", `printf %s "$1" > "$2"`, "sh",
+		_, err := ExecDocker(StackContainer("spawn-controller"), "sh", "-c", `printf %s "$1" > "$2"`, "sh",
 			string(value), "/render/"+space+"/"+digest+"/projection.json")
 		return err
 	}

@@ -1,133 +1,73 @@
-# AGENTS.md - h-hub
+# h-hub
 
-h-hub is a security, control and reliability layer over AI assistants
-(harness-agnostic, Hermes first) for several equal users. Channel 0.1 is
-Telegram. Hermes thinks; h-hub makes it safe and reliable. One host, Linux,
-Docker, Postgres, ru/en.
+h-hub is a security, control and reliability layer for AI assistants.
+Hermes owns the agent loop. The first channel is Telegram, on one Linux
+host with Docker, Postgres and ru/en.
 
-Every rule below is held by an automated check in `just check`. A rule
-without a check is not a rule. Lowering a threshold, adding a baseline
-exception, adding an external module or changing an acceptance scenario is
-an owner-only change in its own commit (CODEOWNERS).
+## Start here
 
-## Work in phases
-- Work only inside the current phase brief (`docs/phases/NN-*.md`). Out of
-  scope findings go to the phase report, not into code.
-- A phase is done when its readiness criteria are green in CI, not when the
-  code is written.
-- Code is written from scratch. Never import, copy or port hermes-hub (v0)
-  code, packages, files or configs; lessons give the design, not the code.
+- [Ownership](docs/ownership.md) names the owner, boundary and status of each concept.
+- [Vision](docs/vision.md) defines product scope. [Decisions](docs/decisions.md) records owner decisions.
+- [Pitfalls](docs/pitfalls.md) pairs operating rules with the checks that hold them.
+- [Proof](docs/proof.md) records invariants and executed evidence. [Phase plan](docs/phases/plan.md) defines the order.
+- Read the current brief. Use repository documents as the source of truth.
 
-## Product
-1. A feature not on the vision page does not exist. Widening the vision is
-   an owner decision. A foreign product in the core (hosting, media, IdP) is
-   forbidden.
-2. One thin end-to-end path first (message -> answer with e2e), width only
-   on top of a green core.
+## Work and close a phase
 
-## One instance of everything
-3. Every state, rule, mechanism and concept has exactly one owner and one
-   implementation. Before writing code answer: where is the second copy and
-   who reconciles them? If it exists, move it to the owner.
-4. Policy is the effective passports with one digest. Services keep no
-   policy copies with their own version.
-5. Rights come only from `grants` in the layer chain: unconditional
-   capabilities from the catalog. The agent neither sees nor edits its
-   grants.
-6. A new concept needs an owner decision and a glossary entry.
+1. Commit a one-page brief from the [template](docs/phases/template-brief.md)
+   before implementation. Name owners, readiness tests and their CI groups,
+   real external dependencies by image digest or server, and paths to retire.
+2. Work within the brief. Update ownership, proof and passports where their
+   subjects change. A table, volume, operation, service or concept without
+   an owner requires a decision from the owner before implementation.
+3. Open a PR to protected `main`. For every readiness criterion record the
+   named test and passing CI job on that revision. A fresh reviewer checks
+   the diff against the brief, ownership and pitfalls. Resolve blocking
+   findings, merge after green CI and reviewer PASS, then tag the release.
+4. Keep the phase report in the PR. Record scope, evidence, removed paths
+   and owner-approved deferrals. Time and live-user acceptance belongs to
+   phase 21. Phase speed is limited by evidence.
 
-## Service boundaries
-7. A service is its own binary, its own database and role in the shared
-   Postgres (credential-broker: its own SQLCipher volume), its own contract,
-   its own state machines. It imports only `shared/*`, `contracts/*` and its
-   own `internal`.
-8. `shared` is infrastructure only: store, fsm and outbox, http, errors,
-   auth, log, locale, clock, proctree, lifecycle, seal, testkit. No domain
-   code.
-9. Between services: HTTP contracts with a token, a timeout and an
-   idempotency key. No shared files, foreign databases, foreign mounts or
-   identity from headers. The only exception is the SELECT-only
-   `watchdog_ro` role on the `fsm` schema. Space-zone containers never reach
-   a database.
-10. `hubctl` is a thin contract client without domain logic; only
-    `cmd/hubctl/install` (`init`, `doctor`) opens Postgres.
-11. Only spawn-controller manages containers, through the Docker Engine
-    API. Nobody else gets the Docker socket.
+Owner decisions are required to widen vision, reschedule evidence, change
+acceptance criteria, weaken a gate or add a module. Record each decision in
+its own commit. Keep invariant IDs stable.
 
-## Code
-12. A type owns one state machine or one contract. Limits: function 60
-    lines, file 500 lines, type 20 methods, struct 20 fields, 5 parameters.
-13. Never drop an error silently. Missing input is a refusal, not a quiet
-    mode.
-14. Service config is a short declared env list (max 10 `HHUB_*`), read in
-    one package and passed as a struct. Agent behaviour comes from passports.
-15. A new path deletes the old one in the same change. The words `legacy`,
-    `compat` and `fallback` do not appear in our identifiers or comments.
-16. State changes only through `fsm.Transition` and lives in
-    `fsm.machines`, never as a column of a domain table; a side effect is an
-    outbox row in the same transaction.
-17. Every non-final state has a deadline and a next actor. `uncertain` is
-    never retried automatically.
-18. User-visible strings only through the ru and en locale catalogs.
+## Boundaries
 
-## Tests
-19. Every capability, toolset and tool has a mandatory e2e on the mock
-    channel with the scripted model (no LLM) and real containers. A red e2e
-    blocks merge.
-20. Tests check behaviour at a boundary: contract, state machine, rights
-    decision. Tests are parallel, without `time.Sleep`, env or `t.Skip`.
-21. A bug fix comes with a test that failed before the fix.
-22. Coverage percentage is not a goal.
-- Test names describe the behaviour they prove, never a phase, epic or
-  issue number: `TestTerminalOwnerApprovalMatrix`, not
-  TestPhase14TerminalApprovals.
+- Each service owns its binary, contract, database or volume, and machines.
+  Import contracts, shared infrastructure and the service's own internal code.
+- Service calls use an authorized descriptor edge, token, timeout and
+  idempotency key. Space-zone services have no database access. The ownership
+  map names the worker socket and watchdog read-only exceptions.
+- Spawn-controller owns the Docker socket. Harness-runtime owns Hermes formats.
+  Tool-hub owns tool admission. Content remains at its named owner.
+- `hubctl` is a thin client. Only `cmd/hubctl/install` opens Postgres.
+- Rights come from unconditional grants in one effective passport digest.
+  The agent cannot inspect or edit its own grants.
+- Each durable transition uses `fsm.Transition` and records effects in its
+  transaction. Non-final states name a deadline and next actor, except
+  explicitly long-lived states. Uncertain effects require a decision.
 
-## Process
-23. All checks run with one command, `just check`, locally and in CI. A
-    green local run is required before a commit.
-24. `//nolint` only with a specific linter and a reason.
-25. One document per service: README from the template. A claim about
-    behaviour links to an existing test.
-26. The workstation is Windows; everything that runs is Linux. Checks and
-    tests run in the pinned `hhub-dev` container (sources mounted read-only,
-    caches in Docker volumes), the stack runs in Docker, data lives in
-    volumes. No Windows code: no `*_windows.go`, no `.ps1`, no
-    platform-specific test skips.
-27. Upstream Hermes is not patched; a rare exception ships with an upstream
-    issue and PR.
-28. A decision is one ADR in `adr/` (date-slug, about 60 lines): context,
-    decision, rejected options, critical invariants with proof level. No
-    "proposed" status; only the owner accepts. A service ADR stays a draft
-    in its PR until the service phase.
-29. `trace` has three ID classes: `adr.<slug>.<invariant>`, `cap.<name>`,
-    `sys.<name>`. The link goes test -> ID (`testkit.Req`, `requires:`).
-    The gate fails on an ID without an executed check and on a link to an
-    unknown ID. An ID is mandatory once its owning service is in the
-    descriptor.
-30. Migrations only expand the schema and stay readable by the previous
-    release; drop and rename happen one release later; no down migrations.
-31. A call between services carries a service token; a new operation
-    between services starts with an edge in the descriptor.
-32. Never import or copy hermes-hub code (module banned in `go.mod`).
+## Code and verification
 
-## Git
-- One protected `main`; every change via a green PR.
-- Conventional Commits in English (`feat`, `fix`, `refactor`, `docs`,
-  `test`, `chore`, `perf`). One logical change per commit.
-- No AI attribution and no `Co-authored-by` lines for AI tools.
-- No secrets, dumps or generated artifacts in git (size gate ~256 KB,
-  gitleaks over history).
-
-## Commands
-- `just check` - every gate, the same locally and in CI; on Windows it only
-  starts the `hhub-dev` container (pwsh shell, never Git Bash).
-- `hubctl init` - create databases, roles, keys, KEK (idempotent).
-- `hubctl doctor` - read-only installation check.
-
-## Documents
-- `docs/vision.md` - what h-hub is and is not; owner-only (rule 1).
-- `docs/architecture.md` - the built system: services, zones, edges.
-- `docs/passports.md` - the layer chain, grants and capability catalog.
-- `docs/engineering.md` - phase workflow, gates, change discipline.
-- `docs/validation.md` - what counts as evidence; the unproven boundary.
-- `docs/threat-model.md` - trust boundaries, assets, deny paths.
+- Limits are 60 lines per function, 500 per file, 20 methods or fields per
+  type and five parameters. A service declares up to ten `HHUB_*` variables
+  in one config package and passes typed config to callers.
+- Handle every error. Missing input is refused. Retire a replaced path in
+  the same change. Use the en and ru catalogs for user-visible strings.
+- Each capability, toolset and tool has a mock-channel e2e with a scripted
+  model and real containers. Tests assert behavior on a boundary, run in
+  parallel, and use deadline-based waits. A bug fix includes a regression test.
+- Keep `//nolint` specific and explained. Keep secrets and generated artifacts
+  out of Git. Keep local tools and tests Linux inside pinned `hhub-dev`.
+- Preserve the current migration path until its phase changes it. The
+  [pre-0.1.0 decision](docs/decisions.md) governs S3 and S4 cleanup.
+- Use one checkout and one short `phase/<ID>` branch. Use English
+  Conventional Commits, one logical change per commit.
+- Use `just fast` before committing and `just e2e <group>` for affected
+  acceptance tests. Use `just images` to build the pinned stack and
+  `just up`, `just down` or `just dev <svc>` to operate it.
+- On Windows, invoke Docker from PowerShell. Keep the source mount read-only
+  and caches in named volumes. Reuse published images by digest.
+- Keep Hermes upstream unpatched. A necessary exception ships with an
+  upstream issue and PR. Build h-hub code from scratch.

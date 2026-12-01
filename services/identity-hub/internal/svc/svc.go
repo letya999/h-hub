@@ -16,6 +16,7 @@ import (
 	"time"
 
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
+	"github.com/letya999/h-hub/shared/auth"
 	"github.com/letya999/h-hub/shared/edges"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
@@ -61,10 +62,10 @@ type Deps struct {
 
 // New builds a Server.
 func New(sub string, db *sql.DB, deps Deps) *Server {
-	issuer := idv1.NewIssuer(deps.Sign, deps.Kid, deps.Pubs, deps.Now)
+	issuer := tokenIssuer{sign: deps.Sign, kid: deps.Kid, pubs: deps.Pubs, now: deps.Now}
 	s := &Server{sub: sub, db: db, pub: deps.Pub, opPub: deps.OperatorPub, pubs: deps.Pubs, tab: deps.Tab,
 		nonce: deps.Nonce, now: deps.Now, seal: deps.Seal, sign: deps.Sign, kid: deps.Kid}
-	h := issuer.Handlers()
+	h := issuer.handlers()
 	base := h.IssueServiceToken
 	h.IssueServiceToken = func(ctx context.Context, r idv1.IssueServiceTokenReq) (idv1.IssueServiceTokenResp, error) {
 		if err := deps.Nonce.Claim(ctx, r.Sub, r.Nonce, time.Unix(deps.Now()+idv1.ServiceTTL, 0)); err != nil {
@@ -82,7 +83,8 @@ func New(sub string, db *sql.DB, deps Deps) *Server {
 		if err != nil {
 			return idv1.ActAsResp{}, fmt.Errorf("operator claims: %w", err)
 		}
-		if claims.Owner != r.Owner || claims.Space != r.Space || claims.Target != r.Aud {
+		if !auth.CanAct(auth.Scope{Owner: claims.Owner, Space: claims.Space, Target: claims.Target},
+			auth.Scope{Owner: r.Owner, Space: r.Space, Target: r.Aud}) {
 			return idv1.ActAsResp{}, herrors.New(herrors.CodeForbidden, "err.forbidden")
 		}
 		out, err := issueOwner(ctx, r)
@@ -157,7 +159,7 @@ func (s *Server) issueVerifier(r *http.Request) (httpapi.Principal, error) {
 	if err := json.Unmarshal(data, &req); err != nil {
 		return p, herrors.Wrap(herrors.CodeInvalid, "err.decode", err)
 	}
-	if err := idv1.VerifyServiceProof(req, s.pubs); err != nil {
+	if err := verifyServiceProof(req, s.pubs); err != nil {
 		return p, fmt.Errorf("issue proof: %w", err)
 	}
 	return httpapi.Principal{Sub: req.Sub, Purpose: "proof"}, nil

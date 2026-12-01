@@ -2,7 +2,7 @@
 
 Policy is the effective passports with one digest (rule 4). This
 document describes the mechanism as implemented; the platform data
-files themselves are owned per `docs/platform-data.md`.
+files themselves are owned in [ownership](ownership.md#spawn-controller).
 
 ## Layer chain
 

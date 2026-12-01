@@ -1,0 +1,5 @@
+services:
+  - name: beta
+    edges:
+      - to: alpha
+        ops: [Get]
