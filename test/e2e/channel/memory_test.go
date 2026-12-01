@@ -113,9 +113,12 @@ func TestMemoryRejectsUnconfirmedOrStaleRevision(t *testing.T) {
 	f.inject("stale-answer", "1", f.cursor)
 	f.wait("The memory change could not be saved.")
 	assertAlteredApprovalRefused(t, f)
-	if got := f.recall("blackberry"); len(got) != 1 || got[0].Revision != approved.Revision {
-		t.Fatalf("refusal changed recall: %+v", got)
+	got := f.recall("blackberry")
+	approvedOnly := len(got) == 1 && got[0].Revision == approved.Revision
+	if !approvedOnly {
+		t.Logf("recall after refusal: %+v", got)
 	}
+	testkit.Deny(t, "adr.memory-authority.confirmed-revision", approvedOnly)
 	assertRepeatedMemoryAnswer(t, f, approved)
 }
 
@@ -164,14 +167,17 @@ func TestMemoryScopeAndRevokedGrantsDenyAccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if slices.ContainsFunc(p.Core, func(tool thv1.ToolInfo) bool { return tool.Toolset == "memory" }) {
-		t.Fatalf("revoked tools remain: %+v", p.Core)
+	if slices.ContainsFunc(slices.Concat(p.Core, p.Extended), func(tool thv1.ToolInfo) bool { return tool.Toolset == "memory" }) {
+		t.Fatalf("revoked tools remain: %+v %+v", p.Core, p.Extended)
 	}
-	for _, tool := range []string{"memory_capture", "memory_search", "memory_propose"} {
-		_, err := c.Invoke(t.Context(), thv1.InvokeReq{Run: run, Digest: f.digest, Toolset: "memory", Tool: tool, Arguments: json.RawMessage(`{}`)})
-		if herrors.CodeOf(err) != herrors.CodeForbidden {
-			t.Fatalf("revoked %s call: %v", tool, err)
-		}
+	checks := []struct{ tool, requirement string }{
+		{"memory_capture", "cap.memory.capture"},
+		{"memory_search", "cap.memory.search"},
+		{"memory_propose", "cap.memory.propose"},
+	}
+	for _, check := range checks {
+		_, err := c.Invoke(t.Context(), thv1.InvokeReq{Run: run, Digest: f.digest, Toolset: "memory", Tool: check.tool, Arguments: json.RawMessage(`{}`)})
+		testkit.Deny(t, check.requirement, herrors.CodeOf(err) == herrors.CodeForbidden)
 	}
 	_, err = c.MemoryContext(t.Context(), thv1.MemoryContextReq{Run: run, Digest: f.digest, Refs: []string{got[0].Revision}})
 	if herrors.CodeOf(err) != herrors.CodeForbidden {
