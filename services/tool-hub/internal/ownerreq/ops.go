@@ -16,23 +16,22 @@ import (
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
 	"github.com/letya999/h-hub/shared/httpapi"
+	"github.com/letya999/h-hub/shared/store"
 )
 
-// Handlers exposes the contract operation table.
 func (s *Server) Handlers() orv1.Handlers {
 	return orv1.Handlers{CreateRequest: s.createRequest,
 		AnswerRequest: s.answerRequest, GetRequest: s.getRequest,
 		BindRequest: s.bindRequest}
 }
 
-// caller is the verified op caller: a run token carries claims the
-// addressee binds to; a service token names its addressee.
 type caller struct {
-	run    bool
-	claims idv1.RunClaims
-	action string
-	human  bool
-	group  string
+	run     bool
+	claims  idv1.RunClaims
+	action  string
+	human   bool
+	group   string
+	durable bool
 }
 
 func errRequestNotFound() error {
@@ -65,9 +64,6 @@ func callerOf(ctx context.Context) (caller, error) {
 	return caller{run: true, claims: c}, nil
 }
 
-// createRequest opens one request. Run callers are bound to their
-// claims and may ask only question or choice — approval comes from
-// services by their own rules, never from the model.
 func (s *Server) createRequest(ctx context.Context, r orv1.CreateReq) (orv1.CreateResp, error) {
 	var out orv1.CreateResp
 	c, err := callerOf(ctx)
@@ -77,7 +73,6 @@ func (s *Server) createRequest(ctx context.Context, r orv1.CreateReq) (orv1.Crea
 	return s.create(ctx, c, r)
 }
 
-// CreateRunRequest binds a question or choice to the admitted run's claims.
 func CreateRunRequest(s *Server, ctx context.Context, claims idv1.RunClaims, r orv1.CreateReq) (orv1.CreateResp, error) {
 	r.TTLSec = int64(defaultTTL.Seconds())
 	return s.create(ctx, caller{run: true, claims: claims}, r)
@@ -106,8 +101,6 @@ func addressee(c caller, r orv1.CreateReq) (request, error) {
 	return rec, nil
 }
 
-// create is the shared create path for the contract op and the
-// agent's ask/choose tools.
 func (s *Server) create(ctx context.Context, c caller, r orv1.CreateReq) (orv1.CreateResp, error) {
 	var out orv1.CreateResp
 	if err := orv1.ValidateCreate(r); err != nil {
@@ -139,45 +132,32 @@ func (s *Server) create(ctx context.Context, c caller, r orv1.CreateReq) (orv1.C
 
 // Run requests watch their job even if the runtime never reports the request ID.
 func (s *Server) commitRequest(ctx context.Context, rec request, mode string, now time.Time, c caller) (orv1.CreateResp, error) {
-	var out orv1.CreateResp
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return out, fmt.Errorf("request begin: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
-	existing, handled, err := resolveApproval(ctx, tx, c, now)
-	if handled || err != nil {
-		return finishRequest(tx, existing, err)
-	}
-	if err := s.m.Create(ctx, tx, clock{s.deps.Now},
-		fsm.CreateReq{ID: rec.id, Initial: "pending", Actor: "owner_request",
-			Deadline: rec.deadline}); err != nil {
-		return out, fmt.Errorf("request create: %w", err)
-	}
-	if err := insert(ctx, tx, rec); err != nil {
-		return out, err
-	}
-	state := "pending"
-	switch {
-	case rec.kind == orv1.KindApproval && mode != "ask":
-		err = s.autoAnswer(ctx, tx, rec, mode, now)
-		state = "answered"
-	case rec.run != "":
-		err = armEffect(ctx, tx, rec.id, "check-request-job")
-	default:
-		err = armEffect(ctx, tx, rec.id, "deliver-request")
-	}
-	return finishRequest(tx, orv1.CreateResp{Request: rec.id, State: state, Deadline: rec.deadline.Unix()}, err)
-}
-
-func finishRequest(tx *sql.Tx, response orv1.CreateResp, err error) (orv1.CreateResp, error) {
-	if err != nil {
-		return orv1.CreateResp{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return orv1.CreateResp{}, fmt.Errorf("request commit: %w", err)
-	}
-	return response, nil
+	return store.Transaction(ctx, s.db, func(tx *sql.Tx) (orv1.CreateResp, error) { //nolint:wrapcheck // preserve typed refusals from the request transaction
+		var out orv1.CreateResp
+		existing, handled, err := resolveApproval(ctx, tx, c, now)
+		if handled || err != nil {
+			return existing, err
+		}
+		if err := s.m.Create(ctx, tx, clock{s.deps.Now},
+			fsm.CreateReq{ID: rec.id, Initial: "pending", Actor: "owner_request",
+				Deadline: rec.deadline}); err != nil {
+			return out, fmt.Errorf("request create: %w", err)
+		}
+		if err := insert(ctx, tx, rec); err != nil {
+			return out, err
+		}
+		state := "pending"
+		switch {
+		case rec.kind == orv1.KindApproval && mode != "ask":
+			err = s.autoAnswer(ctx, tx, rec, mode, now)
+			state = "answered"
+		case rec.run != "":
+			err = armEffect(ctx, tx, rec.id, "check-request-job")
+		default:
+			err = armEffect(ctx, tx, rec.id, "deliver-request")
+		}
+		return orv1.CreateResp{Request: rec.id, State: state, Deadline: rec.deadline.Unix()}, err
+	})
 }
 
 func armEffect(ctx context.Context, tx *sql.Tx, id, topic string) error {
@@ -189,7 +169,6 @@ func armEffect(ctx context.Context, tx *sql.Tx, id, topic string) error {
 	return nil
 }
 
-// bindRequest pins the conversation and schedules delivery once, under the row lock.
 func (s *Server) bindRequest(ctx context.Context, r orv1.BindReq) (orv1.BindResp, error) {
 	var out orv1.BindResp
 	if err := herrors.Require(r.Request != "" && r.Conversation != "",
@@ -203,15 +182,16 @@ func (s *Server) bindRequest(ctx context.Context, r orv1.BindReq) (orv1.BindResp
 }
 
 func bindTx(ctx context.Context, db *sql.DB, r orv1.BindReq, now time.Time) (orv1.BindResp, error) {
+	return store.Transaction(ctx, db, func(tx *sql.Tx) (orv1.BindResp, error) { //nolint:wrapcheck // preserve the binding conflict and not-found codes
+		return bindLocked(ctx, tx, r, now)
+	})
+}
+
+func bindLocked(ctx context.Context, tx *sql.Tx, r orv1.BindReq, now time.Time) (orv1.BindResp, error) {
 	var out orv1.BindResp
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return out, fmt.Errorf("bind begin: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
 	var cur, state string
 	var deadline sql.NullTime
-	err = tx.QueryRowContext(ctx, `SELECT q.conversation,m.state,m.deadline_at
+	err := tx.QueryRowContext(ctx, `SELECT q.conversation,m.state,m.deadline_at
 		FROM owner_requests q JOIN fsm.machines m ON m.kind='owner_request' AND m.id=q.id
 		WHERE q.id=$1 FOR UPDATE OF m,q`, r.Request).Scan(&cur, &state, &deadline)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -240,16 +220,10 @@ func bindTx(ctx context.Context, db *sql.DB, r orv1.BindReq, now time.Time) (orv
 	if err := armEffect(ctx, tx, r.Request, "deliver-request"); err != nil {
 		return out, err
 	}
-	if err := tx.Commit(); err != nil {
-		return out, fmt.Errorf("bind commit: %w", err)
-	}
 	return orv1.BindResp{Request: r.Request, State: "pending"}, nil
 }
 
-// autoAnswer resolves an approval at once under a non-ask mode: the
-// canonical answer is yes — the mode permits the action, it never
-// picks for the human. The row records who answered (the mode); no
-// delivery is armed.
+// Auto-approval records the mode as the actor and never arms human delivery.
 func (s *Server) autoAnswer(ctx context.Context, tx *sql.Tx, rec request, mode string, now time.Time) error {
 	hook := func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
 		return recordAnswer(ctx, tx, rec.id, "yes", "mode:"+mode)
@@ -262,48 +236,50 @@ func (s *Server) autoAnswer(ctx context.Context, tx *sql.Tx, rec request, mode s
 	return nil
 }
 
-// answerable verifies the pending request and its addressee before mapping the reply.
-func (s *Server) answerable(ctx context.Context, r orv1.AnswerReq) (answer, event string, err error) {
+func (s *Server) answerable(ctx context.Context, r orv1.AnswerReq) (request, error) {
 	rec, err := s.loadFresh(ctx, r.Request)
 	if err != nil {
-		return "", "", err
+		return rec, err
 	}
-	if rec.state != "pending" || (rec.run != "" && rec.turn.Deadline == 0) {
-		return "", "", errClosed(rec.state)
+	if (rec.state != "pending" && !rec.replaysAnswer()) || (rec.state == "pending" && rec.run != "" && rec.turn.Deadline == 0) {
+		return rec, errClosed(rec.state)
 	}
-	owner, err := s.resolveOwner(ctx, r.Channel, r.External)
+	owner, err := s.deps.ResolveOwner(ctx, r.Channel, r.External)
 	if err != nil {
-		return "", "", err
+		return rec, err
 	}
 	if owner != rec.owner {
-		return "", "", herrors.New(herrors.CodeForbidden, "err.request-addressee")
+		return rec, herrors.New(herrors.CodeForbidden, "err.request-addressee")
 	}
-	return orv1.CanonicalAnswer(rec.kind, rec.options, r.Answer) //nolint:wrapcheck // contract error form
+	return rec, nil
 }
 
-// answerRequest applies the addressee's answer exactly once: the
-// request must be pending and unexpired, the channel binding must
-// verify to the addressee, and the transition goes through CAS.
 func (s *Server) answerRequest(ctx context.Context, r orv1.AnswerReq) (orv1.AnswerResp, error) {
 	var out orv1.AnswerResp
 	if err := herrors.Require(r.Request != "" && r.Channel != "" && r.External != "",
 		"err.invalid-arg"); err != nil {
 		return out, err //nolint:wrapcheck // shared error form
 	}
-	answer, event, err := s.answerable(ctx, r)
+	rec, err := s.answerable(ctx, r)
 	if err != nil {
 		return out, err
 	}
-	by := r.Channel + "/" + r.External
-	hook := func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
-		return recordAnswer(ctx, tx, r.Request, answer, by)
+	if rec.replaysAnswer() {
+		return rec.answerResponse(), nil
 	}
-	err = s.closeRequest(ctx, fsm.Request{ID: r.Request, Event: event, Actor: by}, hook)
-	if alreadyClosed(err) {
-		return out, herrors.New(herrors.CodeConflict, "err.request-closed")
-	}
+	answer, event, err := orv1.CanonicalAnswer(rec.kind, rec.options, r.Answer)
 	if err != nil {
-		return out, err
+		return out, fmt.Errorf("canonical answer: %w", err)
+	}
+	transition := fsm.Request{ID: rec.id, Event: event, Actor: r.Channel + "/" + r.External}
+	if rec.durable() && answer == "yes" {
+		transition.Effects = []fsm.Effect{{Topic: "apply-approved-action", Payload: []byte(rec.id)}}
+	}
+	err = s.closeRequest(ctx, transition, func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
+		return s.recordHumanAnswer(ctx, tx, rec, answer, transition.Actor)
+	})
+	if err != nil {
+		return s.answerConflict(ctx, rec, err)
 	}
 	state := "answered"
 	if event == "deny" {
@@ -312,8 +288,30 @@ func (s *Server) answerRequest(ctx context.Context, r orv1.AnswerReq) (orv1.Answ
 	return orv1.AnswerResp{Request: r.Request, State: state}, nil
 }
 
-// getRequest reads one request, firing its deadline first when due
-// so an expired request reports expired, not a stale pending.
+func (s *Server) recordHumanAnswer(ctx context.Context, tx *sql.Tx, rec request, answer, actor string) error {
+	if rec.durable() && !s.deps.Now().Before(rec.deadline) {
+		return errClosed("expired")
+	}
+	return recordAnswer(ctx, tx, rec.id, answer, actor)
+}
+
+func (s *Server) answerConflict(ctx context.Context, rec request, err error) (orv1.AnswerResp, error) {
+	if !alreadyClosed(err) {
+		return orv1.AnswerResp{}, err
+	}
+	if !rec.durable() {
+		return orv1.AnswerResp{}, errClosed(rec.state)
+	}
+	current, err := s.load(ctx, rec.id)
+	if err != nil {
+		return orv1.AnswerResp{}, err
+	}
+	if current.replaysAnswer() {
+		return current.answerResponse(), nil
+	}
+	return orv1.AnswerResp{}, errClosed(current.state)
+}
+
 func (s *Server) getRequest(ctx context.Context, r orv1.GetReq) (orv1.GetResp, error) {
 	var out orv1.GetResp
 	if err := herrors.Require(r.Request != "", "err.invalid-arg"); err != nil {
@@ -330,8 +328,9 @@ func (s *Server) getRequest(ctx context.Context, r orv1.GetReq) (orv1.GetResp, e
 	if c.run && (c.claims.Owner != rec.owner || c.claims.Space != rec.space) {
 		return out, herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
+	state, outcome := rec.jobOutcome()
 	return orv1.GetResp{Request: rec.id, Kind: rec.kind, Owner: rec.owner,
-		Space: rec.space, State: rec.state, Answer: rec.answer,
+		Space: rec.space, State: state, Answer: rec.answer, Outcome: outcome,
 		Deadline: rec.deadline.Unix()}, nil
 }
 
@@ -342,7 +341,7 @@ func (s *Server) loadFresh(ctx context.Context, id string) (request, error) {
 		return rec, err
 	}
 	if rec.run != "" && s.deps.Now().Before(rec.deadline) {
-		rec.turn, err = s.deps.RequestTurn(ctx, tv1.RequestTurnReq{Job: rec.job, Run: rec.run, Request: id})
+		rec.turn, err = s.deps.RequestTurn(ctx, tv1.RequestTurnReq{Job: rec.job, Run: rec.run, Request: id, Durable: rec.durable()})
 		if err != nil {
 			return rec, fmt.Errorf("request turn: %w", err)
 		}
@@ -365,43 +364,20 @@ func alreadyClosed(err error) bool {
 }
 
 func (s *Server) closeRequest(ctx context.Context, r fsm.Request, hook fsm.Hook) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("request close begin: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
 	r.At = s.deps.Now()
-	r.Effects = []fsm.Effect{{Topic: "retract-request", Payload: []byte(r.ID)}}
-	if err := s.m.Transition(ctx, tx, r, hook); err != nil {
-		return fmt.Errorf("request %s: %w", r.Event, err)
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("request close commit: %w", err)
-	}
-	return nil
+	r.Effects = append(r.Effects, fsm.Effect{Topic: "retract-request", Payload: []byte(r.ID)})
+	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error { //nolint:wrapcheck // preserve the CAS conflict and shared request error
+		if err := s.m.Transition(ctx, tx, r, hook); err != nil {
+			return fmt.Errorf("request %s: %w", r.Event, err)
+		}
+		return nil
+	})
 }
 
-// retractOnFinal runs inside the expiry transaction.
 func retractOnFinal(ctx context.Context, tx *sql.Tx, ch fsm.Change) error {
 	return armEffect(ctx, tx, ch.ID, "retract-request")
 }
 
-// resolveOwner maps a channel binding to its verified owner via
-// identity — the only proof an answer may lean on.
-func (s *Server) resolveOwner(ctx context.Context, channel, external string) (string, error) {
-	tok, err := s.deps.Tokens.Token(ctx, "identity-hub")
-	if err != nil {
-		return "", fmt.Errorf("identity token: %w", err)
-	}
-	cl := &idv1.Client{T: idv1.HTTP{C: httpapi.NewClient(s.deps.IdentityURL, tok)}}
-	res, err := cl.Resolve(ctx, idv1.ResolveReq{Channel: channel, External: external})
-	if err != nil {
-		return "", fmt.Errorf("binding resolve: %w", err)
-	}
-	return res.Owner, nil
-}
-
-// clock adapts Deps.Now to fsm.Clock.
 type clock struct{ now func() time.Time }
 
 func (c clock) Now() time.Time { return c.now() }

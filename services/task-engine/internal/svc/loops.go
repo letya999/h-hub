@@ -162,6 +162,9 @@ func (lp *loopRunner) resolveWaiting(ctx context.Context, w waitingJob) error {
 	}
 	switch res.State {
 	case "answered":
+		if res.Outcome != "" {
+			return lp.finishWaiting(ctx, w.id, "settle-ok", res.Outcome)
+		}
 		return lp.finishWaiting(ctx, w.id, "resume", "")
 	case "denied":
 		return lp.finishWaiting(ctx, w.id, "settle-fail", "owner denied the request")

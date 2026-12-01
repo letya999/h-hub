@@ -2,9 +2,6 @@ package svc
 
 import (
 	"crypto/rand"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -17,19 +14,10 @@ import (
 
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
+	"github.com/letya999/h-hub/shared/store"
 )
 
 const skillRevisionMarker = ".hhub-revision"
-
-// skillTreeDigest preserves the released byte identity of every path and its complete data.
-func skillTreeDigest(tree map[string][]byte) (string, error) {
-	raw, err := json.Marshal(tree)
-	if err != nil {
-		return "", fmt.Errorf("encode skill file tree: %w", err)
-	}
-	sum := sha256.Sum256(raw)
-	return hex.EncodeToString(sum[:]), nil
-}
 
 func openSkillSpace(volume, space string, create bool) (*os.Root, error) {
 	if !sv1.ValidWorkspaceSpace(space) {
@@ -48,11 +36,11 @@ func openSkillSpace(volume, space string, create bool) (*os.Root, error) {
 	if err := root.MkdirAll(subdir, 0o755); err != nil {
 		return nil, fmt.Errorf("create skill space: %w", err)
 	}
-	if err := syncDirectory(root, sv1.WorkspaceSubtree); err != nil {
-		return nil, err
+	if err := store.SyncDirectory(root, sv1.WorkspaceSubtree); err != nil {
+		return nil, fmt.Errorf("sync skill space: %w", err)
 	}
-	if err := syncDirectory(root, "."); err != nil {
-		return nil, err
+	if err := store.SyncDirectory(root, "."); err != nil {
+		return nil, fmt.Errorf("sync skill volume: %w", err)
 	}
 	return openDirectory(root, subdir)
 }
@@ -83,9 +71,9 @@ func readTree(root *os.Root, dir, revision string) (map[string][]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read revision %s: %w", revision, err)
 	}
-	digest, err := skillTreeDigest(tree)
+	digest, err := thv1.SkillTreeDigest(tree)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("verify skill revision: %w", err)
 	}
 	if digest != revision {
 		return nil, fmt.Errorf("file list or contents differ for revision %s", revision)
@@ -113,9 +101,9 @@ func openDirectory(root *os.Root, dir string) (*os.Root, error) {
 }
 
 func saveSkillRevisionFiles(root *os.Root, revision string, tree map[string][]byte) error {
-	digest, err := skillTreeDigest(tree)
+	digest, err := thv1.SkillTreeDigest(tree)
 	if err != nil {
-		return err
+		return fmt.Errorf("digest skill tree: %w", err)
 	}
 	if digest != revision {
 		return fmt.Errorf("database skill tree differs from revision %s", revision)
@@ -125,7 +113,7 @@ func saveSkillRevisionFiles(root *os.Root, revision string, tree map[string][]by
 		if _, err := readSkillRevisionFiles(root, revision); err != nil {
 			return err
 		}
-		return errors.Join(syncDirectory(root, thv1.SkillRevisionDirectory), syncDirectory(root, "."))
+		return errors.Join(store.SyncDirectory(root, thv1.SkillRevisionDirectory), store.SyncDirectory(root, "."))
 	}
 	if !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("inspect stored revision %s: %w", revision, err)
@@ -138,7 +126,7 @@ func saveSkillRevisionFiles(root *os.Root, revision string, tree map[string][]by
 		return err
 	}
 	defer dir.Close() //nolint:errcheck // publication below syncs the parent
-	return errors.Join(stageRevision(dir, revision, tree), syncDirectory(root, "."))
+	return errors.Join(stageRevision(dir, revision, tree), store.SyncDirectory(root, "."))
 }
 
 func stageRevision(dir *os.Root, revision string, tree map[string][]byte) (retErr error) {
@@ -162,8 +150,8 @@ func stageRevision(dir *os.Root, revision string, tree map[string][]byte) (retEr
 			return err
 		}
 	}
-	if err := syncDirectory(dir, "."); err != nil {
-		return err
+	if err := store.SyncDirectory(dir, "."); err != nil {
+		return fmt.Errorf("sync revision parent: %w", err)
 	}
 	return nil
 }
@@ -185,7 +173,7 @@ func writeRevision(root *os.Root, stage string, tree map[string][]byte, revision
 	}
 	if err := fs.WalkDir(root.FS(), stage, func(p string, d fs.DirEntry, err error) error {
 		if err == nil && d.IsDir() {
-			return syncDirectory(root, p)
+			return store.SyncDirectory(root, p)
 		}
 		return err
 	}); err != nil {
@@ -198,24 +186,8 @@ func writeFile(root *os.Root, target string, data []byte) error {
 	if err := root.MkdirAll(path.Dir(target), 0o755); err != nil {
 		return fmt.Errorf("make skill resource parent: %w", err)
 	}
-	f, err := root.OpenFile(target, os.O_WRONLY|os.O_CREATE|os.O_EXCL|syscall.O_NOFOLLOW, 0o444)
-	if err != nil {
-		return fmt.Errorf("create immutable skill file: %w", err)
-	}
-	_, writeErr := f.Write(data)
-	if err := errors.Join(writeErr, f.Sync(), f.Close()); err != nil {
+	if err := store.WriteNewFile(root, target, data, 0o444); err != nil {
 		return fmt.Errorf("persist immutable skill file: %w", err)
-	}
-	return nil
-}
-
-func syncDirectory(root *os.Root, dir string) error {
-	f, err := root.Open(dir)
-	if err != nil {
-		return fmt.Errorf("open revision directory for sync: %w", err)
-	}
-	if err := errors.Join(f.Sync(), f.Close()); err != nil {
-		return fmt.Errorf("sync revision directory: %w", err)
 	}
 	return nil
 }

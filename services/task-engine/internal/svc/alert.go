@@ -82,7 +82,7 @@ func (lp *loopRunner) deliverOperatorAlert(ctx context.Context, payload []byte) 
 	}
 	tok, err := lp.s.toks.Token(ctx, "channel-hub")
 	if err != nil {
-		return err
+		return fmt.Errorf("alert service token: %w", err)
 	}
 	client := &cv1.Client{T: cv1.HTTP{C: httpapi.NewClient(lp.s.deps.ChannelURL, tok)}}
 	if _, err := client.Alert(ctx, alert); err != nil {

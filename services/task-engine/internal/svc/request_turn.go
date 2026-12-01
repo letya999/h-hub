@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	tv1 "github.com/letya999/h-hub/contracts/task/v1"
 )
@@ -33,12 +34,20 @@ func (o *jobOps) getRequestTurn(ctx context.Context, r tv1.RequestTurnReq) (tv1.
 		return out, fmt.Errorf("request turn: %w", err)
 	}
 	waiting := state == "waiting_owner" && request == r.Request
+	answerBy := humanAnswerDeadline(deadline.Time, r.Durable)
 	if o.s.jobM.Terminal(state) || (released && !waiting) ||
-		(waiting && !deadline.Time.After(o.s.deps.Now())) {
+		(waiting && !answerBy.After(o.s.deps.Now())) {
 		return tv1.RequestTurnResp{Done: true}, nil
 	}
 	if waiting && released {
-		out = tv1.RequestTurnResp{Conversation: conversation, Introduction: intro, Deadline: deadline.Time.Unix()}
+		out = tv1.RequestTurnResp{Conversation: conversation, Introduction: intro, Deadline: answerBy.Unix()}
 	}
 	return out, nil
+}
+
+func humanAnswerDeadline(jobDeadline time.Time, durable bool) time.Time {
+	if durable {
+		return jobDeadline.Add(-approvalSettlement)
+	}
+	return jobDeadline
 }

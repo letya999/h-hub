@@ -287,7 +287,7 @@ func (o *requestOps) unmatchedAnswer(ctx context.Context, r inputRow) (bool, err
 }
 
 func (o *requestOps) answerReceipt(ctx context.Context, r inputRow, l linkRow, receipt replyReceipt) error {
-	if !l.open || (r.kind == "answer" && receipt.Request != l.request) {
+	if r.kind == "answer" && receipt.Request != l.request {
 		return o.refuseClosed(ctx, r, l.language(r))
 	}
 	resolved, err := (&commandOps{o.Server}).resolveExternal(ctx, r.channel, r.external)
@@ -342,6 +342,9 @@ func (o *requestOps) answerLink(ctx context.Context, r inputRow, l linkRow, raw 
 		Request: l.request, Channel: r.channel, External: r.external, Answer: raw})
 	lang := l.language(r)
 	if err == nil {
+		if !l.open && res.Outcome != "" {
+			return o.completeAnswer(ctx, r, l, res.Outcome)
+		}
 		if r.channel == "telegram" && res.State == "denied" {
 			return o.completeAnswer(ctx, r, l, "channel.request-denied")
 		}

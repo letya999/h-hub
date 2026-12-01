@@ -131,7 +131,7 @@ func importFlatSkills(ctx context.Context, tx *sql.Tx, space skillSpace, root *o
 
 func installFlatSkill(ctx context.Context, tx *sql.Tx, space skillSpace, root *os.Root, file string) error {
 	name := strings.TrimSuffix(file, ".md")
-	raw, err := readWorkspaceSkillFile(root, file, maxSkillDoc)
+	raw, err := readWorkspaceSkillFile(root, file, thv1.MaxSkillDocument)
 	if err != nil {
 		return err
 	}

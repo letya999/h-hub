@@ -135,13 +135,16 @@ type workspaceCall struct {
 }
 
 type workspaceStep struct {
-	Expect      string          `yaml:"expect"`
-	FirstCallID string          `yaml:"first_call_id,omitempty"`
-	ToolResult  string          `yaml:"expect_tool_result,omitempty"`
-	SystemHas   []string        `yaml:"expect_system_contains,omitempty"`
-	SystemLacks []string        `yaml:"expect_system_excludes,omitempty"`
-	Respond     string          `yaml:"respond,omitempty"`
-	Calls       []workspaceCall `yaml:"tool_calls,omitempty"`
+	Expect           string          `yaml:"expect"`
+	FirstCallID      string          `yaml:"first_call_id,omitempty"`
+	ToolResult       string          `yaml:"expect_tool_result,omitempty"`
+	SystemHas        []string        `yaml:"expect_system_contains,omitempty"`
+	SystemLacks      []string        `yaml:"expect_system_excludes,omitempty"`
+	InputHas         []string        `yaml:"expect_input_contains,omitempty"`
+	ToolHistoryLacks []string        `yaml:"expect_tool_history_excludes,omitempty"`
+	ToolHistoryHas   []string        `yaml:"expect_tool_history_contains,omitempty"`
+	Respond          string          `yaml:"respond,omitempty"`
+	Calls            []workspaceCall `yaml:"tool_calls,omitempty"`
 }
 
 type workspaceCheck struct {
@@ -149,9 +152,13 @@ type workspaceCheck struct {
 }
 
 func (f *workspaceProof) load(mark string, steps []workspaceStep) string {
+	return f.loadInput(mark, "go", steps)
+}
+
+func (f *workspaceProof) loadInput(mark, text string, steps []workspaceStep) string {
 	f.t.Helper()
 	id := "ws_" + mark + "_" + Nonce
-	input := "scenario:" + id + " go"
+	input := "scenario:" + id + " " + text
 	for i := range steps {
 		steps[i].Expect = input + steps[i].Expect
 	}

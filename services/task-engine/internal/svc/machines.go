@@ -15,7 +15,8 @@ const (
 	jobRunningTTL   = 10 * time.Minute
 	jobUncertainTTL = 15 * time.Minute
 	// At entry, waiting also inherits the earlier job or request deadline.
-	jobWaitingTTL = 6 * time.Minute
+	jobWaitingTTL      = 6 * time.Minute
+	approvalSettlement = 3 * time.Minute
 
 	runDispatchedTTL = 30 * time.Second
 	// streaming is a stall deadline, not a turn budget: progress
@@ -51,6 +52,7 @@ func JobMachine() *fsm.Machine {
 			{From: "running", Event: "wait-owner", To: "waiting_owner"},
 			{From: "waiting_owner", Event: "wait-owner", To: "waiting_owner"},
 			{From: "waiting_owner", Event: "resume", To: "queued"},
+			{From: "waiting_owner", Event: "settle-ok", To: "succeeded"},
 			{From: "waiting_owner", Event: "settle-fail", To: "failed"},
 			{From: "waiting_owner", Event: "expire", To: "failed"},
 			{From: "waiting_owner", Event: "cancel", To: "cancelled"},

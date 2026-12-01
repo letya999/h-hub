@@ -135,6 +135,7 @@ func openServer(ctx context.Context, cfg config.C, db *sql.DB, l *log.L) (*svc.S
 		SpawnURL:            cfg.SpawnURL,
 		ChannelURL:          cfg.ChannelURL,
 		TaskURL:             cfg.TaskURL,
+		MemoryURL:           cfg.MemoryURL,
 		WorkspaceDir:        cfg.WorkspaceDir,
 		SkillProjectionsDir: cfg.SkillProjectionsDir,
 		Issuer:              issuer,

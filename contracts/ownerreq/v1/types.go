@@ -73,6 +73,7 @@ type AnswerReq struct {
 type AnswerResp struct {
 	Request string `json:"request"`
 	State   string `json:"state"`
+	Outcome string `json:"outcome,omitempty"`
 }
 
 // GetReq asks for one request's state.
@@ -88,6 +89,7 @@ type GetResp struct {
 	Space    string `json:"space"`
 	State    string `json:"state"`
 	Answer   string `json:"answer,omitempty"`
+	Outcome  string `json:"outcome,omitempty"`
 	Deadline int64  `json:"deadline"`
 }
 

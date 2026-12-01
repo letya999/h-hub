@@ -72,6 +72,7 @@ func expectedDeploymentStorage(t *testing.T, postgres testkit.Inspect, database 
 		prefix + "hhub-render":            "spawn-controller",
 		prefix + "hhub-workspace":         "tool-hub",
 		prefix + "hhub-skill-projections": "tool-hub",
+		prefix + "memory-vault":           "memory-hub",
 	}}
 	for _, m := range postgres.Mounts {
 		if m.Name == storage.database && m.Type == "volume" {

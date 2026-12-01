@@ -51,14 +51,15 @@ func T(lang Lang, key string, args ...any) string {
 	if !ok {
 		return key
 	}
+	var replacements []string
 	for i := 0; i+1 < len(args); i += 2 {
 		name, ok := args[i].(string)
 		if !ok {
 			continue
 		}
-		s = strings.ReplaceAll(s, "{"+name+"}", fmt.Sprint(args[i+1]))
+		replacements = append(replacements, "{"+name+"}", fmt.Sprint(args[i+1]))
 	}
-	return s
+	return strings.NewReplacer(replacements...).Replace(s)
 }
 
 // Langs lists every language the catalogs cover.

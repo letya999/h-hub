@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
-	"sync"
 	"time"
 
 	hv1 "github.com/letya999/h-hub/contracts/harness/v1"
@@ -52,7 +51,7 @@ type Server struct {
 	deps Deps
 	jobM *fsm.Machine
 	runM *fsm.Machine
-	toks *tokenSource
+	toks *idv1.ServiceTokens
 	ops  *jobOps      // operator-facing job ops
 	rep  *runReporter // ReportRun + settlement path
 	disp *dispatcher  // claim -> spec -> runtime -> submit chain
@@ -64,8 +63,7 @@ func New(sub string, db *sql.DB, deps Deps) *Server {
 	s := &Server{
 		sub: sub, db: db, deps: deps,
 		jobM: JobMachine(), runM: RunMachine(),
-		toks: &tokenSource{url: deps.IdentityURL, key: deps.SelfKey,
-			sub: sub, now: deps.Now, cache: map[string]cached{}},
+		toks: idv1.NewServiceTokens(deps.IdentityURL, sub, deps.SelfKey, deps.Now),
 	}
 	s.ops = &jobOps{s}
 	s.rep = &runReporter{s}
@@ -97,7 +95,7 @@ func (s *Server) identityClient(token string) *idv1.Client {
 func (s *Server) spawnClient(ctx context.Context) (*sv1.Client, error) {
 	tok, err := s.toks.Token(ctx, "spawn-controller")
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("spawn service token: %w", err)
 	}
 	return &sv1.Client{T: sv1.HTTP{
 		C: httpapi.NewClient(s.deps.SpawnURL, tok)}}, nil
@@ -108,7 +106,7 @@ func (s *Server) spawnClient(ctx context.Context) (*sv1.Client, error) {
 func (s *Server) toolClient(ctx context.Context) (*orv1.Client, error) {
 	tok, err := s.toks.Token(ctx, "tool-hub")
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("tool service token: %w", err)
 	}
 	return &orv1.Client{T: orv1.HTTP{
 		C: httpapi.NewClient(s.deps.ToolURL, tok)}}, nil
@@ -172,41 +170,4 @@ func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpapi.WriteJSON(w, map[string]string{"status": "ok"})
-}
-
-// tokenSource issues and caches service tokens per audience.
-type tokenSource struct {
-	url   string
-	key   ed25519.PrivateKey
-	sub   string
-	now   func() time.Time
-	mu    sync.Mutex
-	cache map[string]cached
-	seq   int64
-}
-
-type cached struct {
-	token string
-	exp   int64
-}
-
-// Token returns a service token for aud, minting when the cached one
-// is within a minute of expiry. IssueServiceToken is proof-signed,
-// so the client itself carries no token.
-func (t *tokenSource) Token(ctx context.Context, aud string) (string, error) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	c, ok := t.cache[aud]
-	if ok && c.exp > t.now().Unix()+60 {
-		return c.token, nil
-	}
-	t.seq++
-	cl := &idv1.Client{T: idv1.HTTP{C: httpapi.NewClient(t.url, "")}}
-	res, err := cl.IssueServiceToken(ctx, t.sub, aud,
-		fmt.Sprintf("%s-%d-%d", t.sub, t.now().Unix(), t.seq), t.key)
-	if err != nil {
-		return "", fmt.Errorf("issue service token %s: %w", aud, err)
-	}
-	t.cache[aud] = cached{token: res.Token, exp: res.ExpiresAt}
-	return res.Token, nil
 }

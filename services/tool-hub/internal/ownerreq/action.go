@@ -20,10 +20,16 @@ func ApproveAction(s *Server, ctx context.Context, claims idv1.RunClaims, action
 
 // ApproveHumanAction requires an explicit answer even in automatic approval mode.
 func ApproveHumanAction(s *Server, ctx context.Context, claims idv1.RunClaims, p ActionProposal) (orv1.CreateResp, error) {
-	return approveAction(s, ctx, caller{run: true, claims: claims, action: p.Group + p.Key, human: true, group: p.Group}, p.Prompt)
+	if p.Durable {
+		p.Key = durablePrefix + p.Key
+	}
+	return approveAction(s, ctx, caller{run: true, claims: claims, action: p.Group + p.Key, human: true, group: p.Group, durable: p.Durable}, p.Prompt)
 }
 
-type ActionProposal struct{ Group, Key, Prompt string }
+type ActionProposal struct {
+	Group, Key, Prompt string
+	Durable            bool
+}
 
 func approveAction(s *Server, ctx context.Context, c caller, prompt string) (orv1.CreateResp, error) {
 	return s.create(ctx, c, orv1.CreateReq{
@@ -64,16 +70,19 @@ func resolveApproval(ctx context.Context, tx *sql.Tx, c caller, now time.Time) (
 	err := tx.QueryRowContext(ctx, `SELECT q.id,q.job,q.action_key,m.state,
 		COALESCE(floor(extract(epoch FROM m.deadline_at)),0)::bigint FROM owner_requests q
 		JOIN fsm.machines m ON m.id=q.id AND m.kind='owner_request'
-		WHERE q.owner=$1 AND q.space=$2 AND (m.state='pending' OR (m.state='answered' AND m.updated_at>$5
+		WHERE q.owner=$1 AND q.space=$2 AND (($6 AND q.job=$7) OR m.state='pending' OR (m.state='answered' AND m.updated_at>$5
 		AND q.action_used_at IS NULL AND q.answer='yes' AND q.answered_by NOT LIKE 'mode:%'))
 		AND (q.action_key=$3 OR ($4 AND starts_with(q.action_key,$3)))
 		ORDER BY m.state,q.id LIMIT 1 FOR UPDATE OF m`, c.claims.Owner, c.claims.Space, key, c.group != "",
-		now.Add(-defaultTTL)).Scan(&out.Request, &job, &action, &out.State, &out.Deadline)
+		now.Add(-defaultTTL), c.durable, c.claims.Job).Scan(&out.Request, &job, &action, &out.State, &out.Deadline)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return out, false, fmt.Errorf("find outstanding human approval: %w", err)
 	}
 	if err == nil && (job != c.claims.Job || action != c.action) {
 		return orv1.CreateResp{}, false, errClosed(out.State)
+	}
+	if c.durable && err == nil {
+		return out, true, nil
 	}
 	if out.State != "pending" {
 		return consumeAction(ctx, tx, c, now)

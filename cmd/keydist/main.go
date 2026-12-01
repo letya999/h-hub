@@ -142,13 +142,13 @@ func writeWorkerPolicy(dst, name string, f *descriptor.File) error {
 }
 
 func distributePrivateKey(conf, dst, name string) error {
-	if name == "identity-hub" {
+	if name == "identity-hub" || name == "memory-hub" {
 		err := os.Remove(filepath.Join(dst, "service.key"))
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
 		}
 		if err != nil {
-			return fmt.Errorf("keydist: remove issuer key: %w", err)
+			return fmt.Errorf("keydist: remove unnecessary service key: %w", err)
 		}
 		return nil
 	}

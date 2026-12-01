@@ -33,23 +33,24 @@ type Deps struct {
 // Admission is the in-memory admit row: created only by SubmitRun,
 // keyed by run id, never persisted (space zone has no database).
 type Admission struct {
-	Run       string
-	Job       string
-	Space     string
-	Digest    string // the spec digest the run was admitted under
-	Token     string // the run token, reused for report-back
-	ctx       context.Context
-	stop      context.CancelFunc
-	native    hermes.Run
-	allowed   map[string]string
-	projected []thv1.ToolInfo
-	language  locale.Lang
-	fault     error
-	done      bool
-	expires   int64
-	eventMu   sync.Mutex
-	sequence  int64
-	probe     chan error // only the startup inventory check has no user credential
+	Run        string
+	Job        string
+	Space      string
+	Digest     string // the spec digest the run was admitted under
+	Token      string // the run token, reused for report-back
+	ctx        context.Context
+	stop       context.CancelFunc
+	native     hermes.Run
+	allowed    map[string]string
+	projected  []thv1.ToolInfo
+	language   locale.Lang
+	memoryRefs []string
+	fault      error
+	done       bool
+	expires    int64
+	eventMu    sync.Mutex
+	sequence   int64
+	probe      chan error // only the startup inventory check has no user credential
 }
 
 // Server owns the operation table and the admission registry.

@@ -8,7 +8,6 @@ import (
 	cv1 "github.com/letya999/h-hub/contracts/channel/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
-	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/log"
 )
 
@@ -43,23 +42,13 @@ func (s *Server) execEffect(ctx context.Context, f fsm.OutEffect) (bool, error) 
 		return s.deliver(ctx, f.MachineID)
 	case "retract-request":
 		return s.retract(ctx, f.MachineID)
+	case "apply-approved-action":
+		return s.applyApprovedAction(ctx, f.MachineID)
 	default:
 		return true, fmt.Errorf("unknown request effect %q", f.Topic)
 	}
 }
 
-// channelClient builds a channel-hub client with a service token.
-func channelClient(ctx context.Context, deps Deps) (*cv1.Client, error) {
-	tok, err := deps.Tokens.Token(ctx, "channel-hub")
-	if err != nil {
-		return nil, fmt.Errorf("channel token: %w", err)
-	}
-	return &cv1.Client{T: cv1.HTTP{
-		C: httpapi.NewClient(deps.ChannelURL, tok)}}, nil
-}
-
-// deliver hands the request to channel-hub and records the delivery
-// it landed as — the delivery side of the pair.
 func (s *Server) deliver(ctx context.Context, id string) (bool, error) {
 	rec, err := s.loadFresh(ctx, id)
 	if err != nil {
@@ -77,7 +66,7 @@ func (s *Server) deliver(ctx context.Context, id string) (bool, error) {
 	if rec.turn.Introduction != "" {
 		rec.prompt = rec.turn.Introduction + "\n\n" + rec.prompt
 	}
-	cl, err := channelClient(ctx, s.deps)
+	cl, err := s.deps.ChannelClient(ctx)
 	if err != nil {
 		return false, err
 	}
@@ -102,10 +91,8 @@ func (s *Server) deliver(ctx context.Context, id string) (bool, error) {
 	return true, nil
 }
 
-// retract tells channel-hub the request closed; the link and any
-// unfinished delivery retire on the channel side.
 func (s *Server) retract(ctx context.Context, id string) (bool, error) {
-	cl, err := channelClient(ctx, s.deps)
+	cl, err := s.deps.ChannelClient(ctx)
 	if err != nil {
 		return false, err
 	}

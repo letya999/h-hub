@@ -17,15 +17,18 @@ type toolCall struct {
 	Arguments string `yaml:"arguments"`
 }
 type step struct {
-	Expect        string     `yaml:"expect"`
-	FirstCallID   string     `yaml:"first_call_id,omitempty"`
-	ToolResult    string     `yaml:"expect_tool_result"`
-	SystemHas     []string   `yaml:"expect_system_contains"`
-	SystemLacks   []string   `yaml:"expect_system_excludes"`
-	Respond       string     `yaml:"respond"`
-	ToolCalls     []toolCall `yaml:"tool_calls"`
-	ProviderError int        `yaml:"provider_error"`
-	Hang          bool       `yaml:"hang"`
+	Expect           string     `yaml:"expect"`
+	FirstCallID      string     `yaml:"first_call_id,omitempty"`
+	ToolResult       string     `yaml:"expect_tool_result"`
+	SystemHas        []string   `yaml:"expect_system_contains"`
+	SystemLacks      []string   `yaml:"expect_system_excludes"`
+	InputHas         []string   `yaml:"expect_input_contains"`
+	ToolHistoryLacks []string   `yaml:"expect_tool_history_excludes"`
+	ToolHistoryHas   []string   `yaml:"expect_tool_history_contains"`
+	Respond          string     `yaml:"respond"`
+	ToolCalls        []toolCall `yaml:"tool_calls"`
+	ProviderError    int        `yaml:"provider_error"`
+	Hang             bool       `yaml:"hang"`
 }
 type scenario struct {
 	ID      string `yaml:"id"`
@@ -134,7 +137,7 @@ func (m *model) verifyScenario(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (s *scriptStore) next(id, input string, last message, system string) (step, error) {
+func (s *scriptStore) next(id, input string, last message, system string, history ...message) (step, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	sc := s.byID[id]
@@ -149,7 +152,7 @@ func (s *scriptStore) next(id, input string, last message, system string) (step,
 		return step{}, fmt.Errorf("%s", sc.failure)
 	}
 	want := sc.Steps[sc.next]
-	if want.Expect != input {
+	if !want.matchesInput(input) {
 		sc.failure = fmt.Sprintf("step %d: got %q, want %q", sc.next, input, want.Expect)
 		return step{}, fmt.Errorf("%s", sc.failure)
 	}
@@ -157,12 +160,39 @@ func (s *scriptStore) next(id, input string, last message, system string) (step,
 		sc.failure = fmt.Sprintf("step %d: expected tool result containing %q", sc.next, want.ToolResult)
 		return step{}, fmt.Errorf("%s", sc.failure)
 	}
+	if err := want.checkToolHistory(history); err != nil {
+		sc.failure = fmt.Sprintf("step %d: %s", sc.next, err)
+		return step{}, err
+	}
 	if err := want.checkSystem(system); err != nil {
 		sc.failure = fmt.Sprintf("step %d: %s", sc.next, err)
 		return step{}, err
 	}
 	sc.next++
 	return want, nil
+}
+
+func (s step) checkToolHistory(history []message) error {
+	has := func(marker string) bool {
+		return slices.ContainsFunc(history, func(m message) bool {
+			return m.Role == "tool" && strings.Contains(m.Content, marker)
+		})
+	}
+	if slices.ContainsFunc(s.ToolHistoryLacks, has) {
+		return fmt.Errorf("tool history included a forbidden marker")
+	}
+	if slices.ContainsFunc(s.ToolHistoryHas, func(marker string) bool { return !has(marker) }) {
+		return fmt.Errorf("tool history omitted a required marker")
+	}
+	return nil
+}
+
+func (s step) matchesInput(input string) bool {
+	if len(s.InputHas) == 0 {
+		return s.Expect == input
+	}
+	evidence, ok := strings.CutPrefix(input, s.Expect+"\n\n")
+	return ok && matchesMarkers(evidence, s.InputHas, true)
 }
 
 func (s step) checkSystem(system string) error {
@@ -191,7 +221,7 @@ func (m *model) scriptCompletion(w http.ResponseWriter, r *http.Request, input s
 	if messages[0].Role == "system" {
 		system = messages[0].Content
 	}
-	st, err := m.scripts.next(name, input, messages[len(messages)-1], system)
+	st, err := m.scripts.next(name, input, messages[len(messages)-1], system, messages...)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusConflict)
 		return

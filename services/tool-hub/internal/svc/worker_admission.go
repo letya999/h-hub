@@ -29,7 +29,7 @@ func activateConnectorImage(s *Server, ctx context.Context, req sv1.ClaimWorkerR
 	}
 	tok, err := s.toks.Token(ctx, "spawn-controller")
 	if err != nil {
-		return err
+		return fmt.Errorf("connector activation token: %w", err)
 	}
 	peer := &sv1.Client{T: sv1.HTTP{C: httpapi.NewClientTimeout(s.deps.SpawnURL, tok, 5*time.Minute)}}
 	if err := peer.PinWorkerImage(ctx, req); err != nil {

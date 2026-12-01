@@ -27,7 +27,7 @@ target "services" {
   inherits = ["_static"]
   name = service
   matrix = {
-    service = ["identity-hub", "task-engine", "channel-hub", "spawn-controller", "harness-runtime", "model-gateway", "tool-hub"]
+    service = ["identity-hub", "task-engine", "channel-hub", "spawn-controller", "harness-runtime", "model-gateway", "tool-hub", "memory-hub"]
   }
   args = { SVC = service }
   target = contains(["tool-hub", "harness-runtime"], service) ? service : "service"

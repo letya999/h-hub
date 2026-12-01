@@ -1,9 +1,7 @@
 package svc
 
 import (
-	"crypto/rand"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -12,6 +10,8 @@ import (
 	"strings"
 	"syscall"
 	"unicode/utf8"
+
+	"github.com/letya999/h-hub/shared/store"
 
 	herrors "github.com/letya999/h-hub/shared/errors"
 )
@@ -77,31 +77,16 @@ func readBoundedWorkspaceFile(root *os.Root, name string, limit workspaceFileLim
 	if err := refuseWorkspaceLinks(root, name); err != nil {
 		return nil, err
 	}
-	file, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
-	if err != nil {
-		return nil, workspaceIO(err)
-	}
-	defer file.Close() //nolint:errcheck // opened read-only
-	info, err := file.Stat()
-	if err != nil {
-		return nil, workspaceIO(err)
-	}
-	if !info.Mode().IsRegular() || (limit.singleLink && !singleWorkspaceLink(info)) {
+	data, err := store.ReadBoundedFile(root, name, limit.bytes, limit.singleLink)
+	switch {
+	case errors.Is(err, store.ErrFileKind):
 		return nil, fileRefusal(limit.formatKey)
-	}
-	data, err := io.ReadAll(io.LimitReader(file, int64(limit.bytes)+1))
-	if err != nil {
-		return nil, workspaceIO(err)
-	}
-	if len(data) > limit.bytes {
+	case errors.Is(err, store.ErrFileSize):
 		return nil, fileRefusal(limit.sizeKey)
+	case err != nil:
+		return nil, workspaceIO(err)
 	}
 	return data, nil
-}
-
-func singleWorkspaceLink(info os.FileInfo) bool {
-	stat, ok := info.Sys().(*syscall.Stat_t)
-	return ok && stat.Nlink == 1
 }
 
 func mkdirWorkspace(root *os.Root, rel string, _ workspaceRequest) (workspaceResult, error) {
@@ -137,31 +122,11 @@ func editWorkspace(root *os.Root, rel string, req workspaceRequest) (workspaceRe
 	return out, atomicWorkspaceWrite(root, rel, []byte(strings.Replace(old, req.Before, req.Text, 1)), maxWorkspaceBytes)
 }
 
-func atomicWorkspaceWrite(root *os.Root, rel string, data []byte, limit int) (retErr error) {
+func atomicWorkspaceWrite(root *os.Root, rel string, data []byte, limit int) error {
 	if len(data) > limit {
 		return fileRefusal("err.workspace-size")
 	}
-	temp := path.Join(path.Dir(rel), ".hhub-write-"+rand.Text())
-	file, err := root.OpenFile(temp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
-	if err != nil {
-		return workspaceIO(err)
-	}
-	defer func() {
-		if retErr != nil {
-			if err := root.Remove(temp); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				retErr = errors.Join(retErr, fmt.Errorf("remove staged workspace file: %w", err))
-			}
-		}
-	}()
-	_, writeErr := file.Write(data)
-	var syncErr error
-	if writeErr == nil {
-		syncErr = file.Sync()
-	}
-	if err := errors.Join(writeErr, syncErr, file.Close()); err != nil {
-		return workspaceIO(err)
-	}
-	if err := root.Rename(temp, rel); err != nil {
+	if err := store.WriteAtomicFile(root, rel, data, 0o644); err != nil {
 		return workspaceIO(err)
 	}
 	return nil

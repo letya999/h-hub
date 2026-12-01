@@ -96,6 +96,23 @@ func TestOwnerRequestEventWaitsJob(t *testing.T) {
 	}
 }
 
+func TestDurableApprovalDoesNotUseTheJobSettlementWindow(t *testing.T) {
+	t.Parallel()
+	s, _, job, run := waitingFixture(t)
+	ctx := t.Context()
+	deadline := time.Now().Add(90 * time.Second).Unix()
+	for seq, fields := range []string{`"request":"question"`, `"request":"memory","durable":true`} {
+		event := tv1.RunEvent{Seq: int64(seq + 2), Kind: "owner-request", Data: `{` + fields + `,"deadline":` + jsonInt(deadline) + `}`}
+		if err := s.rep.applyEvent(ctx, run, event); err != nil {
+			t.Fatal(err)
+		}
+	}
+	turn, err := s.ops.getRequestTurn(ctx, tv1.RequestTurnReq{Job: job, Run: run, Request: "memory", Durable: true})
+	if err != nil || !turn.Done || turn.Deadline != 0 {
+		t.Fatalf("approval stayed open into settlement: %+v %v", turn, err)
+	}
+}
+
 func TestFinalSettlesRunButJobKeepsWaiting(t *testing.T) {
 	t.Parallel()
 	s, db, jobID, runID := waitingFixture(t)

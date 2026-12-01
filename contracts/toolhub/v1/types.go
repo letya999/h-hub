@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	mv1 "github.com/letya999/h-hub/contracts/memory/v1"
 	"net/http"
 	"time"
 
@@ -119,6 +120,7 @@ type Handlers struct {
 	AdmitCall        func(context.Context, AdmitCallReq) (AdmitCallResp, error)
 	Projection       func(context.Context, ProjectionReq) (ProjectionResp, error)
 	SkillPrompt      func(context.Context, SkillPromptReq) (SkillPromptResp, error)
+	MemoryContext    func(context.Context, MemoryContextReq) (mv1.RecallResp, error)
 	Invoke           func(context.Context, InvokeReq) (InvokeResp, error)
 	NotifyProjection func(context.Context, sv1.RestartReq) (sv1.RestartResp, error)
 }
@@ -132,6 +134,7 @@ func Ops(h Handlers) map[string]httpapi.Handler {
 		"AdmitCall":        op(h.AdmitCall),
 		"Projection":       op(h.Projection),
 		"SkillPrompt":      op(h.SkillPrompt),
+		"MemoryContext":    op(h.MemoryContext),
 		"Invoke":           op(h.Invoke),
 		"NotifyProjection": op(h.NotifyProjection),
 	}
