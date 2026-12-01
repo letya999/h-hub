@@ -325,7 +325,7 @@ func checkWorkerIsolation(t *testing.T, c testkit.Inspect, space string, slot in
 		}
 	}
 	slices.Sort(targets)
-	want := []string{path.Dir(wv1.WorkerSocket), "/workspace/config", "/workspace/files", "/workspace/inbox", "/workspace/vault"}
+	want := []string{path.Dir(wv1.WorkerSocket), "/workspace/config", "/workspace/files", "/workspace/inbox"}
 	slices.Sort(want)
 	if !slices.Equal(targets, want) {
 		t.Fatalf("worker mounts %v, want %v", targets, want)
