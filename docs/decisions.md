@@ -14,6 +14,7 @@ even where implementation still has a target status.
 | 2026-11-30 | Before v0.1.0, schema rewrites and squashes are permitted. Remove rehearsed transfers and N−1 checks in S3/S4. Reintroduce release compatibility when real data is accepted. |
 | 2026-11-30 | Require green CI and independent review on each phase revision. Fixtures establish parsing. External acceptance uses the named real image, server or binary. Time and live users belong to phase 21. |
 | 2026-11-30 | This repository owns current and target placement, vision, rules and proof. The design archive is historical input. |
+| 2026-12-01 | For the S5 release, accept the passing official registry comparison and the Devin conversation and connector call through CLIProxyAPI on the development installation. The hosted live workflow stays scheduled and awaits dedicated credentials. |
 
 ## Architecture decisions
 
