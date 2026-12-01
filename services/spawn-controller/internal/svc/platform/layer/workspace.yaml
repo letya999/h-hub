@@ -2,7 +2,6 @@ layout:
   nodes:
     - {path: /config, note: "read-only settings"}
     - {path: /inbox, note: "original incoming artifacts"}
-    - {path: /vault, note: "read-only durable records"}
     - {path: /skills, note: "published skill packages"}
     - {path: /files, mode: rw, note: "agent files"}
 writable: [/files]

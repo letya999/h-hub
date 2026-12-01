@@ -50,26 +50,7 @@ func (s *Server) notifyProjection(ctx context.Context, r sv1.RestartReq) (sv1.Re
 func (s *Server) spawnClient(ctx context.Context) (*sv1.Client, error) {
 	tok, err := s.toks.Token(ctx, "spawn-controller")
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("spawn service token: %w", err)
 	}
 	return &sv1.Client{T: sv1.HTTP{C: httpapi.NewClient(s.deps.SpawnURL, tok)}}, nil
-}
-
-// Token issues and caches service tokens per audience.
-func (t *tokenSource) Token(ctx context.Context, aud string) (string, error) {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	c, ok := t.cache[aud]
-	if ok && c.exp > t.now().Unix()+60 {
-		return c.token, nil
-	}
-	t.seq++
-	cl := clientNoAuth(t.url)
-	res, err := cl.IssueServiceToken(ctx, t.sub, aud,
-		fmt.Sprintf("%s-%d-%d", t.sub, t.now().Unix(), t.seq), t.key)
-	if err != nil {
-		return "", fmt.Errorf("issue service token %s: %w", aud, err)
-	}
-	t.cache[aud] = cached{token: res.Token, exp: res.ExpiresAt}
-	return res.Token, nil
 }

@@ -10,7 +10,6 @@ import (
 	tv1 "github.com/letya999/h-hub/contracts/task/v1"
 )
 
-// request is one owner_requests row joined with its machine row.
 type request struct {
 	id, owner, space, channel, external string
 	chat, topic, conv, job, run         string
@@ -20,9 +19,10 @@ type request struct {
 	deadline                            time.Time
 	turn                                tv1.RequestTurnResp
 	action                              string
+	actionResult                        string
+	usedAt                              sql.NullTime
 }
 
-// insert writes the request row inside the create transaction.
 func insert(ctx context.Context, tx *sql.Tx, r request) error {
 	opts, err := json.Marshal(r.options)
 	if err != nil {
@@ -39,18 +39,17 @@ func insert(ctx context.Context, tx *sql.Tx, r request) error {
 	return nil
 }
 
-// load joins the row with its machine state; missing is not-found.
 func (s *Server) load(ctx context.Context, id string) (request, error) {
 	var r request
 	var opts []byte
 	var deadline sql.NullTime
 	err := s.db.QueryRowContext(ctx, `SELECT q.id,q.owner,q.space,q.channel,
 		q.external_id,q.chat_id,q.topic,q.conversation,q.job,q.run,q.kind,
-		q.prompt,q.options,q.answer,m.state,m.deadline_at FROM owner_requests q
+		q.prompt,q.options,q.answer,m.state,m.deadline_at,q.action_key,q.action_result,q.action_used_at FROM owner_requests q
 		JOIN fsm.machines m ON m.kind='owner_request' AND m.id=q.id
 		WHERE q.id=$1`, id).Scan(&r.id, &r.owner, &r.space, &r.channel,
 		&r.external, &r.chat, &r.topic, &r.conv, &r.job, &r.run, &r.kind,
-		&r.prompt, &opts, &r.answer, &r.state, &deadline)
+		&r.prompt, &opts, &r.answer, &r.state, &deadline, &r.action, &r.actionResult, &r.usedAt)
 	if err == sql.ErrNoRows {
 		return r, errRequestNotFound()
 	}
@@ -64,18 +63,17 @@ func (s *Server) load(ctx context.Context, id string) (request, error) {
 	return r, nil
 }
 
-// recordAnswer stores the canonical answer inside the transition tx.
 func recordAnswer(ctx context.Context, tx *sql.Tx, id, answer, by string) error {
 	_, err := tx.ExecContext(ctx, `UPDATE owner_requests
-		SET answer=$2, answered_by=$3 WHERE id=$1`, id, answer, by)
+		SET answer=$2, answered_by=$3, action_used_at=CASE
+		WHEN $2='yes' AND starts_with(action_key,$4) THEN now() ELSE action_used_at END
+		WHERE id=$1`, id, answer, by, durablePrefix)
 	if err != nil {
 		return fmt.Errorf("request answer: %w", err)
 	}
 	return nil
 }
 
-// setDelivery records the channel delivery id once the outbox
-// effect lands it.
 func (s *Server) setDelivery(ctx context.Context, id, delivery string) error {
 	_, err := s.db.ExecContext(ctx,
 		`UPDATE owner_requests SET delivery_id=$2 WHERE id=$1`, id, delivery)

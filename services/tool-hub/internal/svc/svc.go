@@ -10,12 +10,14 @@ import (
 	"crypto/ed25519"
 	"database/sql"
 	"embed"
+	"fmt"
 	"io/fs"
 	"net/http"
-	"sync"
 	"time"
 
+	cv1 "github.com/letya999/h-hub/contracts/channel/v1"
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
+	mv1 "github.com/letya999/h-hub/contracts/memory/v1"
 	orv1 "github.com/letya999/h-hub/contracts/ownerreq/v1"
 	tv1 "github.com/letya999/h-hub/contracts/task/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
@@ -39,6 +41,7 @@ type Deps struct {
 	SpawnURL            string
 	ChannelURL          string
 	TaskURL             string
+	MemoryURL           string
 	WorkspaceDir        string
 	SkillProjectionsDir string
 	Issuer              ed25519.PublicKey
@@ -53,7 +56,7 @@ type Server struct {
 	sub       string
 	db        *sql.DB
 	deps      Deps
-	toks      *tokenSource
+	toks      *idv1.ServiceTokens
 	oreq      *ownerreq.Server
 	l         *log.L
 	workspace workspaceStorage
@@ -62,12 +65,16 @@ type Server struct {
 // New builds the server and its owner-request module.
 func New(sub string, db *sql.DB, deps Deps, l *log.L) *Server {
 	s := &Server{sub: sub, db: db, deps: deps, l: l, workspace: workspaceStorage{dir: deps.WorkspaceDir},
-		toks: &tokenSource{url: deps.IdentityURL, key: deps.SelfKey,
-			sub: sub, now: deps.Now, cache: map[string]cached{}}}
+		toks: idv1.NewServiceTokens(deps.IdentityURL, sub, deps.SelfKey, deps.Now)}
 	s.oreq = ownerreq.New(db, ownerreq.Deps{
-		IdentityURL: deps.IdentityURL, ChannelURL: deps.ChannelURL,
-		Now:    deps.Now,
-		Tokens: s.toks, Mode: specMode{s}, RequestTurn: s.requestTurn}, l)
+		Now: deps.Now, Mode: specMode{s}, RequestTurn: s.requestTurn,
+		ResolveOwner: func(ctx context.Context, channel, external string) (string, error) {
+			return resolveRequestOwner(s, ctx, channel, external)
+		},
+		ChannelClient: func(ctx context.Context) (*cv1.Client, error) { return requestChannel(s, ctx) },
+		ApprovedAction: func(ctx context.Context, a ownerreq.ApprovedAction) (string, error) {
+			return publishMemoryAction(s, ctx, a)
+		}}, l)
 	return s
 }
 
@@ -82,7 +89,7 @@ func (s *Server) requestTurn(ctx context.Context, r tv1.RequestTurnReq) (tv1.Req
 func taskClient(s *Server, ctx context.Context) (*tv1.Client, error) {
 	tok, err := s.toks.Token(ctx, "task-engine")
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("task service token: %w", err)
 	}
 	return &tv1.Client{T: tv1.HTTP{C: httpapi.NewClient(s.deps.TaskURL, tok)}}, nil
 }
@@ -112,6 +119,9 @@ func (s *Server) Mux() *http.ServeMux {
 	ops := thv1.Ops(thv1.Handlers{
 		Connectors: connectorHandlers(s),
 		AdmitCall:  s.admitCall, Projection: s.projection, Invoke: s.invoke,
+		MemoryContext: func(ctx context.Context, r thv1.MemoryContextReq) (mv1.RecallResp, error) {
+			return memoryContext(s, ctx, r)
+		},
 		SkillPrompt: func(ctx context.Context, r thv1.SkillPromptReq) (thv1.SkillPromptResp, error) {
 			return skillPrompt(s, ctx, r)
 		},
@@ -188,25 +198,27 @@ func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
 	httpapi.WriteJSON(w, map[string]string{"status": "ok"})
 }
 
-// tokenSource issues and caches service tokens per audience; the same
-// pattern task-engine uses for its outbound calls.
-type tokenSource struct {
-	url   string
-	key   ed25519.PrivateKey
-	sub   string
-	now   func() time.Time
-	mu    sync.Mutex
-	cache map[string]cached
-	seq   int64
+// resolveOwner maps a channel binding to its verified owner via
+// identity — the only proof an answer may lean on.
+func resolveRequestOwner(s *Server, ctx context.Context, channel, external string) (string, error) {
+	tok, err := s.toks.Token(ctx, "identity-hub")
+	if err != nil {
+		return "", fmt.Errorf("identity token: %w", err)
+	}
+	cl := &idv1.Client{T: idv1.HTTP{C: httpapi.NewClient(s.deps.IdentityURL, tok)}}
+	res, err := cl.Resolve(ctx, idv1.ResolveReq{Channel: channel, External: external})
+	if err != nil {
+		return "", fmt.Errorf("binding resolve: %w", err)
+	}
+	return res.Owner, nil
 }
 
-type cached struct {
-	token string
-	exp   int64
-}
-
-// clientNoAuth builds an identity client for the proof-signed
-// issuance op, which carries no bearer token.
-func clientNoAuth(url string) *idv1.Client {
-	return &idv1.Client{T: idv1.HTTP{C: httpapi.NewClient(url, "")}}
+// channelClient builds a channel-hub client with a service token.
+func requestChannel(s *Server, ctx context.Context) (*cv1.Client, error) {
+	tok, err := s.toks.Token(ctx, "channel-hub")
+	if err != nil {
+		return nil, fmt.Errorf("channel token: %w", err)
+	}
+	return &cv1.Client{T: cv1.HTTP{
+		C: httpapi.NewClient(s.deps.ChannelURL, tok)}}, nil
 }

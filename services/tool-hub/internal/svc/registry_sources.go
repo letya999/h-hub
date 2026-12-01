@@ -1,12 +1,9 @@
 package svc
 
 import (
-	"archive/tar"
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
-	"io"
 	"maps"
 	"net/http"
 	"path"
@@ -223,44 +220,4 @@ func packageInArchive(archive skillTree, folder string) skillTree {
 		}
 	}
 	return tree
-}
-
-func readHarnessSkillArchive(in io.Reader, root string) (skillTree, error) {
-	files := skillTree{}
-	tarReader := tar.NewReader(in)
-	total := 0
-	for {
-		h, err := tarReader.Next()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return nil, fmt.Errorf("read pinned image skills: %w", err)
-		}
-		rel := harnessTarPath(h, root)
-		if rel == "" {
-			continue
-		}
-		if total+int(h.Size) > 32<<20 || len(files) >= 8000 {
-			return nil, fileRefusal("err.skill-limit")
-		}
-		raw, err := io.ReadAll(io.LimitReader(tarReader, h.Size))
-		if err != nil {
-			return nil, fmt.Errorf("read bundled skill resource: %w", err)
-		}
-		if _, duplicate := files[rel]; duplicate {
-			return nil, fileRefusal("err.skill-format")
-		}
-		total += len(raw)
-		files[rel] = raw
-	}
-	return files, nil
-}
-
-func harnessTarPath(h *tar.Header, root string) string {
-	relative, inside := strings.CutPrefix(h.Name, root+"/")
-	if !inside || !thv1.ValidSkillPath(relative) || h.Typeflag != tar.TypeReg || h.Size > maxSkillFile {
-		return ""
-	}
-	return relative
 }

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"maps"
-	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -13,14 +12,12 @@ import (
 
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
-	"gopkg.in/yaml.v3"
 )
 
 const (
 	maxSkillFiles = thv1.MaxSkillFiles
 	maxSkillFile  = thv1.MaxSkillFile
 	maxSkillTree  = thv1.MaxSkillTree
-	maxSkillDoc   = 64 << 10
 )
 
 type skillTree map[string][]byte
@@ -35,56 +32,26 @@ func skillEntry(name string, tree skillTree) (thv1.SkillEntry, error) {
 
 func skillEntryFrom(name string, tree skillTree, harness bool) (thv1.SkillEntry, error) {
 	var entry thv1.SkillEntry
-	meta, err := parseSkillDoc(name, tree[thv1.SkillFile], harness)
+	meta, err := thv1.ParseSkillMetadata(name, tree[thv1.SkillFile], harness)
 	if err != nil {
-		return entry, err
+		return entry, fmt.Errorf("skill metadata: %w", err)
 	}
-	if err := validateSkillTree(tree); err != nil {
-		return entry, err
+	if err := thv1.ValidateSkillTree(tree); err != nil {
+		return entry, fmt.Errorf("skill file tree: %w", err)
+	}
+	for _, resource := range slices.Sorted(maps.Keys(tree)) {
+		if err := scanSkillFile(resource, tree[resource]); err != nil {
+			return entry, err
+		}
 	}
 	if _, err := skillSlots(tree, ""); err != nil {
 		return entry, err
 	}
-	revision, err := skillTreeDigest(tree)
-	return thv1.SkillEntry{SkillMetadata: meta, Revision: revision}, err
-}
-
-func parseSkillDoc(name string, raw []byte, harness bool) (thv1.SkillMetadata, error) {
-	var meta thv1.SkillMetadata
-	if !thv1.ValidSkillName(name) || len(raw) > maxSkillDoc || !utf8.Valid(raw) {
-		return meta, fileRefusal("err.skill-format")
+	revision, err := thv1.SkillTreeDigest(tree)
+	if err != nil {
+		return entry, fmt.Errorf("skill revision: %w", err)
 	}
-	front := thv1.SkillFrontmatter(raw)
-	if err := decodeSkillMetadata(front, &meta, harness); err != nil {
-		return meta, fileRefusal("err.skill-format")
-	}
-	if !thv1.ValidSkillMetadata(name, meta) {
-		return meta, fileRefusal("err.skill-format")
-	}
-	return meta, nil
-}
-
-func validateSkillTree(tree skillTree) error {
-	if len(tree) == 0 || len(tree) > maxSkillFiles {
-		return fileRefusal("err.skill-limit")
-	}
-	total := 0
-	for _, p := range slices.Sorted(maps.Keys(tree)) {
-		body := tree[p]
-		total += len(body)
-		if !thv1.ValidSkillPath(p) || len(body) > maxSkillFile || total > maxSkillTree {
-			return fileRefusal("err.skill-limit")
-		}
-		for parent := path.Dir(p); parent != "."; parent = path.Dir(parent) {
-			if _, exists := tree[parent]; exists {
-				return fileRefusal("err.skill-format")
-			}
-		}
-		if err := scanSkillFile(p, body); err != nil {
-			return err
-		}
-	}
-	return nil
+	return thv1.SkillEntry{SkillMetadata: meta, Revision: revision}, nil
 }
 
 var skillRules = []struct {
@@ -109,52 +76,6 @@ func scanSkillFile(file string, body []byte) error {
 			return err
 		}
 
-	}
-	return nil
-}
-
-func decodeSkillMetadata(head []byte, meta *thv1.SkillMetadata, harness bool) error {
-	if !harness {
-		if err := yaml.Unmarshal(head, meta); err != nil {
-			return fmt.Errorf("decode skill metadata: %w", err)
-		}
-		return nil
-	}
-	var doc yaml.Node
-	if err := yaml.Unmarshal(head, &doc); err != nil {
-		return fmt.Errorf("decode vendor skill: %w", err)
-	}
-	if len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
-		return fileRefusal("err.skill-format")
-	}
-	m := doc.Content[0].Content
-	for i := 0; i < len(m); i += 2 {
-		if m[i].Value == "metadata" {
-			if err := vendorMetadata(m[i+1]); err != nil {
-				return err
-			}
-		}
-	}
-	if err := doc.Decode(meta); err != nil {
-		return fmt.Errorf("decode vendor metadata: %w", err)
-	}
-	return nil
-}
-
-func vendorMetadata(node *yaml.Node) error {
-	if node.Kind != yaml.MappingNode {
-		return nil
-	}
-	fields := node.Content
-	for j := 1; j < len(fields); j += 2 {
-		if fields[j].Kind == yaml.ScalarNode {
-			continue
-		}
-		raw, err := yaml.Marshal(fields[j])
-		if err != nil {
-			return fmt.Errorf("encode vendor metadata value: %w", err)
-		}
-		fields[j] = &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: string(raw)}
 	}
 	return nil
 }

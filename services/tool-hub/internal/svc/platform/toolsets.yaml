@@ -2,6 +2,38 @@
 # Every tool names exactly one capability from the platform catalog;
 # a tool cannot introduce a new right.
 toolsets:
+  - name: memory
+    provider: memory
+    tools:
+      - name: memory_capture
+        description: Stage a fact the user asked to remember. Show the confirmation and wait. The fact is saved only after the user approves.
+        capability: memory.capture
+        parameters:
+          type: object
+          additionalProperties: false
+          properties:
+            text: {type: string}
+          required: [text]
+      - name: memory_search
+        description: Find confirmed facts in this space. Use the entry ID from a result when proposing a change or forgetting the fact.
+        capability: memory.search
+        parameters:
+          type: object
+          additionalProperties: false
+          properties:
+            query: {type: string}
+          required: [query]
+      - name: memory_propose
+        description: Propose adding, replacing or forgetting a fact. Use the exact entry ID for replace or forget. Wait for the confirmation outcome.
+        capability: memory.propose
+        parameters:
+          type: object
+          additionalProperties: false
+          properties:
+            kind: {type: string, enum: [add, replace, forget]}
+            entry: {type: string}
+            text: {type: string}
+          required: [kind]
   - name: connectors
     provider: connectors
     tools:

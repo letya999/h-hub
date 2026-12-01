@@ -43,6 +43,10 @@ if test -e "$dir/skill-probe"; then
     test -s "$dir/session-probe"
   fi
 fi
+if grep -qx memory_hub "$dir/databases" || test -e "$dir/memory-vault.tar.gz"; then
+  verify_backup_member db/memory_hub.dump
+  verify_backup_member memory-vault.tar.gz
+fi
 id="$(date -u +%s)-$$"
 net="hhub-restore-$id"
 pg="hhub-restore-pg-$id"
@@ -53,6 +57,8 @@ spawn="hhub-restore-spawn-$id"
 model="hhub-restore-model-$id"
 gateway="hhub-restore-gateway-$id"
 toolhub="hhub-restore-toolhub-$id"
+memoryhub="hhub-restore-memoryhub-$id"
+vault="hhub-restore-memory-vault-$id"
 broker="hhub-restore-broker-$id"
 brokerdata="hhub-restore-broker-data-$id"
 render="hhub-restore-render-$id"
@@ -62,7 +68,7 @@ worker_sockets="hhub_$net-worker-sockets"
 operator_conf="hhub-restore-conf-$id"
 registry_tool="hhub-restore-skill-transfer-$id"
 restore_probe_space=
-services="identity-hub task-engine channel-hub spawn-controller model-gateway tool-hub credential-broker"
+services="identity-hub task-engine channel-hub spawn-controller model-gateway tool-hub memory-hub credential-broker"
 endpoint_table=$(go run ./tools/descriptor endpoints)
 storage=$(go run ./tools/descriptor storage)
 render_pair=${storage%% *}
@@ -71,6 +77,8 @@ render_path=${render_pair#*:}
 workspace_path=${workspace_pair#*:}
 projection_pair=$(go run ./tools/descriptor skill-projections)
 projection_path=${projection_pair#*:}
+memory_pair=$(go run ./tools/descriptor memory-vault)
+memory_path=${memory_pair#*:}
 endpoint_url() {
   for item in $endpoint_table; do
     case "$item" in "$1="*) printf '%s' "${item#*=}"; return 0 ;; esac
@@ -85,6 +93,7 @@ endpoint_host() {
 . /src/tools/backup/sessions.sh
 . /src/tools/backup/workspace.sh
 . /src/tools/backup/skill-probe.sh
+. /src/tools/backup/memory-files.sh
 restore_hubctl() {
   docker run --rm -i --network "$net" -v "$operator_conf:/etc/hhub:ro" hhub-hubctl:local "$@"
 }
@@ -94,7 +103,7 @@ while IFS= read -r space; do
 done < "$dir/session-volumes"
 scratch=$(mktemp -d)
 cleanup() {
-  docker rm -f "$issuer" "$task" "$channel" "$spawn" "$model" "$gateway" "$toolhub" "$broker" "$pg" >/dev/null 2>&1 || true
+  docker rm -f "$issuer" "$task" "$channel" "$spawn" "$model" "$gateway" "$toolhub" "$memoryhub" "$broker" "$pg" >/dev/null 2>&1 || true
   for runtime in $(docker ps -aq --filter "network=$net" --filter label=hhub.managed=true); do
     docker rm -f "$runtime" >/dev/null 2>&1 || true
   done
@@ -106,6 +115,7 @@ cleanup() {
   docker volume rm "$render" >/dev/null 2>&1 || true
   docker volume rm "$workspace" >/dev/null 2>&1 || true
   docker volume rm "$projections" >/dev/null 2>&1 || true
+  docker volume rm "$vault" >/dev/null 2>&1 || true
   docker volume rm "$worker_sockets" >/dev/null 2>&1 || true
   docker rm -f "$operator_conf" >/dev/null 2>&1 || true
   docker volume rm "$operator_conf" >/dev/null 2>&1 || true
@@ -151,7 +161,7 @@ done < "$dir/databases"
 
 # A database introduced after the backup (phase 6: model_gateway,
 # phase 9: tool_hub) starts empty and migrates itself on service boot.
-for db in model_gateway tool_hub; do
+for db in model_gateway tool_hub memory_hub; do
   if ! grep -qx "$db" "$dir/databases"; then
     docker exec "$pg" psql -U postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE $db LOGIN" >/dev/null
     docker exec "$pg" createdb -U postgres -O "$db" "$db" >/dev/null
@@ -180,6 +190,10 @@ done
 docker volume create "$render" >/dev/null
 docker volume create "$workspace" >/dev/null
 docker volume create "$projections" >/dev/null
+docker volume create "$vault" >/dev/null
+if test -e "$dir/memory-vault.tar.gz"; then
+  memory_archive restore "$vault" < "$dir/memory-vault.tar.gz"
+fi
 case "$workspace_format" in
   1)
     workspace_archive restore "$workspace" < "$dir/workspace.tar.gz"
@@ -267,6 +281,10 @@ docker run -d --rm --name "$toolhub" --network "$net" --network-alias "$(endpoin
   -v "hhub-restore-keys-tool-hub-$id:/etc/hhub:ro" \
   -v "$workspace:$workspace_path" -v "$projections:$projection_path" \
   -v "$worker_sockets:/run/hhub-worker-slots" hhub-tool-hub:local >/dev/null
+docker run -d --rm --name "$memoryhub" --network "$net" --network-alias "$(endpoint_host memory-hub)" \
+  -e HHUB_SUB=memory-hub -e 'HHUB_DSN=postgres://memory_hub@postgres:5432/memory_hub?sslmode=disable' \
+  -e HHUB_KEYS=/etc/hhub -e "HHUB_MEMORY_VAULT=$memory_path" \
+  -v "hhub-restore-keys-memory-hub-$id:/etc/hhub:ro" -v "$vault:$memory_path" hhub-memory-hub:local >/dev/null
 # credential-broker boots only after its key opens the restored
 # snapshot and PRAGMA cipher_version answers (open.go), so a green
 # healthz is the cipher+open proof; the listing diff below is the
@@ -280,7 +298,7 @@ docker create --name "$broker" --network "$net" --network-alias "$(endpoint_host
 docker cp "$dir/broker-db-key" "$broker:/tmp/broker-db-key"
 docker cp "$dir/seal-kek" "$broker:/tmp/seal-kek"
 docker start "$broker" >/dev/null
-for pair in "identity-hub:$issuer" "task-engine:$task" "channel-hub:$channel" "spawn-controller:$spawn" "model-gateway:$gateway" "tool-hub:$toolhub" "credential-broker:$broker"; do
+for pair in "identity-hub:$issuer" "task-engine:$task" "channel-hub:$channel" "spawn-controller:$spawn" "model-gateway:$gateway" "tool-hub:$toolhub" "memory-hub:$memoryhub" "credential-broker:$broker"; do
   host=${pair%%:*}
   container=${pair#*:}
   ready=0

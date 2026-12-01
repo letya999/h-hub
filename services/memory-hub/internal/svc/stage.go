@@ -1,0 +1,147 @@
+package svc
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"regexp"
+	"time"
+
+	mv1 "github.com/letya999/h-hub/contracts/memory/v1"
+	herrors "github.com/letya999/h-hub/shared/errors"
+	"github.com/letya999/h-hub/shared/fsm"
+	"github.com/letya999/h-hub/shared/store"
+)
+
+var secretPattern = regexp.MustCompile(`(?i)(cred://|-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:gh[pousr]_|github_pat_|sk-(?:proj-)?|xox[baprs]-|AKIA)[a-z0-9_-]{12,}|\bbearer\s+\S{8,}|(?:password|passwd|secret|token|api[_ -]?key|пароль)\s*[:=]\s*\S+|://[^\s:/]+:[^\s/@]+@|\b[0-9]{7,12}:[a-z0-9_-]{25,})`)
+
+type proposal struct {
+	mv1.StageReq
+	ID, Base, Before, Hash, Approval, State string
+	Deadline                                time.Time
+	ApplyBy                                 sql.NullTime
+}
+
+func (s *Server) stage(ctx context.Context, req mv1.StageReq, key string) (mv1.Proposal, error) {
+	if !req.Valid(key) {
+		return mv1.Proposal{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+	}
+	if secretPattern.MatchString(req.Text) {
+		return mv1.Proposal{}, herrors.New(herrors.CodeForbidden, "err.memory-sensitive")
+	}
+	id := digest(req.Owner + "\x00" + req.Space + "\x00" + req.Job + "\x00" + key)
+	p, err := store.Transaction(ctx, s.db, func(tx *sql.Tx) (proposal, error) {
+		existing, err := loadProposal(ctx, tx, id)
+		if err == nil {
+			return matchStage(existing, req)
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return proposal{}, err
+		}
+		return s.stageNew(ctx, tx, proposal{StageReq: req, ID: id, Deadline: s.clock.Now().Add(approvalTTL).UTC().Truncate(time.Microsecond)})
+	})
+	if err != nil {
+		return mv1.Proposal{}, fmt.Errorf("stage memory record: %w", err)
+	}
+	return s.preview(ctx, p)
+}
+
+func matchStage(p proposal, req mv1.StageReq) (proposal, error) {
+	if req.Kind == mv1.Add || req.Kind == mv1.Capture {
+		req.Entry = p.ID
+	}
+	if p.Scope != req.Scope || p.Job != req.Job || p.Change != req.Change || p.State != "staged" {
+		return proposal{}, herrors.New(herrors.CodeConflict, "err.request-closed")
+	}
+	return p, nil
+}
+
+func (s *Server) stageNew(ctx context.Context, tx *sql.Tx, p proposal) (proposal, error) {
+	req := p.StageReq
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT revision FROM vault_heads WHERE owner=$1 AND space=$2),'')`, p.Owner, p.Space).Scan(&p.Base); err != nil {
+		return p, fmt.Errorf("get vault base: %w", err)
+	}
+	if p.Entry == "" {
+		p.Entry = p.ID
+	} else if err := currentRevision(ctx, tx, &p); err != nil {
+		return p, err
+	}
+	hash, err := bindingDigest(p)
+	if err != nil {
+		return p, err
+	}
+	p.Hash = hash
+	res, err := tx.ExecContext(ctx, `INSERT INTO memory_proposals
+		(id,owner,space,job,run,kind,entry,body,base,before_revision,hash,deadline)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT(id) DO NOTHING`,
+		p.ID, p.Owner, p.Space, p.Job, p.Run, p.Kind, p.Entry, p.Text, p.Base, p.Before, p.Hash, p.Deadline)
+	if err != nil {
+		return p, fmt.Errorf("stage proposal: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return p, fmt.Errorf("stage proposal rows: %w", err)
+	}
+	if n == 0 {
+		existing, err := loadProposal(ctx, tx, p.ID)
+		if err != nil {
+			return p, err
+		}
+		return matchStage(existing, req)
+	}
+	if err := s.m.Create(ctx, tx, s.clock, fsm.CreateReq{ID: p.ID, Initial: "staged", Actor: "tool-hub", Deadline: p.Deadline}); err != nil {
+		return p, fmt.Errorf("create proposal machine: %w", err)
+	}
+	return p, nil
+}
+
+func bindingDigest(p proposal) (string, error) {
+	p.Hash, p.Approval, p.State = "", "", ""
+	p.ApplyBy = sql.NullTime{}
+	p.Deadline = p.Deadline.UTC()
+	encoded, err := json.Marshal(p)
+	if err != nil {
+		return "", fmt.Errorf("encode proposal binding: %w", err)
+	}
+	return digest(string(encoded)), nil
+}
+
+func currentRevision(ctx context.Context, tx *sql.Tx, p *proposal) error {
+	var kind string
+	err := tx.QueryRowContext(ctx, `SELECT id,kind FROM memory_revisions WHERE owner=$1 AND space=$2 AND entry=$3 ORDER BY sequence DESC LIMIT 1`, p.Owner, p.Space, p.Entry).Scan(&p.Before, &kind)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && kind == mv1.Forget) {
+		return herrors.New(herrors.CodeNotFound, "err.not-found")
+	}
+	if err != nil {
+		return fmt.Errorf("load previous memory revision: %w", err)
+	}
+	return nil
+}
+
+func loadProposal(ctx context.Context, tx *sql.Tx, id string) (proposal, error) {
+	var p proposal
+	err := tx.QueryRowContext(ctx, `SELECT p.id,p.owner,p.space,p.job,p.run,p.kind,p.entry,p.body,p.base,p.before_revision,
+		p.hash,p.deadline,COALESCE(p.approval,''),m.state,m.deadline_at FROM memory_proposals p
+		JOIN fsm.machines m ON m.kind='memory_proposal' AND m.id=p.id WHERE p.id=$1`, id).Scan(
+		&p.ID, &p.Owner, &p.Space, &p.Job, &p.Run, &p.Kind, &p.Entry, &p.Text, &p.Base, &p.Before, &p.Hash, &p.Deadline, &p.Approval, &p.State, &p.ApplyBy)
+	if err != nil {
+		return p, fmt.Errorf("load memory proposal: %w", err)
+	}
+	return p, nil
+}
+
+func (s *Server) preview(ctx context.Context, p proposal) (mv1.Proposal, error) {
+	out := mv1.Proposal{ID: p.ID, Hash: p.Hash, After: p.Text, Deadline: p.Deadline.Unix()}
+	if p.Before == "" {
+		return out, nil
+	}
+	var hash string
+	if err := s.db.QueryRowContext(ctx, `SELECT hash FROM memory_revisions WHERE id=$1`, p.Before).Scan(&hash); err != nil {
+		return out, fmt.Errorf("load preview hash: %w", err)
+	}
+	var err error
+	out.Before, err = s.readRevision(p.Before, hash)
+	return out, err
+}

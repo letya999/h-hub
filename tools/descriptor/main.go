@@ -28,7 +28,7 @@ func run(args []string) int {
 		stderr("usage: descriptor generate|check|endpoints|storage|skill-projections")
 		return 2
 	}
-	if args[1] == "endpoints" || args[1] == "storage" || args[1] == "skill-projections" {
+	if args[1] == "endpoints" || args[1] == "storage" || args[1] == "skill-projections" || args[1] == "memory-vault" {
 		return topologyValue(args[1])
 	}
 	if args[1] != "generate" && args[1] != "check" {
@@ -63,6 +63,9 @@ func topologyValue(kind string) int {
 	value := f.Storage
 	if kind == "skill-projections" {
 		value = f.SkillProjections
+	}
+	if kind == "memory-vault" {
+		value = f.MemoryVault
 	}
 	raw, err := value()
 	if err != nil {

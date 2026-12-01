@@ -13,6 +13,7 @@ volumes:
   - name: hhub-render
   - name: hhub-workspace
   - name: hhub-skill-projections
+  - name: memory-vault
   - name: hhub-space-worker-sockets
   - name: cliproxy-auth
   - name: keys-identity-hub
@@ -21,6 +22,7 @@ volumes:
   - name: keys-spawn-controller
   - name: keys-model-gateway
   - name: keys-tool-hub
+  - name: keys-memory-hub
   - name: keys-credential-broker
   - name: test-docker-data
   - name: test-docker-sock
@@ -161,7 +163,7 @@ services:
       - to: model-gateway
         ops: [Complete]
       - to: tool-hub
-        ops: [Projection, Invoke, SkillPrompt]
+        ops: [Projection, Invoke, SkillPrompt, MemoryContext]
   - name: proactive-engine
     zone: control
     database: postgres
@@ -208,13 +210,23 @@ services:
         ops: [DeliverRequest, RetractRequest]
       - to: task-engine
         ops: [GetRequestTurn]
+      - to: memory-hub
+        ops: [Stage, Publish, Recall]
   - name: memory-hub
+    endpoint: http://memory-hub:9000
     zone: agent
+    deploy: true
     database: postgres
     mem: 192m
     cpu: 0.5
     pids: 256
-    env: []
+    env: [HHUB_SUB, HHUB_DSN, HHUB_KEYS, HHUB_MEMORY_VAULT]
+    volumes:
+      - name: keys-memory-hub
+        path: /etc/hhub
+      - name: memory-vault
+        path: /memory-vault
+        rw: true
     edges: []
   - name: channel-hub
     endpoint: http://channel-hub:9000

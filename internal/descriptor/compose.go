@@ -364,6 +364,10 @@ func (s Service) envValue(e, endpointTable string, f *File) (string, error) {
 		mount, err := f.storageMount("tool-hub", "hhub-skill-projections")
 		return mount.Path, err
 	}
+	if e == "HHUB_MEMORY_VAULT" {
+		mount, err := f.storageMount("memory-hub", "memory-vault")
+		return mount.Path, err
+	}
 	if e == "HHUB_SKILL_PROJECTIONS" {
 		value, err := f.SkillProjections()
 		return composeStorage(value), err
@@ -401,6 +405,15 @@ func (f *File) Storage() (string, error) {
 // SkillProjections returns the volume/path pair for generated skill files.
 func (f *File) SkillProjections() (string, error) {
 	mount, err := f.storageMount("tool-hub", "hhub-skill-projections")
+	if err != nil {
+		return "", err
+	}
+	return storagePair(mount), nil
+}
+
+// MemoryVault returns the volume/path pair for published memory files.
+func (f *File) MemoryVault() (string, error) {
+	mount, err := f.storageMount("memory-hub", "memory-vault")
 	if err != nil {
 		return "", err
 	}

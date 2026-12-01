@@ -157,6 +157,7 @@ func (rep *runReporter) touchJob(ctx context.Context, tx *sql.Tx, runID string) 
 type waitEvent struct {
 	Request  string `json:"request"`
 	Deadline int64  `json:"deadline"`
+	Durable  bool   `json:"durable,omitempty"`
 }
 
 // waitOwner binds the newest request and keeps the earlier job or request deadline.
@@ -173,9 +174,14 @@ func (rep *runReporter) waitOwner(ctx context.Context, tx *sql.Tx, runID string,
 	hook := func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
 		return bindRequest(ctx, tx, job, w.Request)
 	}
+	deadline := time.Unix(w.Deadline, 0)
+	if w.Durable {
+		deadline = deadline.Add(approvalSettlement)
+	}
 	err = rep.s.jobM.Transition(ctx, tx, fsm.Request{
 		ID: job, Event: "wait-owner", Actor: "runtime", At: rep.s.deps.Now(),
-		DeadlineLimit: time.Unix(w.Deadline, 0)}, hook)
+		// Tool-hub owns the answer deadline. Leave time to settle an accepted effect.
+		DeadlineLimit: deadline}, hook)
 	if errors.Is(err, fsm.ErrBadTransition) {
 		return nil
 	}

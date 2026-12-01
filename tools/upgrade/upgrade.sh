@@ -17,10 +17,14 @@ if ! docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "${prefix}too
   echo 'Upgrade across the skill writer switch requires the offline skill cutover.' >&2
   exit 1
 fi
-services="identity-hub task-engine channel-hub spawn-controller model-gateway tool-hub credential-broker"
+previous_services="identity-hub task-engine channel-hub spawn-controller model-gateway tool-hub credential-broker"
+services="$previous_services memory-hub"
+if docker inspect "${prefix}memory-hub" >/dev/null 2>&1; then
+  previous_services="$services"
+fi
 prev="$(mktemp)"
 trap 'rm -f "$prev"' EXIT
-for s in $services; do
+for s in $previous_services; do
   printf '%s %s\n' "$s" "$(docker inspect -f '{{.Image}}' "$prefix$s")"
 done >"$prev"
 
@@ -34,7 +38,8 @@ for row in $spaces; do
 done
 
 activate() {
-  docker compose run --rm --no-deps keydist &&
+  docker compose --profile install run --rm --no-deps init &&
+    docker compose run --rm --no-deps keydist &&
     docker compose stop channel-hub &&
     docker compose up -d --wait --no-deps task-engine &&
     sh tools/upgrade/conversation-transfer.sh &&
@@ -69,6 +74,9 @@ echo "upgrade: activation or smoke failed; restoring previous pins" >&2
 while read -r s img; do
   docker tag "$img" "hhub-$s:${HHUB_IMAGE_TAG:-local}"
 done <"$prev"
-docker compose up -d --wait
+if test "$previous_services" != "$services"; then
+  docker compose stop memory-hub
+fi
+docker compose up -d --wait --no-deps $previous_services
 echo "upgrade: rolled back" >&2
 exit 1

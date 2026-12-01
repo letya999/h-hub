@@ -117,7 +117,7 @@ Agent zone · Postgres. Admit calls and own their durable tool state.
 | built | operation | `toolhub.AdmitCall`, `toolhub.DeleteConnector`, `toolhub.Invoke`, `toolhub.ListConnectors`, `toolhub.NotifyProjection`, `toolhub.PrepareSkillWorker` |
 | built | operation | `toolhub.PrepareWorkspace`, `toolhub.Projection`, `toolhub.PurgeWorkspace`, `toolhub.RecipeImport`, `toolhub.SkillPrompt`, `toolhub.SkillSource` |
 | built | operation | `ownerreq.AnswerRequest`, `ownerreq.BindRequest`, `ownerreq.CreateRequest`, `ownerreq.GetRequest` |
-| target | operation | `toolhub.MemoryContext` |
+| built | operation | `toolhub.MemoryContext` |
 
 ## model-gateway
 
@@ -227,17 +227,17 @@ Opt-in provider infrastructure. Runs the pinned CLIProxyAPI integration.
 
 ## memory-hub
 
-Agent zone · target Postgres service.
+Agent zone · Postgres service.
 
 - Boundary. Tool-hub owns tool calls. Credential-broker owns secrets.
-- Target. Phase 17 owns the vault, its volume, approved revisions, ingest, retrieval and governed publication.
+- Owns the vault, its volume, approved revisions, ingest, retrieval and governed publication.
 
 | Status | Kind | Items |
 |---|---|---|
-| target | table | `vault_heads`, `memory_proposals`, `memory_revisions`, `memory_terms` |
-| target | volume | `memory-vault`, `keys-memory-hub` |
-| target | contract | `memory` |
-| target | operation | `memory.Stage`, `memory.Publish`, `memory.Recall` |
+| built | table | `vault_heads`, `memory_proposals`, `memory_revisions`, `memory_terms` |
+| built | volume | `memory-vault`, `keys-memory-hub` |
+| built | contract | `memory` |
+| built | operation | `memory.Stage`, `memory.Publish`, `memory.Recall` |
 
 ## egress-gateway
 

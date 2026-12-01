@@ -115,6 +115,7 @@ type RequestTurnReq struct {
 	Job     string `json:"job"`
 	Run     string `json:"run"`
 	Request string `json:"request"`
+	Durable bool   `json:"durable,omitempty"`
 }
 
 func (r RequestTurnReq) Validate() error {

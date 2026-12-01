@@ -1,10 +1,4 @@
-// Package ownerreq is tool-hub's owner-request module: the one
-// mechanism the system uses to ask the human — a question, a choice
-// or an approval (phase 10, blueprint §2.5). The module owns the
-// request machine pending -> answered|denied|expired: answers apply
-// exactly once by CAS, expiry is a refusal, and the addressee is the
-// user whose action is asked, proven by the channel binding — never
-// by a request-body claim.
+// Package ownerreq owns human requests and their single-use answers.
 package ownerreq
 
 import (
@@ -12,6 +6,7 @@ import (
 	"database/sql"
 	"time"
 
+	cv1 "github.com/letya999/h-hub/contracts/channel/v1"
 	tv1 "github.com/letya999/h-hub/contracts/task/v1"
 	"github.com/letya999/h-hub/shared/fsm"
 	"github.com/letya999/h-hub/shared/log"
@@ -29,12 +24,6 @@ const (
 	defaultTTL = 2 * time.Minute
 )
 
-// TokenSource issues service tokens for the module's outbound calls;
-// svc's tokenSource satisfies it.
-type TokenSource interface {
-	Token(ctx context.Context, aud string) (string, error)
-}
-
 // ModeResolver reads the spec's config.approvals.mode; svc's spec
 // resolution satisfies it.
 type ModeResolver interface {
@@ -43,16 +32,15 @@ type ModeResolver interface {
 
 // Deps are the module's collaborators.
 type Deps struct {
-	IdentityURL string
-	ChannelURL  string
-	Now         func() time.Time
-	Tokens      TokenSource
-	Mode        ModeResolver
-	RequestTurn func(context.Context, tv1.RequestTurnReq) (tv1.RequestTurnResp, error)
+	ResolveOwner   func(context.Context, string, string) (string, error)
+	ChannelClient  func(context.Context) (*cv1.Client, error)
+	Now            func() time.Time
+	Mode           ModeResolver
+	RequestTurn    func(context.Context, tv1.RequestTurnReq) (tv1.RequestTurnResp, error)
+	ApprovedAction func(context.Context, ApprovedAction) (string, error)
 }
 
-// Server is the module: the request machine, the request table and
-// the delivery loops.
+// Server owns the request machine and delivery effects.
 type Server struct {
 	db   *sql.DB
 	m    *fsm.Machine
@@ -60,7 +48,6 @@ type Server struct {
 	l    *log.L
 }
 
-// New builds the module; a malformed machine spec is a build defect.
 func New(db *sql.DB, deps Deps, l *log.L) *Server {
 	m, err := fsm.New(fsm.Spec{
 		Kind:  requestMachineKind,
