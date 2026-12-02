@@ -1,6 +1,6 @@
 # Proof register
 
-ADR status records the decision. `proved` requires a named test and both an allowed path and a checked denial on the reviewed CI revision. `deferred` includes planned and partial evidence. Add `testkit.Req` and `testkit.Deny` under the invariant ID. Link the passing CI job and revision in the PR.
+ADR status records the decision. `proved` requires a named test and both an allowed path and a checked denial on the reviewed revision. `deferred` includes planned and partial evidence. Add `testkit.Req` and `testkit.Deny` under the invariant ID. Record the passing check and revision with the evidence.
 
 Live and elapsed-time checks support v0.1.0. Pin dependencies or name the real endpoint. Fixtures establish the part they exercise. See [ownership](ownership.md) and [threat model](threat-model.md).
 

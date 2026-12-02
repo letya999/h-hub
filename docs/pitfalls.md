@@ -24,7 +24,7 @@
 | Keep local checks on one persistent test Postgres. Run affected e2e groups separately. | `just fast`, `just e2e <group>` and the CI graph |
 | Reuse published CI images by digest. | CI build verification |
 | Evidence comes from the named CI test on the reviewed revision. | Executed trace gate and CI links in each PR |
-| Write architectural decisions in ADRs. Keep release evidence in PRs. | Docs budget and trace gate |
+| Write architectural decisions in ADRs. Record release evidence with the reviewed revision. | Docs budget and trace gate |
 | On Windows, pass Docker paths through PowerShell and test in pinned Linux. | Windows-path and MSYS directory gates |
 | Keep secrets out of environment, argv, logs and inspect. Deliver credentials by lease. | `TestSecretsAbsentFromDumpLogsInspectAndAnswer` and Gitleaks |
 | Pin base images by digest. | Pin verification |

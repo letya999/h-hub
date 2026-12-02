@@ -14,15 +14,14 @@ host with Docker, Postgres and ru/en.
 ## Changes and evidence
 
 - Record each architectural decision in its own ADR under `adr/`. Keep work
-  plans in the conversation and release evidence in the PR.
+  plans in the conversation and release evidence with the reviewed revision.
 - Update ownership, proof and passports where their subjects change.
   Settle the owner of a table, volume, operation, service or concept before
   implementing it.
-- Open a PR to protected `main`. Record scope, removed paths, named tests,
-  passing CI jobs on the reviewed revision and owner-approved deferrals.
-  Pin real external dependencies by image digest or name the tested server.
-  Resolve blocking findings and merge after green CI and reviewer PASS.
-  Tag a release from the reviewed revision.
+- Record scope, removed paths, named tests, passing checks on the reviewed
+  revision and owner-approved deferrals. Pin real external dependencies by
+  image digest or name the tested server. Resolve blocking findings and tag
+  releases from the reviewed revision after green CI and reviewer PASS.
 - Run live model, registry and credentialed integration checks on dispatch
   and nightly. Live-user and elapsed-time acceptance is required for v0.1.0.
 
