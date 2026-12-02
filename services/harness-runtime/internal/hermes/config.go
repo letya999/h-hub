@@ -32,7 +32,8 @@ func WriteConfig(dir string, projection thv1.ProjectionResp) error {
 		"model": map[string]any{"provider": "custom", "default": "hhub", "base_url": "http://127.0.0.1:8643/v1",
 			"api_key": "local-adapter", "context_length": 262144},
 		"gateway":           map[string]bool{"multiplex_profiles": true},
-		"agent":             map[string]any{"disabled_toolsets": []string{"hhub_disabled"}},
+		"agent":             map[string]any{"disabled_toolsets": []string{"hhub_disabled", "memory"}},
+		"memory":            map[string]any{"memory_enabled": false, "user_profile_enabled": false, "provider": ""},
 		"auxiliary":         map[string]any{"title_generation": map[string]bool{"enabled": false}},
 		"platform_toolsets": map[string][]string{"api_server": sets},
 		"skills":            map[string]any{"project_discovery": false, "external_dirs": []string{}},
@@ -67,6 +68,9 @@ type renderedTools struct {
 func nativeRules(p thv1.ProjectionResp) (renderedTools, error) {
 	out := renderedTools{ProjectionResp: p}
 	for _, name := range p.Native {
+		if name == "memory" {
+			return renderedTools{}, fmt.Errorf("native Hermes memory is disabled")
+		}
 		i := slices.IndexFunc(hermesTools, func(t hermesTool) bool { return t.Name == name })
 		if i < 0 {
 			return renderedTools{}, fmt.Errorf("unknown native Hermes tool %q", name)
