@@ -4,13 +4,17 @@ umask 077
 
 : "${LIVE_PROXY_KEY:?missing CLIProxyAPI client key}"
 : "${LIVE_PROXY_AUTH:?missing CLIProxyAPI Devin credential JSON}"
+if ! printf '%s' "$LIVE_PROXY_AUTH" | jq -e 'type == "object" and length > 0' >/dev/null 2>&1; then
+    echo 'Invalid CLIProxyAPI Devin credential JSON.' >&2
+    exit 1
+fi
+if [ "${1:-}" = --check ]; then exit 0; fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 printf '%s' "$LIVE_PROXY_KEY" >"$tmp/proxy.key"
 printf '%s' "$LIVE_PROXY_AUTH" >"$tmp/devin-live.json"
 unset LIVE_PROXY_KEY LIVE_PROXY_AUTH
 
-jq -e 'type == "object" and length > 0' "$tmp/devin-live.json" >/dev/null
 jq -n --rawfile key "$tmp/proxy.key" '{
     "config-version": 8,
     server: {host: "", port: 8317},

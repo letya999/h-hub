@@ -13,6 +13,11 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Check live model credentials before starting the stack
+        env:
+          LIVE_PROXY_KEY: ${{ secrets.HHUB_LIVE_CLIPROXY_KEY }}
+          LIVE_PROXY_AUTH: ${{ secrets.HHUB_LIVE_CLIPROXY_AUTH }}
+        run: sh tools/ci/live-model.sh --check
       - uses: docker/setup-buildx-action@e468171a9de216ec08956ac3ada2f0791b6bd435
       - run: bash tools/ci/cgroups.sh
       - name: Build isolated live stack
