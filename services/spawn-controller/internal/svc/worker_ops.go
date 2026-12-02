@@ -30,6 +30,9 @@ func workerHandlers(s *Server) sv1.WorkerHandlers {
 		Pin: func(ctx context.Context, r sv1.ClaimWorkerReq) (struct{}, error) {
 			return struct{}{}, pinWorkerImage(s, ctx, r)
 		},
+		Build: func(ctx context.Context, r wv1.PackageLock) (sv1.PackageImage, error) {
+			return buildReviewedPackage(ctx, s, r)
+		},
 	}
 }
 

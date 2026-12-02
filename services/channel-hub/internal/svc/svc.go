@@ -22,6 +22,7 @@ func Migrations() fs.FS { return migrations }
 
 type Deps struct {
 	IdentityURL, TaskURL, SpawnURL, ModelURL, BrokerURL, ToolURL string
+	FormOrigin                                                   string
 	Issuer, OperatorPub                                          ed25519.PublicKey
 	SelfKey                                                      ed25519.PrivateKey
 	Edges                                                        edges.Table

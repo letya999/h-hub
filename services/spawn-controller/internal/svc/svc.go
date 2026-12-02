@@ -37,6 +37,7 @@ type Deps struct {
 	ModelURL     string
 	TaskURL      string
 	BrokerURL    string
+	EgressURL    string
 	ToolURL      string
 	Storage      config.Storage
 	Network      string // internal network for runtimes

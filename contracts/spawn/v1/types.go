@@ -266,6 +266,7 @@ func Ops(h Handlers) map[string]httpapi.Handler {
 		"RestartRequest": op(h.RestartRequest),
 		"ClaimWorker":    op(h.Workers.Claim),
 		"PinWorkerImage": op(h.Workers.Pin),
+		"BuildPackage":   op(h.Workers.Build),
 		"WorkerLease":    op(h.Workers.Lease),
 		"VerifyWorker":   op(h.Workers.Verify),
 	}

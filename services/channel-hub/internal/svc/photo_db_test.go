@@ -51,6 +51,9 @@ func idStub(t *testing.T) *httptest.Server {
 			return idv1.IssueServiceTokenResp{Token: "svc-tk", ExpiresAt: time.Now().Add(time.Hour).Unix()}, nil
 		},
 		Resolve: func(_ context.Context, r idv1.ResolveReq) (idv1.ResolveResp, error) {
+			if r.Channel == "mock" && r.External == "mock-form-owner" {
+				return idv1.ResolveResp{Owner: "mock-owner", Space: "mock-space"}, nil
+			}
 			if r.Channel != "telegram" || r.External != "480637186" {
 				return idv1.ResolveResp{}, herrors.New(herrors.CodeNotFound, "err.not-found")
 			}
@@ -321,13 +324,26 @@ func TestTelegramPhotoNoVisionRefused(t *testing.T) {
 // string, not the internal error code.
 func TestTelegramFailedJobLocalizedAnswer(t *testing.T) {
 	t.Parallel()
+	for _, tc := range []struct{ result, kind, answer string }{
+		{"unavailable: err.unavailable", "text", "The request ended in failed."},
+		{tv1.OwnerRequestExpired, "answer", "The confirmation expired. Send the request again to get a new confirmation."},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			t.Parallel()
+			assertFailedJobAnswer(t, tc.result, tc.kind, tc.answer)
+		})
+	}
+}
+
+func assertFailedJobAnswer(t *testing.T, result, kind, want string) {
+	t.Helper()
 	ctx := context.Background()
 	db, selfKey := schemaDB(t)
 	s := New("channel-hub", db, Deps{
 		IdentityURL: idStub(t).URL,
 		BrokerURL:   credStub(t).URL,
 		TaskURL: taskStubDone(t, tv1.JobInfo{ID: "job-f1", Done: true,
-			State: "failed", Result: "unavailable: err.unavailable"}).URL,
+			State: "failed", Result: result}).URL,
 		TG:      NewTGAPI(tgStub(t).URL),
 		SelfKey: selfKey,
 		Now:     time.Now,
@@ -350,10 +366,16 @@ func TestTelegramFailedJobLocalizedAnswer(t *testing.T) {
 	}
 	var body string
 	if err := db.QueryRowContext(ctx,
-		`SELECT body FROM deliveries WHERE intake_id=$1 AND kind='text'`, id).Scan(&body); err != nil {
+		`SELECT body FROM deliveries WHERE intake_id=$1 AND kind=$2`, id, kind).Scan(&body); err != nil {
 		t.Fatalf("delivery: %v", err)
 	}
-	if strings.Contains(body, "unavailable") || !strings.Contains(body, "failed") {
-		t.Fatalf("answer body: %q", body)
+	if body != want {
+		t.Fatalf("answer body: got %q, want %q", body, want)
+	}
+	if kind == "answer" {
+		var n int
+		if err := db.QueryRowContext(ctx, `SELECT count(*) FROM deliveries WHERE intake_id=$1 AND body='Failed.'`, id).Scan(&n); err != nil || n != 0 {
+			t.Fatalf("approval expiry queued %d extra failure statuses: %v", n, err)
+		}
 	}
 }

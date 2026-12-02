@@ -111,6 +111,9 @@ services:
     mem_limit: {{ .Mem }}
     cpus: {{ .CPU }}
     pids_limit: {{ .Pids }}
+{{- if eq .Name "ingress-gateway" }}
+    ports: ["127.0.0.1:${HHUB_FORM_BIND_PORT:-0}:9000"]
+{{- end }}
     environment:
 {{- range .Env }}
       {{ .K }}: {{ .V }}
@@ -327,6 +330,9 @@ func (s Service) mounts() []string {
 	if s.Name == "identity-hub" || s.Name == "credential-broker" {
 		mounts = append(mounts, "${HHUB_DATA_DIR:-./../../h-hub-data}/secrets:/run/hhub-secrets")
 	}
+	if s.Name == "egress-gateway" {
+		mounts = append(mounts, "${HHUB_DATA_DIR:-./../../h-hub-data}/connector-recipes:/run/hhub-connector-config:ro")
+	}
 	return mounts
 }
 
@@ -334,14 +340,17 @@ func (s Service) mounts() []string {
 // service identity. A name outside it (and the per-service cases
 // below) fails generation.
 var envFixed = map[string]string{
-	"HHUB_KEYS":          keysPath,
-	"HHUB_KEK_PATH":      "/run/hhub-secrets/seal-kek",
-	"HHUB_CONFIG":        keysPath + "/config.json",
-	"HHUB_WORKER_POLICY": keysPath + "/worker-policy.json",
-	"HHUB_RUNTIME_IMAGE": "hhub-harness-runtime:${HHUB_IMAGE_TAG:-local}",
-	"HHUB_DOCKER_SOCK":   "/var/run/docker.sock",
-	"HHUB_DB_PATH":       "/data/broker.db",
-	"HHUB_NETWORK":       "${HHUB_PROJECT:-hhub}-space",
+	"HHUB_EGRESS_PRIVATE_MCP": "${HHUB_EGRESS_PRIVATE_MCP:-}",
+	"HHUB_EGRESS_LOCAL_MCP":   "${HHUB_EGRESS_LOCAL_MCP:-}",
+	"HHUB_FORM_ORIGIN":        "${HHUB_FORM_ORIGIN:-}",
+	"HHUB_KEYS":               keysPath,
+	"HHUB_KEK_PATH":           "/run/hhub-secrets/seal-kek",
+	"HHUB_CONFIG":             keysPath + "/config.json",
+	"HHUB_WORKER_POLICY":      keysPath + "/worker-policy.json",
+	"HHUB_RUNTIME_IMAGE":      "hhub-harness-runtime:${HHUB_IMAGE_TAG:-local}",
+	"HHUB_DOCKER_SOCK":        "/var/run/docker.sock",
+	"HHUB_DB_PATH":            "/data/broker.db",
+	"HHUB_NETWORK":            "${HHUB_PROJECT:-hhub}-space",
 }
 
 // envValue resolves each declared variable to its compose value.

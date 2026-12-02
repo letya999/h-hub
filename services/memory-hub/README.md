@@ -16,8 +16,7 @@ published files and can rebuild the terms from those files.
 - `Recall` returns up to five verified active revisions within 4 KiB.
 
 The [ADR](../../adr/2026-12-01-memory-authority.md) defines the approval and
-recovery boundaries. The [phase brief](../../docs/phases/17-brief.md) identifies
-the mock-channel, database and restore tests.
+recovery boundaries. [Proof](../../docs/proof.md) links test evidence.
 
 ## Upgrade
 

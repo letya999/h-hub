@@ -1,0 +1,282 @@
+package svc
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/url"
+	"regexp"
+	"slices"
+	"strings"
+
+	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
+	herrors "github.com/letya999/h-hub/shared/errors"
+)
+
+var (
+	registryEntry = regexp.MustCompile(`^/v0\.1/servers/[a-zA-Z0-9._-]+%2[fF][a-zA-Z0-9._-]+/versions/[a-zA-Z0-9._+-]{1,80}$`)
+	toolhiveEntry = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+	recordName    = regexp.MustCompile(`^[a-zA-Z0-9._-]+/[a-zA-Z0-9._-]+$`)
+	recordVersion = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._+-]{0,79}$`)
+)
+
+const toolhiveRepo = "stacklok/toolhive-catalog/"
+const toolhiveRawRoot = "https://raw.githubusercontent.com/" + toolhiveRepo + "main/registries/"
+const toolhiveRaw = toolhiveRawRoot + "toolhive/servers/"
+const toolhiveWeb = "https://github.com/" + toolhiveRepo
+
+func catalogEntry(raw string) (string, string, error) {
+	u, err := publicURL(raw)
+	if err != nil {
+		return "", "", fmt.Errorf("invalid catalog URL")
+	}
+	if u.Host == "registry.modelcontextprotocol.io" {
+		if endpoint, ok := officialRegistryLink(u); ok {
+			return "mcp", endpoint, nil
+		}
+		return "", "", fmt.Errorf("an exact MCP Registry entry is required")
+	}
+	if smitheryHost(u.Host) {
+		endpoint, err := smitheryLink(u)
+		return "smithery", endpoint, err
+	}
+	if u.RawQuery != "" || u.ForceQuery {
+		return "", "", fmt.Errorf("invalid catalog URL")
+	}
+	if u.Host == "hub.docker.com" {
+		entry, err := dockerCatalogLink(u.EscapedPath())
+		return "docker", entry, err
+	}
+	return toolhiveURL(raw)
+}
+
+func officialRegistryLink(u *url.URL) (string, bool) {
+	if u.RawQuery == "" && !u.ForceQuery && registryEntry.MatchString(u.EscapedPath()) {
+		return u.String(), true
+	}
+	query, err := url.ParseQuery(u.RawQuery)
+	names := query["q"]
+	if err != nil || strings.TrimSuffix(u.EscapedPath(), "/") != "" || len(query) != 1 || len(names) != 1 || len(names[0]) > 180 ||
+		!recordName.MatchString(names[0]) {
+		return "", false
+	}
+	return registryVersionURL(names[0], "latest"), true
+}
+
+func toolhiveURL(raw string) (string, string, error) {
+	for _, prefix := range []string{toolhiveRawRoot, toolhiveWeb + "blob/main/registries/", toolhiveWeb + "tree/main/registries/"} {
+		rest, ok := strings.CutPrefix(raw, prefix)
+		if !ok {
+			continue
+		}
+		registry, entry, _ := strings.Cut(rest, "/servers/")
+		if prefix == toolhiveWeb+"tree/main/registries/" {
+			entry = strings.TrimSuffix(entry, "/") + "/server.json"
+		}
+		slug, file := strings.CutSuffix(entry, "/server.json")
+		if (registry == "toolhive" || registry == "official") && file && toolhiveEntry.MatchString(slug) {
+			return "toolhive", toolhiveRawRoot + registry + "/servers/" + slug + "/server.json", nil
+		}
+	}
+	return "", "", fmt.Errorf("unrecognized catalog entry")
+}
+
+type catalogServer struct {
+	Name, Version string
+	Packages      []catalogPackage
+	Remotes       []catalogRemoteEntry
+	Meta          struct {
+		Publisher struct {
+			ToolHive map[string]toolhiveReview `json:"io.github.stacklok"`
+			Access   map[string]catalogAccess  `json:"io.hhub/connector-access-v1"`
+		} `json:"io.modelcontextprotocol.registry/publisher-provided"`
+	} `json:"_meta"`
+}
+
+type toolhiveReview struct {
+	Tools       []string
+	Status      string
+	Permissions struct {
+		Network struct{ Outbound map[string]json.RawMessage }
+	}
+}
+
+type catalogPackage struct {
+	RegistryType, Identifier, RegistryBaseURL, RuntimeHint   string
+	Transport                                                struct{ Type string }
+	RuntimeArguments, PackageArguments, EnvironmentVariables []json.RawMessage
+}
+
+func (c CatalogRecipes) readCatalog(ctx context.Context, r ev1.CatalogReq) (ev1.CatalogRecord, error) {
+	if r.Auth != "" || r.Endpoint != "" {
+		return c.readCatalogSelection(ctx, r)
+	}
+	if r.Source != "" {
+		return c.readCatalogOCI(ctx, r)
+	}
+	if p, ok := c.references[r.URL]; ok {
+		return c.readKnownImage(ctx, p, r.URL)
+	}
+	if ev1.CatalogOCIAddress(r.URL) {
+		return c.discoverCatalogOCI(ctx, r.URL)
+	}
+	return c.readPublishedCatalog(ctx, r.URL, "")
+}
+
+func (c CatalogRecipes) readPublishedCatalog(ctx context.Context, link, choice string) (ev1.CatalogRecord, error) {
+	source, endpoint, err := catalogEntry(link)
+	if err != nil {
+		return directRemote(link, "")
+	}
+	if source == "docker" {
+		return c.readDockerCatalog(ctx, endpoint, choice)
+	}
+	raw, err := download(ctx, publicClient(), endpoint, nil)
+	if err != nil {
+		if source == "smithery" && errors.Is(err, upstreamStatus(http.StatusNotFound)) {
+			return ev1.CatalogRecord{}, herrors.New(herrors.CodeNotFound, "err.smithery-endpoint")
+		}
+		return ev1.CatalogRecord{}, herrors.Wrap(herrors.CodeUnavailable, "err.unavailable", err)
+	}
+	return c.parseCatalog(source, endpoint, raw, choice)
+}
+
+func (c CatalogRecipes) readCatalogOCI(ctx context.Context, r ev1.CatalogReq) (ev1.CatalogRecord, error) {
+	var out ev1.CatalogRecord
+	if _, err := imageReference(r.URL); err != nil {
+		return out, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+	}
+	record, err := c.readPublishedCatalog(ctx, r.Source, "")
+	if err != nil {
+		return out, err
+	}
+	return matchCatalogImage(ctx, record, r.URL, resolveImage)
+}
+
+func (c CatalogRecipes) parseCatalog(source, endpoint string, raw []byte, choice string) (ev1.CatalogRecord, error) {
+	if source == "smithery" {
+		record, err := parseSmitheryCatalog(endpoint, raw)
+		if err == nil && choice != "" && choice != record.RemoteURL {
+			return ev1.CatalogRecord{Provenance: record.Provenance, Endpoints: []string{record.RemoteURL}}, nil
+		}
+		return record, err
+	}
+	var out ev1.CatalogRecord
+	record, err := decodeCatalog(source, endpoint, raw)
+	if err != nil {
+		return out, herrors.Wrap(herrors.CodeInvalid, "err.invalid-arg", err)
+	}
+	if source == "mcp" && strings.HasSuffix(endpoint, "/versions/latest") {
+		endpoint = registryVersionURL(record.Name, record.Version)
+	}
+	return c.catalogRecord(source, endpoint, record, choice)
+}
+
+func (c CatalogRecipes) catalogRecord(source, endpoint string, record catalogServer, choice string) (ev1.CatalogRecord, error) {
+	out := ev1.CatalogRecord{Source: source, Name: record.Name, Version: record.Version, Provenance: endpoint}
+	if choice != "" {
+		return catalogRemote(out, record.Remotes, choice)
+	}
+	if reviewed, ok := c.reviewedPackage(record, endpoint); ok {
+		return reviewed, nil
+	}
+	pkg, err := offlinePackage(record.Packages)
+	if err != nil {
+		return ev1.CatalogRecord{}, err
+	}
+	if pkg == nil {
+		return catalogRemote(out, record.Remotes, "")
+	}
+	review := record.Meta.Publisher.ToolHive[pkg.Identifier]
+	if !review.offline() {
+		return ev1.CatalogRecord{}, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+	}
+	if source == "toolhive" {
+		out.Tools = slices.Clone(review.Tools)
+	}
+	out.Image, err = pkg.image()
+	return out, err
+}
+
+func offlinePackage(packages []catalogPackage) (*catalogPackage, error) {
+	var selected *catalogPackage
+	for i := range packages {
+		pkg := &packages[i]
+		if pkg.RegistryType != "oci" || pkg.Transport.Type != "stdio" {
+			continue
+		}
+		if selected != nil || !pkg.offline() {
+			return nil, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+		}
+		selected = pkg
+	}
+	return selected, nil
+}
+
+func (p catalogPackage) image() (string, error) {
+	first, _, explicit := strings.Cut(p.Identifier, "/")
+	if explicit && strings.Contains(first, ".") {
+		return p.Identifier, nil
+	}
+	registry := strings.TrimSuffix(p.RegistryBaseURL, "/")
+	switch registry {
+	case "", "https://docker.io", "https://registry-1.docker.io":
+		return "docker.io/" + p.Identifier, nil
+	case "https://ghcr.io":
+		return "ghcr.io/" + p.Identifier, nil
+	default:
+		return "", herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+	}
+}
+
+func (p catalogPackage) offline() bool {
+	return p.Identifier != "" && len(p.RuntimeArguments)+len(p.PackageArguments)+len(p.EnvironmentVariables) == 0 &&
+		slices.Contains([]string{"", "docker"}, p.RuntimeHint)
+}
+
+func (r toolhiveReview) offline() bool {
+	return len(r.Permissions.Network.Outbound) == 0 && len(r.Tools) <= 32 && slices.Contains([]string{"", "Active"}, r.Status)
+}
+
+func decodeCatalog(source, endpoint string, raw []byte) (catalogServer, error) {
+	var record catalogServer
+	var err error
+	if source == "mcp" {
+		record, err = decodeMCPRegistry(endpoint, raw)
+	} else {
+		err = json.Unmarshal(raw, &record)
+	}
+	if err != nil {
+		return record, fmt.Errorf("decode catalog entry: %w", err)
+	}
+	if !recordName.MatchString(record.Name) || !recordVersion.MatchString(record.Version) || len(record.Name) > 180 {
+		return record, fmt.Errorf("invalid catalog name or version")
+	}
+	return record, nil
+}
+
+type registryVersion struct {
+	Server catalogServer
+	Meta   struct {
+		Official struct {
+			Status   string
+			IsLatest bool
+		} `json:"io.modelcontextprotocol.registry/official"`
+	} `json:"_meta"`
+}
+
+func decodeMCPRegistry(endpoint string, raw []byte) (catalogServer, error) {
+	var envelope registryVersion
+	if err := json.Unmarshal(raw, &envelope); err != nil || envelope.Meta.Official.Status != "active" {
+		return envelope.Server, fmt.Errorf("invalid or inactive MCP Registry entry")
+	}
+	parts := strings.Split(endpoint, "/")
+	name := strings.NewReplacer("%2F", "/", "%2f", "/").Replace(parts[len(parts)-3])
+	version := parts[len(parts)-1]
+	if envelope.Server.Name != name || version != "latest" && envelope.Server.Version != version {
+		return envelope.Server, fmt.Errorf("MCP Registry entry does not match the requested version")
+	}
+	return envelope.Server, nil
+}

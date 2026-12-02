@@ -4,8 +4,7 @@ Status: accepted (owner decision, 2026-11-23).
 
 ## Context
 
-Three new services talk to each other in phase 3. Calls without a
-declared identity are how v0 grew ambient trust between components.
+Calls without a declared identity create ambient trust between components.
 
 ## Decision
 
@@ -27,7 +26,7 @@ token. Operator operations verify that token and its declared edge.
   then a config file anyone can edit, and identity comes from headers —
   banned by rule 9.
 - mTLS inside the compose network: the same edges still need declaring,
-  and the CA adds a secrets path this phase does not need.
+  and the CA adds another secrets path.
 
 ## Invariants
 

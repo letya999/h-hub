@@ -45,7 +45,6 @@ var broken = map[string][]string{
 	"ownership-coverage": {"ownership-coverage", "ownership-duplicate"},
 	"dead-edge":          {"dead-edge"},
 	"single-decision":    {"single-decision"},
-	"brief-owners":       {"brief-owners"},
 	"trace":              {"trace", "trace-invariant"},
 	"test-hygiene":       {"test-hygiene"},
 	"miglint":            {"miglint-drop", "miglint-state"},

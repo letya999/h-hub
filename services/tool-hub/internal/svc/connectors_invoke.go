@@ -4,28 +4,36 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
 
+	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
+	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
+	regwire "github.com/letya999/h-hub/contracts/toolhub/registry"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
+	mcpv1 "github.com/letya999/h-hub/contracts/worker/mcp"
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
-	"github.com/letya999/h-hub/services/tool-hub/internal/mcpworker"
 	"github.com/letya999/h-hub/services/tool-hub/internal/ownerreq"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
 	"github.com/letya999/h-hub/shared/locale"
+	"github.com/letya999/h-hub/shared/store"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 type connectorArgs struct {
-	Query  string `json:"query"`
-	Recipe string `json:"recipe"`
-	Target string `json:"target"`
+	Query    string `json:"query"`
+	Action   string `json:"action"`
+	Auth     string `json:"auth"`
+	Recipe   string `json:"recipe"`
+	Source   string `json:"source"`
+	Target   string `json:"target"`
+	Endpoint string `json:"endpoint"`
 }
 
 func invokeConnectorTool(ctx context.Context, s *Server, c toolCall) (json.RawMessage, error) {
@@ -37,14 +45,17 @@ func invokeConnectorTool(ctx context.Context, s *Server, c toolCall) (json.RawMe
 	}
 	switch c.name {
 	case "connectors_search":
-		return marshalConnectorSearch(searchConnectorRecipes(ctx, s, a.Query))
+		items, err := searchConnectorRecipes(ctx, s, a.Query)
+		return marshalJSON(map[string]any{"results": items}, err)
 	case "connectors_list":
-		items, err := connectorRunList(ctx, s, c)
+		items, err := connectorList(ctx, s, c.claims.Owner, c.claims.Space, false)
 		return marshalJSON(items, err)
 	case "connectors_begin":
-		return marshalJSON(beginConnector(ctx, s, c, a.Recipe, a.Target))
+		return marshalJSON(beginConnector(ctx, s, c, a))
 	case "connectors_delete":
 		return marshalJSON(deleteConnectorRun(ctx, s, c, a.Target))
+	case "connectors_edit":
+		return marshalJSON(proposeConnectorEdit(ctx, s, c, a))
 	default:
 		return callProjectedConnector(ctx, s, c)
 	}
@@ -56,51 +67,17 @@ func marshalJSON(v any, err error) (json.RawMessage, error) {
 	}
 	raw, err := json.Marshal(v)
 	if err != nil {
-		return nil, fmt.Errorf("encode connector result: %w", err)
+		return nil, fmt.Errorf("encode tool result: %w", err)
 	}
 	return raw, nil
 }
 
-func marshalConnectorSearch(items []thv1.RecipeCandidate, err error) (json.RawMessage, error) {
-	return marshalJSON(map[string]any{"results": items}, err)
-}
-
 func searchConnectorRecipes(ctx context.Context, s *Server, query string) ([]thv1.RecipeCandidate, error) {
-	query = strings.ToLower(strings.TrimSpace(query))
-	out := []thv1.RecipeCandidate{}
-	seen := map[string]bool{}
 	installed, err := installedRecipes(ctx, s.db)
 	if err != nil {
 		return nil, err
 	}
-	for _, recipe := range installed {
-		seen[recipeKey(recipe)] = true
-		if matchRecipe(recipe, query) {
-			out = append(out, thv1.RecipeCandidate{Recipe: recipe, Imported: true, Compatible: localRecipe(recipe), Reason: compatibilityReason(recipe)})
-		}
-	}
-	for _, source := range []string{"mcp", "toolhive"} {
-		servers, err := readRegistry(source)
-		if err != nil {
-			return nil, err
-		}
-		for _, server := range servers {
-			draft, err := draftRecipe(source, server)
-			if err != nil || seen[recipeKey(draft)] || !matchRecipe(draft, query) {
-				continue
-			}
-			out = append(out, thv1.RecipeCandidate{Recipe: draft, Compatible: localRecipe(draft), Reason: compatibilityReason(draft)})
-		}
-	}
-	slices.SortFunc(out, func(a, b thv1.RecipeCandidate) int { return strings.Compare(recipeKey(a.Recipe), recipeKey(b.Recipe)) })
-	return out, nil
-}
-
-func matchRecipe(r thv1.Recipe, query string) bool {
-	if _, err := parseRecipeRef(query); err == nil {
-		return strings.EqualFold(recipeKey(r), query)
-	}
-	return strings.Contains(strings.ToLower(r.Registry+" "+r.Name+" "+r.Description), query)
+	return regwire.Search(platformFS, installed, query) //nolint:wrapcheck // the catalog reader wraps its errors
 }
 
 func connectorRecipeGuidance(ctx context.Context, s *Server, p thv1.ProjectionResp) error {
@@ -115,8 +92,8 @@ func connectorRecipeGuidance(ctx context.Context, s *Server, p thv1.ProjectionRe
 		}
 		var refs []string
 		for _, recipe := range recipes {
-			if localRecipe(recipe) {
-				refs = append(refs, recipeKey(recipe))
+			if recipe.Compatible() {
+				refs = append(refs, recipe.Ref())
 			}
 		}
 		slices.Sort(refs)
@@ -125,113 +102,43 @@ func connectorRecipeGuidance(ctx context.Context, s *Server, p thv1.ProjectionRe
 	return nil
 }
 
-func localRecipe(r thv1.Recipe) bool {
-	for _, host := range r.Hosts {
-		h := strings.TrimPrefix(strings.ToLower(host), ".")
-		if h != "localhost" && h != "127.0.0.1" && h != "::1" {
-			return false
-		}
-	}
-	return true
-}
-
-func compatibilityReason(r thv1.Recipe) string {
-	if localRecipe(r) {
-		return ""
-	}
-	return "remote host deferred to phase 18"
-}
-
 type connectorBeginResult struct {
-	ID        string `json:"id,omitempty"`
-	State     string `json:"state"`
-	Inventory string `json:"inventory,omitempty"`
-	Request   string `json:"request_id,omitempty"`
-	Deadline  int64  `json:"deadline,omitempty"`
+	ID        string   `json:"id,omitempty"`
+	State     string   `json:"state"`
+	Inventory string   `json:"inventory,omitempty"`
+	Source    string   `json:"source,omitempty"`
+	Endpoints []string `json:"endpoints,omitempty"`
+	Request   string   `json:"request_id,omitempty"`
+	Deadline  int64    `json:"deadline,omitempty"`
+	Durable   bool     `json:"durable,omitempty"`
 }
 
-func beginConnector(ctx context.Context, s *Server, c toolCall, key, targetRaw string) (connectorBeginResult, error) {
+func beginConnector(ctx context.Context, s *Server, c toolCall, a connectorArgs) (connectorBeginResult, error) {
 	var out connectorBeginResult
-	target := normalizeConnectorTarget(targetRaw)
-	if target == "" || key == "" {
+	key, target := a.Recipe, thv1.ConnectorTarget(a.Target)
+	if target == "" || key == "" || (a.Auth != "" || a.Endpoint != "") && !strings.HasPrefix(key, "https://") {
 		return out, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+	}
+	if strings.HasPrefix(key, "https://") || cv1.ParseLoopbackOAuthEndpoint(key) != nil || ev1.CatalogOCIAddress(key) {
+		return beginExternalConnector(ctx, s, c, a, target)
 	}
 	recipe, err := loadRecipe(ctx, s.db, key)
 	if err != nil {
 		return out, err
 	}
-	if !localRecipe(recipe) {
-		return out, herrors.New(herrors.CodeForbidden, "err.tool-denied").With("reason", "remote-target") //nolint:wrapcheck // shared error form
-	}
-	if err := requireConnectorGrants(s, ctx, c, recipe); err != nil {
-		return out, err
-	}
-	existing, err := connectorSlot(ctx, s.db, c.claims.Owner, c.claims.Space, target)
-	if err == nil {
-		return resumeConnectorSlot(ctx, s, c, existing, recipe)
-	}
-	if herrors.CodeOf(err) != herrors.CodeNotFound {
-		return out, err
-	}
-	approval, err := ownerreq.ApproveHumanAction(s.oreq, ctx, c.claims, ownerreq.ActionProposal{
-		Group: "connector:" + target + ":", Key: recipe.Digest,
-		Prompt: locale.T(locale.FromCode(c.language), "tool.connector-approval", "target", target, "recipe", key),
+	return beginReviewedConnector(ctx, s, c, thv1.ConnectorReview{
+		Target: target, Passport: c.specDigest, Recipe: recipe, Installed: true,
 	})
-	if err != nil {
-		return out, fmt.Errorf("connector approval: %w", err)
-	}
-	if approval.State == "pending" {
-		return connectorBeginResult{State: "pending", Request: approval.Request, Deadline: approval.Deadline}, nil
-	}
-	conn, err := createConnector(ctx, s.db, connectorMachine(), connectorCreate{owner: c.claims.Owner, space: c.claims.Space, target: target, key: key, now: s.deps.Now()})
-	if err != nil {
-		return out, err
-	}
-	return activateOrFailConnector(ctx, s, c, conn, recipe)
-}
-
-func resumeConnectorSlot(ctx context.Context, s *Server, c toolCall, existing connectorRow, recipe thv1.Recipe) (connectorBeginResult, error) {
-	var out connectorBeginResult
-	if existing.key != recipeKey(recipe) {
-		return out, herrors.New(herrors.CodeConflict, "err.machine-state").With("target", existing.target) //nolint:wrapcheck // shared error form
-	}
-	if existing.state == "live" {
-		if err := awaitConnectorCatalog(ctx, s.db, existing.id); err != nil {
-			return out, err
-		}
-		return connectorBeginResult{ID: existing.id, State: "live", Inventory: existing.inventory}, nil
-	}
-	if existing.state != "pending" {
-		return out, herrors.New(herrors.CodeConflict, "err.machine-state").With("state", existing.state) //nolint:wrapcheck // shared error form
-	}
-	return activateOrFailConnector(ctx, s, c, existing, recipe)
-}
-
-func activateOrFailConnector(ctx context.Context, s *Server, c toolCall, conn connectorRow, recipe thv1.Recipe) (connectorBeginResult, error) {
-	probe, err := probeConnector(ctx, s, conn, recipe, c.specDigest)
-	if err != nil {
-		if ferr := failConnector(ctx, s.db, connectorMachine(), conn.id, "probe_failed"); ferr != nil {
-			err = errors.Join(err, ferr)
-		}
-		return connectorBeginResult{}, err
-	}
-	if err := persistConnectorActivation(ctx, s, probe); err != nil {
-		return connectorBeginResult{}, err
-	}
-	if err := awaitConnectorCatalog(ctx, s.db, conn.id); err != nil {
-		return connectorBeginResult{}, err
-	}
-	return connectorBeginResult{ID: conn.id, State: "live", Inventory: probe.Inventory}, nil
-}
-
-func connectorProfile(recipe thv1.Recipe) wv1.Profile {
-	return wv1.Profile{Image: recipe.Image, Entrypoint: "/cellinit", Memory: 128 << 20, CPU: 500000000, PIDs: 256,
-		OCI: &wv1.OCI{Executor: recipe.Executor, Argv: recipe.Argv, Tools: recipe.Tools,
-			Credential: recipe.Credential, Probe: recipe.Executor == "mcp"}}
 }
 
 func probeConnector(ctx context.Context, s *Server, conn connectorRow, recipe thv1.Recipe, digest string) (connectorActivation, error) {
-	profile := connectorProfile(recipe)
+	if recipe.Executor == "command" {
+		return commandActivation(conn, recipe, digest), nil
+	}
+	if recipe.Executor == "remote-mcp" {
+		return probeRemoteConnector(ctx, s, conn, recipe, digest)
+	}
+	profile := recipe.WorkerProfile()
 	req := sv1.ClaimWorkerReq{Owner: conn.owner, Space: conn.space, Digest: digest,
 		Profile: "connector", Key: "connector-probe-" + conn.id, Launch: &profile, Scope: connectorScopeOf(conn.id)}
 	probe := connectorActivation{ID: conn.id,
@@ -244,82 +151,46 @@ func probeConnector(ctx context.Context, s *Server, conn connectorRow, recipe th
 	} else if err := activateConnectorImage(s, ctx, req); err != nil {
 		return probe, err
 	}
-	err := useOCIWorker(ctx, s, req, func(w sv1.ClaimWorkerResp) error {
+	err := useOCIWorker(ctx, s, req, 2*thv1.ProjectionTimeout, func(w sv1.ClaimWorkerResp) error {
 		probe.Worker = w
-		return probe.readInventory(ctx, conn.target, recipe, req.Key)
+		in := connectorWorkerCall{worker: w, key: req.Key, recipe: recipe}
+		return useConnectorPeer(ctx, s, conn, in, func() error {
+			return probe.readInventory(ctx, conn.target, recipe, req.Key)
+		})
 	})
 	return probe, err
 }
 
-func requireConnectorGrants(s *Server, ctx context.Context, c toolCall, recipe thv1.Recipe) error {
-	spec, digest, err := s.spec(ctx, c.claims.Space)
-	if err != nil {
-		return err
-	}
-	if digest != c.specDigest {
-		return herrors.ErrStale
-	}
-	for _, cap := range recipe.Tools {
-		if slices.Contains(spec.Grants.Allow, cap) {
-			return nil
-		}
-	}
-	return herrors.New(herrors.CodeForbidden, "err.tool-denied")
-}
-
 func (a *connectorActivation) readInventory(ctx context.Context, target string, recipe thv1.Recipe, key string) error {
-	a.Mapping = map[string]string{}
-	for name := range recipe.Tools {
-		a.Mapping[connectorProjectionName(target, name)] = name
-	}
+	a.Mapping = recipe.ToolMapping(target)
 	if recipe.Executor == "cli" {
 		sum := sha256.Sum256([]byte("cli\x00" + recipe.Digest))
 		a.Inventory = hex.EncodeToString(sum[:])
-		return probeCLIConnector(ctx, a.Worker, key)
+		return wv1.ProbeCLI(ctx, a.Worker.SocketSlot, a.Worker.Token, key) //nolint:wrapcheck // the worker probe labels failures
 	}
-	found, err := mcpworker.Probe(ctx, mcpworker.Worker{Slot: a.Worker.SocketSlot, Token: a.Worker.Token, Key: key})
+	found, err := mcpv1.Probe(ctx, mcpv1.Worker{Slot: a.Worker.SocketSlot, Token: a.Worker.Token, Key: key})
 	if err != nil {
 		return fmt.Errorf("probe connector worker: %w", err)
 	}
 	if recipe.Inventory != "" && found.Digest != recipe.Inventory {
 		return herrors.New(herrors.CodeConflict, "err.stale")
 	}
-	a.Inventory, a.Schemas = found.Digest, make(map[string]json.RawMessage)
-	for name := range recipe.Tools {
-		tool := found.Tools[name]
-		if tool == nil {
-			return fmt.Errorf("declared connector tool %s missing", name)
-		}
-		params, err := json.Marshal(tool.InputSchema)
-		if err != nil {
-			return fmt.Errorf("encode connector input schema: %w", err)
-		}
-		a.Schemas[name] = params
-	}
-	return nil
-}
-
-func probeCLIConnector(ctx context.Context, w sv1.ClaimWorkerResp, key string) error {
-	raw, err := callCLI(ctx, w, key, json.RawMessage(`{}`))
+	schemas, err := found.SchemasFor(recipe.Tools)
 	if err != nil {
-		return err
+		return fmt.Errorf("validate discovered tools: %w", err)
 	}
-	var result wv1.ExecResp
-	if err := json.Unmarshal(raw, &result); err != nil {
-		return fmt.Errorf("decode CLI connector probe: %w", err)
-	}
-	if result.Status != "exited" || result.ExitCode != 0 || result.TimedOut {
-		return fmt.Errorf("CLI connector probe did not exit successfully")
-	}
+	a.Inventory, a.Schemas = found.Digest, schemas
 	return nil
 }
 
 type connectorActivation struct {
 	ID, Inventory string
+	Request       string
 	Mapping       map[string]string
 	Schemas       map[string]json.RawMessage
 	Worker        sv1.ClaimWorkerResp
 	Restart       sv1.RestartReq
+	Recipe        *thv1.Recipe
 }
 
 func persistConnectorActivation(ctx context.Context, s *Server, a connectorActivation) error {
@@ -331,103 +202,63 @@ func persistConnectorActivation(ctx context.Context, s *Server, a connectorActiv
 	if err != nil {
 		return fmt.Errorf("encode connector schemas: %w", err)
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("connector activation begin: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // closed by commit
-	if _, err := tx.ExecContext(ctx, `UPDATE connectors SET inventory=$2,inventory_tools=$3,inventory_schemas=$4 WHERE id=$1`,
-		a.ID, a.Inventory, mapping, schemas); err != nil {
-		return fmt.Errorf("connector inventory write: %w", err)
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO connector_resources(connector,kind,ref,generation,lease)
-		VALUES($1,'worker',$2,$3,$4) ON CONFLICT(connector,kind,ref) DO UPDATE SET generation=excluded.generation,lease=excluded.lease,cleared_at=NULL`,
-		a.ID, a.Worker.Worker, a.Worker.Generation, a.Worker.Lease); err != nil {
-		return fmt.Errorf("connector resource write: %w", err)
-	}
 	payload, err := json.Marshal(a.Restart)
 	if err != nil {
 		return fmt.Errorf("encode connector catalog reload: %w", err)
 	}
-	effects := []fsm.Effect{{Topic: connectorCatalogTopic, Payload: payload}}
-	if err := connectorMachine().Transition(ctx, tx, fsm.Request{ID: a.ID, Event: "activate", Actor: "probe", Effects: effects}, nil); err != nil {
-		return fmt.Errorf("connector activation transition: %w", err)
-	}
-	if err := connectorJournalTx(ctx, tx, a.ID, "probe_passed_activated"); err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("connector activation commit: %w", err)
-	}
-	return nil
-}
-
-type connectorListItem struct {
-	ID        string `json:"id"`
-	Target    string `json:"target"`
-	Recipe    string `json:"recipe"`
-	State     string `json:"state"`
-	Inventory string `json:"inventory,omitempty"`
-	Receipt   bool   `json:"receipt,omitempty"`
-	Request   string `json:"request_id,omitempty"`
-	Deadline  int64  `json:"deadline,omitempty"`
-}
-
-func connectorRunList(ctx context.Context, s *Server, c toolCall) ([]connectorListItem, error) {
-	rows, err := s.db.QueryContext(ctx, connectorSelect+` WHERE c.owner=$1 AND c.space=$2 ORDER BY c.target,c.created_at`, c.claims.Owner, c.claims.Space)
-	if err != nil {
-		return nil, fmt.Errorf("list connectors: %w", err)
-	}
-	defer rows.Close() //nolint:errcheck // best-effort close
-	out := []connectorListItem{}
-	for rows.Next() {
-		conn, err := scanConnector(rows)
+	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error { //nolint:wrapcheck // preserve typed connector refusals
+		effects := []fsm.Effect{{Topic: connectorCatalogTopic, Payload: payload}}
+		if err := connectorMachine().Transition(ctx, tx, fsm.Request{ID: a.ID, Event: "activate", Actor: "probe", Effects: effects}, nil); err != nil {
+			return fmt.Errorf("connector activation transition: %w", err)
+		}
+		if a.Recipe != nil {
+			if err := putRecipe(ctx, tx, *a.Recipe); err != nil {
+				return err
+			}
+		}
+		res, err := tx.ExecContext(ctx, `UPDATE connectors SET inventory=$2,inventory_tools=$3,inventory_schemas=$4
+			WHERE id=$1 AND ($5='' OR request_id=$5)`, a.ID, a.Inventory, mapping, schemas, a.Request)
 		if err != nil {
-			return nil, err
+			return fmt.Errorf("connector inventory write: %w", err)
 		}
-		item := connectorListItem{ID: conn.id, Target: conn.target, Recipe: conn.key, State: conn.state, Inventory: conn.inventory}
-		if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM connector_zero_receipts WHERE connector=$1)`, conn.id).Scan(&item.Receipt); err != nil {
-			return nil, fmt.Errorf("connector receipt read: %w", err)
+		if n, err := res.RowsAffected(); err != nil || n != 1 {
+			return herrors.ErrStale
 		}
-		out = append(out, item)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("connector rows: %w", err)
-	}
-	return out, nil
+		return connectorJournalTx(ctx, tx, a.ID, "probe_passed_activated")
+	})
 }
 
-func deleteConnectorRun(ctx context.Context, s *Server, c toolCall, targetRaw string) (connectorListItem, error) {
-	target := normalizeConnectorTarget(targetRaw)
+func deleteConnectorRun(ctx context.Context, s *Server, c toolCall, targetRaw string) (thv1.ConnectorInfo, error) {
+	target := thv1.ConnectorTarget(targetRaw)
 	if target == "" {
-		return connectorListItem{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+		return thv1.ConnectorInfo{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
-	conn, err := connectorByTarget(ctx, s.db, c.claims.Owner, c.claims.Space, target)
+	conn, err := connectorSlot(ctx, s.db, c.claims.Owner, c.claims.Space, target)
 	if err != nil {
-		return connectorListItem{}, err
+		return thv1.ConnectorInfo{}, err
 	}
 	if conn.state == "deleting" {
-		return connectorListItem{ID: conn.id, Target: conn.target, Recipe: conn.key, State: conn.state, Inventory: conn.inventory}, nil
+		return connectorInfo(conn, false), nil
 	}
-	if conn.state != "live" {
-		return connectorListItem{}, herrors.New(herrors.CodeConflict, "err.machine-state").With("state", conn.state) //nolint:wrapcheck // shared error form
+	if conn.state != "live" && conn.state != "pending" {
+		return thv1.ConnectorInfo{}, herrors.New(herrors.CodeConflict, "err.machine-state").With("state", conn.state) //nolint:wrapcheck // shared error form
 	}
-	action := "connector-delete:" + target + ":" + conn.key
 	approval, err := ownerreq.ApproveHumanAction(s.oreq, ctx, c.claims, ownerreq.ActionProposal{
-		Key: action, Prompt: "Delete connector target " + target + " and remove its local resources?",
+		Key: connectorDeleteAction + conn.id + "/" + c.specDigest, Durable: true,
+		Prompt: locale.T(locale.FromCode(c.language), "tool.connector-delete", "target", target),
 	})
 	if err != nil {
-		return connectorListItem{}, fmt.Errorf("connector delete approval: %w", err)
+		return thv1.ConnectorInfo{}, fmt.Errorf("connector delete approval: %w", err)
 	}
 	if approval.State == "pending" {
-		return connectorListItem{ID: conn.id, Target: conn.target, Recipe: conn.key, State: "pending", Inventory: conn.inventory,
-			Request: approval.Request, Deadline: approval.Deadline}, nil
+		return thv1.ConnectorInfo{ID: conn.id, Target: conn.target, Recipe: conn.key, State: "pending", Inventory: conn.inventory,
+			Request: approval.Request, Deadline: approval.Deadline, Durable: true}, nil
 	}
-	if err := queueConnectorDelete(ctx, s, conn.id); err != nil {
-		return connectorListItem{}, err
+	conn, err = connectorByID(ctx, s.db, conn.id)
+	if err != nil {
+		return thv1.ConnectorInfo{}, err
 	}
-	conn.state = "deleting"
-	return connectorListItem{ID: conn.id, Target: conn.target, Recipe: conn.key, State: conn.state, Inventory: conn.inventory}, nil
+	return connectorInfo(conn, false), nil
 }
 
 func callProjectedConnector(ctx context.Context, s *Server, c toolCall) (json.RawMessage, error) {
@@ -438,35 +269,60 @@ func callProjectedConnector(ctx context.Context, s *Server, c toolCall) (json.Ra
 	if def.Target == "" || def.Actual == "" {
 		return nil, herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
-	conn, err := connectorByTarget(ctx, s.db, c.claims.Owner, c.claims.Space, def.Target)
-	if err != nil || conn.state != "live" {
+	conn, err := connectorSlot(ctx, s.db, c.claims.Owner, c.claims.Space, def.Target)
+	if err != nil || conn.state != "live" || conn.id != def.ConnectorID {
 		return nil, herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
+	return dispatchProjectedConnector(ctx, s, c, conn, def.Actual)
+}
+
+func dispatchProjectedConnector(ctx context.Context, s *Server, c toolCall, conn connectorRow, actual string) (json.RawMessage, error) {
 	recipe, err := loadRecipe(ctx, s.db, conn.key)
 	if err != nil {
 		return nil, err
 	}
-	profile := connectorProfile(recipe)
+	if !recipe.Compatible() {
+		return nil, herrors.New(herrors.CodeForbidden, "err.tool-denied")
+	}
+	sum := sha256.Sum256([]byte(c.claims.Run + "\x00" + c.key))
+	key := "connector-call-" + hex.EncodeToString(sum[:])
+	receipt := terminalCall{id: key, digest: fmt.Sprintf("%x", sha256.Sum256(
+		[]byte(conn.id+"\x00"+c.name+"\x00"+c.specDigest+"\x00"+string(c.args))))}
+	if recipe.Executor == "remote-mcp" || recipe.Executor == "command" {
+		return callEgressConnector(ctx, s, receipt, egressCall{Recipe: recipe, Connector: conn, Tool: actual, Args: c.args})
+	}
+	profile := recipe.WorkerProfile()
 	if profile.OCI.Probe {
 		profile.OCI.Inventory = conn.inventory
 		profile.OCI.Probe = false
 	}
-	sum := sha256.Sum256([]byte(c.claims.Run + "\x00" + c.key))
-	key := "connector-call-" + hex.EncodeToString(sum[:])
 	req := sv1.ClaimWorkerReq{Owner: c.claims.Owner, Space: c.claims.Space, Digest: c.specDigest,
 		Profile: "connector", Key: key, Launch: &profile, Scope: connectorScopeOf(conn.id)}
-	receipt := terminalCall{id: key, digest: fmt.Sprintf("%x", sha256.Sum256(
-		[]byte(conn.id+"\x00"+c.name+"\x00"+c.specDigest+"\x00"+string(c.args))))}
 	return useOCIOnce(ctx, s, req, receipt, func(w sv1.ClaimWorkerResp) (json.RawMessage, error) {
-		latest, err := connectorByID(ctx, s.db, conn.id)
-		if err != nil {
-			return nil, err
-		}
-		if latest.state != "live" {
-			return nil, herrors.New(herrors.CodeForbidden, "err.tool-denied")
-		}
-		return invokeConnectorWorker(ctx, connectorWorkerCall{recipe: recipe, actual: def.Actual, worker: w, key: key, inventory: conn.inventory, args: c.args})
+		in := connectorWorkerCall{recipe: recipe, actual: actual, worker: w, key: key, inventory: conn.inventory, args: c.args}
+		return callLiveConnectorWorker(ctx, s, conn, in)
 	})
+}
+
+func callLiveConnectorWorker(ctx context.Context, s *Server, conn connectorRow, in connectorWorkerCall) (json.RawMessage, error) {
+	if err := requireLiveConnector(ctx, s, conn.id); err != nil {
+		return nil, err
+	}
+	var result json.RawMessage
+	err := useConnectorPeer(ctx, s, conn, in, func() error {
+		var err error
+		result, err = invokeConnectorWorker(ctx, in)
+		return err
+	})
+	return result, err
+}
+
+func requireLiveConnector(ctx context.Context, s *Server, id string) error {
+	latest, err := connectorByID(ctx, s.db, id)
+	if err == nil && latest.state != "live" {
+		return herrors.New(herrors.CodeForbidden, "err.tool-denied")
+	}
+	return err
 }
 
 func projectedConnectorDef(c toolCall) toolDef {
@@ -488,16 +344,8 @@ type connectorWorkerCall struct {
 
 func invokeConnectorWorker(ctx context.Context, in connectorWorkerCall) (json.RawMessage, error) {
 	if in.recipe.Executor == "cli" {
-		return callCLI(ctx, in.worker, in.key, in.args)
+		return wv1.CallCLI(ctx, in.worker.SocketSlot, in.worker.Token, in.key, in.args) //nolint:wrapcheck // the worker call labels failures
 	}
-	result, err := mcpworker.Call(ctx, mcpworker.Worker{Slot: in.worker.SocketSlot, Token: in.worker.Token, Key: in.key}, in.inventory,
-		&mcp.CallToolParams{Name: in.actual, Arguments: in.args})
-	if err != nil {
-		return nil, fmt.Errorf("call connector MCP worker: %w", err)
-	}
-	raw, err := json.Marshal(result)
-	if err != nil {
-		return nil, fmt.Errorf("encode connector MCP result: %w", err)
-	}
-	return raw, nil
+	return marshalJSON(mcpv1.Call(ctx, mcpv1.Worker{Slot: in.worker.SocketSlot, Token: in.worker.Token, Key: in.key},
+		in.inventory, &mcp.CallToolParams{Name: in.actual, Arguments: in.args}))
 }

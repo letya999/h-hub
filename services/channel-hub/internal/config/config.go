@@ -10,6 +10,7 @@ import (
 
 type C struct {
 	Sub, DSN, Keys, IdentityURL, TaskURL, SpawnURL, ModelURL, BrokerURL, ToolURL string
+	FormOrigin                                                                   string
 }
 
 func Env() (C, error) {
@@ -26,5 +27,6 @@ func Env() (C, error) {
 	}
 	c.IdentityURL, c.TaskURL, c.SpawnURL = t["identity-hub"], t["task-engine"], t["spawn-controller"]
 	c.ModelURL, c.BrokerURL, c.ToolURL = t["model-gateway"], t["credential-broker"], t["tool-hub"]
+	c.FormOrigin = os.Getenv("HHUB_FORM_ORIGIN")
 	return c, nil
 }

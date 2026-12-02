@@ -5,12 +5,15 @@
 package svc
 
 import (
+	"context"
 	"crypto/ed25519"
 	"database/sql"
+	"maps"
 	"net/http"
 	"time"
 
 	credv1 "github.com/letya999/h-hub/contracts/cred/v1"
+	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	"github.com/letya999/h-hub/shared/edges"
 	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/log"
@@ -28,6 +31,7 @@ type Deps struct {
 	Sealer      *seal.Seal
 	DBPath      string // for the VACUUM INTO snapshot destination
 	Now         func() time.Time
+	OAuthClient func(context.Context) (ev1.Client, error)
 }
 
 // Server owns the operation table.
@@ -62,6 +66,14 @@ func (s *Server) Mux() *http.ServeMux {
 			func(w http.ResponseWriter, r *http.Request, _ httpapi.Principal) error {
 				return op(w, r)
 			}))
+	}
+	forms := connectorFormOps{s}
+	formOps := credv1.ConnectorFormOps(forms.connectorForms())
+	oauth := connectorOAuthOps{forms}
+	maps.Copy(formOps, credv1.ConnectorOAuthOps(oauth.startConnectorOAuth, oauth.completeConnectorOAuth))
+	for name, op := range formOps {
+		mux.Handle("POST /v1/"+name, httpapi.HandleAuth(svcVer,
+			func(w http.ResponseWriter, r *http.Request, _ httpapi.Principal) error { return op(w, r) }))
 	}
 	for _, name := range []string{"SetSecret", "ListConnections", "Snapshot", "BindSkill", "SetSkillCredential"} {
 		op := ops[name]

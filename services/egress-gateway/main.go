@@ -1,0 +1,83 @@
+// egress-gateway mediates authenticated outbound tool requests.
+package main
+
+import (
+	"context"
+	"crypto/ed25519"
+	"fmt"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"syscall"
+	"time"
+
+	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
+	"github.com/letya999/h-hub/services/egress-gateway/internal/config"
+	"github.com/letya999/h-hub/services/egress-gateway/internal/svc"
+	"github.com/letya999/h-hub/shared/auth"
+	"github.com/letya999/h-hub/shared/edges"
+	"github.com/letya999/h-hub/shared/httpapi"
+	"github.com/letya999/h-hub/shared/lifecycle"
+	"github.com/letya999/h-hub/shared/log"
+)
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	l := log.New("egress-gateway", os.Stderr)
+	if err := run(ctx); err != nil {
+		l.Error(ctx, "fatal", err)
+		os.Exit(1)
+	}
+}
+
+func run(ctx context.Context) error {
+	cfg, err := config.Env()
+	if err != nil {
+		return fmt.Errorf("configure tool egress: %w", err)
+	}
+	issuer, err := auth.LoadPublicKey(filepath.Join(cfg.Keys, "pubs", "identity-hub.pub"))
+	if err != nil {
+		return fmt.Errorf("identity issuer: %w", err)
+	}
+	raw, err := os.ReadFile(filepath.Join(cfg.Keys, "edges"))
+	if err != nil {
+		return fmt.Errorf("service edges: %w", err)
+	}
+	tab, err := edges.Parse(string(raw))
+	if err != nil {
+		return fmt.Errorf("service edges: %w", err)
+	}
+	key, err := auth.LoadPrivateKey(filepath.Join(cfg.Keys, "service.key"))
+	if err != nil {
+		return fmt.Errorf("egress service key: %w", err)
+	}
+	credentials, err := configureCredentials(cfg, key)
+	if err != nil {
+		return err
+	}
+	server := &http.Server{Addr: ":9000", ReadHeaderTimeout: 5 * time.Second,
+		Handler: svc.Mux(httpapi.ServiceVerifier(issuer, cfg.Sub, tab, time.Now), credentials)}
+	if err := lifecycle.Serve(ctx, server, 5*time.Second); err != nil {
+		return fmt.Errorf("serve egress: %w", err)
+	}
+	return nil
+}
+
+func configureCredentials(cfg config.C, key ed25519.PrivateKey) (svc.Credentials, error) {
+	private, err := svc.ReviewedPrivateMCP(cfg.PrivateMCP)
+	if err != nil {
+		return svc.Credentials{}, fmt.Errorf("private MCP route: %w", err)
+	}
+	local, err := svc.ReviewedLocalMCP(cfg.LocalMCP)
+	if err != nil {
+		return svc.Credentials{}, fmt.Errorf("local MCP routes: %w", err)
+	}
+	catalog, err := svc.LoadCatalogRecipes(cfg.ConnectorRecipes)
+	if err != nil {
+		return svc.Credentials{}, fmt.Errorf("connector access configuration: %w", err)
+	}
+	return svc.Credentials{Tokens: idv1.NewServiceTokens(cfg.Identity, cfg.Sub, key, time.Now), Broker: cfg.Broker,
+		Private: private, Local: local, Catalog: catalog}, nil
+}

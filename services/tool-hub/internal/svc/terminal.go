@@ -125,36 +125,12 @@ func terminalWorkerLease(c toolCall, call terminalCall) string {
 	return fmt.Sprintf("terminal-worker-%x", sha256.Sum256([]byte(c.claims.Owner+"\x00"+c.claims.Space+"\x00"+c.specDigest)))
 }
 
-func claimReadyWorker(ctx context.Context, controller *sv1.Client, req sv1.ClaimWorkerReq) (sv1.ClaimWorkerResp, error) {
-	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
-	defer cancel()
-	wait := time.NewTicker(50 * time.Millisecond)
-	defer wait.Stop()
-	for {
-		res, err := controller.ClaimWorker(ctx, req)
-		if err != nil {
-			return res, fmt.Errorf("claim worker: %w", err)
-		}
-		if res.Ready {
-			if res.SocketSlot <= 0 || res.Token == "" {
-				return res, herrors.New(herrors.CodeUnavailable, "err.unavailable")
-			}
-			return res, nil
-		}
-		select {
-		case <-ctx.Done():
-			return res, fmt.Errorf("await worker readiness: %w", ctx.Err())
-		case <-wait.C:
-		}
-	}
-}
-
 func claimTerminalWorker(s *Server, ctx context.Context, controller *sv1.Client, req sv1.ClaimWorkerReq) (sv1.ClaimWorkerResp, error) {
 	req, err := admitWorker(s, req, sv1.ClaimWorkerOp)
 	if err != nil {
 		return sv1.ClaimWorkerResp{}, err
 	}
-	return claimReadyWorker(ctx, controller, req)
+	return sv1.ClaimReadyWorker(ctx, controller, req) //nolint:wrapcheck // preserve worker claim refusal
 }
 
 type terminalWorker struct {
@@ -200,11 +176,7 @@ func callTerminal(ctx context.Context, call terminalCall, worker sv1.ClaimWorker
 		Req: call.req, Resp: &res, Key: call.id, Limit: 256 << 10}); err != nil {
 		return nil, fmt.Errorf("execute terminal command: %w", err)
 	}
-	raw, err := json.Marshal(res)
-	if err != nil {
-		return nil, fmt.Errorf("encode terminal result: %w", err)
-	}
-	return raw, nil
+	return marshalJSON(res, nil)
 }
 
 func terminalUncertain(cause error) error {
@@ -266,14 +238,14 @@ func invokeTerminalSessionOp(s *Server, ctx context.Context, c toolCall) (json.R
 	if err != nil {
 		return nil, err
 	}
-	res, runErr := target.op.forward(ctx, target.peer())
+	res, runErr := target.op.Forward(ctx, target.peer())
 	record, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	if err := target.settle(record, res); err != nil && s.l != nil {
 		s.l.Error(record, "settle terminal session lease", err)
 	}
 	if runErr != nil {
-		return nil, runErr
+		return nil, fmt.Errorf("terminal session operation: %w", runErr)
 	}
 	if err := target.store(record, s, res); err != nil {
 		return nil, terminalUncertain(err)
@@ -282,7 +254,7 @@ func invokeTerminalSessionOp(s *Server, ctx context.Context, c toolCall) (json.R
 }
 
 type terminalSessionTarget struct {
-	op         terminalOp
+	op         wv1.SessionOperation
 	stored     terminalSessionRow
 	controller *sv1.Client
 	worker     sv1.ClaimWorkerResp
@@ -292,18 +264,19 @@ type terminalSessionTarget struct {
 
 func prepareTerminalSessionOp(s *Server, ctx context.Context, c toolCall) (terminalSessionTarget, error) {
 	var target terminalSessionTarget
-	op, err := terminalSessionOp(c)
+	key := fmt.Sprintf("terminal-%x", sha256.Sum256([]byte(c.claims.Run+"\x00"+c.key)))
+	op, err := wv1.NewSessionOperation(key, terminalSessionPaths[c.name], c.args)
 	if err != nil {
-		return target, err
+		return target, fmt.Errorf("prepare terminal session request: %w", err)
 	}
 	target.op = op
-	if !op.isList {
-		stored, err := loadTerminalSession(s, ctx, c, op.session())
+	if !op.IsList() {
+		stored, err := loadTerminalSession(s, ctx, c, op.Session())
 		if err != nil {
 			return target, err
 		}
 		target.stored = stored
-		target.op = op.withCursor(stored.cursor)
+		target.op = op.WithCursor(stored.cursor)
 	}
 	controller, err := s.spawnClient(ctx)
 	if err != nil {
@@ -316,7 +289,7 @@ func prepareTerminalSessionOp(s *Server, ctx context.Context, c toolCall) (termi
 	if err != nil {
 		return target, err
 	}
-	if !op.isList && (worker.Worker != target.stored.worker || worker.Generation != target.stored.generation) {
+	if !op.IsList() && (worker.Worker != target.stored.worker || worker.Generation != target.stored.generation) {
 		return target, herrors.New(herrors.CodeStale, "err.stale")
 	}
 	target.worker = worker
@@ -331,7 +304,7 @@ func (target terminalSessionTarget) peer() *httpapi.Client {
 
 func (target terminalSessionTarget) settle(ctx context.Context, res json.RawMessage) error {
 	lease := sv1.WorkerLeaseReq{Owner: target.owner, Space: target.space, Worker: target.worker.Worker,
-		Generation: target.worker.Generation, Lease: target.worker.Lease, Action: target.op.leaseAction(res)}
+		Generation: target.worker.Generation, Lease: target.worker.Lease, Action: terminalLeaseAfter(target.op, res)}
 	_, err := target.controller.WorkerLease(ctx, lease)
 	if err != nil {
 		return fmt.Errorf("settle terminal session lease: %w", err)
@@ -340,63 +313,15 @@ func (target terminalSessionTarget) settle(ctx context.Context, res json.RawMess
 }
 
 func (target terminalSessionTarget) store(ctx context.Context, s *Server, res json.RawMessage) error {
-	if target.op.isList {
+	if target.op.IsList() {
 		return nil
 	}
-	return updateTerminalSession(s, ctx, target.stored, res, target.op.path == wv1.ClosePath)
+	return updateTerminalSession(s, ctx, target.stored, res, target.op.IsClose())
 }
 
-type terminalOp struct {
-	key    string
-	path   string
-	req    any
-	resp   any
-	isList bool
-}
-
-func (op terminalOp) forward(ctx context.Context, peer *httpapi.Client) (json.RawMessage, error) {
-	if err := peer.DoLimit(ctx, httpapi.Call{Method: http.MethodPost, Path: op.path,
-		Req: op.req, Resp: op.resp, Key: op.key, Limit: 300 << 10}); err != nil {
-		return nil, fmt.Errorf("terminal session operation: %w", err)
-	}
-	raw, err := json.Marshal(op.resp)
-	if err != nil {
-		return nil, fmt.Errorf("encode terminal session result: %w", err)
-	}
-	return raw, nil
-}
-
-func (op terminalOp) session() string {
-	switch req := op.req.(type) {
-	case wv1.WriteReq:
-		return req.Session
-	case wv1.ReadReq:
-		return req.Session
-	case wv1.CloseReq:
-		return req.Session
-	}
-	return ""
-}
-
-func (op terminalOp) withCursor(cursor uint64) terminalOp {
-	switch req := op.req.(type) {
-	case wv1.WriteReq:
-		if req.Since < cursor {
-			req.Since = cursor
-		}
-		op.req = req
-	case wv1.ReadReq:
-		if !req.Spill && req.Since < cursor {
-			req.Since = cursor
-		}
-		op.req = req
-	}
-	return op
-}
-
-// leaseAction renews while the session lives and releases it otherwise.
-func (op terminalOp) leaseAction(raw json.RawMessage) string {
-	if op.isList {
+// terminalLeaseAfter renews a live session and releases a closed one.
+func terminalLeaseAfter(op wv1.SessionOperation, raw json.RawMessage) string {
+	if op.IsList() {
 		return sv1.RenewWorkerLease
 	}
 	var res wv1.SessionResp
@@ -406,32 +331,7 @@ func (op terminalOp) leaseAction(raw json.RawMessage) string {
 	return sv1.ReleaseWorkerLease
 }
 
-func terminalSessionOp(c toolCall) (terminalOp, error) {
-	key := fmt.Sprintf("terminal-%x", sha256.Sum256([]byte(c.claims.Run+"\x00"+c.key)))
-	op := terminalOp{key: key}
-	switch c.name {
-	case "terminal_write":
-		var req wv1.WriteReq
-		if err := json.Unmarshal(c.args, &req); err != nil {
-			return op, fmt.Errorf("terminal write arguments: %w", err)
-		}
-		op.path, op.req, op.resp = wv1.WritePath, req, &wv1.SessionResp{}
-	case "terminal_read":
-		var req wv1.ReadReq
-		if err := json.Unmarshal(c.args, &req); err != nil {
-			return op, fmt.Errorf("terminal read arguments: %w", err)
-		}
-		op.path, op.req, op.resp = wv1.ReadPath, req, &wv1.SessionResp{}
-	case "terminal_close":
-		var req wv1.CloseReq
-		if err := json.Unmarshal(c.args, &req); err != nil {
-			return op, fmt.Errorf("terminal close arguments: %w", err)
-		}
-		op.path, op.req, op.resp = wv1.ClosePath, req, &wv1.SessionResp{}
-	case "terminal_sessions":
-		op.path, op.req, op.resp, op.isList = wv1.ListPath, struct{}{}, &wv1.ListResp{}, true
-	default:
-		return op, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
-	}
-	return op, nil
+var terminalSessionPaths = map[string]string{
+	"terminal_write": wv1.WritePath, "terminal_read": wv1.ReadPath,
+	"terminal_close": wv1.ClosePath, "terminal_sessions": wv1.ListPath,
 }

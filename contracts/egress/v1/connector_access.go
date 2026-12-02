@@ -1,0 +1,189 @@
+package v1
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+
+	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
+	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
+)
+
+// ConnectorAccess describes either a reviewed read-only API surface or the
+// exact remote MCP endpoint and headers that may receive a credential.
+type ConnectorAccess struct {
+	Origin         string            `json:"origin"`
+	Probe          string            `json:"probe"`
+	Prefix         string            `json:"prefix,omitempty"`
+	Paths          []string          `json:"paths"`
+	QueryKeys      []string          `json:"query_keys,omitempty" yaml:"query_keys,omitempty"`
+	Headers        map[string]string `json:"headers"`
+	Basic          *ConnectorBasic   `json:"basic,omitempty" yaml:"basic,omitempty"`
+	RemoteEndpoint string            `json:"remote_endpoint,omitempty" yaml:"remote_endpoint,omitempty"`
+	PeerURLEnv     string            `json:"peer_url_env,omitempty" yaml:"peer_url_env,omitempty"`
+	PeerFileEnv    string            `json:"peer_file_env,omitempty" yaml:"peer_file_env,omitempty"`
+	PeerJSONKey    string            `json:"peer_json_key,omitempty" yaml:"peer_json_key,omitempty"`
+}
+
+// ConnectorBasic maps the username and password to two fields in the approved form.
+type ConnectorBasic struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
+}
+
+var connectorHeader = regexp.MustCompile(`^(Authorization|X-[A-Za-z0-9-]{1,48})$`)
+var connectorPattern = regexp.MustCompile(`^[/a-zA-Z0-9_.\-\*]{1,240}$`)
+var connectorQueryKey = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]{0,63}$`)
+
+const MaxConnectorQuery = 2048
+
+func (a ConnectorAccess) Valid() bool {
+	fields := a.Fields()
+	if fields == "" || cv1.ConnectorFields(fields) == nil {
+		return false
+	}
+	if a.RemoteEndpoint != "" {
+		return a.Origin+a.Probe+a.Prefix+a.PeerURLEnv+a.PeerFileEnv+a.PeerJSONKey == "" &&
+			len(a.Paths)+len(a.QueryKeys) == 0 && validCredentialEndpoint(a.RemoteEndpoint)
+	}
+	return ConnectorOrigin(a.Origin) && ConnectorRoute(a.Probe) && a.validPaths() && a.validQueryKeys() &&
+		a.validLocalPeer()
+}
+
+func (a ConnectorAccess) validLocalPeer() bool {
+	if a.PeerFileEnv != "" || a.PeerJSONKey != "" {
+		return (wv1.PeerBinding{URL: a.PeerURLEnv, FileEnv: a.PeerFileEnv, JSONKey: a.PeerJSONKey}).Valid()
+	}
+	return a.PeerURLEnv == "" || wv1.ValidPeerEnv(a.PeerURLEnv)
+}
+
+func (a ConnectorAccess) validQueryKeys() bool {
+	return len(a.QueryKeys) <= 16 && !slices.ContainsFunc(a.QueryKeys, func(key string) bool { return !connectorQueryKey.MatchString(key) })
+}
+
+func (a ConnectorAccess) NormalizeQuery(raw string) (string, bool) {
+	if len(raw) > MaxConnectorQuery {
+		return "", false
+	}
+	values, err := url.ParseQuery(raw)
+	if err != nil {
+		return "", false
+	}
+	for key := range values {
+		if !slices.Contains(a.QueryKeys, key) {
+			return "", false
+		}
+	}
+	return values.Encode(), true
+}
+
+func validCredentialEndpoint(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && u.User == nil && u.Scheme == "https" && u.RawQuery == "" && !u.ForceQuery &&
+		u.Fragment == "" && ConnectorOrigin("https://"+u.Host) && !strings.ContainsAny(raw, "#{}")
+}
+
+func (a ConnectorAccess) validPaths() bool {
+	if a.Prefix != "" && (!ConnectorRoute(a.Prefix) || a.Prefix == "/") {
+		return false
+	}
+	if len(a.Paths) == 0 || len(a.Paths) > 16 {
+		return false
+	}
+	for _, p := range a.Paths {
+		if !connectorPattern.MatchString(p) || !ConnectorRoute(p) {
+			return false
+		}
+	}
+	return true
+}
+
+func (a ConnectorAccess) Fields() string {
+	fields := make([]string, 0, len(a.Headers)+2)
+	if basic := a.Basic; basic != nil {
+		if basic.Username == "" || basic.Password == "" || basic.Username == basic.Password || a.Headers["Authorization"] != "" {
+			return ","
+		}
+		fields = append(fields, basic.Username, basic.Password)
+	}
+	for header, field := range a.Headers {
+		if !connectorHeader.MatchString(header) || header != http.CanonicalHeaderKey(header) || field == "" {
+			return ","
+		}
+		fields = append(fields, field)
+	}
+	slices.Sort(fields)
+	return strings.Join(slices.Compact(fields), ",")
+}
+
+func (a *ConnectorAccess) Scope() string {
+	if a == nil {
+		return ""
+	}
+	raw, err := json.Marshal(a)
+	if err != nil {
+		panic(err)
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(raw))
+}
+
+func (a ConnectorAccess) Binds(b cv1.ConnectorBinding) bool {
+	return a.Valid() && b.Valid() && b.Scope == a.Scope() && b.Fields == a.Fields()
+}
+
+func (a ConnectorAccess) Route(raw string, verify bool) (string, bool) {
+	if a.RemoteEndpoint != "" {
+		return "", false
+	}
+	if verify {
+		return a.Probe, raw == ""
+	}
+	if !ConnectorRoute(raw) {
+		return "", false
+	}
+	route, ok := strings.CutPrefix(raw, a.Prefix)
+	if !ok || !strings.HasPrefix(route, "/") {
+		return "", false
+	}
+	for _, allowed := range a.Paths {
+		if match, err := path.Match(allowed, route); err == nil && match {
+			return route, true
+		}
+	}
+	return "", false
+}
+
+type ConnectorReadReq struct {
+	Binding cv1.ConnectorBinding
+	Access  ConnectorAccess
+	Route   string
+	Query   string
+	Verify  bool
+}
+
+func (r ConnectorReadReq) ReviewedRead() (route, query string, ok bool) {
+	route, ok = r.Access.Route(r.Route, r.Verify)
+	if !ok || !r.Access.Binds(r.Binding) || r.Verify && r.Query != "" {
+		return "", "", false
+	}
+	query, ok = r.Access.NormalizeQuery(r.Query)
+	return route, query, ok
+}
+
+type ConnectorReadResp struct {
+	Status int
+	Body   json.RawMessage
+}
+
+func (c Client) ConnectorRead(ctx context.Context, r ConnectorReadReq, key string) (ConnectorReadResp, error) {
+	var out ConnectorReadResp
+	err := c.call(ctx, "ConnectorRead", r, &out, key)
+	return out, err
+}

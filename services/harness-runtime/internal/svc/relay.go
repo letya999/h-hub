@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"time"
 
 	mv1 "github.com/letya999/h-hub/contracts/model/v1"
@@ -204,9 +205,8 @@ func (s *Server) serveTool(w http.ResponseWriter, r *http.Request, a *Admission)
 }
 
 func writeToolResult(s *Server, w http.ResponseWriter, a *Admission, name string, result json.RawMessage) error {
-	switch a.allowed[name] {
-	case "ownerreq", "files", "terminal", "skills", "connectors", "memory":
-		if err := s.ownerEvent(a, result, a.allowed[name] == "memory"); err != nil {
+	if emitsOwnerRequest(a.allowed[name], name) {
+		if err := s.ownerEvent(a, result, name); err != nil {
 			return err
 		}
 	}
@@ -219,6 +219,13 @@ func writeToolResult(s *Server, w http.ResponseWriter, a *Admission, name string
 	}
 	httpapi.WriteJSON(w, result)
 	return nil
+}
+
+func emitsOwnerRequest(toolset, name string) bool {
+	if toolset == "connectors" {
+		return slices.Contains([]string{"connectors_begin", "connectors_delete", "connectors_edit"}, name)
+	}
+	return slices.Contains([]string{"ownerreq", "files", "terminal", "skills", "memory"}, toolset)
 }
 
 func toolClient(s *Server, a *Admission) *thv1.Client {
@@ -252,11 +259,12 @@ func skillFindingDetails(details map[string]any) map[string]any {
 	return map[string]any{"file": file, "line": line, "rule": rule}
 }
 
-func (s *Server) ownerEvent(a *Admission, result json.RawMessage, durable bool) error {
+func (s *Server) ownerEvent(a *Admission, result json.RawMessage, name string) error {
 	var res struct {
 		Request  string `json:"request_id"`
 		State    string `json:"state"`
 		Deadline int64  `json:"deadline"`
+		Durable  bool   `json:"durable"`
 	}
 	if err := json.Unmarshal(result, &res); err != nil {
 		return fmt.Errorf("decode owner tool result: %w", err)
@@ -264,6 +272,8 @@ func (s *Server) ownerEvent(a *Admission, result json.RawMessage, durable bool) 
 	if res.State != "pending" || res.Request == "" {
 		return nil
 	}
+	set := a.allowed[name]
+	durable := set == "memory" || set == "connectors" && res.Durable
 	body, err := json.Marshal(map[string]any{"request": res.Request, "deadline": res.Deadline, "durable": durable})
 	if err != nil {
 		return fmt.Errorf("encode owner request event: %w", err)

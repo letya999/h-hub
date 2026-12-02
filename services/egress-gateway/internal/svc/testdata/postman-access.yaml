@@ -1,0 +1,13 @@
+- source: https://hub.docker.com/mcp/server/postman/overview
+  image: docker.io/mcp/postman:latest
+  pin: docker.io/mcp/postman@sha256:bf54dae25b80658ce06b77443fe74ea8d008206c98ecfba74c7c960bc90a0590
+  tools: [getWorkspaces, getWorkspace]
+  peer_env: POSTMAN_API_KEY
+  access:
+    origin: https://api.postman.com
+    probe: /me
+    paths: [/workspaces, /workspaces/*]
+    query_keys: [createdBy, cursor, elementId, elementType, include, limit, type]
+    peer_url_env: POSTMAN_API_BASE_URL
+    headers:
+      X-Api-Key: POSTMAN_API_KEY

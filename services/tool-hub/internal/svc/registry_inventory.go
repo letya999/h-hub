@@ -8,6 +8,7 @@ import (
 
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
+	"github.com/letya999/h-hub/shared/store"
 )
 
 const skillCatalogQuery = `
@@ -54,7 +55,6 @@ func querySkillInventory(ctx context.Context, db *sql.DB, r thv1.SkillInventoryR
 	if err != nil {
 		return out, fmt.Errorf("query skill catalog: %w", err)
 	}
-	defer rows.Close() //nolint:errcheck // read-only cursor
 	out.Packages, out.Total, err = readSkillMetadata(rows)
 	if err != nil {
 		return out, err
@@ -67,16 +67,13 @@ func querySkillInventory(ctx context.Context, db *sql.DB, r thv1.SkillInventoryR
 }
 
 func readSkillMetadata(rows *sql.Rows) ([]thv1.SkillEntry, int, error) {
-	entries := []thv1.SkillEntry{}
 	total := 0
-	for rows.Next() {
+	entries, err := store.CollectRows(rows, []thv1.SkillEntry{}, func(row store.RowScanner) (thv1.SkillEntry, error) {
 		var item thv1.SkillEntry
-		if err := rows.Scan(&item.Name, &item.Description, &item.Revision, &item.Origin, &total); err != nil {
-			return nil, 0, fmt.Errorf("scan skill metadata: %w", err)
-		}
-		entries = append(entries, item)
-	}
-	if err := rows.Err(); err != nil {
+		err := row.Scan(&item.Name, &item.Description, &item.Revision, &item.Origin, &total)
+		return item, err //nolint:wrapcheck // CollectRows wraps the scan error.
+	})
+	if err != nil {
 		return nil, 0, fmt.Errorf("read skill metadata: %w", err)
 	}
 	return entries, total, nil

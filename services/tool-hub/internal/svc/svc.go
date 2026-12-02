@@ -42,6 +42,8 @@ type Deps struct {
 	ChannelURL          string
 	TaskURL             string
 	MemoryURL           string
+	EgressURL           string
+	BrokerURL           string
 	WorkspaceDir        string
 	SkillProjectionsDir string
 	Issuer              ed25519.PublicKey
@@ -73,7 +75,7 @@ func New(sub string, db *sql.DB, deps Deps, l *log.L) *Server {
 		},
 		ChannelClient: func(ctx context.Context) (*cv1.Client, error) { return requestChannel(s, ctx) },
 		ApprovedAction: func(ctx context.Context, a ownerreq.ApprovedAction) (string, error) {
-			return publishMemoryAction(s, ctx, a)
+			return applyApprovedToolAction(ctx, s, a)
 		}}, l)
 	return s
 }

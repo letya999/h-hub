@@ -1,0 +1,121 @@
+// Package v1 is the authenticated tool egress contract.
+package v1
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+
+	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
+	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
+	"github.com/letya999/h-hub/shared/httpapi"
+)
+
+type CatalogReq struct {
+	URL      string `json:"url"`
+	Source   string `json:"source,omitempty"`
+	Auth     string `json:"auth,omitempty"`
+	Endpoint string `json:"endpoint,omitempty"`
+}
+
+func CatalogOCIAddress(raw string) bool {
+	return strings.HasPrefix(raw, "ghcr.io/") || strings.HasPrefix(raw, "docker.io/")
+}
+
+type CatalogRecord struct {
+	Source, Name, Version string
+	Image                 string
+	RemoteURL             string
+	Endpoints             []string `json:",omitempty"`
+	Tools                 []string
+	Provenance            string
+	ApprovedPin           string
+	Access                *ConnectorAccess
+	PeerEnv               string
+	LaunchArgs            []string
+}
+
+type ImageReq struct {
+	Reference string `json:"reference"`
+}
+
+type Image struct {
+	Reference string   `json:"reference"`
+	Argv      []string `json:"argv"`
+	WorkDir   string   `json:"work_dir,omitempty"`
+}
+
+type RemoteReq struct {
+	URL, Inventory, Tool string
+	Arguments            json.RawMessage
+	DiscoverOAuth        bool                 `json:",omitempty"`
+	Authorization        *RemoteAuthorization `json:",omitempty"`
+}
+
+type RemoteAuthorization struct {
+	Profile *RemoteOAuth     `json:",omitempty"`
+	Access  *ConnectorAccess `json:",omitempty"`
+	Binding cv1.ConnectorBinding
+	Verify  bool
+}
+
+type RemoteResp struct {
+	Inventory string
+	Schemas   map[string]json.RawMessage
+	Result    json.RawMessage
+	OAuth     *RemoteOAuth `json:",omitempty"`
+}
+
+// RemoteOAuth is verified discovery metadata. It contains no credentials.
+type RemoteOAuth = cv1.OAuthProfile
+
+const (
+	ReadCatalogOp   = "ReadCatalog"
+	ResolveImageOp  = "ResolveImage"
+	RemoteMCPOp     = "RemoteMCP"
+	FetchPackageOp  = "FetchPackage"
+	ConnectorReadOp = "ConnectorRead"
+)
+
+type Client struct{ HTTP *httpapi.Client }
+
+func (c Client) ReadCatalog(ctx context.Context, r CatalogReq) (CatalogRecord, error) {
+	var out CatalogRecord
+	key := fmt.Sprintf("%x", sha256.Sum256([]byte(r.URL+"\x00"+r.Source+"\x00"+r.Auth+"\x00"+r.Endpoint)))
+	err := c.call(ctx, "ReadCatalog", r, &out, key)
+	return out, err
+}
+
+type Package struct {
+	Wheel []byte `json:"wheel"`
+}
+
+func (c Client) FetchPackage(ctx context.Context, lock wv1.PackageLock) (Package, error) {
+	var out Package
+	err := c.call(ctx, "FetchPackage", lock, &out, lock.Key())
+	return out, err
+}
+
+func (c Client) ResolveImage(ctx context.Context, r ImageReq) (Image, error) {
+	var out Image
+	err := c.call(ctx, "ResolveImage", r, &out, r.Reference)
+	return out, err
+}
+
+func (c Client) RemoteMCP(ctx context.Context, r RemoteReq, key string) (RemoteResp, error) {
+	var out RemoteResp
+	err := c.call(ctx, "RemoteMCP", r, &out, key)
+	return out, err
+}
+
+func (c Client) call(ctx context.Context, op string, req, resp any, key string) error {
+	err := c.HTTP.DoLimit(ctx, httpapi.Call{Method: http.MethodPost, Path: "/v1/" + op,
+		Req: req, Resp: resp, Limit: httpapi.MaxBody, Key: key})
+	if err != nil {
+		return fmt.Errorf("tool egress %s: %w", op, err)
+	}
+	return nil
+}

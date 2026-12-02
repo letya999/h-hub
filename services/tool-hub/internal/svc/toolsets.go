@@ -41,6 +41,7 @@ type toolDef struct {
 	Params      map[string]any  `yaml:"parameters"`
 	Parameters  json.RawMessage `yaml:"-"`
 	Target      string          `yaml:"-"`
+	ConnectorID string          `yaml:"-"`
 	Actual      string          `yaml:"-"`
 }
 

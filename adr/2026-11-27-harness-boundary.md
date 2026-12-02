@@ -4,7 +4,7 @@ Records the Hermes-first decision and the 14c adapter boundary. Owner review pen
 
 ## Context
 
-A scripted answer once passed the phase criteria while the hub implemented an assistant loop of its own. The real upstream executable and the hub's ownership of admission must both be observable.
+A scripted answer can pass even when the hub implements its own assistant loop. The real upstream executable and the hub's ownership of admission must both be observable.
 
 ## Decision
 
@@ -23,15 +23,13 @@ Current admission list:
 | NanoClaw in the SDK-controlled configuration described in the design archive | Denied. A controllable native inventory and scoped external admission have not been demonstrated here. | A pinned configuration that can disable or mediate every native path and passes the same negative checks. |
 | Codex, OpenCode, Claude Code and all other unintegrated candidates | Outside the admission list. No h-hub adapter or pin for these products. | Review one concrete version and control level independently of product name. |
 
-The current causal path gets the session key from the task-engine run receipt. The separate `GetRunSession` contract has a handler and client method but no production call site in this tree. Resolve or retire that edge under 14c item 12. [Run receipt](../services/task-engine/internal/svc/report.go), [adapter use](../services/harness-runtime/internal/svc/runner.go), [pin check](../services/spawn-controller/internal/svc/ops.go).
+Harness-runtime gets the session key from the task-engine run receipt. [Run receipt](../services/task-engine/internal/svc/report.go), [adapter use](../services/harness-runtime/internal/svc/runner.go), [pin check](../services/spawn-controller/internal/svc/ops.go).
 
 ## Rejected
 
 A product-name blacklist would silently admit a new harness. Reimplementing the upstream agent loop could pass scripted behavioural tests without exercising an assistant at all.
 
 ## Invariants
-
-Acceptance is deferred to phase 14c. See the [proof register](../docs/proof.md).
 
 - `adr.harness-boundary.adapter-ownership` — A harness-specific config or inventory change must have one adapter owner and pass a real pinned-process projection check.
 

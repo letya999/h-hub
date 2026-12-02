@@ -36,6 +36,7 @@ type Deadline struct {
 type Spec struct {
 	Kind      string
 	Schema    string // table schema; empty means "fsm"
+	SQLite    bool   // use prefixed tables and Unix-second deadlines
 	Final     []string
 	LongLived []string
 	Edges     []Edge
@@ -51,6 +52,7 @@ type edgeKey struct {
 type Machine struct {
 	kind      string
 	schema    string
+	sqlite    bool
 	final     map[string]bool
 	longLived map[string]bool
 	edges     map[edgeKey]Edge
@@ -65,6 +67,7 @@ func New(s Spec) (*Machine, error) {
 	m := &Machine{
 		kind:      s.Kind,
 		schema:    s.Schema,
+		sqlite:    s.SQLite,
 		final:     set(s.Final),
 		longLived: set(s.LongLived),
 		edges:     map[edgeKey]Edge{},
@@ -172,7 +175,12 @@ func (m *Machine) Terminal(state string) bool { return m.final[state] || m.longL
 func (m *Machine) Schema() string { return m.schema }
 
 // table qualifies a table name with the machine's schema.
-func (m *Machine) table(name string) string { return m.schema + "." + name }
+func (m *Machine) table(name string) string {
+	if m.sqlite {
+		return m.schema + "_" + name
+	}
+	return m.schema + "." + name
+}
 
 // checkSchema validates a schema name for SQL interpolation.
 func checkSchema(name string) error {

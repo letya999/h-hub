@@ -8,9 +8,40 @@ import (
 	"time"
 
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
+	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
+	"github.com/letya999/h-hub/shared/fsm"
+	"github.com/letya999/h-hub/shared/store"
 )
 
 const connectorCatalogTopic = "connector-refresh-catalog"
+
+func restartConnector(ctx context.Context, s *Server, conn connectorRow, review thv1.ConnectorReview, request string) error {
+	probe, err := probeConnector(ctx, s, conn, review.Recipe, review.Passport)
+	if err != nil {
+		return err
+	}
+	probe.Restart.Key = request
+	payload, err := json.Marshal(probe.Restart)
+	if err != nil {
+		return fmt.Errorf("encode connector restart: %w", err)
+	}
+	schemas, err := json.Marshal(probe.Schemas)
+	if err != nil {
+		return fmt.Errorf("encode restarted connector schema: %w", err)
+	}
+	req := fsm.Request{ID: conn.id, Event: "restart", Actor: "owner", At: s.deps.Now(),
+		Effects: []fsm.Effect{{Topic: connectorCatalogTopic, Payload: payload}}}
+	if err := store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		if err := connectorMachine().Transition(ctx, tx, req, nil); err != nil {
+			return fmt.Errorf("record connector restart: %w", err)
+		}
+		_, err := tx.ExecContext(ctx, `UPDATE connectors SET inventory_schemas=$2 WHERE id=$1`, conn.id, schemas)
+		return err //nolint:wrapcheck // outer transaction labels the restart failure
+	}); err != nil {
+		return fmt.Errorf("queue connector restart: %w", err)
+	}
+	return awaitConnectorCatalog(ctx, s.db, conn.id)
+}
 
 func requestConnectorCatalog(ctx context.Context, s *Server, payload []byte) error {
 	var req sv1.RestartReq

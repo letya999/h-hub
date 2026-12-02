@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	hv1 "github.com/letya999/h-hub/contracts/harness/v1"
@@ -52,7 +53,7 @@ func (s *Server) runAdmission(a *Admission, request hv1.SubmitRunReq) {
 }
 
 func (s *Server) runHermes(ctx context.Context, a *Admission, request hv1.SubmitRunReq, session string) (answer string, err error) {
-	projection, err := s.projection(ctx, a)
+	projection, err := liveProjection(ctx, s, a)
 	if err != nil {
 		return "", err
 	}
@@ -91,7 +92,12 @@ func (s *Server) runHermes(ctx context.Context, a *Admission, request hv1.Submit
 	close(s.changed)
 	s.changed = make(chan struct{})
 	s.mu.Unlock()
-	err = s.deps.Gateway.Events(ctx, run.ID, func(e hermes.Event) error {
+	return observeHermes(ctx, s, a, run.ID)
+}
+
+func observeHermes(ctx context.Context, s *Server, a *Admission, id string) (string, error) {
+	var answer string
+	err := s.deps.Gateway.Events(ctx, id, func(e hermes.Event) error {
 		switch e.Kind {
 		case "message.delta":
 			return s.report(a, "delta", e.Delta)
@@ -104,6 +110,29 @@ func (s *Server) runHermes(ctx context.Context, a *Admission, request hv1.Submit
 		return "", fmt.Errorf("observe Hermes run: %w", err)
 	}
 	return answer, nil
+}
+
+func liveProjection(ctx context.Context, s *Server, a *Admission) (thv1.ProjectionResp, error) {
+	s.catalogMu.Lock()
+	defer s.catalogMu.Unlock()
+	p, err := s.projection(ctx, a)
+	if err != nil {
+		return p, err
+	}
+	var tools []thv1.ToolInfo
+	for _, tool := range slices.Concat(p.Core, p.Extended) {
+		if connectorTool(tool) {
+			tools = append(tools, tool)
+		}
+	}
+	if err := s.deps.Gateway.PublishConnectors(ctx, tools); err != nil {
+		return p, fmt.Errorf("publish live connector projection: %w", err)
+	}
+	return p, nil
+}
+
+func connectorTool(tool thv1.ToolInfo) bool {
+	return tool.Toolset == "connectors" && strings.HasPrefix(tool.Name, "conn_")
 }
 
 func upstreamInput(r hv1.SubmitRunReq) any {

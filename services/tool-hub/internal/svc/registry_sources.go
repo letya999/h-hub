@@ -15,6 +15,7 @@ import (
 	"github.com/letya999/h-hub/shared/auth"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
+	"github.com/letya999/h-hub/shared/store"
 )
 
 func mountRegistry(s *Server, mux *http.ServeMux) {
@@ -89,18 +90,7 @@ func mutateSkillSource(s *Server, ctx context.Context, space skillSpace, r thv1.
 func withSkillSourceTx(s *Server, ctx context.Context, run func(*sql.Tx) error) error {
 	skillWrites.Lock()
 	defer skillWrites.Unlock()
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("begin skill source change: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // closed by commit
-	if err := run(tx); err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit skill source change: %w", err)
-	}
-	return nil
+	return store.ExecTransaction(ctx, s.db, run) //nolint:wrapcheck // preserve skill source errors
 }
 
 func withRegistryMutation(s *Server, ctx context.Context, space string, run func(*sql.Tx) error) error {

@@ -10,6 +10,7 @@ import (
 
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
+	"github.com/letya999/h-hub/shared/store"
 )
 
 const registrySkillDir = "skills"
@@ -143,19 +144,11 @@ func RestoreSkillViews(ctx context.Context, db *sql.DB, volume string) error {
 }
 
 func scanImportedSpaces(rows *sql.Rows) ([]string, error) {
-	defer rows.Close() //nolint:errcheck // Rows.Err checks iteration
-	var spaces []string
-	for rows.Next() {
+	return store.CollectRows(rows, nil, func(row store.RowScanner) (string, error) { //nolint:wrapcheck // CollectRows supplies database context.
 		var space string
-		if err := rows.Scan(&space); err != nil {
-			return nil, fmt.Errorf("scan imported skill space: %w", err)
-		}
-		spaces = append(spaces, space)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("read imported skill spaces: %w", err)
-	}
-	return spaces, nil
+		err := row.Scan(&space)
+		return space, err //nolint:wrapcheck // CollectRows wraps the scan error.
+	})
 }
 
 func rebuildSkillView(ctx context.Context, db *sql.DB, volume, space string) error {

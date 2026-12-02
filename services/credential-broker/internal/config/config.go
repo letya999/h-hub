@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+
+	"github.com/letya999/h-hub/shared/endpoints"
 )
 
 type Cfg struct {
@@ -14,6 +16,7 @@ type Cfg struct {
 	DBPath  string // HHUB_DB_PATH: the SQLCipher file inside the volume
 	DBKey   string // HHUB_DB_KEY: path to the hex database key (outside volumes)
 	KEKPath string // HHUB_KEK_PATH: envelope KEK path (outside volumes)
+	Peers   endpoints.Table
 }
 
 // AcquireRefs loads the reference policy materialized from the descriptor.
@@ -51,5 +54,10 @@ func Env() (Cfg, error) {
 	if missing != "" {
 		return c, fmt.Errorf("config: missing %s", missing)
 	}
+	peers, err := endpoints.Required(os.Getenv("HHUB_ENDPOINTS"), "identity-hub", "egress-gateway")
+	if err != nil {
+		return c, fmt.Errorf("OAuth service endpoints: %w", err)
+	}
+	c.Peers = peers
 	return c, nil
 }

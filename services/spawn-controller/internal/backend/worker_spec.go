@@ -1,8 +1,10 @@
 package backend
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"net/http"
 	"path"
 	"regexp"
 
@@ -48,6 +50,11 @@ func (d *Docker) CreateAndStartWorker(ctx context.Context, l WorkerLaunch) (stri
 		return "", fmt.Errorf("invalid worker launch specification")
 	}
 	spec := workerSpec(d.network, l)
+	var image struct{ Config struct{ Env []string } }
+	if err := d.req(ctx, http.MethodGet, "/images/"+l.Profile.Image+"/json", nil, &image); err != nil {
+		return "", fmt.Errorf("inspect pinned worker image: %w", err)
+	}
+	spec.Env = runtimeEnv(spec.Env, image.Config.Env)
 	return d.ensureStarted(ctx, workerName(d.network, l.Ref.Key), spec)
 }
 
@@ -88,7 +95,18 @@ func workerSpec(installation string, l WorkerLaunch) createReq {
 		},
 	}
 	if recipe := l.Profile.OCI; recipe != nil {
-		spec.Entrypoint = append([]string{l.Profile.Entrypoint, recipe.Executor}, recipe.Argv...)
+		spec.WorkingDir = cmp.Or(recipe.WorkDir, "/workspace")
+		prefix := []string{l.Profile.Entrypoint, recipe.Executor}
+		if recipe.PeerEnv != "" {
+			prefix = []string{l.Profile.Entrypoint, "mcp-peer", recipe.PeerEnv}
+		}
+		if recipe.PeerURLEnv != "" {
+			prefix = []string{l.Profile.Entrypoint, "mcp-peer-url", recipe.PeerEnv, recipe.PeerURLEnv}
+		}
+		if recipe.PeerFileEnv != "" {
+			prefix = []string{l.Profile.Entrypoint, "mcp-peer-file", recipe.PeerEnv, recipe.PeerURLEnv, recipe.PeerFileEnv, recipe.PeerJSONKey}
+		}
+		spec.Entrypoint = append(prefix, recipe.Argv...)
 		spec.HostConfig.Mounts = append(spec.HostConfig.Mounts, mount{Type: "image", Source: l.Adapter,
 			Target: "/cellinit", ReadOnly: true, ImageOptions: &mountPath{Subpath: "cellinit"}})
 	}

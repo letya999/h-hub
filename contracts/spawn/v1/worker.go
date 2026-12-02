@@ -81,6 +81,17 @@ type WorkerHandlers struct {
 	Lease  func(context.Context, WorkerLeaseReq) (WorkerLeaseResp, error)
 	Verify func(context.Context, VerifyWorkerReq) (VerifyWorkerResp, error)
 	Pin    func(context.Context, ClaimWorkerReq) (struct{}, error)
+	Build  func(context.Context, wv1.PackageLock) (PackageImage, error)
+}
+
+type PackageImage struct {
+	Image string `json:"image"`
+}
+
+func BuildPackage(ctx context.Context, c *Client, lock wv1.PackageLock) (PackageImage, error) {
+	var out PackageImage
+	err := call(c, ctx, "BuildPackage", lock, &out)
+	return out, err
 }
 
 func (c *Client) PinWorkerImage(ctx context.Context, r ClaimWorkerReq) error {

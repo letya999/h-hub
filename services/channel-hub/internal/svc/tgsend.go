@@ -8,8 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
+	cv1 "github.com/letya999/h-hub/contracts/channel/v1"
 	credv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	tv1 "github.com/letya999/h-hub/contracts/task/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
@@ -51,7 +53,7 @@ func (r inputRow) telegramLanguage() locale.Lang {
 // tgToken fetches the live bot token for a provider call — same
 // lease path the poller uses.
 func (ad *tgAdapter) tgToken(ctx context.Context) (string, error) {
-	c, err := ad.credClient(ctx)
+	c, err := ad.s.brokerClient(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -210,9 +212,13 @@ func (ad *tgAdapter) tgSendRequest(ctx context.Context, tx *sql.Tx, tok string, 
 	if err := json.Unmarshal(opts, &options); err != nil {
 		return fmt.Errorf("tg request options: %w", err)
 	}
+	var formURL string
+	if strings.HasPrefix(requestID, cv1.CredentialFormPrefix) && len(options) == 2 {
+		options, formURL = options[:1], options[1]
+	}
 	receipt, err := ad.api.sendRequest(ctx, tok, tgRequestMsg{
 		Chat: chat, Topic: d.topic, Text: d.body,
-		RequestID: requestID, Options: options})
+		RequestID: requestID, Options: options, FormURL: formURL})
 	if err != nil {
 		return err
 	}

@@ -38,7 +38,7 @@ func TestWorkerClaimSurvivesTransientUnavailabilityBeforeDispatch(t *testing.T) 
 	peer := &recoveringWorkerClaim{t: t, want: req}
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
-	got, err := claimOCI(ctx, &sv1.Client{T: peer}, req)
+	got, err := sv1.ClaimRetryableWorker(ctx, &sv1.Client{T: peer}, req, time.Second)
 	if err != nil || !got.Ready || got.Lease != req.Key || peer.calls != 2 {
 		t.Fatalf("worker claim did not recover the same lease: %+v, calls=%d, err=%v", got, peer.calls, err)
 	}

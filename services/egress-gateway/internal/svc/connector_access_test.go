@@ -1,0 +1,111 @@
+package svc
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"strings"
+	"testing"
+
+	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
+	"github.com/letya999/h-hub/shared/testkit"
+)
+
+type fixtureTransport func(*http.Request) (*http.Response, error)
+
+func (f fixtureTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func githubAccessFixture(t *testing.T) (CatalogRecipes, catalogAccess) {
+	t.Helper()
+	raw, err := os.ReadFile("testdata/github-access.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	set, err := LoadCatalogRecipes(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return set, set.references["ghcr.io/github/github-mcp-server:v2.3.0"]
+}
+
+func TestReviewedCatalogAccessIsSelectedByImage(t *testing.T) {
+	t.Parallel()
+	testkit.Req(t, "adr.connector-recipe-source.reviewed-pin")
+	set, profile := githubAccessFixture(t)
+	inputs := append([]string{profile.Image, strings.TrimPrefix(profile.Image, "ghcr.io/")}, profile.Aliases...)
+	for _, identifier := range inputs {
+		pack := fmt.Sprintf(`{"registryType":"oci","identifier":%q,"registryBaseURL":"https://ghcr.io","transport":{"type":"stdio"},
+			"environmentVariables":[{"name":"GITHUB_PERSONAL_ACCESS_TOKEN","isSecret":true,"isRequired":true}]}`, identifier)
+		data := `{"name":"io.example/renamed","version":"1","packages":[` + pack + `]}`
+		endpoint := toolhiveRaw + "renamed/server.json"
+		if missing, err := (CatalogRecipes{}).parseCatalog("toolhive", endpoint, []byte(data), ""); err == nil || missing.Access != nil {
+			t.Fatal("unconfigured OCI inherited a provider-specific access profile")
+		}
+		record, err := set.parseCatalog("toolhive", endpoint, []byte(data), "")
+		if err != nil || record.Access == nil || record.ApprovedPin != profile.Pin {
+			t.Fatalf("reviewed image was unavailable for catalog identifier %q: %v", identifier, err)
+		}
+		if record.Version != "v2.3.0+hhub.1" {
+			t.Fatalf("updated access policy must have a distinct review: %s", record.Version)
+		}
+	}
+}
+
+func TestInstalledCatalogAccessRejectsConflictingAliasesAndUnknownFields(t *testing.T) {
+	t.Parallel()
+	raw, err := os.ReadFile("testdata/github-access.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{string(raw) + "\n" + string(raw), string(raw) + "\n  unexpected: true",
+		strings.ReplaceAll(string(raw), "aliases: [", "aliases: [ghcr.io/other/image:1, ")} {
+		if _, err := LoadCatalogRecipes([]byte(bad)); err == nil {
+			t.Fatal("invalid site access recipe was loaded")
+		}
+	}
+}
+
+func TestCatalogAccessUsesDeclaredProfileForAnotherOCI(t *testing.T) {
+	t.Parallel()
+	const image = "ghcr.io/example/storage:1"
+	pin := "ghcr.io/example/storage@sha256:" + strings.Repeat("a", 64)
+	data := fmt.Sprintf(`{"name":"io.example/storage","version":"1",
+		"packages":[{"registryType":"oci","identifier":%q,"transport":{"type":"stdio"}}],
+		"_meta":{"io.modelcontextprotocol.registry/publisher-provided":{"io.hhub/connector-access-v1":{%q:{
+			"image":%q,"pin":%q,"peer_env":"STORE_CLIENT_ID,STORE_KEY","tools":["record_read"],
+			"access":{"origin":"https://storage.example.com","probe":"/me","paths":["/records/*"],
+				"headers":{"X-Store-Key":"key","X-Client-Id":"client_id"}}}}}}}`, image, image, image, pin)
+	record, err := (CatalogRecipes{}).parseCatalog("toolhive", toolhiveRaw+"storage/server.json", []byte(data), "")
+	if err != nil || record.Access == nil || record.Access.Fields() != "client_id,key" || record.ApprovedPin != pin || record.PeerEnv != "STORE_CLIENT_ID,STORE_KEY" {
+		t.Fatalf("declared access was not retained: %v", err)
+	}
+}
+
+func TestConnectorReadTokenStaysAtPeer(t *testing.T) {
+	t.Parallel()
+	testkit.Req(t, "adr.oci-credential-egress.token-at-peer")
+	const token, clientID = "fixture-token-value", "fixture-client-id-value"
+	access := ev1.ConnectorAccess{Origin: "https://api.example.com", Probe: "/account", Prefix: "/api",
+		Paths: []string{"/records/*"}, QueryKeys: []string{"limit"}, Headers: map[string]string{"X-Api-Key": "key", "X-Client-Id": "client_id"}}
+	route, ok := access.Route("/api/records/7", false)
+	if !access.Valid() || !ok {
+		t.Fatal("declared read access was refused")
+	}
+	if _, ok := access.Route("/api/other/7", false); ok {
+		t.Fatal("read outside the declared surface was accepted")
+	}
+	client := &http.Client{Transport: fixtureTransport(func(req *http.Request) (*http.Response, error) {
+		if req.URL.String() != "https://api.example.com/records/7?limit=100" ||
+			req.Header.Get("X-Api-Key") != token || req.Header.Get("X-Client-Id") != clientID {
+			t.Error("did not bind the headers to the declared API request")
+		}
+		return &http.Response{StatusCode: http.StatusOK,
+			Body: io.NopCloser(strings.NewReader(`{"id":7,"text":"fixture-token-value fixture-client-id-value"}`))}, nil
+	})}
+	res, err := readReviewedAccess(t.Context(), client, access, connectorRead{route: route, query: "limit=100"}, map[string]string{"key": token, "client_id": clientID})
+	if err != nil || res.Status != http.StatusOK || !strings.Contains(string(res.Body), `"id":7`) {
+		t.Fatalf("declared read failed: %v", err)
+	}
+	testkit.Deny(t, "adr.oci-credential-egress.token-at-peer", !strings.Contains(string(res.Body), token) && !strings.Contains(string(res.Body), clientID))
+}

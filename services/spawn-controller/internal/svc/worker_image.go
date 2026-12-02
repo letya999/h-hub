@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
+	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 )
 
@@ -31,6 +32,10 @@ func pinWorkerImage(s *Server, ctx context.Context, req sv1.ClaimWorkerReq) erro
 	}
 	if staleDigest(req.Digest, sp.digest) {
 		return herrors.ErrStale
+	}
+	if wv1.BuiltPackage(profile.Image) {
+		_, err := installedWorkerImage(ctx, s.db, profile.Image)
+		return err
 	}
 	id, err := s.deps.Docker.ActivateOCI(ctx, profile.Image)
 	if err != nil {

@@ -1,0 +1,191 @@
+//go:build hhube2e
+
+package channel
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	cv1 "github.com/letya999/h-hub/contracts/channel/v1"
+	credv1 "github.com/letya999/h-hub/contracts/cred/v1"
+	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
+	"github.com/letya999/h-hub/shared/testkit"
+	. "github.com/letya999/h-hub/test/e2e/harness"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+func TestMockFormApprovalToCredentialedCall(t *testing.T) {
+	t.Parallel()
+	testkit.Req(t, "adr.verified-secret-form.single-use-binding")
+	secret := rand.Text()
+	checkMockFormConnector(t, formPeer{"mock-form-proof", "bearer", "with an API key?", "Bearer " + secret, map[string]string{"api_key": secret}})
+}
+
+func TestMockFormBasicAuthCredentialedCall(t *testing.T) {
+	t.Parallel()
+	username, password := "fixture-user", rand.Text()
+	header := "Basic " + base64.StdEncoding.EncodeToString([]byte(username+":"+password))
+	checkMockFormConnector(t, formPeer{"mock-form-basic", "basic", "with a username and password?", header,
+		map[string]string{"username": username, "password": password}})
+}
+
+type formPeer struct {
+	name, auth, prompt, header string
+	fields                     map[string]string
+}
+
+func checkMockFormConnector(t *testing.T, peer formPeer) {
+	t.Helper()
+	endpoint := "https://" + peer.name + ".mcp.hhub.invalid/mcp"
+	serveFormMCP(t, peer)
+	f := newWorkspaceProof(t, peer.name+"-e2e-"+Nonce)
+	f.activate("user", `{"grants":{"allow":["tools.use"]}}`)
+	f.activate("platform", `{"tools":{"core":["probe","ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage","connectors.review"]}}`)
+	active := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.review"]},"config":{"approvals":{"mode":"ask"}}}`)
+	target := "proofbridge-" + peer.auth
+	tool := "conn_" + target + "_verified_value"
+	checkReferenceHermesTools(t, f, "before-form", tool, false)
+	runtime := f.container()
+	var reviewed bool
+	if err := AdminDB(t, "tool_hub").QueryRowContext(t.Context(), `SELECT EXISTS(
+		SELECT 1 FROM recipe_catalog WHERE registry='remote' AND recipe->>'remote_url'=$1)`, endpoint).Scan(&reviewed); err != nil {
+		t.Fatal(err)
+	}
+	call := workspaceCall{"connectors_begin", `{"recipe":"` + endpoint + `","target":"` + target + `","auth":"` + peer.auth + `"}`}
+	input := f.load("form-start-"+peer.auth, []workspaceStep{{Calls: []workspaceCall{call}}, {ToolResult: `"state":"pending"`, Respond: "review pending"}})
+	f.inject("form-start", input, 0)
+	f.wait("Connect " + target + " " + peer.prompt)
+	checkConnectorProjection(t, f, active.Digest, tool, false)
+	f.inject("form-approve", "1", f.cursor)
+	link := awaitMockForm(t, f)
+	submitMockForm(t, link, "http://127.0.0.1:1", peer.fields, http.StatusForbidden)
+	submitMockForm(t, link, "http://"+link.Host, peer.fields, http.StatusNoContent)
+	if !reviewed {
+		f.wait("Expose these tools from " + target + "?")
+		checkConnectorProjection(t, f, active.Digest, tool, false)
+		f.inject("form-tools-approve", "1", f.cursor)
+	}
+	awaitMockFormTool(t, f, active.Digest, tool)
+	checkReferenceHermesTools(t, f, "form-visible", tool, true)
+	if got := f.container(); got != runtime {
+		t.Fatalf("adding a connector replaced Hermes: %s -> %s", runtime, got)
+	}
+	f.script("form-verified-call-"+peer.auth, []workspaceCheck{{tool, "{}", "credential-verified-in-mock"}})
+	deleteConnectorAndVerifyZero(t, f, active.Digest, target, tool)
+	checkReferenceHermesTools(t, f, "after-form-delete", tool, false)
+	if got := f.container(); got != runtime {
+		t.Fatalf("removing a connector replaced Hermes: %s -> %s", runtime, got)
+	}
+}
+
+func awaitMockForm(t *testing.T, f *workspaceProof) *url.URL {
+	t.Helper()
+	after := f.cursor
+	f.wait("/connector-form/")
+	out, err := MockClient(t, f.scope.Owner, "ReadOutbox").ReadOutbox(t.Context(), cv1.ReadOutboxReq{External: f.scope.Owner, After: after})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range out.Messages {
+		if m.Seq != f.cursor || m.Kind != "request" {
+			continue
+		}
+		_, link, _ := strings.Cut(m.Body, "\n\n")
+		u, err := url.Parse(strings.TrimSpace(link))
+		if err != nil || u.Scheme != "http" || u.Hostname() != "127.0.0.1" || u.Fragment == "" {
+			t.Fatal("mock credential form must carry a loopback URL with a browser ticket")
+		}
+		return u
+	}
+	t.Fatal("mock outbox did not deliver a credential form request")
+	return nil
+}
+
+func submitMockForm(t *testing.T, link *url.URL, origin string, fields map[string]string, want int) {
+	t.Helper()
+	raw, err := json.Marshal(credv1.SubmitConnectorFormReq{BrowserTicket: link.Fragment, Fields: fields})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, "http://ingress-gateway:9000"+link.RequestURI(), bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Host = link.Host
+	req.Header.Set("Origin", origin)
+	req.Header.Set("Content-Type", "application/json")
+	res, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != want {
+		t.Fatalf("form submission returned %d, want %d", res.StatusCode, want)
+	}
+}
+
+func awaitMockFormTool(t *testing.T, f *workspaceProof, digest, tool string) {
+	t.Helper()
+	c, token := connectorRunClient(t, f, digest)
+	testkit.Poll(t, 45*time.Second, 250*time.Millisecond, func() bool {
+		p, err := c.Projection(t.Context(), thv1.ProjectionReq{Run: token, Digest: digest})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return slices.ContainsFunc(p.Core, func(def thv1.ToolInfo) bool { return def.Name == tool })
+	})
+}
+
+func serveFormMCP(t *testing.T, peer formPeer) {
+	t.Helper()
+	dir := "/run/hhub-local-mcp/" + peer.name
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "unix", dir+"/mcp.sock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := listener.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+			t.Error(err)
+		}
+	})
+	if err := os.Chmod(dir+"/mcp.sock", 0o666); err != nil {
+		t.Fatal(err)
+	}
+	api := mcp.NewServer(&mcp.Implementation{Name: peer.name, Version: "1"}, nil)
+	mcp.AddTool(api, &mcp.Tool{Name: "verified_value"}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "credential-verified-in-mock"}}}, nil, nil
+	})
+	mcpHTTP := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return api }, &mcp.StreamableHTTPOptions{Stateless: true})
+	server := &http.Server{ReadHeaderTimeout: time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != peer.header {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		mcpHTTP.ServeHTTP(w, r)
+	})}
+	done := make(chan error, 1)
+	go func() { done <- server.Serve(listener) }()
+	t.Cleanup(func() {
+		if err := server.Close(); err != nil {
+			t.Error(err)
+		}
+		if err := <-done; !errors.Is(err, http.ErrServerClosed) {
+			t.Error(err)
+		}
+	})
+}

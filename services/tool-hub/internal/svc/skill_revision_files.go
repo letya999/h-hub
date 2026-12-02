@@ -1,7 +1,6 @@
 package svc
 
 import (
-	"crypto/rand"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -9,8 +8,6 @@ import (
 	"os"
 	"path"
 	"slices"
-	"strings"
-	"syscall"
 
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
@@ -29,9 +26,9 @@ func openSkillSpace(volume, space string, create bool) (*os.Root, error) {
 	}
 	defer root.Close() //nolint:errcheck // child owns its directory handle
 	subdir := path.Join(sv1.WorkspaceSubtree, space)
-	dir, err := openDirectory(root, subdir)
+	dir, err := store.OpenDirectory(root, subdir)
 	if !create || !errors.Is(err, fs.ErrNotExist) {
-		return dir, err
+		return dir, err //nolint:wrapcheck // callers distinguish missing directories
 	}
 	if err := root.MkdirAll(subdir, 0o755); err != nil {
 		return nil, fmt.Errorf("create skill space: %w", err)
@@ -42,7 +39,7 @@ func openSkillSpace(volume, space string, create bool) (*os.Root, error) {
 	if err := store.SyncDirectory(root, "."); err != nil {
 		return nil, fmt.Errorf("sync skill volume: %w", err)
 	}
-	return openDirectory(root, subdir)
+	return store.OpenDirectory(root, subdir) //nolint:wrapcheck // preserve missing directory error
 }
 
 func readSkillRevisionFiles(root *os.Root, revision string) (map[string][]byte, error) {
@@ -53,9 +50,9 @@ func readSkillRevisionFiles(root *os.Root, revision string) (map[string][]byte, 
 }
 
 func readTree(root *os.Root, dir, revision string) (map[string][]byte, error) {
-	folder, err := openDirectory(root, dir)
+	folder, err := store.OpenDirectory(root, dir)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("open skill revision: %w", err)
 	}
 	defer folder.Close() //nolint:errcheck // read-only directory
 	marker, err := readBoundedWorkspaceFile(folder, skillRevisionMarker, workspaceFileLimit{
@@ -81,25 +78,6 @@ func readTree(root *os.Root, dir, revision string) (map[string][]byte, error) {
 	return tree, nil
 }
 
-func openDirectory(root *os.Root, dir string) (*os.Root, error) {
-	var prefix string
-	for part := range strings.SplitSeq(dir, "/") {
-		prefix = path.Join(prefix, part)
-		info, err := root.Lstat(prefix)
-		if err != nil {
-			return nil, fmt.Errorf("check skill directory %s: %w", prefix, err)
-		}
-		if !info.IsDir() {
-			return nil, fmt.Errorf("skill directory %s is not a regular directory", prefix)
-		}
-	}
-	out, err := root.OpenRoot(dir)
-	if err != nil {
-		return nil, fmt.Errorf("open skill directory %s: %w", dir, err)
-	}
-	return out, nil
-}
-
 func saveSkillRevisionFiles(root *os.Root, revision string, tree map[string][]byte) error {
 	digest, err := thv1.SkillTreeDigest(tree)
 	if err != nil {
@@ -121,39 +99,18 @@ func saveSkillRevisionFiles(root *os.Root, revision string, tree map[string][]by
 	if err := root.MkdirAll(thv1.SkillRevisionDirectory, 0o755); err != nil {
 		return fmt.Errorf("create revision directory: %w", err)
 	}
-	dir, err := openDirectory(root, thv1.SkillRevisionDirectory)
+	dir, err := store.OpenDirectory(root, thv1.SkillRevisionDirectory)
 	if err != nil {
-		return err
+		return fmt.Errorf("open revision directory: %w", err)
 	}
 	defer dir.Close() //nolint:errcheck // publication below syncs the parent
-	return errors.Join(stageRevision(dir, revision, tree), store.SyncDirectory(root, "."))
-}
-
-func stageRevision(dir *os.Root, revision string, tree map[string][]byte) (retErr error) {
-	stage := ".hhub-stage-" + rand.Text()
-	defer func() {
-		if err := dir.RemoveAll(stage); err != nil {
-			retErr = errors.Join(retErr, fmt.Errorf("clean skill staging directory: %w", err))
-		}
-	}()
-	if err := writeRevision(dir, stage, tree, revision); err != nil {
+	publish := store.PublishDirectory(dir, revision, func(stage string) error {
+		return writeRevision(dir, stage, tree, revision)
+	}, func(name string) error {
+		_, err := readTree(dir, name, revision)
 		return err
-	}
-	if _, err := readTree(dir, stage, revision); err != nil {
-		return err
-	}
-	if err := dir.Rename(stage, revision); err != nil {
-		if !errors.Is(err, syscall.ENOTEMPTY) && !errors.Is(err, syscall.EEXIST) {
-			return fmt.Errorf("publish immutable revision %s: %w", revision, err)
-		}
-		if _, err := readTree(dir, revision, revision); err != nil {
-			return err
-		}
-	}
-	if err := store.SyncDirectory(dir, "."); err != nil {
-		return fmt.Errorf("sync revision parent: %w", err)
-	}
-	return nil
+	})
+	return errors.Join(publish, store.SyncDirectory(root, "."))
 }
 
 func writeRevision(root *os.Root, stage string, tree map[string][]byte, revision string) error {

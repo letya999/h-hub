@@ -2,6 +2,7 @@ package svc
 
 import (
 	"context"
+	"slices"
 
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	"github.com/letya999/h-hub/shared/auth"
@@ -87,6 +88,13 @@ func (s *Server) launchProjection(ctx context.Context, r thv1.ProjectionReq) (th
 		return thv1.ProjectionResp{}, err
 	}
 	p.Digest = digest
+	for _, item := range slices.Concat(p.Core, p.Extended) {
+		def, _ := spec.toolsCatalog().tool(item.Toolset, item.Name)
+		if def.Target != "" && !slices.Contains(p.ActiveConnectors, def.Target) {
+			p.ActiveConnectors = append(p.ActiveConnectors, def.Target)
+		}
+	}
+	slices.Sort(p.ActiveConnectors)
 	for _, name := range spec.Tools.Names() {
 		if spec.Tools.Executor(name) == "harness" {
 			continue

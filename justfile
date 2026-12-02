@@ -17,7 +17,7 @@ confvol := HHUB_PROJECT + "-conf"
 dsn := "postgres://postgres@postgres:5432/postgres?sslmode=disable"
 hubctl := "docker run --rm -i --network " + HHUB_PROJECT + " -e HHUB_ADMIN_DSN=" + dsn + " -e HHUB_CONFIG_DIR=/etc/hhub -e HHUB_DESCRIPTOR=/src/deploy/descriptor.yaml -e HHUB_KEK_DIR=/run/hhub-secrets -v " + confvol + ":/etc/hhub -v " + src + ":/src:ro -v " + data + "/secrets:/run/hhub-secrets hhub-hubctl:local"
 testdock := "-e HHUB_TEST_DOCKER_SOCK=/run/hhub-test-docker/docker.sock -v " + HHUB_PROJECT + "_test-docker-sock:/run/hhub-test-docker "
-e2erun := run + "--network " + HHUB_PROJECT + " -e HHUB_PROJECT -e HHUB_CONTAINER_PREFIX -v /var/run/docker.sock:/var/run/docker.sock -e HHUB_ADMIN_DSN=" + dsn + " -e HHUB_TEST_DSN=" + dsn + " -v " + confvol + ":/etc/hhub:ro -v " + data + "/secrets:/run/hhub-secrets:ro -v hhub_" + HHUB_PROJECT + "-space-worker-sockets:/run/hhub-worker-slots:ro " + testdock
+e2erun := run + "--network " + HHUB_PROJECT + " -e HHUB_PROJECT -e HHUB_CONTAINER_PREFIX -v /var/run/docker.sock:/var/run/docker.sock -e HHUB_ADMIN_DSN=" + dsn + " -e HHUB_TEST_DSN=" + dsn + " -v " + confvol + ":/etc/hhub:ro -v " + data + "/secrets:/run/hhub-secrets:ro -v hhub_" + HHUB_PROJECT + "-space-worker-sockets:/run/hhub-worker-slots -v " + HHUB_PROJECT + "_local-mcp-sockets:/run/hhub-local-mcp " + testdock
 dbcompose := "docker compose -p " + HHUB_PROJECT + "-fast -f deploy/test-db.yaml"
 
 fast: db

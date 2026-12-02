@@ -13,8 +13,8 @@ import (
 
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
+	mcpv1 "github.com/letya999/h-hub/contracts/worker/mcp"
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
-	"github.com/letya999/h-hub/services/tool-hub/internal/mcpworker"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -45,7 +45,7 @@ func resolveToolsetSpec(ctx context.Context, s *Server, in toolsetResolve) (spec
 	name := in.name
 	kind := spec.Tools.Executor(name)
 	if name == "connectors" && kind == "toolhub" {
-		ts, err := connectorToolset(ctx, s, in.space, in.digest)
+		ts, err := connectorToolset(ctx, s, in.space, spec.Tools)
 		return cloneCatalogWithConnectors(spec, ts), err
 	}
 	if kind != "mcp" && kind != "cli" {
@@ -85,10 +85,10 @@ func resolveOCI(ctx context.Context, s *Server, req sv1.ClaimWorkerReq, recipe *
 			Parameters: json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`)}}
 		return ts, nil
 	}
-	var found mcpworker.Inventory
-	err := useOCIWorker(ctx, s, req, func(w sv1.ClaimWorkerResp) error {
+	var found mcpv1.Inventory
+	err := useOCIWorker(ctx, s, req, thv1.ProjectionTimeout, func(w sv1.ClaimWorkerResp) error {
 		var err error
-		found, err = mcpworker.Probe(ctx, mcpworker.Worker{Slot: w.SocketSlot, Token: w.Token, Key: req.Key})
+		found, err = mcpv1.Probe(ctx, mcpv1.Worker{Slot: w.SocketSlot, Token: w.Token, Key: req.Key})
 		if err != nil {
 			return fmt.Errorf("probe selected OCI worker: %w", err)
 		}
@@ -111,7 +111,7 @@ func resolveOCI(ctx context.Context, s *Server, req sv1.ClaimWorkerReq, recipe *
 	return ts, nil
 }
 
-func useOCIWorker(ctx context.Context, s *Server, req sv1.ClaimWorkerReq, use func(sv1.ClaimWorkerResp) error) error {
+func useOCIWorker(ctx context.Context, s *Server, req sv1.ClaimWorkerReq, timeout time.Duration, use func(sv1.ClaimWorkerResp) error) error {
 	req, err := admitWorker(s, req, sv1.ClaimWorkerOp)
 	if err != nil {
 		return err
@@ -120,9 +120,9 @@ func useOCIWorker(ctx context.Context, s *Server, req sv1.ClaimWorkerReq, use fu
 	if err != nil {
 		return err
 	}
-	w, err := claimOCI(ctx, controller, req)
+	w, err := sv1.ClaimRetryableWorker(ctx, controller, req, timeout)
 	if err != nil {
-		return err
+		return fmt.Errorf("use OCI worker: %w", err)
 	}
 	callErr := use(w)
 	settle, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
@@ -131,26 +131,6 @@ func useOCIWorker(ctx context.Context, s *Server, req sv1.ClaimWorkerReq, use fu
 	_, leaseErr := controller.WorkerLease(settle, sv1.WorkerLeaseReq{Owner: req.Owner, Space: req.Space,
 		Worker: w.Worker, Generation: w.Generation, Lease: w.Lease, Action: action})
 	return errors.Join(callErr, leaseErr)
-}
-
-// Reuse the lease key when a claim response is lost or a retiring generation still owns the slot.
-func claimOCI(ctx context.Context, controller *sv1.Client, req sv1.ClaimWorkerReq) (sv1.ClaimWorkerResp, error) {
-	ctx, cancel := context.WithTimeout(ctx, thv1.ProjectionTimeout)
-	defer cancel()
-	tick := time.NewTicker(100 * time.Millisecond)
-	defer tick.Stop()
-	for {
-		w, err := claimReadyWorker(ctx, controller, req)
-		code := herrors.CodeOf(err)
-		if err == nil || (code != herrors.CodeConflict && code != herrors.CodeCapacity && code != herrors.CodeUnavailable) {
-			return w, err
-		}
-		select {
-		case <-ctx.Done():
-			return w, fmt.Errorf("await available OCI worker: %w", err)
-		case <-tick.C:
-		}
-	}
 }
 
 func invokeOCI(s *Server, ctx context.Context, c toolCall) (json.RawMessage, error) {
@@ -172,38 +152,35 @@ func useOCIOnce(ctx context.Context, s *Server, req sv1.ClaimWorkerReq, receipt 
 		return raw, err
 	}
 	var raw json.RawMessage
-	err := useOCIWorker(ctx, s, req, func(w sv1.ClaimWorkerResp) error {
-		accepted, err := beginTerminal(s, ctx, receipt)
-		if err != nil {
-			return err
-		}
-		if !accepted {
-			raw, err = terminalReplay(s, ctx, receipt)
-			return err
-		}
-		raw, err = call(w)
-		settle, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
-		if err != nil {
-			return errors.Join(err, finishTerminal(s, settle, receipt, nil, terminalUncertain(err)))
-		}
-		return finishTerminal(s, settle, receipt, raw, nil)
+	err := useOCIWorker(ctx, s, req, thv1.ProjectionTimeout, func(w sv1.ClaimWorkerResp) error {
+		var err error
+		raw, err = recordToolEffect(ctx, s, receipt, func() (json.RawMessage, error) { return call(w) })
+		return err
 	})
 	return raw, err
 }
 
+func recordToolEffect(ctx context.Context, s *Server, receipt terminalCall, call func() (json.RawMessage, error)) (json.RawMessage, error) {
+	accepted, err := beginTerminal(s, ctx, receipt)
+	if err != nil {
+		return nil, err
+	}
+	if !accepted {
+		return terminalReplay(s, ctx, receipt)
+	}
+	raw, err := call()
+	settle, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if err != nil {
+		return nil, errors.Join(err, finishTerminal(s, settle, receipt, nil, terminalUncertain(err)))
+	}
+	return raw, finishTerminal(s, settle, receipt, raw, nil)
+}
+
 func callOCI(ctx context.Context, c toolCall, w sv1.ClaimWorkerResp, key string, recipe *wv1.OCI) (json.RawMessage, error) {
 	if c.ts.Executor == "cli" {
-		return callCLI(ctx, w, key, c.args)
+		return wv1.CallCLI(ctx, w.SocketSlot, w.Token, key, c.args) //nolint:wrapcheck // the worker call labels failures
 	}
-	result, err := mcpworker.Call(ctx, mcpworker.Worker{Slot: w.SocketSlot, Token: w.Token, Key: key},
-		recipe.Inventory, &mcp.CallToolParams{Name: c.name, Arguments: c.args})
-	if err != nil {
-		return nil, fmt.Errorf("invoke reviewed MCP worker: %w", err)
-	}
-	raw, err := json.Marshal(result)
-	if err != nil {
-		return nil, fmt.Errorf("encode MCP result: %w", err)
-	}
-	return raw, nil
+	return marshalJSON(mcpv1.Call(ctx, mcpv1.Worker{Slot: w.SocketSlot, Token: w.Token, Key: key},
+		recipe.Inventory, &mcp.CallToolParams{Name: c.name, Arguments: c.args}))
 }

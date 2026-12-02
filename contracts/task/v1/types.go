@@ -44,6 +44,8 @@ type JobInfo struct {
 	Created string `json:"created"`
 }
 
+const OwnerRequestExpired = "owner request expired"
+
 // GetJobReq reads one job scoped to its owner.
 type GetJobReq struct {
 	ID string `json:"id"`

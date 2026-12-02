@@ -23,6 +23,8 @@ for group in control hermes terminal connectors disrupt; do
         groups+=(hermes-channel-a hermes-channel-b hermes-core)
     elif [[ "$group" == terminal ]]; then
         groups+=(terminal worker-start)
+    elif [[ "$group" == connectors ]]; then
+        groups+=(connectors public-catalog package-lock remote-mcp)
     else
         groups+=("$group")
     fi

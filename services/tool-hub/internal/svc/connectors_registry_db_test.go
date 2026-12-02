@@ -41,7 +41,7 @@ func TestConnectorProjectionGuidesWithInstalledLocalRecipeReferences(t *testing.
 	if i < 0 {
 		t.Fatal("the admitted connector tool is missing")
 	}
-	if refs := p.Extended[i].CatalogReferences; !slices.Equal(refs, []string{recipeKey(local)}) {
+	if refs := p.Extended[i].CatalogReferences; !slices.Equal(refs, []string{local.Ref()}) {
 		t.Fatalf("connector tool references do not reflect available local recipes: %q", refs)
 	}
 }
@@ -62,7 +62,7 @@ func TestRecipeVersionRetainsApprovedDigest(t *testing.T) {
 	if err := putRecipe(ctx, db, changed); herrors.CodeOf(err) != herrors.CodeConflict {
 		t.Fatalf("changed version: %v", err)
 	}
-	current, err := loadRecipe(ctx, db, recipeKey(approved))
+	current, err := loadRecipe(ctx, db, approved.Ref())
 	if err != nil || !reflect.DeepEqual(current, approved) {
 		t.Fatalf("catalog changed: %+v, %v", current, err)
 	}

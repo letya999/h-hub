@@ -24,20 +24,28 @@ func (s *Server) identityClient(ctx context.Context) (*idv1.Client, error) {
 	return &idv1.Client{T: idv1.HTTP{C: httpapi.NewClient(s.deps.IdentityURL, tok.Token)}}, nil
 }
 
-func spawnClient(s *Server, ctx context.Context) (*sv1.Client, error) {
+func serviceToken(ctx context.Context, s *Server, audience string) (string, error) {
 	id, err := s.identityClient(ctx)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 	nonce, err := randomID("nonce-")
 	if err != nil {
+		return "", err
+	}
+	token, err := id.IssueServiceToken(ctx, s.sub, audience, nonce, s.deps.SelfKey)
+	if err != nil {
+		return "", fmt.Errorf("%s service token: %w", audience, err)
+	}
+	return token.Token, nil
+}
+
+func spawnClient(s *Server, ctx context.Context) (*sv1.Client, error) {
+	token, err := serviceToken(ctx, s, "spawn-controller")
+	if err != nil {
 		return nil, err
 	}
-	tok, err := id.IssueServiceToken(ctx, s.sub, "spawn-controller", nonce, s.deps.SelfKey)
-	if err != nil {
-		return nil, fmt.Errorf("spawn service token: %w", err)
-	}
-	return &sv1.Client{T: sv1.HTTP{C: httpapi.NewClient(s.deps.SpawnURL, tok.Token)}}, nil
+	return &sv1.Client{T: sv1.HTTP{C: httpapi.NewClient(s.deps.SpawnURL, token)}}, nil
 }
 
 func (s *Server) taskClient(ctx context.Context, channel, external string) (*tv1.Client, idv1.ResolveResp, error) {

@@ -38,7 +38,7 @@ func run(ctx context.Context, args []string) error {
 	if len(args) == 1 {
 		return bootstrap(ctx, args[0], os.Stdin)
 	}
-	if os.Getpid() != 1 || !workerCommand(args) {
+	if os.Getpid() != 1 || !cellinit.WorkerCommand(args) {
 		return errors.New("worker cellinit must be PID 1")
 	}
 	const setDumpable = 4
@@ -52,25 +52,10 @@ func run(ctx context.Context, args []string) error {
 	return serve(ctx, token, args)
 }
 
-func workerCommand(args []string) bool {
-	if len(args) == 0 {
-		return true
-	}
-	return len(args) >= 2 && (args[0] == "mcp" || args[0] == "cli")
-}
-
 func serve(ctx context.Context, token string, args []string) error {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	var handler http.Handler
-	var err error
-	if len(args) > 0 && args[0] == "cli" {
-		handler, err = cellinit.CLIHandler(token, args[1:])
-	} else if len(args) > 0 {
-		handler, err = cellinit.MCPHandler(token, args[1:])
-	} else {
-		handler, err = cellinit.Handler(token, cancel)
-	}
+	handler, err := cellinit.WorkerHandler(token, args, cancel)
 	if err != nil {
 		return fmt.Errorf("worker HTTP: %w", err)
 	}

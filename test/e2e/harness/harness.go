@@ -358,6 +358,10 @@ func TaskServiceSpawnToken(t *testing.T, space string) string {
 }
 
 func WorkerControlClient(t *testing.T) *sv1.Client {
+	return WorkerControlClientWithTimeout(t, 5*time.Second)
+}
+
+func WorkerControlClientWithTimeout(t *testing.T, timeout time.Duration) *sv1.Client {
 	t.Helper()
 	key, err := auth.LoadPrivateKey("/etc/hhub/services/tool-hub/service.key")
 	if err != nil {
@@ -368,16 +372,20 @@ func WorkerControlClient(t *testing.T) *sv1.Client {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &sv1.Client{T: sv1.HTTP{C: httpapi.NewClient(SpawnURL, tok.Token)}}
+	return &sv1.Client{T: sv1.HTTP{C: httpapi.NewClientTimeout(SpawnURL, tok.Token, timeout)}}
 }
 
 func SignWorkerClaim(t *testing.T, req sv1.ClaimWorkerReq) sv1.ClaimWorkerReq {
+	return SignWorkerRequest(t, req, sv1.ClaimWorkerOp)
+}
+
+func SignWorkerRequest(t *testing.T, req sv1.ClaimWorkerReq, operation string) sv1.ClaimWorkerReq {
 	t.Helper()
 	key, err := auth.LoadPrivateKey("/etc/hhub/services/tool-hub/service.key")
 	if err != nil {
 		t.Fatal(err)
 	}
-	body, err := req.AdmissionBody(sv1.ClaimWorkerOp)
+	body, err := req.AdmissionBody(operation)
 	if err != nil {
 		t.Fatal(err)
 	}

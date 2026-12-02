@@ -247,6 +247,10 @@ func (s *Server) renderConfig(sp spaceRow, p Passports, tools thv1.ProjectionRes
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("render dir: %w", err)
 	}
+	if err := renderTools(dir, p.Tools, tools.ActiveConnectors); err != nil {
+		return err
+	}
+	tools.ActiveConnectors = nil
 	projection, err := json.Marshal(tools)
 	if err != nil {
 		return fmt.Errorf("render tool projection: %w", err)

@@ -23,6 +23,9 @@ volumes:
   - name: keys-model-gateway
   - name: keys-tool-hub
   - name: keys-memory-hub
+  - name: keys-egress-gateway
+  - name: local-mcp-sockets
+  - name: keys-ingress-gateway
   - name: keys-credential-broker
   - name: test-docker-data
   - name: test-docker-sock
@@ -102,6 +105,8 @@ services:
         ops: [Projection, NotifyProjection, PrepareWorkspace, PurgeWorkspace, PrepareSkillWorker]
       - to: harness-runtime
         ops: [PrepareRestart]
+      - to: egress-gateway
+        ops: [FetchPackage]
   - name: identity-hub
     endpoint: http://identity-hub:9000
     zone: control
@@ -203,7 +208,7 @@ services:
         rw: true
     edges:
       - to: spawn-controller
-        ops: [ResolveSpec, EditConfig, RestartRequest, ClaimWorker, PinWorkerImage, WorkerLease, VerifyWorker]
+        ops: [ResolveSpec, EditConfig, RestartRequest, ClaimWorker, PinWorkerImage, WorkerLease, VerifyWorker, BuildPackage]
       - to: identity-hub
         ops: [Resolve]
       - to: channel-hub
@@ -212,6 +217,10 @@ services:
         ops: [GetRequestTurn]
       - to: memory-hub
         ops: [Stage, Publish, Recall]
+      - to: egress-gateway
+        ops: [ReadCatalog, ResolveImage, RemoteMCP, CLITransport, SSHExec, ConnectorRead]
+      - to: credential-broker
+        ops: [ConnectorFormState, SettleConnectorForm, ForgetConnectorCredential]
   - name: memory-hub
     endpoint: http://memory-hub:9000
     zone: agent
@@ -241,6 +250,7 @@ services:
       - HHUB_DSN
       - HHUB_KEYS
       - HHUB_ENDPOINTS
+      - HHUB_FORM_ORIGIN
     volumes:
       - name: keys-channel-hub
         path: /etc/hhub
@@ -254,20 +264,26 @@ services:
       - to: model-gateway
         ops: [Usage, Routes]
       - to: credential-broker
-        ops: [Acquire, Revoke]
+        ops: [Acquire, Revoke, OpenConnectorForm]
         credential_refs:
           - cred://builtin/platform/telegram-bot-token
       - to: tool-hub
         ops: [AnswerRequest, ListConnectors, DeleteConnector]
   - name: ingress-gateway
+    endpoint: http://ingress-gateway:9000
     zone: edge
+    deploy: true
     database: none
     mem: 64m
     cpu: 0.25
     pids: 128
-    env: []
-    volumes: []
-    edges: []
+    env: [HHUB_SUB, HHUB_KEYS, HHUB_ENDPOINTS, HHUB_FORM_ORIGIN]
+    volumes:
+      - name: keys-ingress-gateway
+        path: /etc/hhub
+    edges:
+      - to: credential-broker
+        ops: [SubmitConnectorForm, StartConnectorOAuth, CompleteConnectorOAuth]
   - name: credential-broker
     endpoint: http://credential-broker:9000
     zone: secret
@@ -282,22 +298,38 @@ services:
       - HHUB_DB_PATH
       - HHUB_DB_KEY
       - HHUB_KEK_PATH
+      - HHUB_ENDPOINTS
     volumes:
       - name: keys-credential-broker
         path: /etc/hhub
       - name: broker-data
         path: /data
         rw: true
-    edges: []
+    edges:
+      - to: egress-gateway
+        ops: [OAuthProvider]
   - name: egress-gateway
+    endpoint: http://egress-gateway:9000
     zone: egress
+    deploy: true
     database: none
     mem: 64m
     cpu: 0.25
     pids: 128
-    env: []
-    volumes: []
-    edges: []
+    env: [HHUB_SUB, HHUB_KEYS, HHUB_ENDPOINTS, HHUB_EGRESS_PRIVATE_MCP, HHUB_EGRESS_LOCAL_MCP]
+    volumes:
+      - name: keys-egress-gateway
+        path: /etc/hhub
+      - name: local-mcp-sockets
+        path: /run/hhub-local-mcp
+    edges:
+      - to: credential-broker
+        ops: [Acquire, Revoke, AcquireConnector]
+        credential_refs:
+          - cred://builtin/platform/egress-github
+          - cred://builtin/platform/egress-gitlab
+          - cred://builtin/platform/egress-gitlab-mcp
+          - cred://builtin/platform/egress-ssh
   - name: model-gateway
     endpoint: http://model-gateway:9000
     zone: egress

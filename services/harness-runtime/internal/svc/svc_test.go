@@ -3,10 +3,14 @@ package svc
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"slices"
 	"testing"
 
 	hv1 "github.com/letya999/h-hub/contracts/harness/v1"
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
+	tv1 "github.com/letya999/h-hub/contracts/task/v1"
 	"github.com/letya999/h-hub/services/harness-runtime/internal/config"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
@@ -57,5 +61,29 @@ func TestToolCallArgumentsWireString(t *testing.T) {
 	}
 	if parsed.Question != "q" {
 		t.Fatalf("question %q", parsed.Question)
+	}
+}
+
+func TestConnectorEditReportsDurableApproval(t *testing.T) {
+	t.Parallel()
+	const token = "fixture-run-token"
+	handlers := tv1.NewFake("fixture-owner").Handlers()
+	mux := http.NewServeMux()
+	mux.Handle("POST /v1/ReportRun", httpapi.Handle(token, tv1.Ops(handlers)["ReportRun"]))
+	task := httptest.NewServer(mux)
+	t.Cleanup(task.Close)
+	s := New("harness-runtime", Deps{Rendered: config.Rendered{TaskURL: task.URL}})
+	a := &Admission{Run: "run-1", Token: token, allowed: map[string]string{"connectors_edit": "connectors"}}
+	result := json.RawMessage(`{"state":"pending","request_id":"req-resend","deadline":100,"durable":true}`)
+	if err := writeToolResult(s, httptest.NewRecorder(), a, "connectors_edit", result); err != nil {
+		t.Fatal(err)
+	}
+	got, err := handlers.GetRun(t.Context(), tv1.GetRunReq{Run: a.Run})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []tv1.RunEvent{{Seq: 1, Kind: "owner-request", Data: `{"deadline":100,"durable":true,"request":"req-resend"}`}}
+	if !slices.Equal(got.Events, want) {
+		t.Fatalf("connector approval events = %+v, want %+v", got.Events, want)
 	}
 }

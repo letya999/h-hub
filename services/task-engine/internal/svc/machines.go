@@ -15,7 +15,7 @@ const (
 	jobRunningTTL   = 10 * time.Minute
 	jobUncertainTTL = 15 * time.Minute
 	// At entry, waiting also inherits the earlier job or request deadline.
-	jobWaitingTTL      = 6 * time.Minute
+	jobWaitingTTL      = 8 * time.Minute
 	approvalSettlement = 3 * time.Minute
 
 	runDispatchedTTL = 30 * time.Second

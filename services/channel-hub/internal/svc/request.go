@@ -48,9 +48,20 @@ func (o *requestOps) deliverRequest(ctx context.Context, r cv1.DeliverRequestReq
 	if err != nil {
 		return cv1.DeliverRequestResp{}, err
 	}
-	if err := o.verifyAddressee(ctx, t, r.Owner); err != nil {
+	if r.Kind == cv1.CredentialFormKind && t.channel == "telegram" {
+		t.external = t.chat
+	}
+	space := ""
+	if r.Form != nil {
+		space = r.Form.Space
+	}
+	if err := o.verifyAddressee(ctx, t, r.Owner, space); err != nil {
 		return cv1.DeliverRequestResp{}, err
 	}
+	return o.commitRequestDelivery(ctx, t, r)
+}
+
+func (o *requestOps) commitRequestDelivery(ctx context.Context, t reqTarget, r cv1.DeliverRequestReq) (cv1.DeliverRequestResp, error) {
 	id, err := randomID("d-")
 	if err != nil {
 		return cv1.DeliverRequestResp{}, err
@@ -60,6 +71,9 @@ func (o *requestOps) deliverRequest(ctx context.Context, r cv1.DeliverRequestReq
 		return cv1.DeliverRequestResp{}, fmt.Errorf("request begin: %w", err)
 	}
 	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
+	if existing, err := o.prepareFormDelivery(ctx, tx, t, &r); existing != "" || err != nil {
+		return cv1.DeliverRequestResp{Delivery: existing}, err
+	}
 	if t.channel == "telegram" && r.Kind == orv1.KindApproval && len(r.Options) == 2 {
 		lang := locale.FromText(r.Prompt, locale.EN)
 		r.Options = []string{locale.T(lang, "channel.request-yes"), locale.T(lang, "channel.request-no")}
@@ -82,7 +96,13 @@ func validDeliver(r cv1.DeliverRequestReq) error {
 		r.Deadline > 0, "err.invalid-arg"); err != nil {
 		return err //nolint:wrapcheck // shared error form
 	}
-	if r.Kind != orv1.KindQuestion && r.Kind != orv1.KindChoice && r.Kind != orv1.KindApproval {
+	if r.Kind == cv1.CredentialFormKind {
+		if !validCredentialForm(r) {
+			return herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+		}
+		return nil
+	}
+	if r.Form != nil || r.OAuth != nil || (r.Kind != orv1.KindQuestion && r.Kind != orv1.KindChoice && r.Kind != orv1.KindApproval) {
 		return herrors.New(herrors.CodeInvalid, "err.invalid-arg"). //nolint:wrapcheck // shared error form
 										With("kind", r.Kind)
 	}
@@ -93,7 +113,7 @@ func validDeliver(r cv1.DeliverRequestReq) error {
 // where the target names an external handle, its identity binding
 // must resolve to the owner. A conversation-resolved telegram
 // target names no handle — the answerer is verified on reply.
-func (o *requestOps) verifyAddressee(ctx context.Context, t reqTarget, owner string) error {
+func (o *requestOps) verifyAddressee(ctx context.Context, t reqTarget, owner, space string) error {
 	if t.external == "" {
 		return nil
 	}
@@ -101,7 +121,7 @@ func (o *requestOps) verifyAddressee(ctx context.Context, t reqTarget, owner str
 	if err != nil {
 		return err
 	}
-	if !auth.CanAct(auth.Scope{Owner: resolved.Owner}, auth.Scope{Owner: owner}) {
+	if !auth.CanAct(auth.Scope{Owner: resolved.Owner}, auth.Scope{Owner: owner}) || space != "" && resolved.Space != space {
 		return herrors.New(herrors.CodeForbidden, "err.request-addressee")
 	}
 	return nil
@@ -145,6 +165,9 @@ func (o *requestOps) convTarget(ctx context.Context, conv string) (reqTarget, bo
 func requestText(r cv1.DeliverRequestReq, channel string) string {
 	if channel == "telegram" || r.Kind == orv1.KindQuestion || len(r.Options) == 0 {
 		return r.Prompt
+	}
+	if r.Kind == cv1.CredentialFormKind && len(r.Options) == 2 {
+		return r.Prompt + "\n\n" + r.Options[1]
 	}
 	var b strings.Builder
 	b.WriteString(r.Prompt)
@@ -308,12 +331,14 @@ func (o *requestOps) replyLink(ctx context.Context, r inputRow, receipt int64) (
 	var l linkRow
 	query := `SELECT request_id,owner,(answered_at IS NULL AND deadline_at > $1),m.body
 		FROM request_links l JOIN mock_outbox m ON m.delivery_id=l.delivery_id
-		WHERE l.channel='mock' AND l.external_id=$2 AND m.external_id=$2 AND m.seq=$3`
+		WHERE l.channel='mock' AND l.external_id=$2 AND m.external_id=$2 AND m.seq=$3
+		AND l.request_id NOT LIKE 'form-%'`
 	args := []any{o.now(), r.external, receipt}
 	if r.channel == "telegram" {
 		query = `SELECT request_id,owner,(answered_at IS NULL AND deadline_at > $1),d.body
 			FROM request_links l JOIN deliveries d ON d.id=l.delivery_id
-			WHERE l.channel='telegram' AND l.chat_id=$2 AND l.topic=$4 AND d.telegram_message_id=$3`
+			WHERE l.channel='telegram' AND l.chat_id=$2 AND l.topic=$4 AND d.telegram_message_id=$3
+			AND l.request_id NOT LIKE 'form-%'`
 		args = []any{o.now(), r.chat, receipt, r.topic}
 	}
 	err := o.db.QueryRowContext(ctx, query, args...).Scan(&l.request, &l.owner, &l.open, &l.prompt)
@@ -334,17 +359,17 @@ func (o *requestOps) refuseClosed(ctx context.Context, r inputRow, lang locale.L
 // only on an accepted answer — a refused one keeps the request open
 // or closes it with the request itself.
 func (o *requestOps) answerLink(ctx context.Context, r inputRow, l linkRow, raw string) error {
+	lang := l.language(r)
+	if !l.open {
+		return o.refuseClosed(ctx, r, lang)
+	}
 	client, err := o.ownerreqClient(ctx)
 	if err != nil {
 		return err
 	}
 	res, err := client.AnswerRequest(ctx, orv1.AnswerReq{
 		Request: l.request, Channel: r.channel, External: r.external, Answer: raw})
-	lang := l.language(r)
 	if err == nil {
-		if !l.open && res.Outcome != "" {
-			return o.completeAnswer(ctx, r, l, res.Outcome)
-		}
 		if r.channel == "telegram" && res.State == "denied" {
 			return o.completeAnswer(ctx, r, l, "channel.request-denied")
 		}
@@ -397,18 +422,9 @@ func (l linkRow) language(r inputRow) locale.Lang {
 
 // ownerreqClient builds a tool-hub client with a service token.
 func (o *requestOps) ownerreqClient(ctx context.Context) (*orv1.Client, error) {
-	id, err := o.identityClient(ctx)
+	token, err := serviceToken(ctx, o.Server, "tool-hub")
 	if err != nil {
 		return nil, err
 	}
-	nonce, err := randomID("nonce-")
-	if err != nil {
-		return nil, err
-	}
-	tok, err := id.IssueServiceToken(ctx, o.sub, "tool-hub", nonce, o.deps.SelfKey)
-	if err != nil {
-		return nil, fmt.Errorf("tool service token: %w", err)
-	}
-	return &orv1.Client{T: orv1.HTTP{
-		C: httpapi.NewClient(o.deps.ToolURL, tok.Token)}}, nil
+	return &orv1.Client{T: orv1.HTTP{C: httpapi.NewClient(o.deps.ToolURL, token)}}, nil
 }

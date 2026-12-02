@@ -25,7 +25,7 @@ embedded products were.
 
 ## Versions
 
-- `0.0.x` — phased construction of this vision; one phase per release.
+- `0.0.x` — incremental implementation of this vision.
 - `0.1.0` — the vision accepted by live work of 3+ users.
 - `1.0.0` — a live company of 10+ users.
 
@@ -52,8 +52,8 @@ glossary with one owner per term.
   consolidation by system assignment.
 - Proactivity: assignments (schedule, poll, signed webhook, gates with
   sandboxed scripts, assignment folder) under a user attention budget.
-- Secrets outside the model plane: paired forms, private connector accounts,
-  scoped egress, local encrypted storage and Linux system keychain support.
+- Secrets outside the model plane with paired forms, reusable private connector accounts,
+  scoped egress, encrypted storage and Linux system keychain support.
 - Model path: model-gateway is the only exit to models, with spend
   ceilings and `models` passport routes; real LLM through CLIProxyAPI.
 - An extension mechanism at declared points; `hubctl` a thin contract
@@ -91,6 +91,6 @@ core, with its own e2e and an update of this page in the same change.
   MCP installs (operator-only until 0.1.0).
 - External memory providers and mirrors, replay/import, org-brain,
   vector search.
-- Narrowing on top of unconditional capabilities: egress site and SSH host allowlists.
+- Additional narrowing on top of unconditional capabilities includes egress site and SSH host allowlists.
 - Dependency license scanning (first external publication), locales
   beyond ru/en.

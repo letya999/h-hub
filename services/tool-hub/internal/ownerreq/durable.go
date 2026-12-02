@@ -2,6 +2,7 @@ package ownerreq
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -12,13 +13,14 @@ import (
 
 const durablePrefix = "durable/"
 
+var ErrAwaitingExternalInput = errors.New("approved action awaits external input")
+
 type ApprovedAction struct {
-	Request, Owner, Space, Job, Key string
-	AcceptedAt                      time.Time
+	Request, Owner, Space, Job, Key, Conversation, Language string
+	AcceptedAt                                              time.Time
 }
 
 func (r request) durable() bool { return strings.HasPrefix(r.action, durablePrefix) }
-
 func (r request) replaysAnswer() bool {
 	return r.durable() && (r.state == "answered" || r.state == "denied")
 }
@@ -49,7 +51,11 @@ func (s *Server) applyApprovedAction(ctx context.Context, id string) (bool, erro
 	if r.actionResult != "" {
 		return true, nil
 	}
-	result, err := s.deps.ApprovedAction(ctx, ApprovedAction{Request: id, Owner: r.owner, Space: r.space, Job: r.job, Key: key, AcceptedAt: r.usedAt.Time})
+	result, err := s.deps.ApprovedAction(ctx, ApprovedAction{Request: id, Owner: r.owner, Space: r.space, Job: r.job, Key: key, Conversation: r.conv,
+		AcceptedAt: r.usedAt.Time, Language: string(locale.FromText(r.prompt, locale.EN))})
+	if errors.Is(err, ErrAwaitingExternalInput) {
+		return false, nil
+	}
 	if err != nil {
 		return false, fmt.Errorf("apply approved action: %w", err)
 	}

@@ -88,12 +88,13 @@ func IsEmptyProjection(err error) bool {
 // a run can see its spec moved under it. An empty projection is
 // refused by the service rather than answered with two empty lists.
 type ProjectionResp struct {
-	Native       []string        `json:"native,omitempty"`
-	NativeAccept map[string]bool `json:"native_accept,omitempty"`
-	Catalog      []ToolInfo      `json:"catalog,omitempty"` // selected definitions for the host renderer
-	Digest       string          `json:"digest"`
-	Core         []ToolInfo      `json:"core"`
-	Extended     []ToolInfo      `json:"extended"`
+	Native           []string        `json:"native,omitempty"`
+	NativeAccept     map[string]bool `json:"native_accept,omitempty"`
+	Catalog          []ToolInfo      `json:"catalog,omitempty"`           // selected definitions for the host renderer
+	ActiveConnectors []string        `json:"active_connectors,omitempty"` // host renderer only
+	Digest           string          `json:"digest"`
+	Core             []ToolInfo      `json:"core"`
+	Extended         []ToolInfo      `json:"extended"`
 }
 
 // InvokeReq runs one call through the executor after admission.

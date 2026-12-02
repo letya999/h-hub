@@ -38,6 +38,12 @@ capabilities:
   - name: connectors.manage
     summary: Manage owner-scoped connector lifecycle.
     why: Connector installation, projection, invocation and deletion are privileged lifecycle actions.
+  - name: connectors.review
+    summary: Approve new external connector recipes as the designated installer.
+    why: An owner-scoped binding grant cannot approve new executable content.
+  - name: ssh.exec
+    summary: Read UTC time through a reviewed SSH peer.
+    why: SSH starts only for an explicitly granted fixed command and pinned peer.
   - name: gitlab.read
     summary: Read the local GitLab target with the approved CLI identity.
     why: A call uses an installation credential bound to the reviewed worker profile.

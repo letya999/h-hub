@@ -1,6 +1,7 @@
 package svc
 
 import (
+	regwire "github.com/letya999/h-hub/contracts/toolhub/registry"
 	"reflect"
 	"slices"
 	"strings"
@@ -13,20 +14,20 @@ func TestConnectorProjectionKeepsDistinctToolNames(t *testing.T) {
 	t.Parallel()
 	long := strings.Repeat("a", 59)
 	names := []string{
-		connectorProjectionName(long, "get_current_time"),
-		connectorProjectionName(long, "convert_time"),
-		connectorProjectionName(long+"b", "get_current_time"),
-		connectorProjectionName("clock", "get/time"),
-		connectorProjectionName("clock", "get_time"),
+		thv1.ConnectorToolName(long, "get_current_time"),
+		thv1.ConnectorToolName(long, "convert_time"),
+		thv1.ConnectorToolName(long+"b", "get_current_time"),
+		thv1.ConnectorToolName("clock", "get/time"),
+		thv1.ConnectorToolName("clock", "get_time"),
 	}
 	seen := map[string]bool{}
 	for _, name := range names {
-		if !projectedConnectorName.MatchString(name) || seen[name] {
+		if !thv1.ValidToolName(name) || seen[name] {
 			t.Fatalf("invalid or duplicate connector tool name %q", name)
 		}
 		seen[name] = true
 	}
-	if got := connectorProjectionName("clock", "get_current_time"); got != "conn_clock_get_current_time" {
+	if got := thv1.ConnectorToolName("clock", "get_current_time"); got != "conn_clock_get_current_time" {
 		t.Fatalf("short connector tool name changed to %q", got)
 	}
 }
@@ -34,10 +35,10 @@ func TestConnectorProjectionKeepsDistinctToolNames(t *testing.T) {
 func TestConnectorSearchMatchesFullRecipeReference(t *testing.T) {
 	t.Parallel()
 	recipe := thv1.Recipe{Registry: "operator", Name: "reference-time", Version: "2026.7.10"}
-	if !matchRecipe(recipe, "operator:reference-time@2026.7.10") {
+	if !regwire.Matches(recipe, "operator:reference-time@2026.7.10") {
 		t.Fatal("an exact recipe reference must find its catalog entry")
 	}
-	if matchRecipe(recipe, "operator:reference-time@2026.7.1") {
+	if regwire.Matches(recipe, "operator:reference-time@2026.7.1") {
 		t.Fatal("a different version must not find this catalog entry")
 	}
 }
@@ -93,11 +94,23 @@ func assertRegistryMetadata(t *testing.T) {
 	}
 }
 
-func mustRecord(t *testing.T, source, name, version string) registryServer {
+func mustRecord(t *testing.T, source, name, version string) regwire.Server {
 	t.Helper()
 	record, err := registryRecord(source, name, version)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return record
+}
+
+func draftRecipe(source string, server regwire.Server) (thv1.Recipe, error) {
+	return regwire.DraftBundled(platformFS, source, server) //nolint:wrapcheck // preserve registry refusal
+}
+
+func registryRecord(source, name, version string) (regwire.Server, error) {
+	return regwire.FindBundled(platformFS, source, name, version) //nolint:wrapcheck // preserve registry refusal
+}
+
+func operatorCatalog() ([]thv1.Recipe, error) {
+	return regwire.ReadOperatorCatalog(platformFS) //nolint:wrapcheck // preserve catalog parse error
 }

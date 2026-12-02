@@ -2,9 +2,8 @@
 
 ## Context
 
-The [owner decision](../docs/decisions.md) assigns vault revisions and publication
-to memory-hub. Phase 17 gives the existing memory grants a real consumer. A fact
-saved in Telegram must be available in the next turn of the same conversation.
+Memory-hub owns vault revisions and publication. A fact saved in Telegram
+must be available in the next turn of the same conversation.
 Telegram delivery, Hermes history and the search index have different lifetimes.
 
 ## Decision
@@ -59,7 +58,7 @@ references. Messages already delivered follow conversation retention.
 
 - `adr.memory-authority.confirmed-revision` — A refused, expired or stale
   proposal cannot change the published vault. Planned proof: mock-channel e2e.
-- Search and pre-turn recall apply the same scope, grant and visibility checks.
+- `adr.memory-authority.recall-scope` — Search and pre-turn recall share scope, grant and visibility checks.
   Planned proof: mock-channel e2e for cross-space access and live revocation.
-- Restart between file install and head advance publishes at most once.
+- `adr.memory-authority.replay-publication` — Restart between file install and head advance publishes at most once.
   Planned proof: fault-injected database and vault integration test.

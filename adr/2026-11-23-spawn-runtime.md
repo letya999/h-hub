@@ -23,8 +23,7 @@ connection env.
 The current tuning values are warm TTL 15 minutes to reuse a started
 container, busy deadline 11 minutes to bound a stuck turn, starting
 deadline 90 seconds for image/start latency, and draining deadline 60
-seconds for cleanup. These are adjustable policy values, not proof
-thresholds; phase 3 carries the owner-ratified defaults in code.
+seconds for cleanup. The code carries these adjustable policy defaults.
 
 ## Rejected
 

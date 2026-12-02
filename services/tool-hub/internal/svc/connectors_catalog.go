@@ -2,33 +2,31 @@ package svc
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"maps"
-	"regexp"
 
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 )
 
-var projectedConnectorName = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,64}$`)
-
-func connectorToolset(ctx context.Context, s *Server, space, digest string) (toolset, error) {
+func connectorToolset(ctx context.Context, s *Server, space string, selection thv1.Selection) (toolset, error) {
 	base := registry["connectors"]
 	connectors, err := liveConnectors(ctx, s.db, space)
 	if err != nil {
 		return base, err
 	}
 	for _, conn := range connectors {
+		if !selection.SelectsConnector(conn.target) {
+			continue
+		}
 		recipe, err := loadRecipe(ctx, s.db, conn.key)
 		if err != nil {
 			return base, fmt.Errorf("connector recipe %s: %w", conn.key, err)
 		}
-		schemas, err := connectorSchemas(ctx, s, conn, recipe, digest)
-		if err != nil {
-			return base, err
+		if !recipe.Compatible() {
+			continue
 		}
-		definitions, err := connectorDefinitions(conn, recipe, schemas)
+		definitions, err := connectorDefinitions(conn, recipe)
 		if err != nil {
 			return base, err
 		}
@@ -37,7 +35,16 @@ func connectorToolset(ctx context.Context, s *Server, space, digest string) (too
 	return base, nil
 }
 
-func connectorDefinitions(conn connectorRow, recipe thv1.Recipe, schemas map[string]json.RawMessage) ([]toolDef, error) {
+func connectorDefinitions(conn connectorRow, recipe thv1.Recipe) ([]toolDef, error) {
+	var schemas map[string]json.RawMessage
+	if recipe.Executor != "cli" {
+		if len(conn.schemas) == 0 {
+			return nil, nil // explicit restart reconstructs inventories from older installs
+		}
+		if err := json.Unmarshal(conn.schemas, &schemas); err != nil {
+			return nil, fmt.Errorf("decode connector input schemas: %w", err)
+		}
+	}
 	var mapping map[string]string
 	if err := json.Unmarshal(conn.tools, &mapping); err != nil {
 		return nil, fmt.Errorf("connector tool map: %w", err)
@@ -45,58 +52,21 @@ func connectorDefinitions(conn connectorRow, recipe thv1.Recipe, schemas map[str
 	definitions := make([]toolDef, 0, len(mapping))
 	for projected, actual := range mapping {
 		capability := recipe.Tools[actual]
-		if capability == "" || !projectedConnectorName.MatchString(projected) {
+		if capability == "" || !thv1.ValidToolName(projected) {
 			continue
 		}
 		params := schemas[actual]
 		if recipe.Executor == "cli" {
 			params = json.RawMessage(`{"type":"object"}`)
 		}
+		description := "Connector " + conn.target + ": " + actual
 		if len(params) == 0 {
 			return nil, fmt.Errorf("connector %s tool %s has no input schema", conn.target, actual)
 		}
 		definitions = append(definitions, toolDef{Name: projected, Capability: capability, Parameters: params,
-			Description: "Connector " + conn.target + ": " + actual, Target: conn.target, Actual: actual})
+			Description: description, Target: conn.target, ConnectorID: conn.id, Actual: actual})
 	}
 	return definitions, nil
-}
-
-func connectorProjectionName(target, tool string) string {
-	name := "conn_" + target + "_" + tool
-	if projectedConnectorName.MatchString(name) {
-		return name
-	}
-	sum := sha256.Sum256([]byte(name))
-	return fmt.Sprintf("conn__%s_%x", target[:min(len(target), 18)], sum[:18])
-}
-
-func connectorSchemas(ctx context.Context, s *Server, conn connectorRow, recipe thv1.Recipe, digest string) (map[string]json.RawMessage, error) {
-	if recipe.Executor == "cli" {
-		return nil, nil
-	}
-	if len(conn.schemas) > 0 {
-		var schemas map[string]json.RawMessage
-		if err := json.Unmarshal(conn.schemas, &schemas); err != nil {
-			return nil, fmt.Errorf("decode connector input schemas: %w", err)
-		}
-		return schemas, nil
-	}
-	if conn.inventory == "" {
-		return nil, fmt.Errorf("active MCP connector has no approved inventory")
-	}
-	probe, err := probeConnector(ctx, s, conn, recipe, digest)
-	if err != nil {
-		return nil, err
-	}
-	raw, err := json.Marshal(probe.Schemas)
-	if err != nil {
-		return nil, fmt.Errorf("encode connector input schemas: %w", err)
-	}
-	if _, err := s.db.ExecContext(ctx, `UPDATE connectors SET inventory_schemas=$2
-		WHERE id=$1 AND inventory_schemas IS NULL AND inventory=$3`, conn.id, raw, conn.inventory); err != nil {
-		return nil, fmt.Errorf("store connector input schemas: %w", err)
-	}
-	return probe.Schemas, nil
 }
 
 func cloneCatalogWithConnectors(spec specView, ts toolset) specView {

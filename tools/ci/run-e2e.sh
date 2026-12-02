@@ -14,7 +14,8 @@ docker run --init --rm --network hhub -v /var/run/docker.sock:/var/run/docker.so
     -e HHUB_TEST_REPORT=/report -v "$report:/report" \
     -v "$PWD:/src:ro" -v hhub-go:/go/bin -v hhub-cache:/root/.cache \
     -v hhub-conf:/etc/hhub:ro \
-    -v hhub_hhub-space-worker-sockets:/run/hhub-worker-slots:ro \
+    -v hhub_hhub-space-worker-sockets:/run/hhub-worker-slots \
+    -v hhub_local-mcp-sockets:/run/hhub-local-mcp \
     -v hhub_test-docker-sock:/run/hhub-test-docker \
     -v "$PWD/../h-hub-data/secrets:/run/hhub-secrets:ro" \
     hhub-dev:local sh tools/ci/e2e.sh "$group" || status=$?

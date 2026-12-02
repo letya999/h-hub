@@ -213,6 +213,7 @@ type tgRequestMsg struct {
 	Text      string
 	RequestID string
 	Options   []string
+	FormURL   string
 }
 
 // sendRequest posts one owner request with an inline keyboard — one
@@ -226,6 +227,16 @@ func (a *tgAPI) sendRequest(ctx context.Context, token string, m tgRequestMsg) (
 	topicJSON(body, m.Topic)
 	var rows [][]map[string]any
 	for i, o := range m.Options {
+		if m.FormURL != "" {
+			button := map[string]any{"text": o}
+			if strings.HasPrefix(m.FormURL, "http://") {
+				button["url"] = m.FormURL
+			} else {
+				button["web_app"] = map[string]string{"url": m.FormURL}
+			}
+			rows = append(rows, []map[string]any{button})
+			break
+		}
 		rows = append(rows, []map[string]any{{
 			"text":          o,
 			"callback_data": fmt.Sprintf("a:%s:%d", m.RequestID, i+1)}})

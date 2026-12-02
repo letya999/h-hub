@@ -1,0 +1,236 @@
+package svc
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+	"path"
+	"regexp"
+	"runtime"
+	"slices"
+	"strings"
+
+	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
+	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
+	herrors "github.com/letya999/h-hub/shared/errors"
+)
+
+var (
+	imageName   = regexp.MustCompile(`^[a-z0-9]+([._-][a-z0-9]+)*(/[a-z0-9]+([._-][a-z0-9]+)*)+$`)
+	imageTag    = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$`)
+	imageDigest = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
+)
+
+type registryImage struct {
+	host, name, selector string
+}
+
+func (i registryImage) sameRepository(other registryImage) bool {
+	return i.host == other.host && i.name == other.name
+}
+
+func imageReference(ref string) (registryImage, error) {
+	var out registryImage
+	host, rest, ok := strings.Cut(ref, "/")
+	if !ok || (host != "ghcr.io" && host != "docker.io") || len(ref) > 400 || strings.HasPrefix(rest, "hhub-packages/") {
+		return out, fmt.Errorf("unsupported OCI registry")
+	}
+	name, selector, pin := strings.Cut(rest, "@")
+	if !pin {
+		name, selector, _ = strings.Cut(rest, ":")
+	}
+	if !imageName.MatchString(name) || pin && !imageDigest.MatchString(selector) || !pin && !imageTag.MatchString(selector) {
+		return out, fmt.Errorf("OCI reference needs an explicit tag or digest")
+	}
+	return registryImage{host, name, selector}, nil
+}
+
+type imageRegistry struct {
+	ctx    context.Context
+	client *http.Client
+	base   string
+	header http.Header
+}
+
+func openRegistry(ctx context.Context, in registryImage) (imageRegistry, error) {
+	host, service, tokenEndpoint := in.host, in.host, "https://ghcr.io/token"
+	if host == "docker.io" {
+		host, service, tokenEndpoint = "registry-1.docker.io", "registry.docker.io", "https://auth.docker.io/token"
+	}
+	values := url.Values{"service": {service}, "scope": {"repository:" + in.name + ":pull"}}
+	client := publicClient()
+	raw, err := download(ctx, client, tokenEndpoint+"?"+values.Encode(), nil)
+	if err != nil {
+		return imageRegistry{}, err
+	}
+	var response struct{ Token string }
+	if err := json.Unmarshal(raw, &response); err != nil || len(response.Token) == 0 || len(response.Token) > 8192 {
+		return imageRegistry{}, fmt.Errorf("invalid OCI public pull token")
+	}
+	return imageRegistry{ctx, client, "https://" + host + "/v2/" + in.name, http.Header{
+		"Authorization": {"Bearer " + response.Token},
+		"Accept":        {"application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json"},
+	}}, nil
+}
+
+type descriptor struct {
+	Digest, MediaType string
+	Size              int64
+	Platform          struct{ OS, Architecture string }
+}
+
+type imageManifest struct {
+	SchemaVersion int
+	ArtifactType  string
+	Config        descriptor
+	Layers        []descriptor
+	Manifests     []descriptor
+}
+
+func digestOf(body []byte) string { return fmt.Sprintf("sha256:%x", sha256.Sum256(body)) }
+
+func (r imageRegistry) manifest(ref string) (imageManifest, string, error) {
+	var out imageManifest
+	raw, err := download(r.ctx, r.client, r.base+"/manifests/"+ref, r.header)
+	if err != nil {
+		return out, "", err
+	}
+	digest := digestOf(raw)
+	if err := json.Unmarshal(raw, &out); err != nil || out.SchemaVersion != 2 || imageDigest.MatchString(ref) && ref != digest {
+		return out, "", fmt.Errorf("invalid OCI manifest or digest")
+	}
+	return out, digest, nil
+}
+
+func (r imageRegistry) platformManifest(ref string) (imageManifest, string, error) {
+	m, pin, err := r.manifest(ref)
+	if err != nil || len(m.Manifests) == 0 {
+		return m, pin, err
+	}
+	selected := ""
+	for _, entry := range m.Manifests {
+		if entry.Platform.OS == "linux" && entry.Platform.Architecture == runtime.GOARCH {
+			if selected != "" || !imageDigest.MatchString(entry.Digest) {
+				return m, "", fmt.Errorf("ambiguous platform manifest")
+			}
+			selected = entry.Digest
+		}
+	}
+	if selected == "" {
+		return m, "", fmt.Errorf("no matching Linux image")
+	}
+	return r.manifest(selected)
+}
+
+type imageCommand struct {
+	argv             []string
+	catalog, workDir string
+}
+
+func (r imageRegistry) blob(pin string, limit int64) ([]byte, error) {
+	if !imageDigest.MatchString(pin) {
+		return nil, fmt.Errorf("OCI blob digest required")
+	}
+	client := publicClient("pkg-containers.githubusercontent.com", "production.cloudflare.docker.com", "production.cloudfront.docker.com")
+	raw, err := downloadLimit(r.ctx, client, r.base+"/blobs/"+pin, r.header.Clone(), limit)
+	if err != nil {
+		return nil, err
+	}
+	if digestOf(raw) != pin {
+		return nil, fmt.Errorf("OCI blob digest mismatch")
+	}
+	return raw, nil
+}
+
+func (r imageRegistry) command(pin string) (imageCommand, error) {
+	var out imageCommand
+	raw, err := r.blob(pin, maxResponse)
+	if err != nil {
+		return out, err
+	}
+	var config struct {
+		OS, Architecture string
+		Config           struct {
+			Entrypoint, Cmd []string
+			WorkingDir      string
+			Env             []string
+			Labels          map[string]string
+			Volumes         map[string]json.RawMessage
+		}
+	}
+	if err := json.Unmarshal(raw, &config); err != nil || config.OS != "linux" ||
+		config.Architecture != runtime.GOARCH || len(config.Config.Volumes) != 0 || !wv1.ValidOCIWorkDir(config.Config.WorkingDir) {
+		return out, fmt.Errorf("invalid OCI configuration or declared volume")
+	}
+	argv := append(slices.Clone(config.Config.Entrypoint), config.Config.Cmd...)
+	if len(argv) == 0 || len(argv) > 32 {
+		return out, fmt.Errorf("missing or oversized OCI command")
+	}
+	if !path.IsAbs(argv[0]) {
+		if !imageTag.MatchString(argv[0]) {
+			return out, fmt.Errorf("unsupported OCI entrypoint")
+		}
+		argv = append([]string{"/usr/bin/env"}, argv...)
+	}
+	out.catalog = config.Config.Labels["io.modelcontextprotocol.server.name"]
+	out.workDir = config.Config.WorkingDir
+	out.argv, err = withImagePath(argv, config.Config.Env)
+	return out, err
+}
+
+func withImagePath(argv, imageEnv []string) ([]string, error) {
+	idx := slices.IndexFunc(imageEnv, func(env string) bool { return strings.HasPrefix(env, "PATH=") })
+	if idx < 0 {
+		return argv, nil
+	}
+	value := strings.TrimPrefix(imageEnv[idx], "PATH=")
+	for _, entry := range strings.Split(value, ":") {
+		if !path.IsAbs(entry) || path.Clean(entry) != entry || strings.ContainsAny(entry, " \t\r\n=") {
+			return nil, fmt.Errorf("non-canonical image PATH")
+		}
+	}
+	if argv[0] == "/usr/bin/env" {
+		argv = argv[1:]
+	}
+	return append([]string{"/usr/bin/env", imageEnv[idx]}, argv...), nil
+}
+
+func resolveImage(ctx context.Context, r ev1.ImageReq) (ev1.Image, error) {
+	out, err := resolvePublicImage(ctx, r.Reference)
+	if err != nil {
+		return out.Image, herrors.Wrap(herrors.CodeInvalid, "err.invalid-arg", err)
+	}
+	return out.Image, nil
+}
+
+type inspectedImage struct {
+	ev1.Image
+	requested registryImage
+	catalog   string
+}
+
+func resolvePublicImage(ctx context.Context, ref string) (inspectedImage, error) {
+	var out inspectedImage
+	in, err := imageReference(ref)
+	if err != nil {
+		return out, err
+	}
+	reg, err := openRegistry(ctx, in)
+	if err != nil {
+		return out, err
+	}
+	manifest, pin, err := reg.platformManifest(in.selector)
+	if err != nil {
+		return out, err
+	}
+	command, err := reg.command(manifest.Config.Digest)
+	if err != nil {
+		return out, err
+	}
+	out.Image = ev1.Image{Reference: in.host + "/" + in.name + "@" + pin, Argv: command.argv, WorkDir: command.workDir}
+	out.requested, out.catalog = in, command.catalog
+	return out, nil
+}

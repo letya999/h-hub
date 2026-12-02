@@ -64,7 +64,7 @@ func (ad *tgAdapter) lease(ctx context.Context) (string, error) {
 	if ad.token != "" && ad.s.now().Sub(ad.tokenAt) < tgLeaseRefresh {
 		return ad.token, nil
 	}
-	c, err := ad.credClient(ctx)
+	c, err := ad.s.brokerClient(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -299,21 +299,12 @@ func setTGOffsetTx(ctx context.Context, tx *sql.Tx, off int64) error {
 	return nil
 }
 
-// credClient builds a broker client with a fresh service token for
+// brokerClient builds a broker client with a fresh service token for
 // the credential-broker audience.
-func (ad *tgAdapter) credClient(ctx context.Context) (*credv1.Client, error) {
-	id, err := ad.s.identityClient(ctx)
+func (s *Server) brokerClient(ctx context.Context) (*credv1.Client, error) {
+	token, err := serviceToken(ctx, s, "credential-broker")
 	if err != nil {
 		return nil, err
 	}
-	nonce, err := randomID("nonce-")
-	if err != nil {
-		return nil, err
-	}
-	tok, err := id.IssueServiceToken(ctx, ad.s.sub, "credential-broker", nonce, ad.s.deps.SelfKey)
-	if err != nil {
-		return nil, fmt.Errorf("broker service token: %w", err)
-	}
-	return &credv1.Client{T: credv1.HTTP{
-		C: httpapi.NewClient(ad.s.deps.BrokerURL, tok.Token)}}, nil
+	return &credv1.Client{T: credv1.HTTP{C: httpapi.NewClient(s.deps.BrokerURL, token)}}, nil
 }

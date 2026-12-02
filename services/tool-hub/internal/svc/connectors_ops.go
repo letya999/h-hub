@@ -2,16 +2,60 @@ package svc
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
+	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
+	regwire "github.com/letya999/h-hub/contracts/toolhub/registry"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
+	"github.com/letya999/h-hub/services/tool-hub/internal/ownerreq"
 	"github.com/letya999/h-hub/shared/auth"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
 	"github.com/letya999/h-hub/shared/httpapi"
+	"github.com/letya999/h-hub/shared/store"
 )
+
+const connectorDeleteAction = "delete-connector/"
+
+func connectorRights(ctx context.Context, s *Server, owner, space, passport string) (specView, error) {
+	spec, current, err := s.spec(ctx, space)
+	if err == nil && (passport != current || spec.owner != owner || !slices.Contains(spec.Tools.Names(), "connectors") || spec.Tools.Executor("connectors") != "toolhub" ||
+		!slices.Contains(spec.Grants.Allow, "connectors.manage")) {
+		err = herrors.New(herrors.CodeForbidden, "err.tool-denied")
+	}
+	return spec, err
+}
+
+func applyConnectorDelete(ctx context.Context, s *Server, a ownerreq.ApprovedAction, approved string) (string, error) {
+	id, digest, _ := strings.Cut(approved, "/")
+	_, err := connectorRights(ctx, s, a.Owner, a.Space, digest)
+	if herrors.CodeOf(err) == herrors.CodeForbidden {
+		return "channel.connector-refused", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	c, err := connectorByID(ctx, s.db, id)
+	if err != nil {
+		return "", err
+	}
+	if c.owner != a.Owner || c.space != a.Space {
+		return "channel.connector-refused", nil
+	}
+	switch c.state {
+	case "deleting", "gone":
+		return "channel.connector-deleting", nil
+	case "live", "pending":
+		return "channel.connector-deleting", queueConnectorDelete(ctx, s, c, digest)
+	default:
+		return "channel.connector-refused", nil
+	}
+}
 
 func connectorHandlers(s *Server) thv1.ConnectorHandlers {
 	return thv1.ConnectorHandlers{
@@ -32,20 +76,16 @@ func recipeImport(ctx context.Context, s *Server, r thv1.RecipeImportReq) (thv1.
 	if !auth.CanAct(httpapi.CallerScope(ctx), auth.Scope{Purpose: "operator", Subject: "operator"}) {
 		return out, herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
-	ref, err := parseRecipeRef(r.Ref)
+	ref, err := thv1.ParseRecipeRef(r.Ref)
 	if err != nil {
-		return out, err
+		return out, fmt.Errorf("read import reference: %w", err)
 	}
-	if ref.registry != "mcp" && ref.registry != "toolhive" {
-		return out, herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("field", "registry") //nolint:wrapcheck // shared error form
+	if ref.Registry == "package" && r.Package != nil && r.Command == nil {
+		return importPackageRecipe(ctx, s, ref, *r.Package)
 	}
-	record, err := registryRecord(ref.registry, ref.name, ref.version)
+	recipe, err := regwire.DraftImport(platformFS, ref, r)
 	if err != nil {
-		return out, err
-	}
-	recipe, err := draftRecipe(ref.registry, record)
-	if err != nil {
-		return out, err
+		return out, fmt.Errorf("draft imported recipe: %w", err)
 	}
 	if err := putRecipe(ctx, s.db, recipe); err != nil {
 		return out, err
@@ -57,32 +97,32 @@ func connectorInfo(c connectorRow, receipt bool) thv1.ConnectorInfo {
 	return thv1.ConnectorInfo{ID: c.id, Target: c.target, Recipe: c.key, State: c.state, Inventory: c.inventory, Receipt: receipt}
 }
 
-func listConnectors(ctx context.Context, s *Server, _ thv1.ListConnectorsReq) (thv1.ListConnectorsResp, error) {
+func listConnectors(ctx context.Context, s *Server, req thv1.ListConnectorsReq) (thv1.ListConnectorsResp, error) {
 	var out thv1.ListConnectorsResp
 	scope, err := idv1.ScopeFrom(ctx)
 	if err != nil {
 		return out, fmt.Errorf("connector owner scope: %w", err)
 	}
-	rows, err := s.db.QueryContext(ctx, connectorSelect+` WHERE c.owner=$1 AND c.space=$2 ORDER BY c.target,c.created_at`, scope.Owner, scope.Space)
+	out.Connectors, err = connectorList(ctx, s, scope.Owner, scope.Space, req.IncludeHistory)
+	return out, err
+}
+
+func connectorList(ctx context.Context, s *Server, owner, space string, includeHistory bool) ([]thv1.ConnectorInfo, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT c.id,c.target,c.recipe_key,m.state,c.inventory,z.connector IS NOT NULL
+		FROM connectors c JOIN fsm.machines m ON m.kind='connector' AND m.id=c.id
+		LEFT JOIN connector_zero_receipts z ON z.connector=c.id
+		WHERE c.owner=$1 AND c.space=$2 AND ($3 OR EXISTS (
+			SELECT 1 FROM connector_slots slot WHERE slot.owner=c.owner AND slot.space=c.space
+			AND slot.target=c.target AND slot.connector=c.id))
+		ORDER BY c.target,c.created_at`, owner, space, includeHistory)
 	if err != nil {
-		return out, fmt.Errorf("list connectors: %w", err)
+		return nil, fmt.Errorf("list connectors: %w", err)
 	}
-	defer rows.Close() //nolint:errcheck // best-effort close
-	for rows.Next() {
-		c, err := scanConnector(rows)
-		if err != nil {
-			return out, err
-		}
-		var receipt bool
-		if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM connector_zero_receipts WHERE connector=$1)`, c.id).Scan(&receipt); err != nil {
-			return out, fmt.Errorf("connector receipt read: %w", err)
-		}
-		out.Connectors = append(out.Connectors, connectorInfo(c, receipt))
-	}
-	if err := rows.Err(); err != nil {
-		return out, fmt.Errorf("connector rows: %w", err)
-	}
-	return out, nil
+	return store.CollectRows(rows, []thv1.ConnectorInfo{}, func(row store.RowScanner) (thv1.ConnectorInfo, error) { //nolint:wrapcheck // CollectRows supplies database context.
+		var item thv1.ConnectorInfo
+		err := row.Scan(&item.ID, &item.Target, &item.Recipe, &item.State, &item.Inventory, &item.Receipt)
+		return item, err //nolint:wrapcheck // CollectRows wraps the scan error.
+	})
 }
 
 func deleteConnector(ctx context.Context, s *Server, r thv1.DeleteConnectorReq) (thv1.DeleteConnectorResp, error) {
@@ -91,28 +131,28 @@ func deleteConnector(ctx context.Context, s *Server, r thv1.DeleteConnectorReq) 
 	if err != nil {
 		return out, fmt.Errorf("connector owner scope: %w", err)
 	}
-	target := normalizeConnectorTarget(r.Target)
+	target := thv1.ConnectorTarget(r.Target)
 	if target == "" {
 		return out, herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("field", "target") //nolint:wrapcheck // shared error form
 	}
-	c, err := connectorByTarget(ctx, s.db, scope.Owner, scope.Space, target)
+	c, err := connectorSlot(ctx, s.db, scope.Owner, scope.Space, target)
 	if err != nil {
 		return out, err
 	}
 	if !auth.CanAct(auth.Scope{Owner: scope.Owner, Space: scope.Space}, auth.Scope{Owner: c.owner, Space: c.space}) {
 		return out, herrors.New(herrors.CodeNotFound, "err.not-found")
 	}
-	if c.state == "gone" {
-		var receipt bool
-		if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM connector_zero_receipts WHERE connector=$1)`, c.id).Scan(&receipt); err != nil {
-			return out, fmt.Errorf("connector receipt read: %w", err)
-		}
-		return thv1.DeleteConnectorResp{Connector: connectorInfo(c, receipt)}, nil
+	if c.state == "deleting" {
+		return thv1.DeleteConnectorResp{Connector: connectorInfo(c, false)}, nil
 	}
-	if c.state != "live" {
+	if c.state != "live" && c.state != "pending" {
 		return out, herrors.New(herrors.CodeConflict, "err.machine-state").With("state", c.state) //nolint:wrapcheck // shared error form
 	}
-	if err := queueConnectorDelete(ctx, s, c.id); err != nil {
+	_, digest, err := s.spec(ctx, c.space)
+	if err != nil {
+		return out, err
+	}
+	if err := queueConnectorDelete(ctx, s, c, digest); err != nil {
 		return out, err
 	}
 	c, err = connectorByID(ctx, s.db, c.id)
@@ -122,37 +162,22 @@ func deleteConnector(ctx context.Context, s *Server, r thv1.DeleteConnectorReq) 
 	return thv1.DeleteConnectorResp{Connector: connectorInfo(c, false)}, nil
 }
 
-func queueConnectorDelete(ctx context.Context, s *Server, id string) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+func queueConnectorDelete(ctx context.Context, s *Server, conn connectorRow, digest string) error {
+	id := conn.id
+	payload, err := json.Marshal(sv1.RestartReq{Space: conn.space, Digest: digest, Key: "connector-delete-" + id, CatalogChanged: true})
 	if err != nil {
-		return fmt.Errorf("connector delete begin: %w", err)
+		return fmt.Errorf("encode connector removal projection: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // closed by commit
-	if _, err := tx.ExecContext(ctx, `DELETE FROM connector_slots WHERE connector=$1`, id); err != nil {
-		return fmt.Errorf("revoke connector projection: %w", err)
-	}
-	if err := connectorJournalTx(ctx, tx, id, "admission_revoked_projection_removed"); err != nil {
-		return err
-	}
-	effects := []fsm.Effect{{Topic: "connector-finalize", Payload: []byte(id)}}
-	if err := connectorMachine().Transition(ctx, tx, fsm.Request{ID: id, Event: "delete", Actor: "owner", Effects: effects}, nil); err != nil {
-		return fmt.Errorf("connector delete transition: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("connector delete commit: %w", err)
-	}
-	return nil
-}
-
-func normalizeConnectorTarget(raw string) string {
-	v := strings.ToLower(strings.TrimSpace(raw))
-	var b strings.Builder
-	for _, r := range v {
-		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-' {
-			b.WriteRune(r)
+	effects := []fsm.Effect{{Topic: connectorCatalogTopic, Payload: payload}, {Topic: "connector-finalize", Payload: []byte(id)}}
+	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error { //nolint:wrapcheck // preserve typed connector refusals
+		if err := connectorJournalTx(ctx, tx, id, "admission_revoked_projection_removed"); err != nil {
+			return err
 		}
-	}
-	return b.String()
+		if err := connectorMachine().Transition(ctx, tx, fsm.Request{ID: id, Event: "delete", Actor: "owner", Effects: effects}, nil); err != nil {
+			return fmt.Errorf("connector delete transition: %w", err)
+		}
+		return nil
+	})
 }
 
 func connectorScopeOf(id string) string { return "connector/" + id }

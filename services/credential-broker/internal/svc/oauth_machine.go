@@ -1,0 +1,93 @@
+package svc
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"time"
+
+	"github.com/letya999/h-hub/shared/fsm"
+	"github.com/letya999/h-hub/shared/store"
+)
+
+const oauthMachineKind = "connector-oauth"
+
+var oauthMachine = newOAuthMachine()
+
+func newOAuthMachine() *fsm.Machine {
+	states := []string{"paired", "registering", "waiting", "exchanging", "refreshing"}
+	spec := fsm.Spec{Kind: oauthMachineKind, SQLite: true, Final: []string{"failed"}, LongLived: []string{"complete"},
+		Edges: []fsm.Edge{{From: "paired", Event: "register", To: "registering"},
+			{From: "registering", Event: "registered", To: "waiting"},
+			{From: "waiting", Event: "callback", To: "exchanging"},
+			{From: "exchanging", Event: "store", To: "complete"},
+			{From: "complete", Event: "refresh", To: "refreshing"},
+			{From: "refreshing", Event: "refresh-store", To: "complete"}},
+		Deadlines: make(map[string]fsm.Deadline, len(states))}
+	for _, state := range states {
+		spec.Edges = append(spec.Edges, fsm.Edge{From: state, Event: "expire", To: "failed"},
+			fsm.Edge{From: state, Event: "fail", To: "failed"})
+		spec.Deadlines[state] = fsm.Deadline{Event: "expire", Actor: "broker", TTL: 10 * time.Minute}
+	}
+	spec.Deadlines["refreshing"] = fsm.Deadline{Event: "expire", Actor: "broker", TTL: 20 * time.Second}
+	machine, err := fsm.New(spec)
+	if err != nil {
+		panic(err)
+	}
+	return machine
+}
+
+func oauthRequest(f connectorForm, event, actor string, now time.Time) fsm.Request {
+	r := fsm.Request{ID: f.binding.Request, Event: event, Actor: actor, At: now}
+	if event == "register" || event == "registered" || event == "callback" {
+		r.DeadlineLimit = time.Unix(f.expires, 0)
+	}
+	return r
+}
+
+// The transaction claims the synchronous provider request. A lost response
+// cannot dispatch the same code or a second registration.
+func claimOAuthEffect(ctx context.Context, tx *sql.Tx, r fsm.Request, hook fsm.Hook) error {
+	r.Effects = []fsm.Effect{{Topic: r.Event}}
+	return oauthMachine.Transition(ctx, tx, r, func(ctx context.Context, tx *sql.Tx, change fsm.Change) error { //nolint:wrapcheck // retain stale claim type
+		if _, err := tx.ExecContext(ctx, `UPDATE fsm_outbox SET done_at=?1
+			WHERE kind=?2 AND machine_id=?3 AND topic=?4 AND done_at IS NULL`, r.At.Unix(), oauthMachineKind, r.ID, r.Event); err != nil {
+			return fmt.Errorf("record OAuth provider request claim: %w", err)
+		}
+		if hook != nil {
+			return hook(ctx, tx, change)
+		}
+		return nil
+	})
+}
+
+func closeOAuthForm(ctx context.Context, tx *sql.Tx, change fsm.Change) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE connector_forms SET closed_at=COALESCE(closed_at,unixepoch()),
+		sealed=NULL, oauth_login=NULL, oauth_state_hash=NULL, browser_ticket=NULL WHERE request=?1`, change.ID); err != nil {
+		return fmt.Errorf("close OAuth form: %w", err)
+	}
+	return nil
+}
+
+func (s connectorOAuthOps) failOAuth(ctx context.Context, f connectorForm) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer cancel()
+	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error { //nolint:wrapcheck // retain typed transition failure
+		return oauthMachine.Transition(ctx, tx, oauthRequest(f, "fail", "broker", s.deps.Now()), closeOAuthForm)
+	})
+}
+
+func (s *Server) SweepOAuth(ctx context.Context) {
+	ticker := time.NewTicker(30 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if _, err := oauthMachine.Sweep(ctx, s.db, s.deps.Now(), 16, closeOAuthForm); err != nil {
+				s.l.Error(ctx, "expire connector OAuth", err)
+			}
+		}
+	}
+}

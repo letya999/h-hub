@@ -14,6 +14,8 @@ import (
 type C struct {
 	Sub, DSN, Keys, IdentityURL, SpawnURL, ChannelURL, TaskURL, MemoryURL string
 	WorkspaceDir                                                          string
+	EgressURL                                                             string
+	BrokerURL                                                             string
 	SkillProjectionsDir                                                   string
 	Workers                                                               wv1.Policy
 }
@@ -34,13 +36,15 @@ func Env() (C, error) {
 		return c, err
 	}
 	t, err := endpoints.Required(os.Getenv("HHUB_ENDPOINTS"),
-		"identity-hub", "spawn-controller", "channel-hub", "task-engine", "memory-hub")
+		"identity-hub", "spawn-controller", "channel-hub", "task-engine", "memory-hub", "egress-gateway", "credential-broker")
 	if err != nil {
 		return c, fmt.Errorf("tool endpoints: %w", err)
 	}
 	c.IdentityURL, c.SpawnURL = t["identity-hub"], t["spawn-controller"]
 	c.ChannelURL, c.TaskURL = t["channel-hub"], t["task-engine"]
 	c.MemoryURL = t["memory-hub"]
+	c.EgressURL = t["egress-gateway"]
+	c.BrokerURL = t["credential-broker"]
 	workers, err := readWorkerPolicy()
 	if err != nil {
 		return c, err

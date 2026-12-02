@@ -14,7 +14,9 @@ import (
 	"time"
 
 	cv1 "github.com/letya999/h-hub/contracts/channel/v1"
+	credv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	orv1 "github.com/letya999/h-hub/contracts/ownerreq/v1"
+	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
 	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/locale"
@@ -25,6 +27,55 @@ type telegramReplyCall struct {
 	method, text string
 	messageID    int64
 	threadID     int64
+}
+
+func TestMockDeliversAnOwnerBoundLoopbackForm(t *testing.T) {
+	t.Parallel()
+	db, key := schemaDB(t)
+	bind := credv1.ConnectorBinding{Request: "req-mock-form-proof", Owner: "mock-owner", Space: "mock-space",
+		Recipe: "remote:fixture@1", Scope: "fixture-scope", Fields: "api_key"}
+	broker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var got credv1.OpenConnectorFormReq
+		if r.URL.Path != "/v1/OpenConnectorForm" || json.NewDecoder(r.Body).Decode(&got) != nil ||
+			!got.Loopback || got.UserID != 0 || got.BotID != 0 || got.Binding != bind {
+			t.Error("mock requested the wrong form or tried to acquire a Telegram token")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		httpapi.WriteJSON(w, credv1.OpenConnectorFormResp{State: "open", BrowserTicket: "fixture-ticket"})
+	}))
+	t.Cleanup(broker.Close)
+	s := New("channel-hub", db, Deps{IdentityURL: idStub(t).URL, BrokerURL: broker.URL, SelfKey: key,
+		FormOrigin: "http://127.0.0.1:18719", Now: time.Now})
+	request := cv1.DeliverRequestReq{Request: cv1.CredentialFormPrefix + bind.Request, Owner: bind.Owner,
+		Channel: "mock", External: "mock-form-owner", Kind: cv1.CredentialFormKind, Prompt: "Enter the credential.",
+		Deadline: s.now().Add(time.Minute).Unix(), Form: &bind}
+	ops := &requestOps{s}
+	wrong := bind
+	wrong.Space = "different-space"
+	request.Form = &wrong
+	if _, err := ops.deliverRequest(t.Context(), request); herrors.CodeOf(err) != herrors.CodeForbidden {
+		t.Fatalf("mock form for a different space was accepted: %v", err)
+	}
+	request.Form = &bind
+	delivered, err := ops.deliverRequest(t.Context(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done, err := s.send(t.Context(), delivered.Delivery); err != nil || !done {
+		t.Fatalf("mock form delivery: %v %v", done, err)
+	}
+	var link string
+	if err := db.QueryRowContext(t.Context(), `SELECT body FROM mock_outbox WHERE external_id=$1 AND delivery_id=$2`,
+		request.External, delivered.Delivery).Scan(&link); err != nil || !strings.HasSuffix(link, "#fixture-ticket") {
+		t.Fatalf("approved link did not arrive at the private mock address: %v", err)
+	}
+	s.deps.FormOrigin = "https://chat.example.test"
+	bind.Request = "req-public-form-proof"
+	request.Request = cv1.CredentialFormPrefix + bind.Request
+	if _, err := ops.deliverRequest(t.Context(), request); herrors.CodeOf(err) != herrors.CodeForbidden {
+		t.Fatalf("mock unexpectedly opened a public form: %v", err)
+	}
 }
 
 func TestTelegramClosesOneLocalizedApprovalKeyboard(t *testing.T) {

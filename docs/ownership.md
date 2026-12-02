@@ -1,7 +1,7 @@
 # Ownership
 
 The service headings name the owner. Built entries describe the code.
-Target entries describe an approved placement and its owning phase.
+Target entries describe an approved placement.
 Retired entries account for historical migration names in their original
 database. Writable replacements belong to the owner listed in built rows.
 
@@ -78,6 +78,7 @@ Control plane · Postgres. Own the Docker lifecycle of spaces and workers.
 | built | operation | `spawn.EnsureRuntime`, `spawn.Explain`, `spawn.GetSpace`, `spawn.Preview`, `spawn.ReleaseRuntime`, `spawn.ResolveSpec` |
 | built | operation | `spawn.RestartRequest`, `spawn.Rollback`, `spawn.SetModel`, `spawn.SubmitLayers`, `spawn.VerifyWorker`, `spawn.PinWorkerImage` |
 | built | operation | `spawn.WatchdogStatus`, `spawn.WorkerLease` |
+| built | operation | `spawn.BuildPackage` |
 
 ## channel-hub
 
@@ -85,6 +86,7 @@ Edge zone · Postgres. Receive, render and deliver channel-specific messages.
 
 - Intake and delivery machines. Effects include send, tg-delete, tg-photo and poll-job.
 - Telegram offsets, status and channel delivery receipts. The installer reads the former binding tables when upgrading.
+- Deliver form requests to verified Telegram recipients and bound mock addresses. Ingress renders the page and credential-broker verifies submissions.
 - Boundary. Identity-hub owns verified links. Task-engine owns jobs and conversations. Tool-hub owns human approvals.
 
 | Status | Kind | Items |
@@ -101,10 +103,11 @@ Agent zone · Postgres. Admit calls and own their durable tool state.
 
 - Single intended admission owner, invoked toolsets and receipts. Embeds the toolsets and platform skills.
 - Owns durable workspace paths, immutable revision files, selections and the runtime skill view. The database retains a predecessor content column today.
+- The connector catalog feeds each harness turn's admitted tool list. Harness-runtime owns live Hermes registration and spawn-controller renders the effective tools passport.
 - Owns owner_request, terminal-call, terminal-session and connector machines, plus terminal output, approval and replay receipts.
 - Owns connector slots, resource verification journal and catalog import. Effects include execute-terminal-once, connector-finalize, connector-refresh-catalog and owner-request delivery and retraction.
 - Boundary. Spawn-controller mounts content and manages worker lifecycle. Credential-broker holds secret values. Memory-hub is the vault owner.
-- Target. Enforce immutable recipe versions and declared per-tool capabilities. Own normalized recipe facts and their catalog provenance. Remove transfer state and duplicate rights checks in S4.
+- Target. Own normalized recipe facts, immutable recipes and their review. Enforce per-tool capabilities. Remove transfer state and duplicate rights checks in S4.
 
 | Status | Kind | Items |
 |---|---|---|
@@ -139,15 +142,17 @@ Secret zone · SQLCipher. Hold secrets and issue short-lived leases.
 
 - Credential versions, audit events, boot metadata and skill credential bindings. Resolves and revokes scoped leases.
 - Boundary. Tool-hub admits tools and spawn-controller supervises work. Neither owns raw credential storage.
-- Target. Restrict Acquire by calling service and declared reference. Own verified forms and pairing after ingress ships and own private connector accounts, versions and bindings. Resolve material through registered keychain and vault sources.
+- Own verified forms, pairing and scoped leases. Target ownership includes connector accounts, bindings, versions and source resolution.
 
 | Status | Kind | Items |
 |---|---|---|
-| built | table | `audit_events`, `credentials`, `meta`, `skill_bindings`, `versions` |
+| built | table | `audit_events`, `connector_forms`, `credentials`, `fsm_history`, `fsm_machines`, `fsm_outbox`, `meta`, `skill_bindings`, `versions` |
 | built | volume | `broker-data`, `keys-credential-broker` |
 | built | contract | `cred` |
 | built | operation | `cred.Acquire`, `cred.AcquireSkill`, `cred.BindSkill`, `cred.ListConnections`, `cred.Revoke`, `cred.SetSecret` |
 | built | operation | `cred.SetSkillCredential`, `cred.Snapshot` |
+| built | operation | `cred.OpenConnectorForm`, `cred.SubmitConnectorForm`, `cred.ConnectorFormState`, `cred.SettleConnectorForm`, `cred.AcquireConnector`, `cred.ForgetConnectorCredential` |
+| built | operation | `cred.StartConnectorOAuth`, `cred.CompleteConnectorOAuth` |
 
 ## harness-runtime
 
@@ -241,24 +246,37 @@ Agent zone · Postgres service.
 
 ## egress-gateway
 
-Egress zone · target stateless service.
+Egress zone · stateless service.
 
 - Boundary. Model-gateway owns model traffic. Tool-hub owns tool admission.
-- Target. Phase 18 owns mediated tool internet access and declared host boundary.
+- Enforce tool network boundaries. Read installation-reviewed MCP sockets and secret-free OCI access recipes.
+
+| Status | Kind | Items |
+|---|---|---|
+| built | contract | `egress` |
+| built | volume | `keys-egress-gateway`, `local-mcp-sockets` |
+| built | operation | `egress.ReadCatalog`, `egress.ResolveImage`, `egress.RemoteMCP`, `egress.FetchPackage` |
+| built | operation | `egress.CLITransport`, `egress.SSHExec`, `egress.ConnectorRead` |
+| built | operation | `egress.OAuthProvider` |
 
 ## ingress-gateway
 
-Edge zone · target stateless service.
+Edge zone · stateless form transport.
 
 - Boundary. Credential-broker verifies form pairing. Proactive-engine owns assignment triggers.
-- Target. Phase 19 accepts and dispatches signed public forms and webhooks to their domain owner.
+- Serve paired forms and forward submissions and OAuth callbacks to credential-broker. The first-party intake target relays ciphertext.
+- Target. Dispatch signed webhooks to their domain owner.
+
+| Status | Kind | Items |
+|---|---|---|
+| built | volume | `keys-ingress-gateway` |
 
 ## proactive-engine
 
 Control plane · target Postgres service.
 
 - Boundary. Task-engine owns job admission and dispatch. Spawn-controller owns worker lifecycles.
-- Target. Phase 20 owns assignments, triggers, cursor state and attention budget.
+- Target. Own assignments, triggers, cursor state and attention budget.
 
 ## shared
 
@@ -282,7 +300,7 @@ Repository governance and proof.
 
 | Concept | Owner |
 |---|---|
-| ownership map, proof register, phase brief, trace ID, gate, ADR | repository |
+| ownership map, proof register, trace ID, gate, ADR | repository |
 | actor, CAS, deadline, effect, history, outbox, sweeper | shared |
 | principal, channel link, verified delegation | identity-hub |
 | conversation, job, run, hold, operator alert | task-engine |

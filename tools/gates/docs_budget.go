@@ -10,20 +10,15 @@ import (
 
 const docsMaxLines = 1500
 
-// DocsBudget limits the current document set. Git holds past phase reports.
+// DocsBudget limits product documentation and allows ADRs under adr/.
 func DocsBudget(root string) error {
 	if err := agentsLen(root); err != nil {
 		return err
 	}
-	brief, err := currentBrief(root)
-	if err != nil {
-		return err
-	}
 	required := map[string]bool{
-		"docs/decisions.md": false, "docs/ownership.md": false,
+		"docs/ownership.md": false,
 		"docs/passports.md": false, "docs/pitfalls.md": false, "docs/proof.md": false,
 		"docs/threat-model.md": false, "docs/vision.md": false,
-		"docs/phases/plan.md": false, "docs/phases/template-brief.md": false, brief: false,
 	}
 	lines, err := countDocs(root, required)
 	if err != nil {

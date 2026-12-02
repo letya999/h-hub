@@ -141,7 +141,7 @@ func workerHardening(l backend.WorkerLaunch) (string, error) {
 		RW []string `json:"rw"`
 	}{RO: []string{}, RW: []string{"/workspace"}}
 	if l.Profile.OCI != nil {
-		policy.RO = append(policy.RO, "/app")
+		policy.RO = append(policy.RO, "/app", "/server")
 	}
 	for _, m := range l.Workspace {
 		target := "/workspace" + m.Path

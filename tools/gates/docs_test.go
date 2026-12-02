@@ -8,8 +8,7 @@ import (
 
 // TestLinkReferenceForms pins which markdown shapes count as test
 // references: backtick and link-text forms resolve, prose plurals and
-// negative examples in plain text do not, and docs/phases records are
-// exempt as dated history.
+// negative examples in plain text do not.
 func TestLinkReferenceForms(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -24,7 +23,6 @@ func TestLinkReferenceForms(t *testing.T) {
 		{"link text stale", "see [TestGhost](x_test.go)", "doc.md", false},
 		{"plural prose is not a ref", "[Tests](x_test.go) exist", "doc.md", true},
 		{"plain mention is not a ref", "never TestGhost, they say", "doc.md", true},
-		{"phases exempt", "see [TestGhost](x_test.go)", "docs/phases/01-report.md", true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

@@ -93,6 +93,7 @@ func openServer(ctx context.Context, cfg config.C, db *sql.DB, l *log.L) (*svc.S
 		ModelURL:     cfg.ModelURL,
 		TaskURL:      cfg.TaskURL,
 		BrokerURL:    cfg.BrokerURL,
+		EgressURL:    cfg.EgressURL,
 		ToolURL:      cfg.ToolURL,
 		Storage:      cfg.Storage,
 		Identity:     cfg.IdentityURL,

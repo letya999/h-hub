@@ -14,10 +14,13 @@ import (
 	"syscall"
 	"time"
 
+	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
+	iv1 "github.com/letya999/h-hub/contracts/identity/v1"
 	"github.com/letya999/h-hub/services/credential-broker/internal/config"
 	"github.com/letya999/h-hub/services/credential-broker/internal/svc"
 	"github.com/letya999/h-hub/shared/auth"
 	"github.com/letya999/h-hub/shared/edges"
+	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/lifecycle"
 	"github.com/letya999/h-hub/shared/log"
 	"github.com/letya999/h-hub/shared/seal"
@@ -73,6 +76,10 @@ func run(ctx context.Context, l *log.L) error {
 	if err != nil {
 		return fmt.Errorf("credential policy: %w", err)
 	}
+	provider, err := oauthClient(cfg)
+	if err != nil {
+		return err
+	}
 	s := svc.New(cfg.Sub, db, svc.Deps{
 		Issuer:      issuer,
 		OperatorPub: opPub,
@@ -81,10 +88,27 @@ func run(ctx context.Context, l *log.L) error {
 		Sealer:      sealer,
 		DBPath:      cfg.DBPath,
 		Now:         time.Now,
+		OAuthClient: provider,
 	}, l)
 	sctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	go s.SweepOAuth(sctx)
 	return serve(sctx, l, s.Mux())
+}
+
+func oauthClient(cfg config.Cfg) (func(context.Context) (ev1.Client, error), error) {
+	key, err := auth.LoadPrivateKey(filepath.Join(cfg.Keys, "service.key"))
+	if err != nil {
+		return nil, fmt.Errorf("read broker service key: %w", err)
+	}
+	tokens := iv1.NewServiceTokens(cfg.Peers["identity-hub"], cfg.Sub, key, time.Now)
+	return func(ctx context.Context) (ev1.Client, error) {
+		token, err := tokens.Token(ctx, "egress-gateway")
+		if err != nil {
+			return ev1.Client{}, fmt.Errorf("authorize OAuth egress: %w", err)
+		}
+		return ev1.Client{HTTP: httpapi.NewClientTimeout(cfg.Peers["egress-gateway"], token, 16*time.Second)}, nil
+	}, nil
 }
 
 // readDBKey reads the hex database key installed outside the Docker

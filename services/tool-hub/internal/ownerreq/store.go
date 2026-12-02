@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	orv1 "github.com/letya999/h-hub/contracts/ownerreq/v1"
 	"time"
 
 	tv1 "github.com/letya999/h-hub/contracts/task/v1"
@@ -51,7 +52,7 @@ func (s *Server) load(ctx context.Context, id string) (request, error) {
 		&r.external, &r.chat, &r.topic, &r.conv, &r.job, &r.run, &r.kind,
 		&r.prompt, &opts, &r.answer, &r.state, &deadline, &r.action, &r.actionResult, &r.usedAt)
 	if err == sql.ErrNoRows {
-		return r, errRequestNotFound()
+		return r, orv1.RequestNotFound() //nolint:wrapcheck // preserve the owner request refusal
 	}
 	if err != nil {
 		return r, fmt.Errorf("request read: %w", err)

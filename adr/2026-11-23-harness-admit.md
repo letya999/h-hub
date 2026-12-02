@@ -16,10 +16,8 @@ model call for an unknown run-id is refused, and caller headers are
 stripped before the model request. The Hermes configuration is
 rendered host-side by spawn-controller into the `hhub-render` volume
 and mounted read-only; the container env is an exact allowlist
-(`HHUB_SUB`, `HHUB_CONFIG`). The phase-3 scope — all toolsets
-disabled, a single scripted "answer with text" scenario — was
-superseded by later phases: tools are projected through tool-hub per
-the tools passport. The admission decision above is unchanged.
+(`HHUB_SUB`, `HHUB_CONFIG`). Tool-hub projects tools from the effective
+tools passport.
 
 ## Rejected
 

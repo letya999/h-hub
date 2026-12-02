@@ -5,8 +5,11 @@ control='^(Test(ForgedRunTokenRefused|OwnerApprovalOutcomes|OwnerRequestSelfAnsw
 frozen='^TestFrozenTerminalSessionSurvivesToolHubRestart$'
 terminal="^(Test(CellinitBootInDocker|WorkerFreezeOnlyIdle|WorkerStopQuarantine|TerminalExecInWorkspace|TerminalOwnerApprovalMatrix|TerminalConfinementDeniesKernelOperations|TerminalOOMPreservesCellinitAndSibling))$|$frozen"
 cold_worker='^TestWorkerClaimAndDestroy$'
-connectors='^(Test(ConnectorLifecycle|LocalOCIExecutorsUseReviewedTools|ReferenceMCPConnectors))$'
-owned="$control|$terminal|$connectors|$cold_worker"
+connectors='^(Test(ConnectorLifecycle|LocalOCIExecutorsUseReviewedTools|ReferenceMCPConnectors|MockForm(ApprovalToCredentialedCall|BasicAuthCredentialedCall)))$'
+public_catalog='^Test((CatalogLink|DockerCatalog)ConnectsInSameConversation|PostmanOCIReadsThroughItsLoopback)$'
+package_lock='^TestPackageBuildRequiresReviewedLock$'
+remote_mcp='^TestRemoteMCP(ChecksCurrentReview|OAuthReviewsLoginInSameConversation|SmitheryConnectsInSameConversation)$'
+owned="$control|$terminal|$connectors|$cold_worker|$public_catalog|$package_lock|$remote_mcp"
 channel_first='^Test(WarmHermesChannel|MockChannelThreeUsers|HermesConversationAfterRespawn|HermesOverlappingSessionsAndOwners|WorkspaceFileAccess|GatewayAccountsSpend|SkillExecutionCredentials)$'
 channel=./test/e2e/channel
 lifecycle=./test/e2e/lifecycle
@@ -29,6 +32,9 @@ case "$group" in
     terminal) include=$terminal; set -- "$@" "$channel" "$lifecycle" ./services/spawn-controller/internal/backend ./test/e2e/disrupt ;;
     worker-start) include=$cold_worker; set -- "$@" "$lifecycle" ;;
     connectors) include=$connectors; set -- "$@" "$channel" ;;
+    public-catalog) include=$public_catalog; set -- "$@" "$channel" "$lifecycle" ;;
+    package-lock) include=$package_lock; set -- "$@" "$channel" ;;
+    remote-mcp) include=$remote_mcp; set -- "$@" "$channel" ;;
     disrupt) exclude=$frozen; set -- "$@" ./test/e2e/disrupt ;;
     load) exec sh tools/ci/test.sh -tags hhube2e,hhubload -count=1 -parallel 2 -timeout 10m -run '^TestThreeUserLoad$' "$channel" ;;
     *) echo "unknown e2e group: $group" >&2; exit 2 ;;

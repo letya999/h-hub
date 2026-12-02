@@ -1,0 +1,46 @@
+package v1
+
+import (
+	"crypto/sha256"
+	"fmt"
+	"net/url"
+	"path"
+	"regexp"
+	"strings"
+)
+
+// PackageLock identifies a reviewed binary-only Python package and build base.
+type PackageLock struct {
+	URL    string `json:"url"`
+	SHA256 string `json:"sha256"`
+	Base   string `json:"base"`
+}
+
+var wheelPath = regexp.MustCompile(`^/packages/[a-zA-Z0-9_./-]+/[a-zA-Z0-9_.-]+\.whl$`)
+
+func (l PackageLock) Wheel() (string, error) {
+	u, err := url.Parse(l.URL)
+	if err != nil || len(l.URL) > 400 || !wheelURL(u) {
+		return "", fmt.Errorf("package lock needs an exact PyPI wheel URL")
+	}
+	if !digestHex.MatchString(l.SHA256) || !ociPin.MatchString(l.Base) {
+		return "", fmt.Errorf("package lock needs exact wheel and base digests")
+	}
+	return path.Base(u.Path), nil
+}
+
+func wheelURL(u *url.URL) bool {
+	return u.Scheme == "https" && u.Host == "files.pythonhosted.org" && u.User == nil && !u.ForceQuery &&
+		u.RawQuery == "" && u.Fragment == "" && wheelPath.MatchString(u.Path) && path.Clean(u.Path) == u.Path
+}
+func (l PackageLock) Key() string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(l.URL+"\x00"+l.SHA256+"\x00"+l.Base)))
+}
+
+func (l PackageLock) Verify(body []byte) bool {
+	return l.SHA256 == fmt.Sprintf("%x", sha256.Sum256(body))
+}
+
+const BuiltPackageRepo = "docker.io/hhub-packages/worker@"
+
+func BuiltPackage(ref string) bool { return strings.HasPrefix(ref, BuiltPackageRepo) }

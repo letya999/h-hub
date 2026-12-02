@@ -17,6 +17,7 @@ import (
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	"github.com/letya999/h-hub/shared/auth"
 	herrors "github.com/letya999/h-hub/shared/errors"
+	"github.com/letya999/h-hub/shared/store"
 )
 
 const platformSkill = "hhub-platform"
@@ -33,34 +34,25 @@ type storedSkill struct {
 }
 
 func ensureSkillStore(ctx context.Context, db *sql.DB, space skillSpace, root *os.Root) error {
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("begin skill import: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // closed by commit
-	var raw []byte
-	if err := tx.QueryRowContext(ctx, `INSERT INTO skill_imports(space,sources) VALUES($1,'{}')
+	return store.ExecTransaction(ctx, db, func(tx *sql.Tx) error { //nolint:wrapcheck // keep typed skill refusals
+		var raw []byte
+		if err := tx.QueryRowContext(ctx, `INSERT INTO skill_imports(space,sources) VALUES($1,'{}')
         ON CONFLICT(space) DO UPDATE SET space=excluded.space RETURNING sources`, space.id).Scan(&raw); err != nil {
-		return fmt.Errorf("lock skill import: %w", err)
-	}
-	if string(raw) == "false" {
-		return herrors.New(herrors.CodeNotFound, "err.not-found")
-	}
-	if string(raw) != "null" {
-		if err := importSpaceSkills(ctx, tx, space, root, raw); err != nil {
-			return err
+			return fmt.Errorf("lock skill import: %w", err)
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE skill_imports SET sources='null' WHERE space=$1`, space.id); err != nil {
-			return fmt.Errorf("record skill import: %w", err)
+		if string(raw) == "false" {
+			return herrors.New(herrors.CodeNotFound, "err.not-found")
 		}
-	}
-	if err := installConnectorSkill(ctx, tx, space); err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit skill import: %w", err)
-	}
-	return nil
+		if string(raw) != "null" {
+			if err := importSpaceSkills(ctx, tx, space, root, raw); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE skill_imports SET sources='null' WHERE space=$1`, space.id); err != nil {
+				return fmt.Errorf("record skill import: %w", err)
+			}
+		}
+		return installConnectorSkill(ctx, tx, space)
+	})
 }
 
 func purgeRegistrySpace(ctx context.Context, tx *sql.Tx, space string) error {
@@ -97,19 +89,23 @@ func importSpaceSkills(ctx context.Context, tx *sql.Tx, space skillSpace, root *
 
 func installConnectorSkill(ctx context.Context, tx *sql.Tx, space skillSpace) error {
 	const name = "hhub-connectors"
+	doc, err := platformFS.ReadFile("platform/skills/" + name + "/" + thv1.SkillFile)
+	if err != nil {
+		return fmt.Errorf("read connector skill: %w", err)
+	}
+	item, err := newStoredSkill(name, "platform", skillTree{thv1.SkillFile: doc})
+	if err != nil {
+		return err
+	}
 	var installed bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM skill_revisions
-		WHERE space=$1 AND name=$2 AND origin='platform')`, space.id, name).Scan(&installed); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM skill_selections
+		WHERE space=$1 AND name=$2 AND origin='platform' AND revision=$3)`, space.id, name, item.entry.Revision).Scan(&installed); err != nil {
 		return fmt.Errorf("inspect connector skill: %w", err)
 	}
 	if installed {
 		return nil
 	}
-	doc, err := platformFS.ReadFile("platform/skills/" + name + "/" + thv1.SkillFile)
-	if err != nil {
-		return fmt.Errorf("read connector skill: %w", err)
-	}
-	return installInitialSkill(ctx, tx, space, name, skillTree{thv1.SkillFile: doc})
+	return publishStoredSkill(ctx, tx, space, item)
 }
 
 func importFlatSkills(ctx context.Context, tx *sql.Tx, space skillSpace, root *os.Root) error {

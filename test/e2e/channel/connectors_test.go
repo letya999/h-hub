@@ -23,7 +23,6 @@ import (
 )
 
 const connectorTimeRecipe = "mcp:io.github.modelcontextprotocol/server-time@2026.11.27"
-const connectorUnimportedRecipe = "toolhive:io.github.stacklok/time@1.0.0"
 
 func TestConnectorLifecycle(t *testing.T) {
 	t.Parallel()
@@ -52,13 +51,33 @@ func TestConnectorLifecycle(t *testing.T) {
 	targetTool := "conn_clock_get_current_time"
 	checkConnectorProjection(t, f, digest, targetTool, true)
 	f.script("conncall", []workspaceCheck{{targetTool, `{"timezone":"UTC"}`, "+00:00"}})
+	approveConnectorRestart(f, "clock")
+	f.script("conncall-after-restart", []workspaceCheck{{targetTool, `{"timezone":"Asia/Tokyo"}`, "+09:00"}})
 	assertConnectorCallReplay(t, f, digest, targetTool)
 	f.chat("slash-connectors", "/connectors", "clock — live")
 	assertConnectorSlotConflict(t, f, digest)
 	assertRemoteConnectorRefused(t, f, digest)
 	assertCLICredentialConnector(t, f, digest, secret)
 	assertFailedProbeLeavesNoActiveConnector(t, f, digest)
+	digest = verifyConnectorSelection(t, f, targetTool)
 	deleteConnectorAndVerifyZero(t, f, digest, "clock", targetTool)
+	checkReferenceHermesTools(t, f, "deleted-clock-hidden", targetTool, false)
+}
+
+func verifyConnectorSelection(t *testing.T, f *workspaceProof, tool string) string {
+	t.Helper()
+	hidden := f.activate("user", `{"tools":{"connectors":[]}}`).Digest
+	checkConnectorProjection(t, f, hidden, tool, false)
+	c, run := connectorRunClient(t, f, hidden)
+	if _, err := invokeConnectorTool(t, c, run, hidden, tool, `{"timezone":"UTC"}`); herrors.CodeOf(err) != herrors.CodeForbidden {
+		t.Fatalf("unselected connector call: %v", err)
+	}
+	f.chat("hidden-connector-list", "/connectors", "clock — live")
+	visible := f.activate("user", `{"tools":{"connectors":["clock"]}}`).Digest
+	checkConnectorProjection(t, f, visible, tool, true)
+	checkConnectorProjection(t, f, visible, "conn_gitlab_gitlab_credential_check", false)
+	f.script("clock-selected-again", []workspaceCheck{{tool, `{"timezone":"UTC"}`, "+00:00"}})
+	return visible
 }
 
 func importConnectorRecipe(t *testing.T, ref string) thv1.Recipe {
@@ -78,27 +97,37 @@ func approveConnector(f *workspaceProof, mark, recipe, target string) {
 	f.t.Helper()
 	args := fmt.Sprintf(`{"recipe":%q,"target":%q}`, recipe, target)
 	call := workspaceCall{"connectors_begin", args}
-	const continued = "\n\n[owner request answered: yes]"
 	input := f.load(mark, []workspaceStep{
 		{Calls: []workspaceCall{call}},
 		{ToolResult: `"state":"pending"`, Respond: "waiting for " + mark},
-		{Expect: continued, Calls: []workspaceCall{call}},
-		{Expect: continued, Calls: []workspaceCall{call}},
-		{Expect: continued, ToolResult: `"state":"live"`, Respond: mark + " connected"},
 	})
 	f.inject(mark, input, 0)
 	f.wait("Connect local target " + target)
 	f.inject(mark+"-yes", "1", f.cursor)
-	f.wait(mark + " connected")
+	f.wait("Connector connected. Its tools are available")
+}
+
+func approveConnectorRestart(f *workspaceProof, target string) {
+	f.t.Helper()
+	call := workspaceCall{"connectors_edit", fmt.Sprintf(`{"target":%q,"action":"restart"}`, target)}
+	input := f.load("restart-connector", []workspaceStep{
+		{Calls: []workspaceCall{call}},
+		{ToolResult: `"state":"pending"`, Respond: "waiting for restart approval"},
+	})
+	f.inject("restart-connector", input, 0)
+	f.wait("Restart " + target + " with the existing recipe")
+	f.inject("restart-connector-yes", "1", f.cursor)
+	f.wait("Connector checked and restarted.")
 }
 
 func assertUnapprovedConnectorRefused(t *testing.T, f *workspaceProof, digest string) {
 	t.Helper()
 	c, run := connectorRunClient(t, f, digest)
+	unapproved := "toolhive:io.github.stacklok/time@unreviewed-" + Nonce
 	_, err := invokeConnectorTool(t, c, run, digest, "connectors_begin",
-		`{"recipe":"`+connectorUnimportedRecipe+`","target":"unapproved"}`)
+		fmt.Sprintf(`{"recipe":%q,"target":"unapproved"}`, unapproved))
 	if herrors.CodeOf(err) != herrors.CodeNotFound {
-		t.Fatalf("unapproved registry candidate: %v", err)
+		t.Fatalf("unreviewed recipe version: %v", err)
 	}
 }
 
@@ -268,12 +297,9 @@ func assertFailedProbeLeavesNoActiveConnector(t *testing.T, f *workspaceProof, d
 	key := bad.Registry + ":" + bad.Name + "@" + bad.Version
 	args := fmt.Sprintf(`{"recipe":%q,"target":"broken"}`, key)
 	call := workspaceCall{"connectors_begin", args}
-	const continued = "\n\n[owner request answered: yes]"
 	input := f.load("brokenprobe", []workspaceStep{
 		{Calls: []workspaceCall{call}},
 		{ToolResult: `"state":"pending"`, Respond: "waiting for broken probe"},
-		{Expect: continued, Calls: []workspaceCall{call}},
-		{Expect: continued, Respond: "broken probe recorded"},
 	})
 	f.inject("brokenprobe", input, 0)
 	f.wait("Connect local target broken")
@@ -299,17 +325,14 @@ func approveConnectorDeletion(f *workspaceProof, target string) {
 	f.t.Helper()
 	args := fmt.Sprintf(`{"target":%q}`, target)
 	call := workspaceCall{"connectors_delete", args}
-	const continued = "\n\n[owner request answered: yes]"
 	input := f.load("delete"+target, []workspaceStep{
 		{Calls: []workspaceCall{call}},
-		{ToolResult: `"state":"pending"`, Respond: "waiting for delete approval"},
-		{Expect: continued, Calls: []workspaceCall{call}},
-		{Expect: continued, ToolResult: `"state":"deleting"`, Respond: "delete approved"},
+		{ToolResult: `"durable":true`, Respond: "waiting for delete approval"},
 	})
 	f.inject("delete"+target, input, 0)
 	f.wait("Delete connector target " + target)
 	f.inject("delete"+target+"-yes", "1", f.cursor)
-	f.wait("delete approved")
+	f.wait("Connector removal started. New calls are disabled.")
 }
 
 func deleteConnectorAndVerifyZero(t *testing.T, f *workspaceProof, digest, target, targetTool string) {
@@ -322,7 +345,7 @@ func deleteConnectorAndVerifyZero(t *testing.T, f *workspaceProof, digest, targe
 	}
 	owner := &thv1.Client{T: thv1.HTTP{C: httpapi.NewClient(ToolURL, OwnerToken(t, f.scope, "tool-hub"))}}
 	testkit.Poll(t, 30*time.Second, 250*time.Millisecond, func() bool {
-		res, err := owner.ListConnectors(context.Background(), thv1.ListConnectorsReq{})
+		res, err := owner.ListConnectors(context.Background(), thv1.ListConnectorsReq{IncludeHistory: true})
 		if err != nil {
 			return false
 		}

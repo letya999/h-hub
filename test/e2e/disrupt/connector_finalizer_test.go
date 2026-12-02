@@ -40,7 +40,6 @@ func seedConnectorForFinalizer(t *testing.T, owner, space, id string) {
 	stmts := []string{
 		`INSERT INTO fsm.machines(kind,id,state,actor) VALUES('connector','` + id + `','deleting','test')`,
 		`INSERT INTO connectors(id,owner,space,target,recipe_key) VALUES('` + id + `','` + owner + `','` + space + `','ambiguous','operator:test@1')`,
-		`INSERT INTO connector_resources(connector,kind,ref,generation,lease) VALUES('` + id + `','worker','missing-worker','1','missing-lease')`,
 		`INSERT INTO fsm.outbox(kind,machine_id,topic,payload) VALUES('connector','` + id + `','connector-finalize','{}')`,
 	}
 	for _, stmt := range stmts {

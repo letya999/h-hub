@@ -17,8 +17,8 @@ var ErrBadTransition = herrors.New(herrors.CodeConflict, "err.machine-state")
 var ErrStale = herrors.ErrStale
 
 func badEdge(from, event string) error {
-	return ErrBadTransition. //nolint:wrapcheck // shared error form
-					With("from", from).With("event", event)
+	return herrors.New(herrors.CodeConflict, "err.machine-state"). //nolint:wrapcheck // shared error form
+									With("from", from).With("event", event)
 }
 
 // Clock is the time source for deadlines and sweeps.
@@ -51,7 +51,7 @@ func (m *Machine) Create(ctx context.Context, tx *sql.Tx, clk Clock, r CreateReq
 	_, err := tx.ExecContext(ctx, `INSERT INTO `+m.table("machines")+`
 		(kind, id, state, deadline_at, deadline_event, deadline_actor, actor)
 		VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-		m.kind, r.ID, r.Initial, d.at, d.event, d.actor, r.Actor)
+		m.kind, r.ID, r.Initial, m.deadlineValue(d.at), d.event, d.actor, r.Actor)
 	if err != nil {
 		return fmt.Errorf("create machine %s/%s: %w", m.kind, r.ID, err)
 	}
@@ -131,17 +131,10 @@ type commit struct {
 
 func (m *Machine) commitTransition(ctx context.Context, tx *sql.Tx, c commit) error {
 	d := m.deadlineFor(c.chg.To, c.at)
-	limit := sql.NullTime{Time: c.limit, Valid: !c.limit.IsZero()}
-	if limit.Valid && d.at == nil {
+	if !c.limit.IsZero() && d.at == nil {
 		return specErr("state", c.chg.To, "no deadline to limit")
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE `+m.table("machines")+` SET
-		state=$1, deadline_at=CASE WHEN $10::timestamptz IS NULL THEN $2::timestamptz
-			ELSE LEAST($2, deadline_at, $10) END,
-		deadline_event=$3, deadline_actor=$4,
-		actor=$5, version=version+1, updated_at=now()
-		WHERE kind=$6 AND id=$7 AND state=$8 AND version=$9`,
-		c.chg.To, d.at, d.event, d.actor, c.chg.Actor, m.kind, c.chg.ID, c.chg.From, c.version, limit)
+	res, err := m.compareAndSwap(ctx, tx, c, d)
 	if err != nil {
 		return fmt.Errorf("cas update: %w", err)
 	}
@@ -150,7 +143,7 @@ func (m *Machine) commitTransition(ctx context.Context, tx *sql.Tx, c commit) er
 		return fmt.Errorf("cas rows: %w", err)
 	}
 	if n == 0 {
-		return ErrStale.With("kind", m.kind).With("id", c.chg.ID) //nolint:wrapcheck // shared error form
+		return herrors.New(herrors.CodeStale, "err.stale").With("kind", m.kind).With("id", c.chg.ID) //nolint:wrapcheck // shared error form
 	}
 	if err := m.writeHistory(ctx, tx, c.chg); err != nil {
 		return err

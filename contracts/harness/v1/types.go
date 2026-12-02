@@ -44,12 +44,14 @@ type CancelRunResp struct {
 }
 
 type PrepareRestartReq struct {
-	Space string `json:"space"`
-	Key   string `json:"key"`
+	Space       string `json:"space"`
+	Key         string `json:"key"`
+	CatalogOnly bool   `json:"catalog_only,omitempty"`
 }
 
 type PrepareRestartResp struct {
-	Idle bool `json:"idle"`
+	Idle        bool `json:"idle"`
+	LiveCatalog bool `json:"live_catalog,omitempty"`
 }
 
 // Handlers is the server-side operation table.

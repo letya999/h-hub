@@ -1,23 +1,40 @@
 ---
 name: hhub-connectors
-description: Onboard, use and remove local owner-scoped connectors through reviewed recipes.
+description: Onboard, use and remove owner-scoped connectors through reviewed recipes.
 license: MIT
 ---
 
 # Connectors
 
 Use `connectors_search` to inspect the operator catalog and the pinned MCP
-Registry and ToolHive data. A usable recipe is digest-pinned, local and
-stdio-compatible. The operator imports it with `hubctl recipe import` before
-onboarding.
+Registry and ToolHive data when the user supplies a name or purpose. Use a
+compatible, imported recipe reference from those results.
 
-Start with `connectors_begin` using the exact recipe reference and a short
-lowercase target. The owner must approve the explicit request. A failed probe
+With an MCP Registry, ToolHive, Docker MCP or Smithery entry link or a direct MCP endpoint,
+pass the URL to `connectors_begin` as `recipe`. Use a short lowercase target.
+The designated installer confirms a fresh recipe. The service completes URL onboarding after
+the answer. Installed recipe references can also be used. A failed probe
 leaves no active connector and frees the target slot. Projected connector
 tools are prefixed with `conn_<target>_` after activation.
+
+For `choose_endpoint`, let the user pick one of the returned addresses using
+`choose` when available. Keep the original `recipe` and `auth` values. Pass
+the exact choice in `endpoint`.
+
+For a raw OCI address, supply it as `recipe`. Ask for the entry URL and
+pass it as `source` only after an `err.connector-source` response. After
+approval, a recipe requiring credentials produces a protected form in this
+conversation. For a remote MCP endpoint, pass `auth: "bearer"` when the user
+requests a Bearer API key or `auth: "basic"` for HTTP Basic credentials. Wait
+for the form. Use projected tool parameters for the requested resource.
 
 Use `connectors_list` for state and `connectors_delete` for removal. Deletion
 first revokes projection and admission, then finishes only after the worker
 owner verifies zero remaining resources. Never ask the user to paste secret
 values into chat; operator secret values belong in credential-broker through
 `hubctl secret set`.
+
+Use `connectors_edit` with `resend` when a pending connector needs a new
+form, `rotate` to replace the access of an active connector, or `restart`
+to check and restart its existing launch. State which action was requested
+and wait for its result before claiming success.

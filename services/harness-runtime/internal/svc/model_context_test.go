@@ -145,3 +145,89 @@ func TestModelRefusesUnrecognizedHistoryRole(t *testing.T) {
 		t.Fatal("an unrecognized control message reached the model")
 	}
 }
+
+func TestConnectorCheckDoesNotEndWithAPromise(t *testing.T) {
+	t.Parallel()
+	const promise = `{"choices":[{"message":{"content":"Проверю прямо сейчас, какие инструменты коннектора доступны."}}]}`
+	for _, tc := range []struct{ name, second, want string }{
+		{"real call", `{"choices":[{"message":{"tool_calls":[{"function":{"name":"connectors_list","arguments":"{}"}}]}}]}`, `"name":"connectors_list"`},
+		{"repeated promise", promise, "Я не смог проверить коннектор"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var observed atomic.Int32
+			provider := httptest.NewServer(connectorCheckProvider(t, &observed, promise, tc.second))
+			t.Cleanup(provider.Close)
+			s := New("runtime", Deps{Rendered: config.Rendered{ModelURL: provider.URL, TimeoutMS: 5000}})
+			a := &Admission{Run: "run", Token: "scoped", ctx: t.Context(), allowed: map[string]string{"connectors_list": "connectors"}}
+			input := `{"messages":[{"role":"user","content":"проверил? ну и?"}],"tools":[{"function":{"name":"connectors_list"}}]}`
+			recorder := httptest.NewRecorder()
+			if err := s.serveModel(recorder, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(input)), a); err != nil {
+				t.Fatal(err)
+			}
+			if observed.Load() != 2 || !strings.Contains(recorder.Body.String(), tc.want) {
+				t.Fatalf("provider calls=%d, response=%s", observed.Load(), recorder.Body)
+			}
+		})
+	}
+}
+
+func connectorCheckProvider(t *testing.T, observed *atomic.Int32, first, second string) http.Handler {
+	t.Helper()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var call mv1.CompleteReq
+		if err := json.NewDecoder(r.Body).Decode(&call); err != nil {
+			t.Error(err)
+		}
+		result := first
+		if observed.Add(1) == 2 {
+			if !strings.Contains(string(call.Request), "Finish the connector check in this turn") {
+				t.Error("retry did not ask the model for a result or an actual tool call")
+			}
+			result = second
+		}
+		httpapi.WriteJSON(w, mv1.CompleteResp{Response: json.RawMessage(result)})
+	})
+}
+
+func TestCurrentConnectorReplacesStaleDenialAndSchema(t *testing.T) {
+	t.Parallel()
+	const name = "conn_vault_search_records"
+	const denial = `{"choices":[{"message":{"content":"Доступа нет, инструмент search_records недоступен."}}]}`
+	const call = `{"choices":[{"message":{"tool_calls":[{"function":{"name":"conn_vault_search_records","arguments":"{}"}}]}}]}`
+	var attempts atomic.Int32
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req mv1.CompleteReq
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Error(err)
+		}
+		body := string(req.Request)
+		if strings.Contains(body, "old_signature") || !strings.Contains(body, "current_signature") {
+			t.Error("provider did not receive the reviewed current schema")
+		}
+		result := denial
+		if attempts.Add(1) > 1 {
+			if strings.Contains(body, "earlier-denial") || !strings.Contains(body, "Keep my marker") {
+				t.Error("retry must retain conversation context and remove the stale capability claim")
+			}
+			result = call
+		}
+		httpapi.WriteJSON(w, mv1.CompleteResp{Response: json.RawMessage(result)})
+	}))
+	t.Cleanup(provider.Close)
+	s := New("runtime", Deps{Rendered: config.Rendered{ModelURL: provider.URL, TimeoutMS: 5000}})
+	a := &Admission{Run: "run", Token: "scoped", ctx: t.Context(), allowed: map[string]string{name: "connectors"},
+		projected: []thv1.ToolInfo{{Name: name, Toolset: "connectors",
+			Parameters: json.RawMessage(`{"type":"object","properties":{"current_signature":{"type":"string"}}}`)}}}
+	input := `{"messages":[{"role":"user","content":"Keep my marker"},
+		{"role":"assistant","content":"earlier-denial: search_records is not available"},
+		{"role":"user","content":"Покажи мои записи"}],
+		"tools":[{"type":"function","function":{"name":"conn_vault_search_records","parameters":{"old_signature":true}}}]}`
+	recorder := httptest.NewRecorder()
+	if err := s.serveModel(recorder, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(input)), a); err != nil {
+		t.Fatal(err)
+	}
+	if attempts.Load() != 2 || !strings.Contains(recorder.Body.String(), `"tool_calls"`) {
+		t.Fatalf("provider calls=%d, response=%s", attempts.Load(), recorder.Body)
+	}
+}

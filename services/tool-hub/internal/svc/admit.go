@@ -2,7 +2,6 @@ package svc
 
 import (
 	"context"
-	"slices"
 
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
@@ -58,14 +57,7 @@ func (s *Server) admit(ctx context.Context, run, digest,
 // runClaims binds the run token to the request: the token must name
 // this run and digest and carry tool-hub in its audience.
 func (s *Server) runClaims(ctx context.Context, run, digest string) (idv1.RunClaims, error) {
-	p := httpapi.PrincipalFrom(ctx)
-	if p == nil {
-		return idv1.RunClaims{}, herrors.New(herrors.CodeForbidden, "err.forbidden")
-	}
-	if !slices.Contains(p.Aud, s.sub) {
-		return idv1.RunClaims{}, herrors.New(herrors.CodeForbidden, "err.forbidden")
-	}
-	c, err := idv1.ParseRunClaims(p.Payload)
+	c, err := idv1.RunScope(httpapi.PrincipalFrom(ctx), s.sub)
 	if err != nil || c.Run != run || c.Digest != digest {
 		return idv1.RunClaims{}, herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}

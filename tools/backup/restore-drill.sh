@@ -58,6 +58,8 @@ model="hhub-restore-model-$id"
 gateway="hhub-restore-gateway-$id"
 toolhub="hhub-restore-toolhub-$id"
 memoryhub="hhub-restore-memoryhub-$id"
+egress="hhub-restore-egress-$id"
+ingress="hhub-restore-ingress-$id"
 vault="hhub-restore-memory-vault-$id"
 broker="hhub-restore-broker-$id"
 brokerdata="hhub-restore-broker-data-$id"
@@ -68,7 +70,7 @@ worker_sockets="hhub_$net-worker-sockets"
 operator_conf="hhub-restore-conf-$id"
 registry_tool="hhub-restore-skill-transfer-$id"
 restore_probe_space=
-services="identity-hub task-engine channel-hub spawn-controller model-gateway tool-hub memory-hub credential-broker"
+services="identity-hub task-engine channel-hub spawn-controller model-gateway tool-hub memory-hub egress-gateway ingress-gateway credential-broker"
 endpoint_table=$(go run ./tools/descriptor endpoints)
 storage=$(go run ./tools/descriptor storage)
 render_pair=${storage%% *}
@@ -103,7 +105,7 @@ while IFS= read -r space; do
 done < "$dir/session-volumes"
 scratch=$(mktemp -d)
 cleanup() {
-  docker rm -f "$issuer" "$task" "$channel" "$spawn" "$model" "$gateway" "$toolhub" "$memoryhub" "$broker" "$pg" >/dev/null 2>&1 || true
+  docker rm -f "$issuer" "$task" "$channel" "$spawn" "$model" "$gateway" "$toolhub" "$memoryhub" "$egress" "$ingress" "$broker" "$pg" >/dev/null 2>&1 || true
   for runtime in $(docker ps -aq --filter "network=$net" --filter label=hhub.managed=true); do
     docker rm -f "$runtime" >/dev/null 2>&1 || true
   done
@@ -255,7 +257,7 @@ docker run -d --rm --name "$task" --network "$net" --network-alias "$(endpoint_h
   -v "hhub-restore-keys-task-engine-$id:/etc/hhub:ro" hhub-task-engine:local >/dev/null
 docker run -d --rm --name "$channel" --network "$net" --network-alias "$(endpoint_host channel-hub)" \
   -e HHUB_SUB=channel-hub -e 'HHUB_DSN=postgres://channel_hub@postgres:5432/channel_hub?sslmode=disable' \
-  -e HHUB_KEYS=/etc/hhub -e "HHUB_ENDPOINTS=$endpoint_table" \
+  -e HHUB_KEYS=/etc/hhub -e "HHUB_ENDPOINTS=$endpoint_table" -e HHUB_FORM_ORIGIN= \
   -v "hhub-restore-keys-channel-hub-$id:/etc/hhub:ro" hhub-channel-hub:local >/dev/null
 docker run -d --rm --name "$gateway" --network "$net" --network-alias "$(endpoint_host model-gateway)" \
   -e HHUB_SUB=model-gateway -e 'HHUB_DSN=postgres://model_gateway@postgres:5432/model_gateway?sslmode=disable' \
@@ -285,12 +287,18 @@ docker run -d --rm --name "$memoryhub" --network "$net" --network-alias "$(endpo
   -e HHUB_SUB=memory-hub -e 'HHUB_DSN=postgres://memory_hub@postgres:5432/memory_hub?sslmode=disable' \
   -e HHUB_KEYS=/etc/hhub -e "HHUB_MEMORY_VAULT=$memory_path" \
   -v "hhub-restore-keys-memory-hub-$id:/etc/hhub:ro" -v "$vault:$memory_path" hhub-memory-hub:local >/dev/null
+docker run -d --rm --name "$egress" --network "$net" --network-alias "$(endpoint_host egress-gateway)" \
+  -e HHUB_SUB=egress-gateway -e HHUB_KEYS=/etc/hhub -e "HHUB_ENDPOINTS=$endpoint_table" \
+  -v "hhub-restore-keys-egress-gateway-$id:/etc/hhub:ro" hhub-egress-gateway:local >/dev/null
+docker run -d --rm --name "$ingress" --network "$net" --network-alias "$(endpoint_host ingress-gateway)" \
+  -e HHUB_SUB=ingress-gateway -e HHUB_KEYS=/etc/hhub -e "HHUB_ENDPOINTS=$endpoint_table" -e HHUB_FORM_ORIGIN= \
+  -v "hhub-restore-keys-ingress-gateway-$id:/etc/hhub:ro" hhub-ingress-gateway:local >/dev/null
 # credential-broker boots only after its key opens the restored
 # snapshot and PRAGMA cipher_version answers (open.go), so a green
 # healthz is the cipher+open proof; the listing diff below is the
 # content proof. The key travels via docker cp, never a mount.
 docker create --name "$broker" --network "$net" --network-alias "$(endpoint_host credential-broker)" \
-  -e HHUB_SUB=credential-broker -e HHUB_KEYS=/etc/hhub \
+  -e HHUB_SUB=credential-broker -e HHUB_KEYS=/etc/hhub -e "HHUB_ENDPOINTS=$endpoint_table" \
   -e HHUB_DB_PATH=/data/broker.db -e HHUB_DB_KEY=/tmp/broker-db-key \
   -e HHUB_KEK_PATH=/tmp/seal-kek \
   -v "hhub-restore-keys-credential-broker-$id:/etc/hhub:ro" \
@@ -298,7 +306,7 @@ docker create --name "$broker" --network "$net" --network-alias "$(endpoint_host
 docker cp "$dir/broker-db-key" "$broker:/tmp/broker-db-key"
 docker cp "$dir/seal-kek" "$broker:/tmp/seal-kek"
 docker start "$broker" >/dev/null
-for pair in "identity-hub:$issuer" "task-engine:$task" "channel-hub:$channel" "spawn-controller:$spawn" "model-gateway:$gateway" "tool-hub:$toolhub" "memory-hub:$memoryhub" "credential-broker:$broker"; do
+for pair in "identity-hub:$issuer" "task-engine:$task" "channel-hub:$channel" "spawn-controller:$spawn" "model-gateway:$gateway" "tool-hub:$toolhub" "memory-hub:$memoryhub" "egress-gateway:$egress" "ingress-gateway:$ingress" "credential-broker:$broker"; do
   host=${pair%%:*}
   container=${pair#*:}
   ready=0

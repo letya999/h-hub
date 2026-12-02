@@ -43,9 +43,6 @@ func Trace(root string) error {
 	if err != nil {
 		return err
 	}
-	if err := indexCondensedDecisions(root, adrs); err != nil {
-		return err
-	}
 	rows, err := invariantRows(root)
 	if err != nil {
 		return err
@@ -104,26 +101,8 @@ func checkADRID(id, tail string, adrs map[string]map[string]bool) error {
 	if !ok {
 		return fmt.Errorf("unknown ADR %s", id)
 	}
-	if len(parts) != 2 || adrInvRe.FindString(id) != id || (invs != nil && !invs[parts[1]]) {
+	if len(parts) != 2 || !invs[parts[1]] {
 		return fmt.Errorf("ADR %s declares no invariant %s", parts[0], id)
-	}
-	return nil
-}
-
-func indexCondensedDecisions(root string, adrs map[string]map[string]bool) error {
-	data, err := os.ReadFile(filepath.Join(root, "docs", "decisions.md"))
-	if err != nil {
-		return fmt.Errorf("trace: read decisions: %w", err)
-	}
-	for _, line := range strings.Split(string(data), "\n") {
-		cells := markdownCells(line)
-		if len(cells) != 3 || !strings.HasPrefix(cells[1], "`") {
-			continue
-		}
-		slug := strings.Trim(cells[1], "`")
-		if _, retained := adrs[slug]; !retained {
-			adrs[slug] = nil // The proof register owns invariant names for condensed ADRs.
-		}
 	}
 	return nil
 }
@@ -159,15 +138,21 @@ func adrIndex(root string) (map[string]map[string]bool, error) {
 		if m == nil {
 			continue
 		}
+		slug := m[1]
+		if _, exists := out[slug]; exists {
+			return nil, fmt.Errorf("trace: duplicate ADR %s", slug)
+		}
 		body, err := os.ReadFile(filepath.Join(dir, e.Name()))
 		if err != nil {
 			return nil, fmt.Errorf("trace: read %s: %w", e.Name(), err)
 		}
 		invs := map[string]bool{}
-		for _, tok := range adrInvRe.FindAllString(string(body), -1) {
-			invs[strings.SplitN(tok, ".", 3)[2]] = true
+		for _, id := range adrInvRe.FindAllString(string(body), -1) {
+			if name, ok := strings.CutPrefix(id, "adr."+slug+"."); ok {
+				invs[name] = true
+			}
 		}
-		out[m[1]] = invs
+		out[slug] = invs
 	}
 	return out, nil
 }

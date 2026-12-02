@@ -1,0 +1,51 @@
+package svc
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"maps"
+	"slices"
+	"time"
+
+	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
+	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
+	herrors "github.com/letya999/h-hub/shared/errors"
+	"github.com/letya999/h-hub/shared/httpapi"
+	"github.com/letya999/h-hub/shared/store"
+)
+
+func importPackageRecipe(ctx context.Context, s *Server, ref thv1.RecipeRef, p thv1.PackageRecipe) (thv1.RecipeImportResp, error) {
+	draft, err := p.Draft(ref.Name, ref.Version)
+	if err != nil {
+		return thv1.RecipeImportResp{}, fmt.Errorf("draft package recipe: %w", err)
+	}
+	return store.Transaction(ctx, s.db, func(tx *sql.Tx) (thv1.RecipeImportResp, error) { //nolint:wrapcheck // keep recipe refusal codes
+		key := draft.Ref()
+		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, key); err != nil {
+			return thv1.RecipeImportResp{}, fmt.Errorf("serialize package recipe: %w", err)
+		}
+		current, err := loadRecipe(ctx, s.db, key)
+		if err == nil {
+			if current.PackageKey != draft.PackageKey || !slices.Equal(current.Argv, draft.Argv) || !maps.Equal(current.Tools, draft.Tools) {
+				return thv1.RecipeImportResp{}, herrors.ErrStale
+			}
+			return thv1.RecipeImportResp{Recipe: current}, nil
+		}
+		if herrors.CodeOf(err) != herrors.CodeNotFound {
+			return thv1.RecipeImportResp{}, err
+		}
+		token, err := s.toks.Token(ctx, "spawn-controller")
+		if err != nil {
+			return thv1.RecipeImportResp{}, fmt.Errorf("package build token: %w", err)
+		}
+		client := &sv1.Client{T: sv1.HTTP{C: httpapi.NewClientTimeout(s.deps.SpawnURL, token, 3*time.Minute)}}
+		pin, err := sv1.BuildPackage(ctx, client, p.Lock)
+		if err != nil {
+			return thv1.RecipeImportResp{}, fmt.Errorf("build recipe package: %w", err)
+		}
+		draft.Image = pin.Image
+		draft.Digest = recipeDigest(draft)
+		return thv1.RecipeImportResp{Recipe: draft}, putRecipe(ctx, tx, draft)
+	})
+}

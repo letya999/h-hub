@@ -27,10 +27,10 @@ target "services" {
   inherits = ["_static"]
   name = service
   matrix = {
-    service = ["identity-hub", "task-engine", "channel-hub", "spawn-controller", "harness-runtime", "model-gateway", "tool-hub", "memory-hub"]
+    service = ["identity-hub", "task-engine", "channel-hub", "spawn-controller", "harness-runtime", "model-gateway", "tool-hub", "memory-hub", "egress-gateway", "ingress-gateway"]
   }
   args = { SVC = service }
-  target = contains(["tool-hub", "harness-runtime"], service) ? service : "service"
+  target = contains(["tool-hub", "harness-runtime", "egress-gateway"], service) ? service : "service"
   tags = ["${IMAGE_PREFIX}${service}:${IMAGE_TAG}"]
 }
 

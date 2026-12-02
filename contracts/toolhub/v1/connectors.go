@@ -1,23 +1,37 @@
 package v1
 
-import "context"
+import (
+	"context"
+	"regexp"
+
+	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
+	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
+	herrors "github.com/letya999/h-hub/shared/errors"
+)
 
 // Recipe is the operator-approved, deterministic launch record. It carries
 // references and metadata only — never a secret value.
 type Recipe struct {
-	Registry     string            `json:"registry"`
-	Name         string            `json:"name"`
-	Version      string            `json:"version"`
-	Description  string            `json:"description,omitempty"`
-	Image        string            `json:"image"`
-	Executor     string            `json:"executor"`
-	Argv         []string          `json:"argv"`
-	Inventory    string            `json:"inventory,omitempty"`
-	Tools        map[string]string `json:"tools"`
-	Hosts        []string          `json:"hosts"`
-	SecretFields []string          `json:"secret_fields"`
-	Credential   string            `json:"credential,omitempty"`
-	Digest       string            `json:"digest"`
+	Registry     string               `json:"registry"`
+	Name         string               `json:"name"`
+	Version      string               `json:"version"`
+	Description  string               `json:"description,omitempty"`
+	Image        string               `json:"image"`
+	RemoteURL    string               `json:"remote_url,omitempty"`
+	OAuth        *ev1.RemoteOAuth     `json:"oauth,omitempty"`
+	Access       *ev1.ConnectorAccess `json:"access,omitempty"`
+	PeerEnv      string               `json:"peer_env,omitempty"`
+	PackageKey   string               `json:"package_key,omitempty"`
+	Command      *ev1.Command         `json:"command,omitempty"`
+	Executor     string               `json:"executor"`
+	Argv         []string             `json:"argv"`
+	WorkDir      string               `json:"work_dir,omitempty"`
+	Inventory    string               `json:"inventory,omitempty"`
+	Tools        map[string]string    `json:"tools"`
+	Hosts        []string             `json:"hosts"`
+	SecretFields []string             `json:"secret_fields"`
+	Credential   string               `json:"credential,omitempty"`
+	Digest       string               `json:"digest"`
 }
 
 // RecipeCandidate is one catalog or registry search hit.
@@ -30,7 +44,46 @@ type RecipeCandidate struct {
 
 // RecipeImportReq names one pinned registry record: <registry>:<name>@<version>.
 type RecipeImportReq struct {
-	Ref string `json:"ref"`
+	Ref     string         `json:"ref"`
+	Package *PackageRecipe `json:"package,omitempty"`
+	Command *ev1.Command   `json:"command,omitempty"`
+}
+
+func CommandRecipe(name, version string, command ev1.Command) (Recipe, error) {
+	recipe := Recipe{Registry: "command", Name: name, Version: version, Executor: "command", Command: &command}
+	switch {
+	case command.ValidCLI():
+		recipe.Tools = map[string]string{"git_head": "connectors.manage"}
+	case command.ValidSSH():
+		recipe.Tools = map[string]string{"utc_time": "ssh.exec"}
+	default:
+		return Recipe{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+	}
+	return recipe, nil
+}
+
+type PackageRecipe struct {
+	Lock   wv1.PackageLock `json:"lock"`
+	Module string          `json:"module"`
+	Tools  []string        `json:"tools"`
+}
+
+var pythonModule = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*(\.[a-zA-Z_][a-zA-Z0-9_]*)*$`)
+
+func (p PackageRecipe) Draft(name, version string) (Recipe, error) {
+	var out Recipe
+	if !pythonModule.MatchString(p.Module) || len(p.Tools) == 0 || len(p.Tools) > 32 {
+		return out, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+	}
+	tools := make(map[string]string, len(p.Tools))
+	for _, name := range p.Tools {
+		if !ValidToolName(name) || tools[name] != "" {
+			return out, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+		}
+		tools[name] = "connectors.manage"
+	}
+	return Recipe{Registry: "package", Name: name, Version: version, Executor: "mcp",
+		Argv: []string{"/usr/bin/env", "PYTHONPATH=/hhub-package", "python3", "-m", p.Module}, Tools: tools, PackageKey: p.Lock.Key()}, nil
 }
 
 type RecipeImportResp struct {
@@ -45,9 +98,14 @@ type ConnectorInfo struct {
 	State     string `json:"state"`
 	Inventory string `json:"inventory,omitempty"`
 	Receipt   bool   `json:"receipt,omitempty"`
+	Request   string `json:"request_id,omitempty"`
+	Deadline  int64  `json:"deadline,omitempty"`
+	Durable   bool   `json:"durable,omitempty"`
 }
 
-type ListConnectorsReq struct{}
+type ListConnectorsReq struct {
+	IncludeHistory bool `json:"include_history,omitempty"`
+}
 
 type ListConnectorsResp struct {
 	Connectors []ConnectorInfo `json:"connectors"`

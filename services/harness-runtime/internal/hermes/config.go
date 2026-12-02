@@ -20,9 +20,7 @@ func WriteConfig(dir string, projection thv1.ProjectionResp) error {
 	if len(projection.Native) > 0 {
 		sets = append(sets, "hhub_native")
 	}
-	if len(projection.Catalog) > 0 {
-		sets = append(sets, "hhub")
-	}
+	sets = append(sets, "hhub")
 	rules, err := nativeRules(projection)
 	if err != nil {
 		return err

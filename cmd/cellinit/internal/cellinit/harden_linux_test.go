@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
@@ -77,6 +78,48 @@ func TestTerminalSessionUsesChildIsolation(t *testing.T) {
 	out, _, _ := sess.ring.snapshot(256)
 	if sess.exitCode != 0 || string(out) != "terminal ready" {
 		t.Fatalf("hardened terminal exit = %d, output = %q", sess.exitCode, out)
+	}
+}
+
+func TestMCPImagePathDoesNotRequireEnvBinary(t *testing.T) {
+	t.Parallel()
+	args := []string{"/usr/bin/env", "PATH=/server:/usr/bin", "/server/mcp", "stdio"}
+	peer := wv1.PeerBinding{Credential: "EXAMPLE_KEY,EXAMPLE_TOKEN", URL: "EXAMPLE_API_BASE"}
+	if !WorkerCommand([]string{"mcp-peer-url", peer.Credential, peer.URL, "/server/mcp"}) {
+		t.Fatal("worker refused multiple reviewed placeholders")
+	}
+	cmd, err := mcpCommand(t.Context(), args, peer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"/proc/self/exe", "shim", "0", "/server/mcp", "stdio"}; !slices.Equal(cmd.Args, want) {
+		t.Fatalf("MCP child arguments = %q, want %q", cmd.Args, want)
+	}
+	if want := []string{"PATH=/server:/usr/bin", "HOME=/tmp", "TMPDIR=/tmp", "EXAMPLE_KEY=hhub-placeholder", "EXAMPLE_TOKEN=hhub-placeholder",
+		"EXAMPLE_API_BASE=http://" + wv1.PeerLoopback}; !slices.Equal(cmd.Env, want) {
+		t.Fatalf("MCP child environment = %q, want %q", cmd.Env, want)
+	}
+}
+
+func TestMCPChildReadsReviewedTextAndJSONFile(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ key, content string }{
+		{"", "hhub-placeholder"},
+		{"token", `{"token":"hhub-placeholder"}`},
+	} {
+		peer := wv1.PeerBinding{URL: "API_BASE", FileEnv: "TOKEN_FILE", JSONKey: tc.key}
+		argv := []string{"/bin/sh", "-ec", `test "$(cat "$TOKEN_FILE")" = "$1"`, "fixture", tc.content}
+		if !WorkerCommand(append([]string{"mcp-peer-file", "", peer.URL, peer.FileEnv, peer.JSONKey}, argv...)) {
+			t.Fatal("worker refused the approved file-only binding")
+		}
+		cmd := hardenedCommand(t.Context(), argv, 1)
+		if err := setConnectorPeerFile(cmd, peer, t.TempDir()); err != nil {
+			t.Fatal(err)
+		}
+		out, err := cmd.CombinedOutput()
+		if err := errors.Join(err, closeSkillDescriptors(cmd)); err != nil {
+			t.Fatalf("connector child could not read its credential file: %v: %s", err, out)
+		}
 	}
 }
 

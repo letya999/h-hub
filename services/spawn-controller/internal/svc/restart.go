@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"time"
 
 	hv1 "github.com/letya999/h-hub/contracts/harness/v1"
@@ -167,18 +168,14 @@ func parkForRestart(s *Server, ctx context.Context, tx *sql.Tx, r sv1.RestartReq
 	case "starting":
 		return errRestartBusy
 	case "warm", "busy":
-		call, cancel := context.WithTimeout(ctx, 4*time.Second)
-		defer cancel()
-		client, err := restartPeer(s, call, "harness-runtime", rt.endpoint)
+		idle, liveCatalog, err := prepareRuntimeRestart(ctx, s, r, rt)
 		if err != nil {
 			return err
 		}
-		harness := hv1.Client{T: hv1.HTTP{C: client}}
-		ack, err := harness.PrepareRestart(call, hv1.PrepareRestartReq{Space: r.Space, Key: r.Key})
-		if err != nil {
-			return fmt.Errorf("park runtime: %w", err)
+		if liveCatalog {
+			return refreshRenderedCatalog(s, ctx, tx, r.Space)
 		}
-		if !ack.Idle {
+		if !idle {
 			return errRestartBusy
 		}
 	default:
@@ -188,4 +185,41 @@ func parkForRestart(s *Server, ctx context.Context, tx *sql.Tx, r sv1.RestartReq
 	}
 	_, err := drainRuntimeTx(s, ctx, tx, r.Space, "passport")
 	return err
+}
+
+func prepareRuntimeRestart(ctx context.Context, s *Server, r sv1.RestartReq, rt runtimeRow) (bool, bool, error) {
+	call, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	client, err := restartPeer(s, call, "harness-runtime", rt.endpoint)
+	if err != nil {
+		return false, false, err
+	}
+	harness := hv1.Client{T: hv1.HTTP{C: client}}
+	probe := hv1.PrepareRestartReq{Space: r.Space, Key: r.Key, CatalogOnly: r.CatalogChanged}
+	ack, err := harness.PrepareRestart(call, probe)
+	if probe.CatalogOnly && herrors.CodeOf(err) == herrors.CodeInvalid {
+		// Runtimes from before live publication reject the added request field.
+		probe.CatalogOnly = false
+		ack, err = harness.PrepareRestart(call, probe)
+	}
+	if err != nil {
+		return false, false, fmt.Errorf("park runtime: %w", err)
+	}
+	return ack.Idle, probe.CatalogOnly && ack.LiveCatalog, nil
+}
+
+func refreshRenderedCatalog(s *Server, ctx context.Context, tx *sql.Tx, space string) error {
+	sp, err := spaceForUpdate(ctx, tx, space)
+	if err != nil {
+		return err
+	}
+	p, err := specPassports(sp)
+	if err != nil {
+		return err
+	}
+	tools, err := s.projectTools(ctx, sp, p)
+	if err != nil {
+		return err
+	}
+	return renderTools(filepath.Join(s.deps.Storage.Render.Path, sp.id, sp.digest), p.Tools, tools.ActiveConnectors)
 }

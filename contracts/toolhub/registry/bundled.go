@@ -1,0 +1,132 @@
+package registry
+
+import (
+	"fmt"
+	"io/fs"
+	"slices"
+	"strings"
+
+	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
+	herrors "github.com/letya999/h-hub/shared/errors"
+	"gopkg.in/yaml.v3"
+)
+
+func ReadBundled(bundle fs.FS, source string) ([]Server, error) {
+	data, err := fs.ReadFile(bundle, "platform/registries/"+source+".registry")
+	if err != nil {
+		return nil, fmt.Errorf("registry fixture %s: %w", source, err)
+	}
+	return Decode(data)
+}
+
+func DraftBundled(bundle fs.FS, source string, server Server) (thv1.Recipe, error) {
+	tools, err := reviewedRecipeTools(bundle, thv1.RecipeRef{Registry: source, Name: server.Name, Version: server.Version})
+	if err != nil {
+		return thv1.Recipe{}, err
+	}
+	return Draft(source, server, tools)
+}
+
+func FindBundled(bundle fs.FS, source, name, version string) (Server, error) {
+	servers, err := ReadBundled(bundle, source)
+	if err != nil {
+		return Server{}, err
+	}
+	for _, server := range servers {
+		if server.Name == name && server.Version == version {
+			return server, nil
+		}
+	}
+	return Server{}, herrors.New(herrors.CodeNotFound, "err.not-found").With("kind", "recipe") //nolint:wrapcheck // shared error form
+}
+
+// DraftImport interprets a reviewed command or a bundled catalog entry.
+func DraftImport(bundle fs.FS, ref thv1.RecipeRef, in thv1.RecipeImportReq) (thv1.Recipe, error) {
+	var out thv1.Recipe
+	if ref.Registry == "command" && in.Package == nil && in.Command != nil {
+		recipe, err := thv1.CommandRecipe(ref.Name, ref.Version, *in.Command)
+		if err != nil {
+			return out, fmt.Errorf("review command recipe: %w", err)
+		}
+		recipe.Digest = Digest(recipe)
+		return recipe, nil
+	}
+	if in.Package != nil || in.Command != nil || !ref.Bundled() {
+		return out, herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("field", "registry") //nolint:wrapcheck // shared error form
+	}
+	record, err := FindBundled(bundle, ref.Registry, ref.Name, ref.Version)
+	if err != nil {
+		return out, fmt.Errorf("find bundled recipe: %w", err)
+	}
+	return DraftBundled(bundle, ref.Registry, record)
+}
+
+// Search returns matching installed and bundled recipes without opening external sources.
+func Search(bundle fs.FS, installed []thv1.Recipe, query string) ([]thv1.RecipeCandidate, error) {
+	query = strings.ToLower(strings.TrimSpace(query))
+	out := []thv1.RecipeCandidate{}
+	seen := map[string]bool{}
+	for _, recipe := range installed {
+		seen[recipe.Ref()] = true
+		if Matches(recipe, query) {
+			out = append(out, thv1.RecipeCandidate{Recipe: recipe, Imported: true, Compatible: recipe.Compatible(), Reason: recipe.CompatibilityReason()})
+		}
+	}
+	for _, source := range []string{"mcp", "toolhive"} {
+		servers, err := ReadBundled(bundle, source)
+		if err != nil {
+			return nil, fmt.Errorf("read bundled registry: %w", err)
+		}
+		for _, server := range servers {
+			draft, err := DraftBundled(bundle, source, server)
+			if err != nil || seen[draft.Ref()] || !Matches(draft, query) {
+				continue
+			}
+			out = append(out, thv1.RecipeCandidate{Recipe: draft, Compatible: draft.Compatible(), Reason: draft.CompatibilityReason()})
+		}
+	}
+	slices.SortFunc(out, func(a, b thv1.RecipeCandidate) int { return strings.Compare(a.Recipe.Ref(), b.Recipe.Ref()) })
+	return out, nil
+}
+
+func Matches(r thv1.Recipe, query string) bool {
+	if _, err := thv1.ParseRecipeRef(query); err == nil {
+		return strings.EqualFold(r.Ref(), query)
+	}
+	return strings.Contains(strings.ToLower(r.Registry+" "+r.Name+" "+r.Description), query)
+}
+
+func reviewedRecipeTools(bundle fs.FS, ref thv1.RecipeRef) (map[string]string, error) {
+	data, err := fs.ReadFile(bundle, "platform/registry-tools.yaml")
+	if err != nil {
+		return nil, fmt.Errorf("read tool grants: %w", err)
+	}
+	var reviews map[string]map[string]string
+	if err := yaml.Unmarshal(data, &reviews); err != nil {
+		return nil, fmt.Errorf("parse tool grants: %w", err)
+	}
+	out := reviews[ref.Registry+":"+ref.Name+"@"+ref.Version]
+	if len(out) == 0 {
+		return nil, herrors.New(herrors.CodeForbidden, "err.forbidden")
+	}
+	return out, nil
+}
+
+type operatorRecipeFile struct {
+	Recipes []thv1.Recipe `yaml:"recipes"`
+}
+
+func ReadOperatorCatalog(bundle fs.FS) ([]thv1.Recipe, error) {
+	data, err := fs.ReadFile(bundle, "platform/operator-recipes.yaml")
+	if err != nil {
+		return nil, fmt.Errorf("operator recipe catalog: %w", err)
+	}
+	var doc operatorRecipeFile
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return nil, fmt.Errorf("operator recipe catalog parse: %w", err)
+	}
+	for i := range doc.Recipes {
+		doc.Recipes[i].Digest = Digest(doc.Recipes[i])
+	}
+	return doc.Recipes, nil
+}

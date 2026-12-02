@@ -1,0 +1,147 @@
+package v1
+
+import (
+	"context"
+	"fmt"
+	"regexp"
+	"strings"
+
+	"github.com/letya999/h-hub/shared/httpapi"
+)
+
+// ConnectorBinding ties one credential to the approval used to create a target.
+type ConnectorBinding struct {
+	Request, Owner, Space, Recipe, Scope string
+	Fields                               string
+}
+
+var connectorRequest = regexp.MustCompile(`^[a-zA-Z0-9-]{12,96}$`)
+var connectorField = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{0,63}$`)
+
+func ValidConnectorRequest(s string) bool { return connectorRequest.MatchString(s) }
+
+func (b ConnectorBinding) Valid() bool {
+	return ValidConnectorRequest(b.Request) && b.Owner != "" && b.Space != "" &&
+		len(b.Recipe) > 0 && len(b.Recipe) <= 512 &&
+		(b.Fields != "" && ConnectorFields(b.Fields) != nil || b.Fields == "" && len(b.Scope) > 0 && len(b.Scope) <= 512)
+}
+
+// ConnectorFields parses the canonical, secret-free schema for a form.
+func ConnectorFields(raw string) []string {
+	if raw == "" {
+		return []string{"value"}
+	}
+	fields := strings.Split(raw, ",")
+	if len(fields) > 8 {
+		return nil
+	}
+	previous := ""
+	for _, field := range fields {
+		if field <= previous || !connectorField.MatchString(field) {
+			return nil
+		}
+		previous = field
+	}
+	return fields
+}
+
+type OpenConnectorFormReq struct {
+	Binding       ConnectorBinding
+	UserID, BotID int64
+	ExpiresAt     int64
+	Loopback      bool
+	OAuth         *OAuthProfile `json:",omitempty"`
+	Callback      string        `json:",omitempty"`
+}
+
+type SubmitConnectorFormReq struct {
+	Request, InitData, Value string
+	BrowserTicket            string
+	Fields                   map[string]string
+}
+
+type OpenConnectorFormResp struct {
+	State, BrowserTicket string
+}
+
+type ConnectorFormState struct {
+	State string
+}
+
+type SettleConnectorFormReq struct {
+	Binding  ConnectorBinding
+	Verified bool
+}
+
+type AcquireConnectorReq struct {
+	Binding ConnectorBinding
+	Verify  bool
+}
+
+type ConnectorFormHandlers struct {
+	Open    func(context.Context, OpenConnectorFormReq) (OpenConnectorFormResp, error)
+	Submit  func(context.Context, SubmitConnectorFormReq) (ConnectorFormState, error)
+	State   func(context.Context, ConnectorBinding) (ConnectorFormState, error)
+	Settle  func(context.Context, SettleConnectorFormReq) (ConnectorFormState, error)
+	Forget  func(context.Context, ConnectorBinding) (ConnectorFormState, error)
+	Acquire func(context.Context, AcquireConnectorReq) (AcquireResp, error)
+}
+
+func ConnectorFormOps(h ConnectorFormHandlers) map[string]httpapi.Handler {
+	return map[string]httpapi.Handler{
+		"OpenConnectorForm":         op(h.Open),
+		"SubmitConnectorForm":       op(h.Submit),
+		"ConnectorFormState":        op(h.State),
+		"SettleConnectorForm":       op(h.Settle),
+		"ForgetConnectorCredential": op(h.Forget),
+		"AcquireConnector":          op(h.Acquire),
+	}
+}
+
+func (c Client) OpenConnectorForm(ctx context.Context, r OpenConnectorFormReq) (OpenConnectorFormResp, error) {
+	var out OpenConnectorFormResp
+	if err := c.T.Call(ctx, "OpenConnectorForm", r, &out); err != nil {
+		return out, fmt.Errorf("open connector form: %w", err)
+	}
+	return out, nil
+}
+
+func (c Client) SubmitConnectorForm(ctx context.Context, r SubmitConnectorFormReq) (ConnectorFormState, error) {
+	var out ConnectorFormState
+	if err := c.T.Call(ctx, "SubmitConnectorForm", r, &out); err != nil {
+		return out, fmt.Errorf("submit connector form: %w", err)
+	}
+	return out, nil
+}
+
+func (c Client) ConnectorFormState(ctx context.Context, r ConnectorBinding) (ConnectorFormState, error) {
+	var out ConnectorFormState
+	if err := c.T.Call(ctx, "ConnectorFormState", r, &out); err != nil {
+		return out, fmt.Errorf("read connector form state: %w", err)
+	}
+	return out, nil
+}
+
+func (c Client) SettleConnectorForm(ctx context.Context, r SettleConnectorFormReq) (ConnectorFormState, error) {
+	var out ConnectorFormState
+	if err := c.T.Call(ctx, "SettleConnectorForm", r, &out); err != nil {
+		return out, fmt.Errorf("verify connector form: %w", err)
+	}
+	return out, nil
+}
+
+func (c Client) AcquireConnector(ctx context.Context, r AcquireConnectorReq) (AcquireResp, error) {
+	var out AcquireResp
+	if err := c.T.Call(ctx, "AcquireConnector", r, &out); err != nil {
+		return out, fmt.Errorf("acquire connector credential: %w", err)
+	}
+	return out, nil
+}
+
+func (c Client) ForgetConnectorCredential(ctx context.Context, r ConnectorBinding) error {
+	var out ConnectorFormState
+	if err := c.T.Call(ctx, "ForgetConnectorCredential", r, &out); err != nil {
+		return fmt.Errorf("forget connector credential: %w", err)
+	}
+	return nil
+}

@@ -252,11 +252,18 @@ func (s *Server) pollJob(ctx context.Context, id string) (bool, error) {
 		}
 		return false, nil
 	}
-	answer := job.Job.Result
-	if job.Job.State != "succeeded" || answer == "" {
-		answer = locale.T(r.telegramLanguage(), "channel.job-failed", "state", job.Job.State)
+	return true, completeJob(ctx, s, r, job.Job)
+}
+
+func completeJob(ctx context.Context, s *Server, r inputRow, job tv1.JobInfo) error {
+	answer := job.Result
+	if job.State == "failed" && answer == tv1.OwnerRequestExpired {
+		return s.completeText(ctx, r, locale.T(r.telegramLanguage(), "channel.approval-expired"))
 	}
-	return true, s.completeText(ctx, r, answer, phaseKey(job.Job.State))
+	if job.State != "succeeded" || answer == "" {
+		answer = locale.T(r.telegramLanguage(), "channel.job-failed", "state", job.State)
+	}
+	return s.completeText(ctx, r, answer, phaseKey(job.State))
 }
 
 // phaseKey maps a job state onto the status-message vocabulary; the

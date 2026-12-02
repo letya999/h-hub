@@ -51,29 +51,48 @@ toolsets:
           required: [query]
       - name: connectors_begin
         description: >
-          For a connection request with an exact recipe reference and a target label, call
-          connectors_begin with both values. The target label is chosen at connection time.
+          Pass an exact recipe reference or a user-supplied MCP Registry, ToolHive, Docker MCP or Smithery entry URL,
+          an MCP endpoint URL, or an OCI address as recipe.
+          Pass the requested target label or choose a short lowercase label from the entry name.
+          The service sends a protected form after approval when the recipe needs credentials.
+          Ask for a catalog link only if the result reports err.connector-source.
+          If the result is choose_endpoint, use choose when available to let the user pick a listed address.
+          Call again with the same recipe and auth values and the selected endpoint.
+          A pending request already resolved its source and only needs the user's confirmation.
           Use the tool result to determine availability, including after earlier replies without a tool result.
           For a connector named only by purpose, look up its recipe using catalog search if offered.
-          The call requests confirmation. If it returns pending, wait. After approval, call again
-          with the same recipe and target. A live result adds the tools on the next conversation turn.
+          The call requests confirmation. If it returns pending, wait. URL onboarding completes
+          from the user's answer. Once approval is requested, the service completes the operation.
         capability: connectors.manage
         parameters:
           type: object
           additionalProperties: false
           properties:
             recipe: {type: string}
+            source: {type: string, description: "Published catalog entry describing the supplied OCI address."}
+            endpoint: {type: string, description: "Exact remote MCP URL selected from the catalog entry in recipe."}
+            auth: {type: string, enum: [bearer, basic], description: "Use bearer for a Bearer API key or basic for HTTP Basic username and password. Send no credential value."}
             target: {type: string}
           required: [recipe, target]
       - name: connectors_list
-        description: List connector states for this owner scope without secret material.
+        description: List current connectors. Treat this result as the current list, even if earlier conversation messages mention old attempts.
         capability: connectors.manage
         parameters:
           type: object
           additionalProperties: false
           properties: {}
+      - name: connectors_edit
+        description: Reissue the form for a pending connector, rotate an active credential, or restart a connector from its reviewed recipe.
+        capability: connectors.manage
+        parameters:
+          type: object
+          additionalProperties: false
+          properties:
+            target: {type: string}
+            action: {type: string, enum: [resend, rotate, restart]}
+          required: [target, action]
       - name: connectors_delete
-        description: Revoke admission, remove projection and start verified deletion for one connector target.
+        description: Request removal of one current connector. If pending, tell the user to press Yes on the confirmation message. Use connectors_list for current state. Report removal only after confirmation and cleanup.
         capability: connectors.manage
         parameters:
           type: object

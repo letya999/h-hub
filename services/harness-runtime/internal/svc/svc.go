@@ -58,6 +58,7 @@ type Server struct {
 	sub            string
 	deps           Deps
 	mu             sync.Mutex
+	catalogMu      sync.Mutex
 	admit          map[string]*Admission
 	probeAdmission *Admission
 	changed        chan struct{}
@@ -153,6 +154,9 @@ func (s *Server) submitRun(ctx context.Context, r hv1.SubmitRunReq) (hv1.SubmitR
 func (s *Server) prepareRestart(_ context.Context, r hv1.PrepareRestartReq) (hv1.PrepareRestartResp, error) {
 	if r.Space != s.deps.Rendered.Space || r.Key == "" {
 		return hv1.PrepareRestartResp{}, herrors.New(herrors.CodeForbidden, "err.forbidden")
+	}
+	if r.CatalogOnly {
+		return hv1.PrepareRestartResp{LiveCatalog: true}, nil
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

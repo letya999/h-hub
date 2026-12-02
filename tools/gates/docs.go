@@ -56,16 +56,9 @@ func testDefs(root string) (map[string]bool, error) {
 	return defs, err
 }
 
-// testLinks resolves test references against defined tests. Phase
-// files under docs/phases are dated process records — briefs, reports,
-// reviews — that quote the evidence of their commit; a later rename
-// must not force rewriting that history, so they are exempt. Current
-// truth (root docs, adr, READMEs) is always checked.
+// testLinks resolves Markdown test references against defined tests.
 func testLinks(root string, defs map[string]bool) error {
 	return findInFiles(root, []string{".md"}, func(rel, line string, n int) error {
-		if strings.HasPrefix(rel, "docs/phases/") {
-			return nil
-		}
 		for _, m := range testRefRe.FindAllString(line, -1) {
 			name := strings.Trim(m, "`[]")
 			if !defs[name] {

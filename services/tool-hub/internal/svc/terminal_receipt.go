@@ -12,6 +12,7 @@ import (
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
 	"github.com/letya999/h-hub/shared/log"
+	"github.com/letya999/h-hub/shared/store"
 )
 
 var terminalMachine = newTerminalMachine()
@@ -70,27 +71,18 @@ func terminalReplay(s *Server, ctx context.Context, call terminalCall) (json.Raw
 }
 
 func beginTerminal(s *Server, ctx context.Context, call terminalCall) (bool, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return false, fmt.Errorf("begin terminal dispatch: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
-	var id string
-	err = tx.QueryRowContext(ctx, `INSERT INTO terminal_calls (id,digest) VALUES ($1,$2)
-		ON CONFLICT (id) DO NOTHING RETURNING id`, call.id, call.digest).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("insert terminal dispatch: %w", err)
-	}
-	if err := recordTerminalAttempt(s, ctx, tx, id); err != nil {
-		return false, err
-	}
-	if err := tx.Commit(); err != nil {
-		return false, fmt.Errorf("commit terminal dispatch: %w", err)
-	}
-	return true, nil
+	return store.Transaction(ctx, s.db, func(tx *sql.Tx) (bool, error) { //nolint:wrapcheck // preserve typed transaction results
+		var id string
+		err := tx.QueryRowContext(ctx, `INSERT INTO terminal_calls (id,digest) VALUES ($1,$2)
+			ON CONFLICT (id) DO NOTHING RETURNING id`, call.id, call.digest).Scan(&id)
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		if err != nil {
+			return false, fmt.Errorf("insert terminal dispatch: %w", err)
+		}
+		return true, recordTerminalAttempt(s, ctx, tx, id)
+	})
 }
 
 func recordTerminalAttempt(s *Server, ctx context.Context, tx *sql.Tx, id string) error {
@@ -114,28 +106,19 @@ func recordTerminalAttempt(s *Server, ctx context.Context, tx *sql.Tx, id string
 }
 
 func finishTerminal(s *Server, ctx context.Context, call terminalCall, result json.RawMessage, runErr error) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("begin terminal settlement: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
 	event := "finish"
 	if herrors.CodeOf(runErr) == herrors.CodeUncertain {
 		event = "expire"
 	}
 	req := fsm.Request{ID: call.id, Event: event, Actor: "invoke", At: s.deps.Now()}
-	if err := terminalMachine.Transition(ctx, tx, req, func(ctx context.Context, tx *sql.Tx, ch fsm.Change) error {
-		if _, err := tx.ExecContext(ctx, "UPDATE terminal_calls SET result=$2 WHERE id=$1", ch.ID, result); err != nil {
-			return fmt.Errorf("store terminal result: %w", err)
-		}
-		return nil
-	}); err != nil {
-		return fmt.Errorf("settle terminal state: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit terminal settlement: %w", err)
-	}
-	return nil
+	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error { //nolint:wrapcheck // preserve transition errors
+		return terminalMachine.Transition(ctx, tx, req, func(ctx context.Context, tx *sql.Tx, ch fsm.Change) error {
+			if _, err := tx.ExecContext(ctx, "UPDATE terminal_calls SET result=$2 WHERE id=$1", ch.ID, result); err != nil {
+				return fmt.Errorf("store terminal result: %w", err)
+			}
+			return nil
+		})
+	})
 }
 
 func sweepTerminals(s *Server, ctx context.Context, l *log.L) {

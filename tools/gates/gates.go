@@ -34,7 +34,6 @@ var All = []Gate{
 	{"ownership-coverage", OwnershipCoverage},
 	{"dead-edge", DeadEdge},
 	{"single-decision", SingleDecision},
-	{"brief-owners", BriefOwners},
 	{"trace", Trace},
 	{"test-hygiene", TestHygiene},
 	{"miglint", MigLint},
