@@ -61,10 +61,7 @@ func (s *Server) runHermes(ctx context.Context, a *Admission, request hv1.Submit
 	if err != nil {
 		return "", err
 	}
-	memory, err := pinMemory(ctx, s, a, allowed, request.Input)
-	if err != nil {
-		return "", err
-	}
+	memory := pinMemory(ctx, s, a, allowed, request.Input)
 	if err := ctx.Err(); err != nil {
 		return "", fmt.Errorf("before Hermes submission: %w", err)
 	}
@@ -87,8 +84,8 @@ func (s *Server) runHermes(ctx context.Context, a *Admission, request hv1.Submit
 	s.mu.Lock()
 	a.native, a.allowed = run, allowed
 	a.projected = slices.Concat(projection.Core, projection.Extended)
-	a.language = locale.FromText(request.Input, "")
-	a.memoryRefs = memory
+	a.language = locale.FromText(request.Input, locale.EN)
+	a.memoryPlan = memory
 	close(s.changed)
 	s.changed = make(chan struct{})
 	s.mu.Unlock()

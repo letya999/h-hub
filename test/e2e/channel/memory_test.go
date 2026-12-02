@@ -86,7 +86,7 @@ func TestMemorySavedAndRecalledInSameConversation(t *testing.T) {
 	f.chat("search-same", input, "I found your meeting time.")
 	verifyMemoryScenario(t, input)
 	input = f.loadInput("preturn-same", "When are my violet meetings?", []workspaceStep{
-		{InputHas: []string{fact, `"source_job":`}, Respond: "At three."},
+		{ToolHistoryHas: []string{fact, `"source_job":`}, SystemLacks: []string{fact}, Respond: "At three."},
 	})
 	f.chat("preturn-same", input, "At three.")
 	verifyMemoryScenario(t, input)
@@ -140,7 +140,7 @@ func assertRepeatedMemoryAnswer(t *testing.T, f memoryFlow, old mv1.PublishResp)
 		t.Fatalf("repeat click changed recall: %+v", got)
 	}
 	f.inject("second-click", "2", preview)
-	f.wait("Memory updated.")
+	f.wait("That request is already closed.")
 	if replay := f.recall("blackberry"); !reflect.DeepEqual(got, replay) {
 		t.Fatalf("repeat changed revisions: %+v, want %+v", replay, got)
 	}

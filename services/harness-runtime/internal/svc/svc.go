@@ -44,7 +44,7 @@ type Admission struct {
 	allowed    map[string]string
 	projected  []thv1.ToolInfo
 	language   locale.Lang
-	memoryRefs []string
+	memoryPlan memorySelection
 	fault      error
 	done       bool
 	expires    int64
