@@ -23,7 +23,7 @@ Current admission list:
 | NanoClaw in the SDK-controlled configuration described in the design archive | Denied. A controllable native inventory and scoped external admission have not been demonstrated here. | A pinned configuration that can disable or mediate every native path and passes the same negative checks. |
 | Codex, OpenCode, Claude Code and all other unintegrated candidates | Outside the admission list. No h-hub adapter or pin for these products. | Review one concrete version and control level independently of product name. |
 
-Harness-runtime gets the session key from the task-engine run receipt. [Run receipt](../services/task-engine/internal/svc/report.go), [adapter use](../services/harness-runtime/internal/svc/runner.go), [pin check](../services/spawn-controller/internal/svc/ops.go).
+Harness-runtime gets the session key from the task-engine run receipt. [Run receipt](../services/task-engine/internal/svc/report.go), [adapter use](../services/harness-runtime/internal/svc/runner.go), [pin check](../services/spawn-controller/internal/svc/ops.go). Render `memory.memory_enabled` and `memory.user_profile_enabled` false, select no memory provider and refuse the native memory tool even if requested by the projection. Verify on every Hermes pin change.
 
 ## Rejected
 
@@ -32,5 +32,6 @@ A product-name blacklist would silently admit a new harness. Reimplementing the 
 ## Invariants
 
 - `adr.harness-boundary.adapter-ownership` — A harness-specific config or inventory change must have one adapter owner and pass a real pinned-process projection check.
+- `adr.harness-boundary.native-memory-off` — The pinned process must expose only h-hub memory and must not load native profile facts.
 
 [Run contract](../contracts/harness/v1/types.go), [child environment](../services/harness-runtime/internal/hermes/gateway.go), [upstream run mapping](../services/harness-runtime/internal/hermes/runs.go), [probe](../services/harness-runtime/internal/svc/inventory.go), [adapter renderer](../services/harness-runtime/internal/hermes/config.go), [pinned process e2e](../test/e2e/lifecycle/hermes_test.go).

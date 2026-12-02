@@ -236,6 +236,7 @@ Agent zone · Postgres service.
 
 - Boundary. Tool-hub owns tool calls. Credential-broker owns secrets.
 - Owns the vault, its volume, approved revisions, ingest, retrieval and governed publication.
+- Target. Owns per-space Git repositories, operation and provenance records, and the erased-source registry. Task-engine owns the completed-run trigger.
 
 | Status | Kind | Items |
 |---|---|---|
@@ -249,7 +250,7 @@ Agent zone · Postgres service.
 Egress zone · stateless service.
 
 - Boundary. Model-gateway owns model traffic. Tool-hub owns tool admission.
-- Enforce tool network boundaries. Read installation-reviewed MCP sockets and secret-free OCI access recipes.
+- Enforce tool network boundaries. Read installation-reviewed MCP sockets and secret-free OCI access recipes. Target `sys.recipe-hosts`: tool-hub declares the peers in the reviewed recipe and egress checks them at dispatch.
 
 | Status | Kind | Items |
 |---|---|---|
