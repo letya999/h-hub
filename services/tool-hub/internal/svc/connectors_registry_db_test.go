@@ -14,11 +14,13 @@ import (
 func TestConnectorProjectionGuidesWithInstalledLocalRecipeReferences(t *testing.T) {
 	t.Parallel()
 	ctx, db := toolDB(t)
-	local := thv1.Recipe{Registry: "reviewed", Name: "local-clock", Version: "1"}
-	remote := thv1.Recipe{Registry: "reviewed", Name: "remote-clock", Version: "1", Hosts: []string{"example.com"}}
+	local := thv1.Recipe{Registry: "reviewed", Name: "local-clock", Version: "1", Transport: "stdio",
+		Packaging: thv1.RecipePackaging{Kind: "oci", Image: "clock@reviewed"}, Launch: thv1.RecipeLaunch{Argv: []string{"/clock"}}}
+	remote := local
+	remote.Name, remote.Launch.Hosts = "remote-clock", []string{"example.com"}
 	for _, recipe := range []thv1.Recipe{remote, local} {
 		recipe.Digest = recipeDigest(recipe)
-		if err := putRecipe(ctx, db, recipe); err != nil {
+		if err := putRecipe(ctx, db, &recipe); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -49,21 +51,52 @@ func TestConnectorProjectionGuidesWithInstalledLocalRecipeReferences(t *testing.
 func TestRecipeVersionRetainsApprovedDigest(t *testing.T) {
 	t.Parallel()
 	ctx, db := toolDB(t)
-	approved := thv1.Recipe{Registry: "reviewed", Name: "clock", Version: "1", Tools: map[string]string{"now": "tools.use"}}
+	approved := thv1.Recipe{Registry: "reviewed", Name: "clock", Version: "1",
+		Inventory: thv1.RecipeInventory{Tools: map[string]string{"now": "tools.use"}}}
 	approved.Digest = recipeDigest(approved)
 	for range 2 {
-		if err := putRecipe(ctx, db, approved); err != nil {
+		if err := putRecipe(ctx, db, &approved); err != nil {
 			t.Fatalf("idempotent import: %v", err)
 		}
 	}
 	changed := approved
-	changed.Tools = map[string]string{"now": "workspace.write"}
+	changed.Inventory.Tools = map[string]string{"now": "workspace.write"}
 	changed.Digest = recipeDigest(changed)
-	if err := putRecipe(ctx, db, changed); herrors.CodeOf(err) != herrors.CodeConflict {
+	if err := putRecipe(ctx, db, &changed); herrors.CodeOf(err) != herrors.CodeConflict {
 		t.Fatalf("changed version: %v", err)
 	}
 	current, err := loadRecipe(ctx, db, approved.Ref())
 	if err != nil || !reflect.DeepEqual(current, approved) {
 		t.Fatalf("catalog changed: %+v, %v", current, err)
+	}
+}
+
+func TestLegacyCatalogRewriteKeepsTheApprovedDigest(t *testing.T) {
+	t.Parallel()
+	ctx, db := toolDB(t)
+	const approvedDigest = "stored-approval"
+	const old = `{"registry":"operator","name":"fixture","version":"1","image":"repo/fixture@sha256:old","executor":"mcp","argv":["/fixture"],"inventory":"reviewed-tools","tools":{"read":"tools.use"},"hosts":[],"secret_fields":[],"digest":"stored-approval"}`
+	_, err := db.ExecContext(ctx, `INSERT INTO recipe_catalog(registry,name,version,digest,recipe) VALUES
+		('operator','fixture','1',$1,$2)`, approvedDigest, old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, err := loadRecipe(ctx, db, "operator:fixture@1")
+	if err != nil || !current.Compatible() || current.Digest != approvedDigest {
+		t.Fatalf("read old catalog row: %v", err)
+	}
+	reimport := thv1.Recipe{Registry: "operator", Name: "fixture", Version: "1", Transport: "stdio",
+		Packaging: thv1.RecipePackaging{Kind: "oci", Image: "repo/fixture@sha256:old"},
+		Launch: thv1.RecipeLaunch{Argv: []string{"/fixture"}},
+		Inventory: thv1.RecipeInventory{Digest: "reviewed-tools", Tools: map[string]string{"read": "tools.use"}}}
+	reimport.Digest = recipeDigest(reimport)
+	if err := putRecipe(ctx, db, &reimport); err != nil || reimport.Digest != approvedDigest {
+		t.Fatalf("import changed the stored approval: %v", err)
+	}
+	var structured bool
+	err = db.QueryRowContext(ctx, `SELECT recipe ? 'packaging' AND NOT recipe ? 'executor' AND recipe->>'digest'=digest
+		FROM recipe_catalog WHERE name='fixture'`).Scan(&structured)
+	if err != nil || !structured {
+		t.Fatalf("catalog serialization was not updated: %v", err)
 	}
 }

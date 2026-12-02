@@ -37,7 +37,7 @@ func connectorToolset(ctx context.Context, s *Server, space string, selection th
 
 func connectorDefinitions(conn connectorRow, recipe thv1.Recipe) ([]toolDef, error) {
 	var schemas map[string]json.RawMessage
-	if recipe.Executor != "cli" {
+	if recipe.Executor() != "cli" {
 		if len(conn.schemas) == 0 {
 			return nil, nil // explicit restart reconstructs inventories from older installs
 		}
@@ -51,12 +51,12 @@ func connectorDefinitions(conn connectorRow, recipe thv1.Recipe) ([]toolDef, err
 	}
 	definitions := make([]toolDef, 0, len(mapping))
 	for projected, actual := range mapping {
-		capability := recipe.Tools[actual]
+		capability := recipe.Inventory.Tools[actual]
 		if capability == "" || !thv1.ValidToolName(projected) {
 			continue
 		}
 		params := schemas[actual]
-		if recipe.Executor == "cli" {
+		if recipe.Executor() == "cli" {
 			params = json.RawMessage(`{"type":"object"}`)
 		}
 		description := "Connector " + conn.target + ": " + actual

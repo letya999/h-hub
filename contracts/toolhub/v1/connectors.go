@@ -12,26 +12,17 @@ import (
 // Recipe is the operator-approved, deterministic launch record. It carries
 // references and metadata only — never a secret value.
 type Recipe struct {
-	Registry     string               `json:"registry"`
-	Name         string               `json:"name"`
-	Version      string               `json:"version"`
-	Description  string               `json:"description,omitempty"`
-	Image        string               `json:"image"`
-	RemoteURL    string               `json:"remote_url,omitempty"`
-	OAuth        *ev1.RemoteOAuth     `json:"oauth,omitempty"`
-	Access       *ev1.ConnectorAccess `json:"access,omitempty"`
-	PeerEnv      string               `json:"peer_env,omitempty"`
-	PackageKey   string               `json:"package_key,omitempty"`
-	Command      *ev1.Command         `json:"command,omitempty"`
-	Executor     string               `json:"executor"`
-	Argv         []string             `json:"argv"`
-	WorkDir      string               `json:"work_dir,omitempty"`
-	Inventory    string               `json:"inventory,omitempty"`
-	Tools        map[string]string    `json:"tools"`
-	Hosts        []string             `json:"hosts"`
-	SecretFields []string             `json:"secret_fields"`
-	Credential   string               `json:"credential,omitempty"`
-	Digest       string               `json:"digest"`
+	Registry     string              `json:"registry"`
+	Name         string              `json:"name"`
+	Version      string              `json:"version"`
+	Description  string              `json:"description,omitempty"`
+	Source       string              `json:"source,omitempty"`
+	Packaging    RecipePackaging     `json:"packaging"`
+	Transport    string              `json:"transport"`
+	Launch       RecipeLaunch        `json:"launch,omitzero"`
+	Inventory    RecipeInventory     `json:"inventory,omitzero"`
+	Requirements []RecipeRequirement `json:"requirements,omitempty"`
+	Digest       string              `json:"digest,omitempty"`
 }
 
 // RecipeCandidate is one catalog or registry search hit.
@@ -50,12 +41,15 @@ type RecipeImportReq struct {
 }
 
 func CommandRecipe(name, version string, command ev1.Command) (Recipe, error) {
-	recipe := Recipe{Registry: "command", Name: name, Version: version, Executor: "command", Command: &command}
+	recipe := Recipe{Registry: "command", Name: name, Version: version, Packaging: RecipePackaging{Kind: "remote"},
+		Launch: RecipeLaunch{Command: &command}}
 	switch {
 	case command.ValidCLI():
-		recipe.Tools = map[string]string{"git_head": "connectors.manage"}
+		recipe.Transport = "adapter:cli"
+		recipe.Inventory.Tools = map[string]string{"git_head": "connectors.manage"}
 	case command.ValidSSH():
-		recipe.Tools = map[string]string{"utc_time": "ssh.exec"}
+		recipe.Transport = "adapter:ssh"
+		recipe.Inventory.Tools = map[string]string{"utc_time": "ssh.exec"}
 	default:
 		return Recipe{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
@@ -82,8 +76,10 @@ func (p PackageRecipe) Draft(name, version string) (Recipe, error) {
 		}
 		tools[name] = "connectors.manage"
 	}
-	return Recipe{Registry: "package", Name: name, Version: version, Executor: "mcp",
-		Argv: []string{"/usr/bin/env", "PYTHONPATH=/hhub-package", "python3", "-m", p.Module}, Tools: tools, PackageKey: p.Lock.Key()}, nil
+	return Recipe{Registry: "package", Name: name, Version: version, Transport: "stdio",
+		Packaging: RecipePackaging{Kind: "package", Lock: p.Lock.Key()},
+		Launch:    RecipeLaunch{Argv: []string{"/usr/bin/env", "PYTHONPATH=/hhub-package", "python3", "-m", p.Module}},
+		Inventory: RecipeInventory{Tools: tools}}, nil
 }
 
 type RecipeImportResp struct {

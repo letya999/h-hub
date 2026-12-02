@@ -27,7 +27,7 @@ func importPackageRecipe(ctx context.Context, s *Server, ref thv1.RecipeRef, p t
 		}
 		current, err := loadRecipe(ctx, s.db, key)
 		if err == nil {
-			if current.PackageKey != draft.PackageKey || !slices.Equal(current.Argv, draft.Argv) || !maps.Equal(current.Tools, draft.Tools) {
+			if current.Packaging.Lock != draft.Packaging.Lock || !slices.Equal(current.Launch.Argv, draft.Launch.Argv) || !maps.Equal(current.Inventory.Tools, draft.Inventory.Tools) {
 				return thv1.RecipeImportResp{}, herrors.ErrStale
 			}
 			return thv1.RecipeImportResp{Recipe: current}, nil
@@ -44,8 +44,9 @@ func importPackageRecipe(ctx context.Context, s *Server, ref thv1.RecipeRef, p t
 		if err != nil {
 			return thv1.RecipeImportResp{}, fmt.Errorf("build recipe package: %w", err)
 		}
-		draft.Image = pin.Image
+		draft.Packaging.Image = pin.Image
 		draft.Digest = recipeDigest(draft)
-		return thv1.RecipeImportResp{Recipe: draft}, putRecipe(ctx, tx, draft)
+		err = putRecipe(ctx, tx, &draft)
+		return thv1.RecipeImportResp{Recipe: draft}, err
 	})
 }

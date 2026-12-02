@@ -71,7 +71,7 @@ func assertDeterministicDraft(t *testing.T, source, name, version string) {
 	if a.Digest == "" || !reflect.DeepEqual(a, b) {
 		t.Fatalf("nondeterministic recipe %+v vs %+v", a, b)
 	}
-	if len(a.Tools) == 0 || a.Image == "" || len(a.Argv) == 0 {
+	if len(a.Inventory.Tools) == 0 || a.Packaging.Image == "" || len(a.Launch.Argv) == 0 {
 		t.Fatalf("incomplete recipe %+v", a)
 	}
 }
@@ -82,14 +82,14 @@ func assertRegistryMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(github.SecretFields, "GITHUB_PERSONAL_ACCESS_TOKEN") || !slices.Contains(github.Hosts, ".github.com") {
+	if !slices.Contains(github.CredentialFieldIDs(), "GITHUB_PERSONAL_ACCESS_TOKEN") || !slices.Contains(github.Launch.Hosts, ".github.com") {
 		t.Fatalf("github metadata lost: %+v", github)
 	}
 	spot, err := draftRecipe("mcp", mustRecord(t, "mcp", "ai.aliengiraffe/spotdb", "0.1.0"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(spot.SecretFields, "X-API-Key") {
+	if !slices.Contains(spot.CredentialFieldIDs(), "X-API-Key") {
 		t.Fatalf("secret field lost: %+v", spot)
 	}
 }

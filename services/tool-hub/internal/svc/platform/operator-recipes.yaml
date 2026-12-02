@@ -3,37 +3,56 @@ recipes:
     name: local-gitlab
     version: "1"
     description: Check the local GitLab CLI credential without network access.
-    image: registry.gitlab.com/gitlab-org/cli@sha256:be54f6c2f4848f49841b9cd6172b9c2fb571b7bd95d47431e05cf9936e2e84cc
-    executor: cli
-    argv: [/usr/bin/glab, config, get, token, --host, localhost]
-    tools: {gitlab_credential_check: gitlab.read}
-    hosts: [localhost]
-    secret_fields: [GITLAB_TOKEN]
-    credential: cred://builtin/platform/cli-gitlab
+    packaging:
+      kind: oci
+      image: registry.gitlab.com/gitlab-org/cli@sha256:be54f6c2f4848f49841b9cd6172b9c2fb571b7bd95d47431e05cf9936e2e84cc
+    transport: adapter:cli
+    launch:
+      argv: [/usr/bin/glab, config, get, token, --host, localhost]
+      hosts: [localhost]
+    inventory:
+      tools: {gitlab_credential_check: gitlab.read}
+    requirements:
+      - id: builtin-cli
+        fields:
+          - {id: GITLAB_TOKEN, kind: text, required: true, sensitive: true, max: 2048, label_key: form.credential.field}
+        delivery: {kind: builtin-cli, builtin: cred://builtin/platform/cli-gitlab}
   - registry: operator
     name: reference-time
     version: "2026.7.10"
     description: Read the time in an IANA timezone.
-    image: ghcr.io/stacklok/dockyard/uvx/mcp-server-time@sha256:5cca77dec3fefbacad35e3008ab1660f8725ef246213afb24231504fc73c999d
-    executor: mcp
-    argv: [/opt/uv-tools/bin/mcp-server-time]
-    inventory: 02684665760fb06e678636be87e89363acb94948b37d861edd8caea130bf6cab
-    tools: {get_current_time: tools.use}
+    packaging:
+      kind: oci
+      image: ghcr.io/stacklok/dockyard/uvx/mcp-server-time@sha256:5cca77dec3fefbacad35e3008ab1660f8725ef246213afb24231504fc73c999d
+    transport: stdio
+    launch:
+      argv: [/opt/uv-tools/bin/mcp-server-time]
+    inventory:
+      digest: 02684665760fb06e678636be87e89363acb94948b37d861edd8caea130bf6cab
+      tools: {get_current_time: tools.use}
   - registry: operator
     name: reference-filesystem
     version: "0.6.2"
     description: Write a file in the space workspace.
-    image: docker.io/mcp/filesystem@sha256:35fcf0217ca0d5bf7b0a5bd68fb3b89e08174676c0e0b4f431604512cf7b3f67
-    executor: mcp
-    argv: [/usr/local/bin/node, /app/dist/index.js, /workspace/files]
-    inventory: a6a2eb6b486a198d43f5322d0f61257f0d506164227669732921e06bab6743a2
-    tools: {write_file: workspace.write}
+    packaging:
+      kind: oci
+      image: docker.io/mcp/filesystem@sha256:35fcf0217ca0d5bf7b0a5bd68fb3b89e08174676c0e0b4f431604512cf7b3f67
+    transport: stdio
+    launch:
+      argv: [/usr/local/bin/node, /app/dist/index.js, /workspace/files]
+    inventory:
+      digest: a6a2eb6b486a198d43f5322d0f61257f0d506164227669732921e06bab6743a2
+      tools: {write_file: workspace.write}
   - registry: operator
     name: reference-memory
     version: "2025.4.25"
     description: Record an entity in a workspace graph file.
-    image: docker.io/mcp/memory@sha256:db0c2db07a44b6797eba7a832b1bda142ffc899588aae82c92780cbb2252407f
-    executor: mcp
-    argv: [/usr/bin/env, MEMORY_FILE_PATH=/workspace/files/reference-memory.jsonl, /usr/local/bin/node, /app/dist/index.js]
-    inventory: 8f8070fe124339b23ac72a61bd71f60ad7b8509bd5a28bbefe0621d3dcda1d37
-    tools: {create_entities: workspace.write}
+    packaging:
+      kind: oci
+      image: docker.io/mcp/memory@sha256:db0c2db07a44b6797eba7a832b1bda142ffc899588aae82c92780cbb2252407f
+    transport: stdio
+    launch:
+      argv: [/usr/bin/env, MEMORY_FILE_PATH=/workspace/files/reference-memory.jsonl, /usr/local/bin/node, /app/dist/index.js]
+    inventory:
+      digest: 8f8070fe124339b23ac72a61bd71f60ad7b8509bd5a28bbefe0621d3dcda1d37
+      tools: {create_entities: workspace.write}

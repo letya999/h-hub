@@ -42,7 +42,7 @@ func TestConnectorLifecycle(t *testing.T) {
 		t.Fatalf("recipe import is not deterministic: %+v vs %+v", imported, repeated)
 	}
 	github := importConnectorRecipe(t, "toolhive:io.github.stacklok/github@1.0.0")
-	if !containsString(github.SecretFields, "GITHUB_PERSONAL_ACCESS_TOKEN") || !containsString(github.Hosts, ".github.com") {
+	if !containsString(github.CredentialFieldIDs(), "GITHUB_PERSONAL_ACCESS_TOKEN") || !containsString(github.Launch.Hosts, ".github.com") {
 		t.Fatalf("registry hosts or secret fields missing: %+v", github)
 	}
 	proveConnectorSearchAndSkill(f)
@@ -278,7 +278,7 @@ func installBrokenConnectorRecipe(t *testing.T) thv1.Recipe {
 	base := importConnectorRecipe(t, connectorTimeRecipe)
 	base.Name += "-broken-probe-" + strings.ToLower(Nonce)
 	base.Version = "broken"
-	base.Argv = []string{"/bin/sh"}
+	base.Launch.Argv = []string{"/bin/sh"}
 	base.Digest = connectorRecipeDigest(base)
 	raw, err := json.Marshal(base)
 	if err != nil {

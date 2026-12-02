@@ -22,40 +22,49 @@ func SeedOperatorRecipes(ctx context.Context, db *sql.DB) error {
 		return fmt.Errorf("load operator recipe catalog: %w", err)
 	}
 	for _, recipe := range recipes {
-		if err := putRecipe(ctx, db, recipe); err != nil {
+		if err := putRecipe(ctx, db, &recipe); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func putRecipe(ctx context.Context, db recipeWriter, r thv1.Recipe) error {
+func putRecipe(ctx context.Context, db recipeWriter, r *thv1.Recipe) error {
 	raw, err := json.Marshal(r)
 	if err != nil {
 		return fmt.Errorf("recipe encode: %w", err)
 	}
-	result, err := db.ExecContext(ctx, `INSERT INTO recipe_catalog(registry,name,version,digest,recipe)
-		VALUES($1,$2,$3,$4,$5) ON CONFLICT(registry,name,version) DO UPDATE
-		SET digest=recipe_catalog.digest WHERE recipe_catalog.digest=excluded.digest`,
-		r.Registry, r.Name, r.Version, r.Digest, raw)
-	if err != nil {
+	err = db.QueryRowContext(ctx, `INSERT INTO recipe_catalog(registry,name,version,digest,recipe)
+		VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING RETURNING digest`,
+		r.Registry, r.Name, r.Version, r.Digest, raw).Scan(&r.Digest)
+	if !errors.Is(err, sql.ErrNoRows) {
+		if err == nil {
+			return nil
+		}
 		return fmt.Errorf("recipe import store: %w", err)
 	}
-	count, err := result.RowsAffected()
+	current, err := loadRecipe(ctx, db, r.Ref())
 	if err != nil {
-		return fmt.Errorf("recipe import result: %w", err)
+		return err
 	}
-	if count == 0 {
+	if recipeDigest(current) != recipeDigest(*r) {
 		return herrors.New(herrors.CodeConflict, "err.stale")
+	}
+	r.Digest = current.Digest
+	_, err = db.ExecContext(ctx, `UPDATE recipe_catalog SET recipe=jsonb_set($1::jsonb,'{digest}',to_jsonb(digest))
+		WHERE registry=$2 AND name=$3 AND version=$4 AND digest=$5`, raw, r.Registry, r.Name, r.Version, r.Digest)
+	if err != nil {
+		return fmt.Errorf("upgrade recipe serialization: %w", err)
 	}
 	return nil
 }
 
 type recipeWriter interface {
 	ExecContext(context.Context, string, ...any) (sql.Result, error)
+	QueryRowContext(context.Context, string, ...any) *sql.Row
 }
 
-func loadRecipe(ctx context.Context, db *sql.DB, key string) (thv1.Recipe, error) {
+func loadRecipe(ctx context.Context, db recipeWriter, key string) (thv1.Recipe, error) {
 	ref, err := thv1.ParseRecipeRef(key)
 	if err != nil {
 		return thv1.Recipe{}, fmt.Errorf("read reviewed recipe reference: %w", err)

@@ -87,7 +87,7 @@ func recipeImport(ctx context.Context, s *Server, r thv1.RecipeImportReq) (thv1.
 	if err != nil {
 		return out, fmt.Errorf("draft imported recipe: %w", err)
 	}
-	if err := putRecipe(ctx, s.db, recipe); err != nil {
+	if err := putRecipe(ctx, s.db, &recipe); err != nil {
 		return out, err
 	}
 	return thv1.RecipeImportResp{Recipe: recipe}, nil

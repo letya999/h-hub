@@ -5,6 +5,9 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
+	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 )
 
 var toolName = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,64}$`)
@@ -12,8 +15,8 @@ var toolName = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,64}$`)
 func ValidToolName(name string) bool { return toolName.MatchString(name) }
 
 func (r Recipe) ToolMapping(target string) map[string]string {
-	out := make(map[string]string, len(r.Tools))
-	for name := range r.Tools {
+	out := make(map[string]string, len(r.Inventory.Tools))
+	for name := range r.Inventory.Tools {
 		out[ConnectorToolName(target, name)] = name
 	}
 	return out
@@ -39,16 +42,17 @@ func ConnectorToolName(target, tool string) string {
 }
 
 func (r Recipe) Compatible() bool {
-	if r.Access != nil {
-		return r.OAuth == nil && r.Access.Valid() && r.compatibleAccess()
-	}
-	if len(r.SecretFields) > 0 {
+	executor := r.Executor()
+	if !r.validLaunch(executor) || !r.supportedRequirement() {
 		return false
 	}
-	if r.OAuth != nil {
-		return r.Executor == "remote-mcp" && r.RemoteURL == r.OAuth.Resource
+	if access := r.Access(); access != nil {
+		return access.Valid() && r.compatibleAccess(executor, access)
 	}
-	for _, host := range r.Hosts {
+	if oauth := r.OAuth(); oauth != nil {
+		return executor == "remote-mcp" && r.Packaging.Endpoint == oauth.Resource
+	}
+	for _, host := range r.Launch.Hosts {
 		h := strings.TrimPrefix(strings.ToLower(host), ".")
 		if h != "localhost" && h != "127.0.0.1" && h != "::1" {
 			return false
@@ -57,11 +61,35 @@ func (r Recipe) Compatible() bool {
 	return true
 }
 
-func (r Recipe) compatibleAccess() bool {
-	if r.Access.RemoteEndpoint == "" {
-		return r.Executor == "mcp" && (r.PeerEnv != "" || r.Access.PeerFileEnv != "") && r.RemoteURL == ""
+func (r Recipe) validLaunch(executor string) bool {
+	if executor == "command" {
+		return r.validCommand()
 	}
-	return r.Executor == "remote-mcp" && r.RemoteURL == r.Access.RemoteEndpoint && r.PeerEnv == ""
+	if r.Launch.Command != nil {
+		return false
+	}
+	switch executor {
+	case "mcp", "cli":
+		return r.Packaging.Image != "" && len(r.Launch.Argv) != 0 && (r.Packaging.Kind != "package" || r.Packaging.Lock != "")
+	case "remote-mcp":
+		return r.Packaging.Endpoint != ""
+	default:
+		return false
+	}
+}
+
+func (r Recipe) validCommand() bool {
+	command := r.Launch.Command
+	return command != nil && (r.Transport == "adapter:cli" && command.ValidCLI() || r.Transport == "adapter:ssh" && command.ValidSSH())
+}
+
+func (r Recipe) compatibleAccess(executor string, access *ev1.ConnectorAccess) bool {
+	env := r.delivery().Environment
+	if access.RemoteEndpoint == "" {
+		peer := wv1.PeerBinding{Credential: env, URL: access.PeerURLEnv, FileEnv: access.PeerFileEnv, JSONKey: access.PeerJSONKey}
+		return executor == "mcp" && r.Packaging.Endpoint == "" && (env != "" || peer.FileEnv != "") && peer.Valid()
+	}
+	return executor == "remote-mcp" && r.Packaging.Endpoint == access.RemoteEndpoint && env == ""
 }
 
 func (r Recipe) CompatibilityReason() string {

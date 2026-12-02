@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strings"
 
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
@@ -24,41 +23,43 @@ func DecodeRecipe(raw []byte) (Recipe, error) {
 
 // DraftCatalogRecipe converts resolved registry facts into an approval payload.
 func DraftCatalogRecipe(source ev1.CatalogRecord, pin ev1.Image) (Recipe, error) {
-	recipe := Recipe{Registry: source.Source, Name: source.Name, Version: source.Version, Executor: "mcp"}
+	recipe := Recipe{Registry: source.Source, Name: source.Name, Version: source.Version, Source: source.Provenance,
+		Transport: "stdio", Packaging: RecipePackaging{Kind: "oci"}}
 	if source.RemoteURL != "" {
-		recipe.Executor, recipe.RemoteURL = "remote-mcp", source.RemoteURL
+		recipe.Transport = "streamable-http"
+		recipe.Packaging = RecipePackaging{Kind: "remote", Endpoint: source.RemoteURL}
 		if source.Access != nil {
 			if !source.Access.Valid() || source.Access.RemoteEndpoint != source.RemoteURL {
 				return recipe, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
 			}
-			recipe.Access, recipe.SecretFields = source.Access, strings.Split(source.Access.Fields(), ",")
+			recipe.Requirements = []RecipeRequirement{HTTPRequirement(source.Access, "")}
 		}
 		return recipe, nil
 	}
-	recipe.Image, recipe.Argv, recipe.Tools = pin.Reference, pin.Argv, make(map[string]string)
-	recipe.WorkDir = pin.WorkDir
+	recipe.Packaging.Image = pin.Reference
+	recipe.Launch = RecipeLaunch{Argv: pin.Argv, WorkDir: pin.WorkDir}
+	recipe.Inventory.Tools = make(map[string]string)
 	if source.Access != nil {
 		if pin.Reference != source.ApprovedPin || source.Access.RemoteEndpoint != "" || !source.Access.Valid() {
 			return recipe, herrors.ErrStale
 		}
-		recipe.Access, recipe.PeerEnv = source.Access, source.PeerEnv
-		recipe.Argv = append(recipe.Argv, source.LaunchArgs...)
-		recipe.SecretFields = strings.Split(source.Access.Fields(), ",")
+		recipe.Requirements = []RecipeRequirement{HTTPRequirement(source.Access, source.PeerEnv)}
+		recipe.Launch.Argv = append(slices.Clone(recipe.Launch.Argv), source.LaunchArgs...)
 	}
 	for _, name := range source.Tools {
-		if !ValidToolName(name) || recipe.Tools[name] != "" {
+		if !ValidToolName(name) || recipe.Inventory.Tools[name] != "" {
 			return recipe, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 		}
-		recipe.Tools[name] = "connectors.manage"
+		recipe.Inventory.Tools[name] = "connectors.manage"
 	}
 	return recipe, nil
 }
 
 func (r Recipe) RemoteAuthorization(binding cv1.ConnectorBinding, verify bool) *ev1.RemoteAuthorization {
-	if r.RemoteURL == "" || r.OAuth == nil && r.Access == nil {
+	if r.Packaging.Endpoint == "" || !r.supportedRequirement() || r.OAuth() == nil && r.Access() == nil {
 		return nil
 	}
-	return &ev1.RemoteAuthorization{Profile: r.OAuth, Access: r.Access, Binding: binding, Verify: verify}
+	return &ev1.RemoteAuthorization{Profile: r.OAuth(), Access: r.Access(), Binding: binding, Verify: verify}
 }
 
 type CatalogDraft struct {
@@ -90,35 +91,38 @@ func ReadCatalogDraft(ctx context.Context, client ev1.Client, req ev1.CatalogReq
 // MatchesCatalogLaunch compares published launch data. An empty tool list
 // leaves the inventory already discovered and approved by the owner in place.
 func (r Recipe) MatchesCatalogLaunch(candidate Recipe) bool {
-	return r.Image == candidate.Image && r.RemoteURL == candidate.RemoteURL && slices.Equal(r.Argv, candidate.Argv) &&
-		(r.WorkDir == "" || r.WorkDir == candidate.WorkDir) &&
-		r.PeerEnv == candidate.PeerEnv && r.Access.Scope() == candidate.Access.Scope() &&
-		(len(candidate.Tools) == 0 || maps.Equal(r.Tools, candidate.Tools))
+	return r.Packaging == candidate.Packaging && r.Transport == candidate.Transport && slices.Equal(r.Launch.Argv, candidate.Launch.Argv) &&
+		(r.Launch.WorkDir == "" || r.Launch.WorkDir == candidate.Launch.WorkDir) &&
+		r.delivery().Environment == candidate.delivery().Environment && r.Access().Scope() == candidate.Access().Scope() &&
+		(len(candidate.Inventory.Tools) == 0 || maps.Equal(r.Inventory.Tools, candidate.Inventory.Tools))
 }
 
 func (r Recipe) WorkerProfile() wv1.Profile {
-	oci := &wv1.OCI{Executor: r.Executor, Argv: r.Argv, WorkDir: r.WorkDir, Tools: r.Tools,
-		Credential: r.Credential, Probe: r.Executor == "mcp", PeerEnv: r.PeerEnv}
-	if r.Access != nil {
-		oci.PeerURLEnv, oci.PeerFileEnv, oci.PeerJSONKey = r.Access.PeerURLEnv, r.Access.PeerFileEnv, r.Access.PeerJSONKey
+	executor := r.Executor()
+	delivery := r.delivery()
+	oci := &wv1.OCI{Executor: executor, Argv: r.Launch.Argv, WorkDir: r.Launch.WorkDir, Tools: r.Inventory.Tools,
+		Credential: delivery.Builtin, Probe: executor == "mcp", PeerEnv: delivery.Environment}
+	if access := r.Access(); access != nil {
+		oci.PeerURLEnv, oci.PeerFileEnv, oci.PeerJSONKey = access.PeerURLEnv, access.PeerFileEnv, access.PeerJSONKey
 	}
-	return wv1.Profile{Image: r.Image, Entrypoint: "/cellinit", Memory: 128 << 20, CPU: 500000000, PIDs: 256,
+	return wv1.Profile{Image: r.Packaging.Image, Entrypoint: "/cellinit", Memory: 128 << 20, CPU: 500000000, PIDs: 256,
 		OCI: oci}
 }
 
 func (r Recipe) VerifyCredential(ctx context.Context, client ev1.Client, binding cv1.ConnectorBinding) (bool, error) {
 	key := binding.Request + "-verify"
 	if auth := r.RemoteAuthorization(binding, true); auth != nil {
-		_, err := client.RemoteMCP(ctx, ev1.RemoteReq{URL: r.RemoteURL, Authorization: auth}, key)
+		_, err := client.RemoteMCP(ctx, ev1.RemoteReq{URL: r.Packaging.Endpoint, Authorization: auth}, key)
 		if err != nil && herrors.CodeOf(err) == herrors.CodeForbidden {
 			return false, nil
 		}
 		return err == nil, err //nolint:wrapcheck // the egress client wraps failures
 	}
-	if r.Access == nil {
+	access := r.Access()
+	if access == nil || !r.supportedRequirement() {
 		return false, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
 	}
-	res, err := client.ConnectorRead(ctx, ev1.ConnectorReadReq{Binding: binding, Access: *r.Access, Verify: true}, key)
+	res, err := client.ConnectorRead(ctx, ev1.ConnectorReadReq{Binding: binding, Access: *access, Verify: true}, key)
 	if err == nil && (res.Status >= 500 || res.Status == 429 || res.Status >= 300 && res.Status < 400) {
 		err = herrors.New(herrors.CodeUnavailable, "err.unavailable")
 	}

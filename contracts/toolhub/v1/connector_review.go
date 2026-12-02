@@ -22,19 +22,16 @@ type ConnectorReview struct {
 }
 
 func (r ConnectorReview) Scope() string {
-	if r.Recipe.OAuth != nil {
-		return r.Recipe.OAuth.Scope()
+	if oauth := r.Recipe.OAuth(); oauth != nil {
+		return oauth.Scope()
 	}
-	if r.Recipe.Access == nil {
-		return ""
-	}
-	return r.Recipe.Access.Scope()
+	return r.Recipe.Access().Scope()
 }
 
 func (r ConnectorReview) MatchesOAuthDraft(raw []byte) bool {
 	draft, err := DecodeRecipe(raw)
-	return err == nil && r.Prior != "" && r.Recipe.OAuth != nil && draft.OAuth != nil &&
-		draft.OAuth.Scope() == r.Recipe.OAuth.Scope()
+	return err == nil && r.Prior != "" && r.Recipe.OAuth() != nil && draft.OAuth() != nil &&
+		draft.OAuth().Scope() == r.Recipe.OAuth().Scope()
 }
 
 func (r ConnectorReview) Preview(lang locale.Lang) (string, string, error) {
@@ -42,28 +39,28 @@ func (r ConnectorReview) Preview(lang locale.Lang) (string, string, error) {
 	if err != nil || len(raw) > 1800 {
 		return "", "", herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
-	tools := strings.Join(slices.Sorted(maps.Keys(r.Recipe.Tools)), ", ")
+	tools := strings.Join(slices.Sorted(maps.Keys(r.Recipe.Inventory.Tools)), ", ")
 	message := "tool.connector-image-review"
 	if r.Installed {
 		message = "tool.connector-approval"
 	}
-	if r.Recipe.RemoteURL != "" {
+	if r.Recipe.Packaging.Endpoint != "" {
 		message = "tool.connector-peer-review"
 	}
 	if r.Prior != "" {
 		message = "tool.connector-inventory-review"
 	}
-	peer, issuer, scopes := r.Recipe.RemoteURL, "", ""
-	if access := r.Recipe.Access; access != nil && r.Prior == "" {
+	peer, issuer, scopes := r.Recipe.Packaging.Endpoint, "", ""
+	if access := r.Recipe.Access(); access != nil && r.Prior == "" {
 		message, peer = credentialReviewPrompt(access)
 	}
-	if oauth := r.Recipe.OAuth; oauth != nil && (r.Prior == "" || len(r.Recipe.Tools) == 0) {
+	if oauth := r.Recipe.OAuth(); oauth != nil && (r.Prior == "" || len(r.Recipe.Inventory.Tools) == 0) {
 		message, issuer = "tool.connector-oauth-review", oauth.Issuer
 		scopes = cmp.Or(strings.Join(oauth.Scopes, ", "), locale.T(lang, "tool.connector-oauth-default-scope"))
 	}
-	prompt := locale.T(lang, message, "target", r.Target, "recipe", r.Recipe.Ref(), "image", r.Recipe.Image,
+	prompt := locale.T(lang, message, "target", r.Target, "recipe", r.Recipe.Ref(), "image", r.Recipe.Packaging.Image,
 		"peer", peer, "tools", cmp.Or(tools, locale.T(lang, "tool.connector-probe-only")),
-		"fields", strings.Join(r.Recipe.SecretFields, ", "), "source", r.Source, "issuer", issuer, "scopes", scopes)
+		"fields", strings.Join(r.Recipe.CredentialFieldIDs(), ", "), "source", r.Source, "issuer", issuer, "scopes", scopes)
 	return string(raw), prompt, nil
 }
 

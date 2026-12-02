@@ -38,7 +38,7 @@ type ConnectorBasic struct {
 	Password string `json:"password"`
 }
 
-var connectorHeader = regexp.MustCompile(`^(Authorization|X-[A-Za-z0-9-]{1,48})$`)
+var connectorHeader = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9-]{0,62}$`)
 var connectorPattern = regexp.MustCompile(`^[/a-zA-Z0-9_.\-\*]{1,240}$`)
 var connectorQueryKey = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]{0,63}$`)
 
@@ -114,13 +114,24 @@ func (a ConnectorAccess) Fields() string {
 		fields = append(fields, basic.Username, basic.Password)
 	}
 	for header, field := range a.Headers {
-		if !connectorHeader.MatchString(header) || header != http.CanonicalHeaderKey(header) || field == "" {
+		if !validConnectorHeader(header) || field == "" {
 			return ","
 		}
 		fields = append(fields, field)
 	}
 	slices.Sort(fields)
 	return strings.Join(slices.Compact(fields), ",")
+}
+
+func validConnectorHeader(header string) bool {
+	switch header {
+	case "Host", "Connection", "Content-Length", "Transfer-Encoding", "Proxy-Authorization", "Proxy-Authenticate",
+		"Proxy-Connection", "Trailer", "Te", "Upgrade", "Keep-Alive", "Accept", "Content-Type", "Content-Encoding",
+		"Accept-Encoding", "Mcp-Session-Id", "Mcp-Protocol-Version", "Last-Event-Id":
+		return false
+	default:
+		return connectorHeader.MatchString(header) && header == http.CanonicalHeaderKey(header)
+	}
 }
 
 func (a *ConnectorAccess) Scope() string {

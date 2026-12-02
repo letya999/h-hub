@@ -25,7 +25,8 @@ func TestConnectorOAuthScopeRequiresExactApproval(t *testing.T) {
 	s := &Server{db: db, deps: Deps{Now: time.Now}}
 	profile := ev1.RemoteOAuth{Resource: "https://fixture.example/mcp", Issuer: "https://fixture.example",
 		Scopes: []string{"read"}}
-	recipe := thv1.Recipe{Registry: "remote", Name: "proof", Version: "1", Executor: "remote-mcp", RemoteURL: profile.Resource}
+	recipe := thv1.Recipe{Registry: "remote", Name: "proof", Version: "1", Transport: "streamable-http",
+		Packaging: thv1.RecipePackaging{Kind: "remote", Endpoint: profile.Resource}}
 	raw, err := json.Marshal(recipe)
 	if err != nil {
 		t.Fatal(err)
@@ -36,7 +37,7 @@ func TestConnectorOAuthScopeRequiresExactApproval(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	recipe.OAuth = &profile
+	recipe.SetOAuth(&profile)
 	staged, err := json.Marshal(recipe)
 	if err != nil {
 		t.Fatal(err)
@@ -51,11 +52,11 @@ func TestConnectorOAuthScopeRequiresExactApproval(t *testing.T) {
 	review := thv1.ConnectorReview{Prior: c.request, Recipe: recipe}
 	wrong := profile
 	wrong.Scopes = []string{"write"}
-	review.Recipe.OAuth = &wrong
+	review.Recipe.SetOAuth(&wrong)
 	if _, err := authorizeConnectorOAuth(ctx, s, latest, review); herrors.CodeOf(err) != herrors.CodeStale {
 		t.Fatalf("changed access scope was accepted: %v", err)
 	}
-	review.Recipe.OAuth = &profile
+	review.Recipe.SetOAuth(&profile)
 	authorized, err := authorizeConnectorOAuth(ctx, s, latest, review)
 	if err != nil || authorized.repository != profile.Scope() || !editAllowed(authorized, "resend") {
 		t.Fatalf("reviewed scope could not open a form: %v", err)
@@ -169,14 +170,15 @@ func TestConnectorApprovalBindsRecipeAndInventory(t *testing.T) {
 	requests := ownerreq.New(db, ownerreq.Deps{Now: time.Now, Mode: connectorApprovalMode{}}, nil)
 	claims := idv1.RunClaims{Owner: "owner", Space: rand.Text(), Job: "job", Run: "run"}
 	review := thv1.ConnectorReview{Target: "clock", Passport: "current",
-		Recipe: thv1.Recipe{Registry: "toolhive", Name: "clock", Version: "1", Image: "image@first", Inventory: "tools-first"}}
+		Recipe: thv1.Recipe{Registry: "toolhive", Name: "clock", Version: "1", Transport: "stdio",
+			Packaging: thv1.RecipePackaging{Kind: "oci", Image: "image@first"}, Inventory: thv1.RecipeInventory{Digest: "tools-first"}}}
 	first := stageConnectorReview(t, requests, claims, review)
 	if again := stageConnectorReview(t, requests, claims, review); again != first {
 		t.Fatalf("same review created a different request: %q, want %q", again, first)
 	}
-	review.Recipe.Inventory = "tools-changed"
+	review.Recipe.Inventory.Digest = "tools-changed"
 	assertCompetingConnectorReview(t, requests, claims, review)
-	review.Recipe.Image = "image@changed"
+	review.Recipe.Packaging.Image = "image@changed"
 	recordYesApproval(t, db, first)
 	if _, err := db.ExecContext(ctx, "UPDATE owner_requests SET action_used_at=now() WHERE id=$1", first); err != nil {
 		t.Fatal(err)

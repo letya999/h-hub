@@ -71,7 +71,7 @@ func awaitConnectorCredential(ctx context.Context, s *Server, a ownerreq.Approve
 		}
 	}
 	if state.State == "open" && s.deps.Now().Before(a.AcceptedAt.Add(credentialFormTTL)) {
-		if err := sendConnectorForm(ctx, s, a, binding, review.Recipe.OAuth); err != nil {
+		if err := sendConnectorForm(ctx, s, a, binding, review.Recipe.OAuth()); err != nil {
 			return err
 		}
 		return ownerreq.ErrAwaitingExternalInput
@@ -156,7 +156,7 @@ func closeConnectorForm(ctx context.Context, s *Server, request string) error {
 
 func cleanupCredentialApproval(ctx context.Context, s *Server, a ownerreq.ApprovedAction, review thv1.ConnectorReview) error {
 	conn := connectorRow{request: a.Request, owner: a.Owner, space: a.Space, key: review.Recipe.Ref(),
-		repository: review.Scope(), fields: strings.Join(review.Recipe.SecretFields, ",")}
+		repository: review.Scope(), fields: strings.Join(review.Recipe.CredentialFieldIDs(), ",")}
 	err := s.db.QueryRowContext(ctx, "SELECT credential_fields FROM connectors WHERE request_id=$1", a.Request).Scan(&conn.fields)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("read failed credential binding: %w", err)

@@ -38,8 +38,8 @@ func TestLivePostmanCatalogCanRequestAnAPIKey(t *testing.T) {
 		t.Fatalf("resolve Postman catalog with a Bearer key: %+v, %v", record, err)
 	}
 	recipe, err := thv1.DraftCatalogRecipe(record, ev1.Image{})
-	if err != nil || recipe.Access == nil || recipe.Access.Fields() != "api_key" ||
-		recipe.Access.RemoteEndpoint != record.RemoteURL || recipe.OAuth != nil {
+	if err != nil || recipe.Access() == nil || recipe.Access().Fields() != "api_key" ||
+		recipe.Access().RemoteEndpoint != record.RemoteURL || recipe.OAuth() != nil {
 		t.Fatalf("Postman catalog did not produce a protected key form binding: %v", err)
 	}
 }

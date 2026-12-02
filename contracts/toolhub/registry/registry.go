@@ -36,7 +36,8 @@ type registryPkg struct {
 	Identifier   string `json:"identifier"`
 	RuntimeHint  string `json:"runtimeHint"`
 	RuntimeArgs  []struct {
-		Default string `json:"default"`
+		Default  string `json:"default"`
+		IsSecret bool   `json:"isSecret"`
 	} `json:"runtimeArguments"`
 	Transport struct {
 		Type string `json:"type"`
@@ -76,10 +77,17 @@ func Draft(source string, server Server, tools map[string]string) (thv1.Recipe, 
 	if err != nil {
 		return thv1.Recipe{}, err
 	}
+	args, err := runtimeDefaults(selected)
+	if err != nil {
+		return thv1.Recipe{}, err
+	}
 	out := thv1.Recipe{Registry: source, Name: server.Name, Version: server.Version,
-		Description: server.Description, Image: selected.Identifier, Executor: "mcp",
-		Argv:  append([]string{selected.RuntimeHint}, runtimeDefaults(selected)...),
-		Tools: tools, Hosts: registryHosts(server.Meta), SecretFields: recipeSecretFields(selected)}
+		Description: server.Description, Packaging: thv1.RecipePackaging{Kind: "oci", Image: selected.Identifier}, Transport: "stdio",
+		Launch:    thv1.RecipeLaunch{Argv: append([]string{selected.RuntimeHint}, args...), Hosts: registryHosts(server.Meta)},
+		Inventory: thv1.RecipeInventory{Tools: tools}}
+	if fields := thv1.RecipeFields(recipeSecretFields(selected)); len(fields) > 0 {
+		out.Requirements = []thv1.RecipeRequirement{{ID: "catalog", Fields: fields}}
+	}
 	out.Digest = Digest(out)
 	return out, nil
 }
@@ -113,14 +121,17 @@ func recipeSecretFields(p *registryPkg) []string {
 	return slices.Compact(out)
 }
 
-func runtimeDefaults(p *registryPkg) []string {
+func runtimeDefaults(p *registryPkg) ([]string, error) {
 	out := make([]string, 0, len(p.RuntimeArgs))
 	for _, arg := range p.RuntimeArgs {
+		if arg.IsSecret {
+			return nil, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+		}
 		if arg.Default != "" {
 			out = append(out, arg.Default)
 		}
 	}
-	return out
+	return out, nil
 }
 
 func registryHosts(meta map[string]any) []string {

@@ -132,10 +132,10 @@ func beginConnector(ctx context.Context, s *Server, c toolCall, a connectorArgs)
 }
 
 func probeConnector(ctx context.Context, s *Server, conn connectorRow, recipe thv1.Recipe, digest string) (connectorActivation, error) {
-	if recipe.Executor == "command" {
+	if recipe.Executor() == "command" {
 		return commandActivation(conn, recipe, digest), nil
 	}
-	if recipe.Executor == "remote-mcp" {
+	if recipe.Executor() == "remote-mcp" {
 		return probeRemoteConnector(ctx, s, conn, recipe, digest)
 	}
 	profile := recipe.WorkerProfile()
@@ -147,7 +147,7 @@ func probeConnector(ctx context.Context, s *Server, conn connectorRow, recipe th
 		req.Key = "connector-inventory-" + rand.Text()
 		profile.OCI.Inventory = conn.inventory
 		profile.OCI.Probe = false
-		recipe.Inventory = conn.inventory
+		recipe.Inventory.Digest = conn.inventory
 	} else if err := activateConnectorImage(s, ctx, req); err != nil {
 		return probe, err
 	}
@@ -163,7 +163,7 @@ func probeConnector(ctx context.Context, s *Server, conn connectorRow, recipe th
 
 func (a *connectorActivation) readInventory(ctx context.Context, target string, recipe thv1.Recipe, key string) error {
 	a.Mapping = recipe.ToolMapping(target)
-	if recipe.Executor == "cli" {
+	if recipe.Executor() == "cli" {
 		sum := sha256.Sum256([]byte("cli\x00" + recipe.Digest))
 		a.Inventory = hex.EncodeToString(sum[:])
 		return wv1.ProbeCLI(ctx, a.Worker.SocketSlot, a.Worker.Token, key) //nolint:wrapcheck // the worker probe labels failures
@@ -172,10 +172,10 @@ func (a *connectorActivation) readInventory(ctx context.Context, target string, 
 	if err != nil {
 		return fmt.Errorf("probe connector worker: %w", err)
 	}
-	if recipe.Inventory != "" && found.Digest != recipe.Inventory {
+	if recipe.Inventory.Digest != "" && found.Digest != recipe.Inventory.Digest {
 		return herrors.New(herrors.CodeConflict, "err.stale")
 	}
-	schemas, err := found.SchemasFor(recipe.Tools)
+	schemas, err := found.SchemasFor(recipe.Inventory.Tools)
 	if err != nil {
 		return fmt.Errorf("validate discovered tools: %w", err)
 	}
@@ -212,7 +212,7 @@ func persistConnectorActivation(ctx context.Context, s *Server, a connectorActiv
 			return fmt.Errorf("connector activation transition: %w", err)
 		}
 		if a.Recipe != nil {
-			if err := putRecipe(ctx, tx, *a.Recipe); err != nil {
+			if err := putRecipe(ctx, tx, a.Recipe); err != nil {
 				return err
 			}
 		}
@@ -288,7 +288,7 @@ func dispatchProjectedConnector(ctx context.Context, s *Server, c toolCall, conn
 	key := "connector-call-" + hex.EncodeToString(sum[:])
 	receipt := terminalCall{id: key, digest: fmt.Sprintf("%x", sha256.Sum256(
 		[]byte(conn.id+"\x00"+c.name+"\x00"+c.specDigest+"\x00"+string(c.args))))}
-	if recipe.Executor == "remote-mcp" || recipe.Executor == "command" {
+	if recipe.Executor() == "remote-mcp" || recipe.Executor() == "command" {
 		return callEgressConnector(ctx, s, receipt, egressCall{Recipe: recipe, Connector: conn, Tool: actual, Args: c.args})
 	}
 	profile := recipe.WorkerProfile()
@@ -343,7 +343,7 @@ type connectorWorkerCall struct {
 }
 
 func invokeConnectorWorker(ctx context.Context, in connectorWorkerCall) (json.RawMessage, error) {
-	if in.recipe.Executor == "cli" {
+	if in.recipe.Executor() == "cli" {
 		return wv1.CallCLI(ctx, in.worker.SocketSlot, in.worker.Token, in.key, in.args) //nolint:wrapcheck // the worker call labels failures
 	}
 	return marshalJSON(mcpv1.Call(ctx, mcpv1.Worker{Slot: in.worker.SocketSlot, Token: in.worker.Token, Key: in.key},

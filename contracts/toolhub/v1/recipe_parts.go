@@ -1,0 +1,163 @@
+package v1
+
+import (
+	"cmp"
+	"reflect"
+	"strings"
+
+	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
+)
+
+type RecipePackaging struct {
+	Kind     string `json:"kind"`
+	Image    string `json:"image,omitempty"`
+	Endpoint string `json:"endpoint,omitempty"`
+	Lock     string `json:"lock,omitempty"`
+	Commit   string `json:"commit,omitempty"`
+}
+
+type RecipeLaunch struct {
+	Argv    []string     `json:"argv,omitempty"`
+	WorkDir string       `json:"workdir,omitempty"`
+	Hosts   []string     `json:"hosts,omitempty"`
+	Command *ev1.Command `json:"command,omitempty"`
+}
+
+type RecipeInventory struct {
+	Digest string            `json:"digest,omitempty"`
+	Tools  map[string]string `json:"tools,omitempty"`
+}
+
+type RecipeRequirement struct {
+	ID        string          `json:"id"`
+	Recipient RecipeRecipient `json:"recipient,omitzero"`
+	Scope     string          `json:"scope,omitempty"`
+	Auth      []RecipeAuth    `json:"auth,omitempty"`
+	Fields    []RecipeField   `json:"fields,omitempty"`
+	Delivery  RecipeDelivery  `json:"delivery,omitzero"`
+}
+
+type RecipeRecipient struct {
+	Destination string   `json:"destination"`
+	Operation   string   `json:"operation"`
+	Routes      []string `json:"routes,omitempty"`
+}
+
+type RecipeAuth struct {
+	Kind  string               `json:"kind"`
+	HTTP  *ev1.ConnectorAccess `json:"http,omitempty"`
+	OAuth *ev1.RemoteOAuth     `json:"oauth,omitempty"`
+}
+
+type RecipeField struct {
+	ID        string `json:"id"`
+	Kind      string `json:"kind"`
+	Required  bool   `json:"required"`
+	Sensitive bool   `json:"sensitive"`
+	Max       int    `json:"max"`
+	LabelKey  string `json:"label_key" yaml:"label_key"`
+}
+
+type RecipeDelivery struct {
+	Kind        string `json:"kind"`
+	Environment string `json:"environment,omitempty"`
+	Builtin     string `json:"builtin,omitempty"`
+}
+
+func (r Recipe) Executor() string {
+	switch r.Packaging.Kind + " " + r.Transport {
+	case "oci stdio", "package stdio":
+		return "mcp"
+	case "remote streamable-http":
+		return "remote-mcp"
+	case "oci adapter:cli":
+		return "cli"
+	case "remote adapter:cli", "remote adapter:ssh":
+		return "command"
+	default:
+		return ""
+	}
+}
+
+func (r Recipe) Access() *ev1.ConnectorAccess { return r.auth().HTTP }
+func (r Recipe) OAuth() *ev1.RemoteOAuth      { return r.auth().OAuth }
+
+func (r Recipe) auth() RecipeAuth {
+	if len(r.Requirements) == 1 && len(r.Requirements[0].Auth) == 1 {
+		return r.Requirements[0].Auth[0]
+	}
+	return RecipeAuth{}
+}
+
+func (r Recipe) CredentialFieldIDs() []string {
+	fields := []string{}
+	for _, requirement := range r.Requirements {
+		for _, field := range requirement.Fields {
+			fields = append(fields, field.ID)
+		}
+	}
+	return fields
+}
+
+func (r Recipe) delivery() RecipeDelivery {
+	if len(r.Requirements) == 1 {
+		return r.Requirements[0].Delivery
+	}
+	return RecipeDelivery{}
+}
+
+func (r *Recipe) SetOAuth(oauth *ev1.RemoteOAuth) {
+	r.Requirements = []RecipeRequirement{oauthRequirement(oauth)}
+}
+
+func oauthRequirement(oauth *ev1.RemoteOAuth) RecipeRequirement {
+	return RecipeRequirement{ID: "oauth", Scope: oauth.Scope(),
+		Recipient: RecipeRecipient{Destination: oauth.Resource, Operation: "mcp"},
+		Auth:      []RecipeAuth{{Kind: "oauth", OAuth: oauth}}, Delivery: RecipeDelivery{Kind: "egress-header"}}
+}
+
+func HTTPRequirement(access *ev1.ConnectorAccess, environment string) RecipeRequirement {
+	kind, delivery, operation := "static-header", "egress-header", "mcp"
+	if access.Basic != nil {
+		kind, delivery = "basic", "egress-basic"
+	}
+	if access.Headers["Authorization"] != "" {
+		kind = "bearer"
+	}
+	if access.RemoteEndpoint == "" {
+		operation, delivery = "GET", "bridge-placeholder"
+	}
+	return RecipeRequirement{ID: "http", Scope: access.Scope(),
+		Recipient: RecipeRecipient{Destination: cmp.Or(access.RemoteEndpoint, access.Origin), Operation: operation, Routes: access.Paths},
+		Auth:      []RecipeAuth{{Kind: kind, HTTP: access}}, Fields: RecipeFields(strings.Split(access.Fields(), ",")),
+		Delivery: RecipeDelivery{Kind: delivery, Environment: environment}}
+}
+
+func RecipeFields(names []string) []RecipeField {
+	if len(names) == 0 {
+		return nil
+	}
+	fields := make([]RecipeField, len(names))
+	for i, name := range names {
+		fields[i] = RecipeField{ID: name, Kind: "text", Required: true, Sensitive: true, Max: 2048, LabelKey: "form.credential.field"}
+	}
+	return fields
+}
+
+func (r Recipe) supportedRequirement() bool {
+	if len(r.Requirements) == 0 {
+		return true
+	}
+	if len(r.Requirements) != 1 {
+		return false
+	}
+	got := r.Requirements[0]
+	switch {
+	case r.Access() != nil:
+		return reflect.DeepEqual(got, HTTPRequirement(r.Access(), got.Delivery.Environment))
+	case r.OAuth() != nil:
+		return reflect.DeepEqual(got, oauthRequirement(r.OAuth()))
+	default:
+		return r.Registry == "operator" && r.Executor() == "cli" && got.Delivery.Kind == "builtin-cli" && got.Delivery.Builtin != ""
+	}
+}

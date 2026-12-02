@@ -60,7 +60,7 @@ func checkMockFormConnector(t *testing.T, peer formPeer) {
 	runtime := f.container()
 	var reviewed bool
 	if err := AdminDB(t, "tool_hub").QueryRowContext(t.Context(), `SELECT EXISTS(
-		SELECT 1 FROM recipe_catalog WHERE registry='remote' AND recipe->>'remote_url'=$1)`, endpoint).Scan(&reviewed); err != nil {
+		SELECT 1 FROM recipe_catalog WHERE registry='remote' AND recipe#>>'{packaging,endpoint}'=$1)`, endpoint).Scan(&reviewed); err != nil {
 		t.Fatal(err)
 	}
 	call := workspaceCall{"connectors_begin", `{"recipe":"` + endpoint + `","target":"` + target + `","auth":"` + peer.auth + `"}`}

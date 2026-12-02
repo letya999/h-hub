@@ -15,18 +15,18 @@ func TestCatalogRemoteCredentialHeadersAreBoundToPublishedEndpoint(t *testing.T)
 	t.Parallel()
 	const published = `[
 		{"name":"Authorization","value":"Bearer {access_token}","variables":{"access_token":{"isSecret":true,"isRequired":true}}},
-		{"name":"X-Api-Key","isSecret":true,"isRequired":true}
+		{"name":"Api-Key","isSecret":true,"isRequired":true}
 	]`
 	entry, err := parseCatalogRemoteCredentials(published)
 	if err != nil || entry.Access == nil || entry.Access.RemoteEndpoint != entry.RemoteURL ||
-		entry.Access.Fields() != "X-Api-Key,access_token" {
+		entry.Access.Fields() != "Api-Key,access_token" {
 		t.Fatalf("catalog secret fields were not retained at the reviewed endpoint: %v", err)
 	}
 	if _, ok := entry.Access.Route("", true); ok {
 		t.Fatal("remote MCP credentials could be reused through a REST verification route")
 	}
 	draft, err := thv1.DraftCatalogRecipe(entry, ev1.Image{})
-	if err != nil || !draft.Compatible() || len(draft.SecretFields) != 2 {
+	if err != nil || !draft.Compatible() || len(draft.CredentialFieldIDs()) != 2 {
 		t.Fatalf("declarations were lost before opening the credential form: %v", err)
 	}
 }
@@ -36,6 +36,8 @@ func TestCatalogRemoteRejectsUnreviewedHeaderMaterial(t *testing.T) {
 	for _, headers := range []string{
 		`[{"name":"Authorization","isSecret":true,"isRequired":true,"value":"Bearer unreviewed"}]`,
 		`[{"name":"Host","isSecret":true,"isRequired":true}]`,
+		`[{"name":"Mcp-Session-Id","isSecret":true,"isRequired":true}]`,
+		`[{"name":"Connection","isSecret":true,"isRequired":true}]`,
 		`[{"name":"X-Key","isSecret":true,"isRequired":true,"default":"default-key"}]`,
 		`[{"name":"X-Key","isSecret":true,"isRequired":true},{"name":"x-key","isSecret":true,"isRequired":true}]`,
 	} {
@@ -104,7 +106,7 @@ func TestCatalogCannotSelectAnInstallationSocket(t *testing.T) {
 func TestRemoteMCPUsesOnlyTheReviewedAPIKeyHeaders(t *testing.T) {
 	t.Parallel()
 	access := &ev1.ConnectorAccess{RemoteEndpoint: "https://fixture.example/mcp",
-		Headers: map[string]string{"X-Api-Key": "api_key"}}
+		Headers: map[string]string{"Api-Key": "api_key", "Client-Id": "client"}}
 	b := cv1.ConnectorBinding{Request: "req-approved-mcp-key", Owner: "owner", Space: "space",
 		Recipe: "remote:fixture@1", Scope: access.Scope(), Fields: access.Fields()}
 	req := ev1.RemoteReq{URL: access.RemoteEndpoint, Authorization: &ev1.RemoteAuthorization{Access: access, Binding: b, Verify: true}}
@@ -113,8 +115,9 @@ func TestRemoteMCPUsesOnlyTheReviewedAPIKeyHeaders(t *testing.T) {
 	}
 	server := fixtureRemoteReader("test marker")
 	const key = "fixture-key-value"
-	client := remoteCredentialClient(t, server, req.URL, http.Header{"X-Api-Key": {key}}, http.StatusOK)
-	proof, err := useAuthorizedRemote(t.Context(), req, client, map[string]string{"api_key": key})
+	const clientID = "fixture-client-id"
+	client := remoteCredentialClient(t, server, req.URL, http.Header{"Api-Key": {key}, "Client-Id": {clientID}}, http.StatusOK)
+	proof, err := useAuthorizedRemote(t.Context(), req, client, map[string]string{"api_key": key, "client": clientID})
 	if err != nil || len(proof.Schemas["read"]) == 0 {
 		t.Fatalf("approved API key was not verified at the peer: %v", err)
 	}

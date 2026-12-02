@@ -25,11 +25,11 @@ func stageConnectorOAuth(ctx context.Context, s *Server, a ownerreq.ApprovedActi
 	if err != nil {
 		return "", err
 	}
-	if conn.request != a.Request || p.Resource != review.Recipe.RemoteURL {
+	if conn.request != a.Request || p.Resource != review.Recipe.Packaging.Endpoint {
 		return "", herrors.ErrStale
 	}
 	draft := review.Recipe
-	draft.OAuth = p
+	draft.SetOAuth(p)
 	raw, err := json.Marshal(draft)
 	if err != nil {
 		return "", fmt.Errorf("encode reviewed remote draft: %w", err)
@@ -51,7 +51,7 @@ func followConnectorOAuth(ctx context.Context, s *Server, a ownerreq.ApprovedAct
 
 func authorizeConnectorOAuth(ctx context.Context, s *Server, conn connectorRow, review thv1.ConnectorReview) (connectorRow, error) {
 	scope := review.Scope()
-	if conn.repository == scope || (review.Recipe.RemoteURL != "" && scope == "" && !review.Installed) {
+	if conn.repository == scope || (review.Recipe.Packaging.Endpoint != "" && scope == "" && !review.Installed) {
 		return conn, nil
 	}
 	if !review.MatchesOAuthDraft(conn.draft) || conn.state != "pending" || conn.repository != "" {

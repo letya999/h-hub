@@ -29,11 +29,11 @@ func TestPackageBuildRequiresReviewedLock(t *testing.T) {
 		}, Module: "sample", Tools: []string{"test_tool"},
 	}}
 	first, err := client.RecipeImport(t.Context(), req)
-	if err != nil || !wv1.BuiltPackage(first.Recipe.Image) || first.Recipe.PackageKey != req.Package.Lock.Key() {
+	if err != nil || !wv1.BuiltPackage(first.Recipe.Packaging.Image) || first.Recipe.Packaging.Lock != req.Package.Lock.Key() {
 		t.Fatalf("approved build returned %+v: %v", first.Recipe, err)
 	}
 	replayed, err := client.RecipeImport(t.Context(), req)
-	if err != nil || replayed.Recipe.Digest != first.Recipe.Digest || replayed.Recipe.Image != first.Recipe.Image {
+	if err != nil || replayed.Recipe.Digest != first.Recipe.Digest || replayed.Recipe.Packaging.Image != first.Recipe.Packaging.Image {
 		t.Fatalf("replayed build returned %+v: %v", replayed.Recipe, err)
 	}
 	req.Package.Lock.SHA256 = strings.Repeat("0", 64)
@@ -41,7 +41,7 @@ func TestPackageBuildRequiresReviewedLock(t *testing.T) {
 		t.Fatalf("reviewed version accepted a changed lock: %v", err)
 	}
 	req.Ref = "package:bad-sampleproject-" + Nonce + "@4.0.0"
-	if got, err := client.RecipeImport(t.Context(), req); herrors.CodeOf(err) != herrors.CodeConflict || got.Recipe.Image != "" {
+	if got, err := client.RecipeImport(t.Context(), req); herrors.CodeOf(err) != herrors.CodeConflict || got.Recipe.Packaging.Image != "" {
 		t.Fatalf("invalid wheel produced %+v: %v", got.Recipe, err)
 	}
 	testkit.Deny(t, "sys.package-build", true)
