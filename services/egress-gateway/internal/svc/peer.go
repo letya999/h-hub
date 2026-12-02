@@ -107,6 +107,10 @@ func downloadLimit(ctx context.Context, client *http.Client, address string, hea
 	if err != nil {
 		return nil, fmt.Errorf("outbound request failed: %w", err)
 	}
+	return readDownload(resp, limit)
+}
+
+func readDownload(resp *http.Response, limit int64) ([]byte, error) {
 	defer resp.Body.Close() //nolint:errcheck // scoped response reader
 	if resp.StatusCode != http.StatusOK {
 		return nil, upstreamStatus(resp.StatusCode)

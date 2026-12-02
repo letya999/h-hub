@@ -60,10 +60,7 @@ func (c CatalogRecipes) discoverDockerOCI(ctx context.Context, image inspectedIm
 
 func loadDockerCatalog(ctx context.Context) ([]byte, error) {
 	ref := registryImage{host: "docker.io", name: "mcp/docker-mcp-catalog", selector: "latest"}
-	registry, err := openRegistry(ctx, ref)
-	if err != nil {
-		return nil, err
-	}
+	registry := openRegistry(ctx, ref)
 	manifest, _, err := registry.manifest(ref.selector)
 	if err != nil {
 		return nil, err

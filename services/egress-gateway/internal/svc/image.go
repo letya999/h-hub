@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/url"
 	"path"
 	"regexp"
 	"runtime"
@@ -53,27 +52,20 @@ type imageRegistry struct {
 	client *http.Client
 	base   string
 	header http.Header
+	auth   registryAuth
 }
 
-func openRegistry(ctx context.Context, in registryImage) (imageRegistry, error) {
-	host, service, tokenEndpoint := in.host, in.host, "https://ghcr.io/token"
+func openRegistry(ctx context.Context, in registryImage) imageRegistry {
+	host, authHost, service := in.host, in.host, in.host
 	if host == "docker.io" {
-		host, service, tokenEndpoint = "registry-1.docker.io", "registry.docker.io", "https://auth.docker.io/token"
+		host, authHost, service = "registry-1.docker.io", "auth.docker.io", "registry.docker.io"
 	}
-	values := url.Values{"service": {service}, "scope": {"repository:" + in.name + ":pull"}}
-	client := publicClient()
-	raw, err := download(ctx, client, tokenEndpoint+"?"+values.Encode(), nil)
-	if err != nil {
-		return imageRegistry{}, err
+	return imageRegistry{
+		ctx: ctx, client: publicClient(), base: "https://" + host + "/v2/" + in.name,
+		auth: registryAuth{host: authHost, service: service, scope: "repository:" + in.name + ":pull"},
+		header: http.Header{"Accept": {"application/vnd.oci.image.index.v1+json", "application/vnd.oci.image.manifest.v1+json",
+			"application/vnd.docker.distribution.manifest.list.v2+json", "application/vnd.docker.distribution.manifest.v2+json"}},
 	}
-	var response struct{ Token string }
-	if err := json.Unmarshal(raw, &response); err != nil || len(response.Token) == 0 || len(response.Token) > 8192 {
-		return imageRegistry{}, fmt.Errorf("invalid OCI public pull token")
-	}
-	return imageRegistry{ctx, client, "https://" + host + "/v2/" + in.name, http.Header{
-		"Authorization": {"Bearer " + response.Token},
-		"Accept":        {"application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json"},
-	}}, nil
 }
 
 type descriptor struct {
@@ -92,9 +84,9 @@ type imageManifest struct {
 
 func digestOf(body []byte) string { return fmt.Sprintf("sha256:%x", sha256.Sum256(body)) }
 
-func (r imageRegistry) manifest(ref string) (imageManifest, string, error) {
+func (r *imageRegistry) manifest(ref string) (imageManifest, string, error) {
 	var out imageManifest
-	raw, err := download(r.ctx, r.client, r.base+"/manifests/"+ref, r.header)
+	raw, err := r.manifestPayload(ref)
 	if err != nil {
 		return out, "", err
 	}
@@ -105,7 +97,7 @@ func (r imageRegistry) manifest(ref string) (imageManifest, string, error) {
 	return out, digest, nil
 }
 
-func (r imageRegistry) platformManifest(ref string) (imageManifest, string, error) {
+func (r *imageRegistry) platformManifest(ref string) (imageManifest, string, error) {
 	m, pin, err := r.manifest(ref)
 	if err != nil || len(m.Manifests) == 0 {
 		return m, pin, err
@@ -218,10 +210,7 @@ func resolvePublicImage(ctx context.Context, ref string) (inspectedImage, error)
 	if err != nil {
 		return out, err
 	}
-	reg, err := openRegistry(ctx, in)
-	if err != nil {
-		return out, err
-	}
+	reg := openRegistry(ctx, in)
 	manifest, pin, err := reg.platformManifest(in.selector)
 	if err != nil {
 		return out, err
