@@ -3,6 +3,7 @@
 package channel
 
 import (
+	"crypto/rand"
 	"fmt"
 	"strings"
 	"testing"
@@ -21,28 +22,22 @@ func TestCatalogLinkConnectsInSameConversation(t *testing.T) {
 	without := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage"]},"config":{"approvals":{"mode":"auto"}}}`)
 	const url = "https://github.com/stacklok/toolhive-catalog/tree/main/registries/toolhive/servers/time"
 	const projected = "conn_publicclock_get_current_time"
-	args := fmt.Sprintf(`{"recipe":%q,"target":"publicclock"}`, url)
 	checkConnectorProjection(t, f, without.Digest, projected, false)
-	var installed bool
-	if err := AdminDB(t, "tool_hub").QueryRowContext(t.Context(), `SELECT EXISTS(SELECT 1 FROM recipe_catalog
-		WHERE registry='toolhive' AND name='io.github.stacklok/time' AND version='1.0.0')`).Scan(&installed); err != nil {
-		t.Fatal(err)
+	// A direct endpoint has its own recipe ID and needs no network call before review.
+	unreviewed := fmt.Sprintf(`{"recipe":"https://example.com/mcp/%s","target":"unreviewed"}`, rand.Text())
+	c, run := connectorRunClient(t, f, without.Digest)
+	if _, err := invokeConnectorTool(t, c, run, without.Digest, "connectors_begin", unreviewed); herrors.CodeOf(err) != herrors.CodeForbidden {
+		t.Fatalf("ordinary binding grant could stage a fresh recipe: %v", err)
 	}
-	if !installed {
-		c, token := connectorRunClient(t, f, without.Digest)
-		if _, err := invokeConnectorTool(t, c, token, without.Digest, "connectors_begin", args); herrors.CodeOf(err) != herrors.CodeForbidden {
-			t.Fatalf("ordinary binding grant could stage a fresh recipe: %v", err)
-		}
-		testkit.Deny(t, "cap.connectors.review", true)
-	}
+	testkit.Deny(t, "cap.connectors.review", true)
 	granted := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.review"]},"config":{"approvals":{"mode":"auto"}}}`)
-	approvePublicClock(t, f, url, granted.Digest, installed)
+	approvePublicClock(t, f, url, granted.Digest)
 	checkConnectorProjection(t, f, granted.Digest, projected, true)
 	f.script("tokyo-time", []workspaceCheck{{projected, `{"timezone":"Asia/Tokyo"}`, "+09:00"}})
 	approveConnectorRestart(f, "publicclock")
 	f.script("time-after-restart", []workspaceCheck{{projected, `{"timezone":"UTC"}`, "+00:00"}})
 	deleteConnectorAndVerifyZero(t, f, granted.Digest, "publicclock", projected)
-	approvePublicClock(t, f, "ghcr.io/stacklok/dockyard/uvx/mcp-server-time:2026.11.18", granted.Digest, true)
+	approvePublicClock(t, f, "ghcr.io/stacklok/dockyard/uvx/mcp-server-time:2026.11.18", granted.Digest)
 	f.script("time-from-image", []workspaceCheck{{projected, `{"timezone":"Asia/Tokyo"}`, "+09:00"}})
 }
 
@@ -65,7 +60,7 @@ func TestDockerCatalogConnectsInSameConversation(t *testing.T) {
 		`{"thought":"Read the Docker catalog proof","thoughtNumber":1,"totalThoughts":1,"nextThoughtNeeded":false}`, "thoughtHistoryLength"}})
 }
 
-func approvePublicClock(t *testing.T, f *workspaceProof, source, digest string, installed bool) {
+func approvePublicClock(t *testing.T, f *workspaceProof, source, digest string) {
 	t.Helper()
 	mark := "catalog-clock"
 	if !strings.HasPrefix(source, "https://") {
@@ -78,11 +73,7 @@ func approvePublicClock(t *testing.T, f *workspaceProof, source, digest string, 
 		{ToolResult: `"state":"pending"`, Respond: "review pending"},
 	})
 	f.inject(mark, input, 0)
-	prompt := "Image: ghcr.io/stacklok/dockyard/uvx/mcp-server-time@sha256:"
-	if installed {
-		prompt = "Connect local target publicclock with reviewed recipe toolhive:io.github.stacklok/time@1.0.0?"
-	}
-	f.wait(prompt)
+	f.wait("toolhive:io.github.stacklok/time@1.0.0?")
 	checkConnectorProjection(t, f, digest, "conn_publicclock_get_current_time", false)
 	f.inject(mark+"-approved", "1", f.cursor)
 	f.wait("Connector connected. Its tools are available")
