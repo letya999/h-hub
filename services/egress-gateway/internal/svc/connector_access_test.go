@@ -8,7 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
+	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/testkit"
 )
 
@@ -108,4 +110,25 @@ func TestConnectorReadTokenStaysAtPeer(t *testing.T) {
 		t.Fatalf("declared read failed: %v", err)
 	}
 	testkit.Deny(t, "adr.oci-credential-egress.token-at-peer", !strings.Contains(string(res.Body), token) && !strings.Contains(string(res.Body), clientID))
+}
+
+func TestConnectorReadRefusesAChangedPeerBeforeLeasing(t *testing.T) {
+	t.Parallel()
+	testkit.Req(t, "adr.oci-credential-egress.token-at-peer")
+	access := ev1.ConnectorAccess{Origin: "https://api.example.com", Probe: "/account", Prefix: "/api",
+		Paths: []string{"/records/*"}, QueryKeys: []string{"limit"}, Headers: map[string]string{"Authorization": "api_key"}}
+	binding := cv1.ConnectorBinding{Request: "req-reviewed-access", Owner: "owner", Space: "space",
+		Recipe: "operator:records@1", Scope: access.Scope(), Fields: access.Fields()}
+	base := ev1.ConnectorReadReq{Access: access, Binding: binding, Route: "/api/records/7", Query: "limit=2"}
+	if route, _, ok := base.ReviewedRead(); !ok || route != "/records/7" {
+		t.Fatal("the approved peer was refused")
+	}
+	otherPeer, otherRoute, otherQuery := base, base, base
+	otherPeer.Access.Origin = "https://other.example.com"
+	otherRoute.Route = "/api/accounts/7"
+	otherQuery.Query = "secret=1"
+	for _, req := range []ev1.ConnectorReadReq{otherPeer, otherRoute, otherQuery} {
+		res, err := (Credentials{}).connectorRead(t.Context(), req)
+		testkit.Deny(t, "adr.oci-credential-egress.token-at-peer", herrors.CodeOf(err) == herrors.CodeForbidden && len(res.Body) == 0)
+	}
 }

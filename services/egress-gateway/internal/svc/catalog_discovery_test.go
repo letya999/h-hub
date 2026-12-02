@@ -8,6 +8,7 @@ import (
 
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
+	"github.com/letya999/h-hub/shared/testkit"
 )
 
 const discoveryRepo = "ghcr.io/example/clock-image"
@@ -44,6 +45,7 @@ func TestDiscoverPublishedOCISelectsTheRequestedVersion(t *testing.T) {
 
 func TestDiscoverPublishedOCIRequiresThePublishedPin(t *testing.T) {
 	t.Parallel()
+	testkit.Req(t, "adr.connector-recipe-source.reviewed-pin")
 	image := discoveryImage(":alias")
 	versions := func(context.Context, string, string) (registryVersionPage, error) {
 		return registryVersionPage{Servers: []registryVersion{publishedFixture("1", "active", discoveryRepo+":published")}}, nil
@@ -64,7 +66,11 @@ func TestDiscoverPublishedOCIRequiresThePublishedPin(t *testing.T) {
 				return ev1.Image{Reference: tc.pin}, nil
 			}
 			record, err := (CatalogRecipes{}).discoverPublishedOCI(t.Context(), image, versions, resolve)
-			if tc.want == "" && (err != nil || record.Image != image.Reference) || tc.want != "" && herrors.CodeOf(err) != tc.want {
+			if tc.want != "" {
+				testkit.Deny(t, "adr.connector-recipe-source.reviewed-pin", herrors.CodeOf(err) == tc.want && record.Image == "")
+				return
+			}
+			if err != nil || record.Image != image.Reference {
 				t.Fatalf("pin discovery returned %+v, %v", record, err)
 			}
 		})

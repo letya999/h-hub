@@ -12,6 +12,7 @@ import (
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
+	"github.com/letya999/h-hub/shared/testkit"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -21,6 +22,7 @@ const fixtureOAuthMeta = "/.well-known/oauth-protected-resource/api/mcp"
 
 func TestRemoteOAuthUsesOnlyTheReviewedPeerAndDropsReflectedTokens(t *testing.T) {
 	t.Parallel()
+	testkit.Req(t, "adr.remote-mcp-oauth.approved-peer")
 	profile := oauthProviderFixture()
 	binding := cv1.ConnectorBinding{Request: "req-bound-connector", Recipe: "remote:provider@1", Owner: "owner", Space: "space", Scope: profile.Scope()}
 	req := ev1.RemoteReq{URL: profile.Resource, Authorization: &ev1.RemoteAuthorization{Profile: &profile, Binding: binding, Verify: true}}
@@ -29,9 +31,7 @@ func TestRemoteOAuthUsesOnlyTheReviewedPeerAndDropsReflectedTokens(t *testing.T)
 	}
 	moved := req
 	moved.URL += "/changed"
-	if validRemoteAuthorization(moved) {
-		t.Fatal("credential could be sent to an unapproved endpoint")
-	}
+	testkit.Deny(t, "adr.remote-mcp-oauth.approved-peer", !validRemoteAuthorization(moved))
 	const secret = "fixture.bearer.token"
 	fields := map[string]string{"value": secret}
 	server := fixtureRemoteReader(secret)
