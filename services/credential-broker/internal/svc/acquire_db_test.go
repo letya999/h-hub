@@ -17,10 +17,12 @@ import (
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/seal"
+	"github.com/letya999/h-hub/shared/testkit"
 )
 
 func TestAcquireRefusesUndeclaredServiceReference(t *testing.T) {
 	t.Parallel()
+	testkit.Req(t, "adr.broker-leases.reference-scope")
 	db, err := Open(t.Context(), filepath.Join(t.TempDir(), "broker.db"), "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
 	if err != nil {
 		t.Fatal(err)
@@ -55,7 +57,7 @@ func TestAcquireRefusesUndeclaredServiceReference(t *testing.T) {
 	if res, err := c.Acquire(t.Context(), cv1.AcquireReq{Ref: allowed}); err != nil || res.Fields["value"] != "telegram-bot-token" || res.Lease == "" {
 		t.Fatalf("approved lease was refused: %v", err)
 	}
-	if res, err := c.Acquire(t.Context(), cv1.AcquireReq{Ref: refused}); herrors.CodeOf(err) != herrors.CodeForbidden || len(res.Fields) != 0 {
-		t.Fatalf("unexpected lease for another service: %v", err)
-	}
+	res, err := c.Acquire(t.Context(), cv1.AcquireReq{Ref: refused})
+	testkit.Deny(t, "adr.broker-leases.reference-scope",
+		herrors.CodeOf(err) == herrors.CodeForbidden && len(res.Fields) == 0 && res.Lease == "")
 }
