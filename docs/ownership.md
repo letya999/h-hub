@@ -139,7 +139,7 @@ Secret zone · SQLCipher. Hold secrets and issue short-lived leases.
 
 - Credential versions, audit events, boot metadata and skill credential bindings. Resolves and revokes scoped leases.
 - Boundary. Tool-hub admits tools and spawn-controller supervises work. Neither owns raw credential storage.
-- Target. Restrict Acquire by calling service and declared reference. Own verified forms and pairing after ingress ships.
+- Target. Restrict Acquire by calling service and declared reference. Own verified forms and pairing after ingress ships and own private connector accounts, versions and bindings.
 
 | Status | Kind | Items |
 |---|---|---|
