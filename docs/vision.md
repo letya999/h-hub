@@ -53,7 +53,7 @@ glossary with one owner per term.
 - Proactivity: assignments (schedule, poll, signed webhook, gates with
   sandboxed scripts, assignment folder) under a user attention budget.
 - Secrets outside the model plane: paired forms, private connector accounts,
-  scoped egress and local encrypted storage.
+  scoped egress, local encrypted storage and Linux system keychain support.
 - Model path: model-gateway is the only exit to models, with spend
   ceilings and `models` passport routes; real LLM through CLIProxyAPI.
 - An extension mechanism at declared points; `hubctl` a thin contract
