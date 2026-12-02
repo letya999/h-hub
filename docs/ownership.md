@@ -104,7 +104,7 @@ Agent zone · Postgres. Admit calls and own their durable tool state.
 - Owns owner_request, terminal-call, terminal-session and connector machines, plus terminal output, approval and replay receipts.
 - Owns connector slots, resource verification journal and catalog import. Effects include execute-terminal-once, connector-finalize, connector-refresh-catalog and owner-request delivery and retraction.
 - Boundary. Spawn-controller mounts content and manages worker lifecycle. Credential-broker holds secret values. Memory-hub is the vault owner.
-- Target. Enforce immutable recipe versions and declared per-tool capabilities. Remove transfer state and duplicate rights checks in S4.
+- Target. Enforce immutable recipe versions and declared per-tool capabilities. Own normalized recipe facts and their catalog provenance. Remove transfer state and duplicate rights checks in S4.
 
 | Status | Kind | Items |
 |---|---|---|

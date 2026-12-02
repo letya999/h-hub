@@ -1,10 +1,8 @@
 # Proof register
 
-This is the source for invariant IDs, their assigned phases and their
-passing scenarios. Use the named test on the reviewed CI revision. A
-proved test exercises both the working boundary and the required denial.
-Record live and time-based evidence in phase 21. The phase plan records
-prior assignments and the unscheduled persona consumer.
+Trace allowed and denied paths with `testkit.Req` and `testkit.Deny` under the invariant ID. Keep planned scenarios deferred.
+For a proved row, link the implemented test here and cite the passing CI job and reviewed revision in the PR.
+Record live and elapsed-time evidence in phase 21. The phase plan defines phase assignments.
 
 A requirement about an external component needs its pinned image or real
 endpoint. Fixtures establish parsing. Deployment topology, trust boundaries
@@ -130,3 +128,4 @@ and negative cases are in ownership and the threat model.
 | `adr.persona-authority.own-document` | deferred:unscheduled | future persona writer | — | A caller without the dedicated persona grant must be refused even if it can edit workspace files or skills. |
 | `adr.package-hosts.reviewed-build` | deferred:18 | spawn-controller and egress-gateway | — | An unreviewed or changed package lock must never produce a runnable approved worker generation. |
 | `adr.ingress-ownership.paired-form` | deferred:19 | credential-broker and ingress-gateway | — | A public form URL without the matched, unexpired verified-channel pairing must not authorize a secret write. |
+| `adr.connector-recipe-contract.evidenced-recipe` | deferred:unscheduled | tool-hub | Planned. `connectors` and `disrupt` as applicable. A scripted model composes the pinned OCI facts. Replaying the approved selection preserves its digest. Exercise missing metadata and a built Git artifact in a pinned builder. | An invented required field, unsupported transport, changed digest or missing recipient must not open a credential form or start a worker. |
