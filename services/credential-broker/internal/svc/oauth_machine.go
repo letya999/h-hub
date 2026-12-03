@@ -61,23 +61,23 @@ func claimOAuthEffect(ctx context.Context, tx *sql.Tx, r fsm.Request, hook fsm.H
 	})
 }
 
-func closeOAuthForm(ctx context.Context, tx *sql.Tx, change fsm.Change) error {
-	if _, err := tx.ExecContext(ctx, `UPDATE connector_forms SET closed_at=COALESCE(closed_at,unixepoch()),
-		sealed=NULL, oauth_login=NULL, oauth_state_hash=NULL, browser_ticket=NULL WHERE request=?1`, change.ID); err != nil {
-		return fmt.Errorf("close OAuth form: %w", err)
+func (s connectorOAuthOps) closeOAuthForm(ctx context.Context, tx *sql.Tx, change fsm.Change) error {
+	form, err := readConnectorForm(ctx, tx, change.ID)
+	if err != nil {
+		return err
 	}
-	return nil
+	return closeConnectorForm(ctx, tx, form, s.deps.Now())
 }
 
 func (s connectorOAuthOps) failOAuth(ctx context.Context, f connectorForm) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
 	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error { //nolint:wrapcheck // retain typed transition failure
-		return oauthMachine.Transition(ctx, tx, oauthRequest(f, "fail", "broker", s.deps.Now()), closeOAuthForm)
+		return oauthMachine.Transition(ctx, tx, oauthRequest(f, "fail", "broker", s.deps.Now()), s.closeOAuthForm)
 	})
 }
 
-func (s *Server) SweepOAuth(ctx context.Context) {
+func (s *Server) SweepConnectorIntake(ctx context.Context) {
 	ticker := time.NewTicker(30 * time.Second)
 	defer ticker.Stop()
 	for {
@@ -85,8 +85,12 @@ func (s *Server) SweepOAuth(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if _, err := oauthMachine.Sweep(ctx, s.db, s.deps.Now(), 16, closeOAuthForm); err != nil {
+			ops := connectorOAuthOps{connectorFormOps{s}}
+			if _, err := oauthMachine.Sweep(ctx, s.db, s.deps.Now(), 16, ops.closeOAuthForm); err != nil {
 				s.l.Error(ctx, "expire connector OAuth", err)
+			}
+			if _, err := connectorFormMachine.Sweep(ctx, s.db, s.deps.Now(), 16, clearConnectorIntake); err != nil {
+				s.l.Error(ctx, "expire connector intake", err)
 			}
 		}
 	}

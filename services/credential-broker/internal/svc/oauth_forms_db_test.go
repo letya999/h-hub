@@ -121,7 +121,7 @@ func TestOAuthFormExpiryErasesUnspentLogin(t *testing.T) {
 	setOAuthFixture(t, s, func(*http.Request) { t.Error("expired login reached the provider") })
 	bind, callback := openPairedOAuthFixture(t, s)
 	now = now.Add(time.Minute)
-	n, err := oauthMachine.Sweep(t.Context(), s.db, now, 10, closeOAuthForm)
+	n, err := oauthMachine.Sweep(t.Context(), s.db, now, 10, s.closeOAuthForm)
 	if err != nil || n != 1 {
 		t.Fatalf("OAuth deadline sweep: %d %v", n, err)
 	}

@@ -12,7 +12,10 @@ import (
 	"time"
 
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
+	"github.com/letya999/h-hub/shared/clock"
 	herrors "github.com/letya999/h-hub/shared/errors"
+	"github.com/letya999/h-hub/shared/fsm"
+	"github.com/letya999/h-hub/shared/store"
 )
 
 const connectorSealPurpose = "connector-user-credential"
@@ -43,9 +46,9 @@ func (s connectorFormOps) loadConnectorForm(ctx context.Context, request string)
 func readConnectorForm(ctx context.Context, db connectorFormReader, request string) (connectorForm, error) {
 	f := connectorForm{binding: cv1.ConnectorBinding{Request: request}}
 	err := db.QueryRowContext(ctx, `SELECT owner,space,recipe,repository,fields,telegram_user,telegram_bot,expires_at,
-		CASE WHEN closed_at IS NOT NULL THEN 'rejected' WHEN verified_at IS NOT NULL THEN 'ready'
-			WHEN submitted_at IS NOT NULL THEN 'pending' ELSE 'open' END,sealed,browser_ticket,oauth_profile,oauth_login
-		FROM connector_forms WHERE request=$1`, request).Scan(&f.binding.Owner, &f.binding.Space, &f.binding.Recipe,
+		m.state,sealed,browser_ticket,oauth_profile,oauth_login
+		FROM connector_forms f JOIN fsm_machines m ON m.kind='connector-form' AND m.id=f.request WHERE f.request=$1`,
+		request).Scan(&f.binding.Owner, &f.binding.Space, &f.binding.Recipe,
 		&f.binding.Scope, &f.binding.Fields, &f.user, &f.bot, &f.expires, &f.state, &f.sealed, &f.ticket, &f.oauthProfile, &f.oauthLogin)
 	if errors.Is(err, sql.ErrNoRows) {
 		return f, herrors.New(herrors.CodeNotFound, "err.not-found")
@@ -103,7 +106,11 @@ func (f connectorForm) status(now time.Time) cv1.ConnectorFormState {
 }
 
 func (s connectorFormOps) boundConnectorForm(ctx context.Context, b cv1.ConnectorBinding) (connectorForm, error) {
-	f, err := s.loadConnectorForm(ctx, b.Request)
+	return readBoundConnectorForm(ctx, s.db, b)
+}
+
+func readBoundConnectorForm(ctx context.Context, db connectorFormReader, b cv1.ConnectorBinding) (connectorForm, error) {
+	f, err := readConnectorForm(ctx, db, b.Request)
 	if err != nil {
 		return f, err
 	}
@@ -149,8 +156,10 @@ func (s connectorFormOps) submitTelegramForm(ctx context.Context, r cv1.SubmitCo
 	if err != nil {
 		return out, fmt.Errorf("seal user credential: %w", err)
 	}
-	if _, err := s.db.ExecContext(ctx, `UPDATE connector_forms SET submitted_at=?3,sealed=?2
-		WHERE request=?1 AND oauth_profile IS NULL AND submitted_at IS NULL AND closed_at IS NULL AND expires_at>?3`, r.Request, blob, now.Unix()); err != nil {
+	err = store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		return submitConnectorFormTx(ctx, tx, f, blob, s.deps.Now())
+	})
+	if err != nil && herrors.CodeOf(err) != herrors.CodeConflict {
 		return out, fmt.Errorf("consume credential pairing: %w", err)
 	}
 	return s.connectorFormState(ctx, f.binding)
@@ -184,27 +193,37 @@ func validConnectorValue(value string) bool {
 }
 
 func (s connectorFormOps) settleConnectorForm(ctx context.Context, r cv1.SettleConnectorFormReq) (cv1.ConnectorFormState, error) {
-	f, err := s.boundConnectorForm(ctx, r.Binding)
+	out, err := store.Transaction(ctx, s.db, func(tx *sql.Tx) (cv1.ConnectorFormState, error) {
+		f, err := readBoundConnectorForm(ctx, tx, r.Binding)
+		if err != nil {
+			return cv1.ConnectorFormState{}, err
+		}
+		return settleConnectorIntake(ctx, tx, f, r.Verified, s.deps.Now())
+	})
 	if err != nil {
-		return cv1.ConnectorFormState{}, err
+		return out, fmt.Errorf("record credential verification: %w", err)
 	}
-	now := s.deps.Now()
-	if f.state == "ready" && !r.Verified {
+	return out, nil
+}
+
+func settleConnectorIntake(ctx context.Context, tx *sql.Tx, f connectorForm, verified bool, now time.Time) (cv1.ConnectorFormState, error) {
+	if f.state == "ready" && !verified {
 		return cv1.ConnectorFormState{}, herrors.New(herrors.CodeConflict, "err.stale")
 	}
-	if f.state == "open" && r.Verified {
+	if f.state == "open" && verified {
 		return cv1.ConnectorFormState{}, herrors.New(herrors.CodeConflict, "err.stale")
 	}
-	if !r.Verified || (f.state != "ready" && f.expires <= now.Unix()) {
-		return s.forgetConnectorCredential(ctx, r.Binding)
+	if !verified || (f.state != "ready" && f.expires <= now.Unix()) {
+		return cv1.ConnectorFormState{State: "rejected"}, closeConnectorForm(ctx, tx, f, now)
 	}
-	_, err = s.db.ExecContext(ctx, `UPDATE connector_forms SET verified_at=?2
-		WHERE request=?1 AND submitted_at IS NOT NULL AND verified_at IS NULL AND closed_at IS NULL AND expires_at>?2`,
-		r.Binding.Request, now.Unix())
-	if err != nil {
-		return cv1.ConnectorFormState{}, fmt.Errorf("settle credential binding: %w", err)
+	if f.state != "pending" {
+		return f.status(now), nil
 	}
-	return s.connectorFormState(ctx, r.Binding)
+	req := fsm.Request{ID: f.binding.Request, Event: "verify", Actor: actorOf(ctx), At: now}
+	if err := connectorFormMachine.Transition(ctx, tx, req, nil); err != nil {
+		return cv1.ConnectorFormState{}, fmt.Errorf("settle credential intake: %w", err)
+	}
+	return cv1.ConnectorFormState{State: "ready"}, nil
 }
 
 func (s connectorFormOps) acquireConnector(ctx context.Context, r cv1.AcquireConnectorReq) (cv1.AcquireResp, error) {
@@ -252,28 +271,37 @@ func (s connectorFormOps) forgetConnectorCredential(ctx context.Context, binding
 	if !binding.Valid() {
 		return cv1.ConnectorFormState{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
-	// A close can race the first delivery. Reserve the request as closed
-	// even when the channel hasn't opened its form yet.
-	res, err := s.db.ExecContext(ctx, `INSERT INTO connector_forms
-		(request,owner,space,recipe,repository,telegram_user,telegram_bot,expires_at,closed_at,fields)
-		VALUES(?1,?2,?3,?4,?5,0,0,0,?6,?7) ON CONFLICT(request) DO UPDATE
-		SET closed_at=COALESCE(connector_forms.closed_at,excluded.closed_at),sealed=NULL,browser_ticket=NULL,
-		    oauth_login=NULL,oauth_state_hash=NULL
-		WHERE connector_forms.owner=excluded.owner AND connector_forms.space=excluded.space
-		  AND connector_forms.recipe=excluded.recipe AND connector_forms.repository=excluded.repository
-		  AND connector_forms.fields=excluded.fields`,
-		binding.Request, binding.Owner, binding.Space, binding.Recipe, binding.Scope, s.deps.Now().Unix(), binding.Fields)
+	err := store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		f, err := readConnectorForm(ctx, tx, binding.Request)
+		if herrors.CodeOf(err) == herrors.CodeNotFound {
+			return recordClosedConnectorIntake(ctx, tx, binding)
+		}
+		if err != nil {
+			return err
+		}
+		if f.binding != binding {
+			return herrors.New(herrors.CodeForbidden, "err.forbidden")
+		}
+		return closeConnectorForm(ctx, tx, f, s.deps.Now())
+	})
 	if err != nil {
 		return cv1.ConnectorFormState{}, fmt.Errorf("forget connector credential: %w", err)
 	}
-	count, err := res.RowsAffected()
-	if err != nil {
-		return cv1.ConnectorFormState{}, fmt.Errorf("forget connector receipt: %w", err)
-	}
-	if count != 1 {
-		return cv1.ConnectorFormState{}, herrors.New(herrors.CodeForbidden, "err.forbidden")
-	}
 	return cv1.ConnectorFormState{State: "rejected"}, nil
+}
+
+func recordClosedConnectorIntake(ctx context.Context, tx *sql.Tx, b cv1.ConnectorBinding) error {
+	// A deletion can precede form delivery, so reserve the identifier as closed.
+	if _, err := tx.ExecContext(ctx, `INSERT INTO connector_forms
+		(request,owner,space,recipe,repository,telegram_user,telegram_bot,expires_at,fields)
+		VALUES(?1,?2,?3,?4,?5,0,0,0,?6)`, b.Request, b.Owner, b.Space, b.Recipe, b.Scope, b.Fields); err != nil {
+		return fmt.Errorf("write closed credential intake: %w", err)
+	}
+	if err := connectorFormMachine.Create(ctx, tx, clock.System(), fsm.CreateReq{
+		ID: b.Request, Initial: "rejected", Actor: actorOf(ctx)}); err != nil {
+		return fmt.Errorf("record closed credential intake: %w", err)
+	}
+	return nil
 }
 
 func (s connectorFormOps) auditConnectorLease(ctx context.Context, ref, id string) error {

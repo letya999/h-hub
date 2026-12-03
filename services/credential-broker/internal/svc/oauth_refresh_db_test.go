@@ -107,7 +107,7 @@ func TestOAuthRefreshTimeoutAfterRestartRequiresFreshConsent(t *testing.T) {
 		t.Fatalf("restart permitted replay of a claimed refresh: %v", err)
 	}
 	deadline := time.Unix(now.Add(21), 0)
-	if n, err := oauthMachine.Sweep(t.Context(), reopened.db, deadline, 1, closeOAuthForm); err != nil || n != 1 {
+	if n, err := oauthMachine.Sweep(t.Context(), reopened.db, deadline, 1, reopened.closeOAuthForm); err != nil || n != 1 {
 		t.Fatalf("expire uncertain refresh: %d %v", n, err)
 	}
 	assertOAuthNeedsConsent(t, reopened, binding)

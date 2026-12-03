@@ -132,8 +132,9 @@ func (s connectorOAuthOps) claimOAuthRefresh(ctx context.Context, f connectorFor
 		return claimOAuthEffect(ctx, tx, oauthRequest(f, "refresh", "broker", s.deps.Now()),
 			func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
 				var request string
-				err := tx.QueryRowContext(ctx, `SELECT request FROM connector_forms WHERE request=?1
-					AND sealed=?2 AND closed_at IS NULL AND verified_at IS NOT NULL`, f.binding.Request, f.sealed).Scan(&request)
+				err := tx.QueryRowContext(ctx, `SELECT f.request FROM connector_forms f
+					JOIN fsm_machines m ON m.kind='connector-form' AND m.id=f.request
+					WHERE f.request=?1 AND f.sealed=?2 AND m.state='ready'`, f.binding.Request, f.sealed).Scan(&request)
 				if errors.Is(err, sql.ErrNoRows) {
 					return herrors.ErrStale
 				}
@@ -154,8 +155,9 @@ func (s connectorOAuthOps) storeOAuthRefresh(ctx context.Context, f connectorFor
 		req := oauthRequest(f, "refresh-store", "broker", s.deps.Now())
 		return oauthMachine.Transition(ctx, tx, req, func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
 			res, err := tx.ExecContext(ctx, `UPDATE connector_forms SET sealed=?3 WHERE request=?1
-				AND sealed=?2 AND closed_at IS NULL AND verified_at IS NOT NULL`, f.binding.Request, f.sealed, blob)
-			return oauthFormWrite(res, err)
+				AND sealed=?2 AND EXISTS (SELECT 1 FROM fsm_machines WHERE kind='connector-form' AND id=?1 AND state='ready')`,
+				f.binding.Request, f.sealed, blob)
+			return connectorFormWrite(res, err)
 		})
 	})
 }

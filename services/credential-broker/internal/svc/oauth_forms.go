@@ -124,7 +124,7 @@ func (s connectorOAuthOps) claimOAuthCallback(ctx context.Context, callback oaut
 			func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
 				res, err := tx.ExecContext(ctx, `UPDATE connector_forms SET oauth_login=NULL, oauth_state_hash=NULL
 					WHERE request=?1 AND oauth_state_hash=?2`, request, oauthStateHash(callback.State))
-				return oauthFormWrite(res, err)
+				return connectorFormWrite(res, err)
 			})
 	})
 }

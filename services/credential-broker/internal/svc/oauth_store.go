@@ -54,7 +54,14 @@ func (s connectorFormOps) recordConnectorForm(ctx context.Context, r cv1.OpenCon
 		if err != nil {
 			return fmt.Errorf("count opened credential forms: %w", err)
 		}
-		if created == 0 || len(profile) == 0 {
+		if created == 0 {
+			return nil
+		}
+		if err := connectorFormMachine.Create(ctx, tx, clock.System(), fsm.CreateReq{ID: b.Request, Initial: "open",
+			Actor: actorOf(ctx), Deadline: time.Unix(r.ExpiresAt, 0)}); err != nil {
+			return fmt.Errorf("record opened credential intake: %w", err)
+		}
+		if len(profile) == 0 {
 			return nil
 		}
 		return oauthMachine.Create(ctx, tx, clock.System(), fsm.CreateReq{ID: b.Request, Initial: "paired",
@@ -85,8 +92,10 @@ func (s connectorOAuthOps) saveOAuthLogin(ctx context.Context, f connectorForm, 
 		now := s.deps.Now()
 		return oauthMachine.Transition(ctx, tx, oauthRequest(f, "registered", "broker", now), func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
 			res, err := tx.ExecContext(ctx, `UPDATE connector_forms SET oauth_login=?2, oauth_state_hash=?3
-				WHERE request=?1 AND closed_at IS NULL AND expires_at>?4`, f.binding.Request, blob, oauthStateHash(login.State), now.Unix())
-			return oauthFormWrite(res, err)
+				WHERE request=?1 AND expires_at>?4 AND EXISTS (
+					SELECT 1 FROM fsm_machines WHERE kind='connector-form' AND id=?1 AND state='open')`,
+				f.binding.Request, blob, oauthStateHash(login.State), now.Unix())
+			return connectorFormWrite(res, err)
 		})
 	})
 }
@@ -99,9 +108,7 @@ func (s connectorOAuthOps) saveOAuthCredential(ctx context.Context, f connectorF
 	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error { //nolint:wrapcheck // retain form and machine errors
 		now := s.deps.Now()
 		return oauthMachine.Transition(ctx, tx, oauthRequest(f, "store", "broker", now), func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
-			res, err := tx.ExecContext(ctx, `UPDATE connector_forms SET sealed=?2, submitted_at=?3
-				WHERE request=?1 AND closed_at IS NULL AND submitted_at IS NULL AND expires_at>?3`, f.binding.Request, blob, now.Unix())
-			return oauthFormWrite(res, err)
+			return submitConnectorFormTx(ctx, tx, f, blob, now)
 		})
 	})
 }
@@ -118,13 +125,13 @@ func (s connectorOAuthOps) sealOAuth(purpose, request string, value any) ([]byte
 	return blob, nil
 }
 
-func oauthFormWrite(res sql.Result, err error) error {
+func connectorFormWrite(res sql.Result, err error) error {
 	if err != nil {
-		return fmt.Errorf("write bound OAuth form: %w", err)
+		return fmt.Errorf("write credential intake: %w", err)
 	}
 	n, err := res.RowsAffected()
 	if err != nil {
-		return fmt.Errorf("count written OAuth forms: %w", err)
+		return fmt.Errorf("count credential intake rows: %w", err)
 	}
 	if n != 1 {
 		return herrors.New(herrors.CodeForbidden, "err.forbidden")

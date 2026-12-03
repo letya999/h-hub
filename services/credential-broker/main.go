@@ -92,7 +92,7 @@ func run(ctx context.Context, l *log.L) error {
 	}, l)
 	sctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	go s.SweepOAuth(sctx)
+	go s.SweepConnectorIntake(sctx)
 	return serve(sctx, l, s.Mux())
 }
 
