@@ -19,6 +19,7 @@ const (
 	Remember = "remember"
 	Move     = "move"
 	Compact  = "compact"
+	Purge    = "purge"
 	// This bound keeps one result within the recall budget after JSON escaping.
 	MaxText           = 480
 	MaxResults        = 5
@@ -54,12 +55,14 @@ type Change struct {
 	Path    string `json:"path,omitempty"`
 	Summary string `json:"summary,omitempty"`
 	To      string `json:"to,omitempty"`
+	Source  string `json:"source,omitempty"`
 }
 
 type RememberReq struct {
 	Scope
 	Job       string         `json:"job"`
 	Run       string         `json:"run"`
+	Origin    string         `json:"source_conversation,omitempty"`
 	Path      string         `json:"path"`
 	Line      string         `json:"line"`
 	Summary   string         `json:"summary,omitempty"`
@@ -79,6 +82,7 @@ type ExtractReq struct {
 	Scope
 	Job        string `json:"job"`
 	Run        string `json:"run"`
+	Origin     string `json:"source_conversation,omitempty"`
 	Input      string `json:"input"`
 	ModelToken string `json:"model_token"`
 	Limits     Limits `json:"limits"`
@@ -94,6 +98,7 @@ type StageReq struct {
 	Change
 	Job       string         `json:"job"`
 	Run       string         `json:"run"`
+	Origin    string         `json:"source_conversation,omitempty"`
 	Limits    Limits         `json:"limits,omitzero"`
 	Candidate CandidateProof `json:"candidate,omitzero"`
 }
@@ -108,6 +113,7 @@ type Proposal struct {
 	To           string `json:"to,omitempty"`
 	Summary      string `json:"summary,omitempty"`
 	BaseRevision string `json:"base_revision,omitempty"`
+	OtherFacts   int    `json:"other_facts,omitempty"`
 }
 
 type PublishReq struct {
@@ -124,6 +130,7 @@ type PublishResp struct {
 	Entry    string `json:"entry"`
 	Revision string `json:"revision"`
 	Erased   bool   `json:"erased,omitempty"`
+	Purged   bool   `json:"purged,omitempty"`
 }
 
 type RecallReq struct {
@@ -141,6 +148,7 @@ type Evidence struct {
 	Text     string `json:"text"`
 	Job      string `json:"source_job"`
 	Run      string `json:"source_run"`
+	Origin   string `json:"source_conversation,omitempty"`
 	Kind     string `json:"source_kind"`
 	Path     string `json:"path,omitempty"`
 }

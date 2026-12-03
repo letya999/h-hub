@@ -42,6 +42,27 @@ func TestMemoryTidyPromotesOnlyExactQuotesAndQueuesOneDigest(t *testing.T) {
 	testkit.Deny(t, "adr.memory-write.user-authority", len(got) == 1 && got[0].Text == "I prefer amber notebooks." && got[0].Path == "preferences.md")
 }
 
+func TestMemoryPurgesOnlyTheConfirmedConversation(t *testing.T) {
+	t.Parallel()
+	testkit.Req(t, "adr.memory-erase.no-resurrection")
+	f := newMemoryFlow(t, "purge-conversation")
+	f.script("save-purge-origin", []workspaceCheck{
+		{"memory_remember", `{"path":"preferences.md","summary":"Times","line":"Garnet meetings begin at three."}`, `"saved":true`},
+		{"memory_remember", `{"path":"preferences.md","line":"Garnet notebooks are on the desk."}`, `"saved":true`},
+	})
+	got := f.recall("garnet")
+	if len(got) != 2 || got[0].Origin == "" || got[0].Origin != got[1].Origin {
+		t.Fatalf("missing authorized conversation provenance: %+v", got)
+	}
+	f.ask("purge-review", "memory_change", `{"kind":"purge","source":"conversation:current"}`, "Garnet meetings begin at three.")
+	if len(f.recall("garnet")) != 2 {
+		t.Fatal("unconfirmed source purge changed the vault")
+	}
+	f.inject("purge-approve", "1", f.cursor)
+	f.wait("Source memory erased.")
+	testkit.Deny(t, "adr.memory-erase.no-resurrection", len(f.recall("garnet")) == 0)
+}
+
 func seedInbox(t *testing.T, f memoryFlow, key, line, quote string) mv1.PublishResp {
 	t.Helper()
 	peer := memoryService(t)

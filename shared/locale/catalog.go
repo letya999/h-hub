@@ -29,8 +29,12 @@ var catalogs = map[Lang]map[string]string{
 		"err.skill-scan":           "The skill was refused by the content scanner.",
 		"tool.skills.catalog":      "Available skills",
 
-		"tool.memory.tidy":          "Review the remaining memory candidates. Which facts should be kept?",
-		"tool.memory.tidy-overflow": "Additional candidates waiting for review: {count}.",
+		"tool.memory.tidy":             "Review the remaining memory candidates. Which facts should be kept?",
+		"tool.memory.tidy-overflow":    "Additional candidates waiting for review: {count}.",
+		"tool.memory.purge":            "Erase the memory derived from this source?\n\n{before}",
+		"tool.memory.purge-overflow":   "This also erases {count} additional facts from the selected source.",
+		"channel.memory-source-erased": "Source memory erased. Copies in existing backups can remain until their retention period ends.",
+		"err.memory-source-origin":     "Some older facts have no conversation provenance. Erase those facts individually by source run.",
 
 		"tool.skills.already-loaded":      "This skill resource is included once in the current context.",
 		"tool.skills.content-unavailable": "This skill revision is unavailable. Search and activate the current revision.",
@@ -188,8 +192,12 @@ var catalogs = map[Lang]map[string]string{
 		"err.skill-scan":           "Проверка содержимого отклонила навык.",
 		"tool.skills.catalog":      "Доступные навыки",
 
-		"tool.memory.tidy":          "Какие из этих кандидатов стоит сохранить в памяти?",
-		"tool.memory.tidy-overflow": "Осталось кандидатов для проверки: {count}.",
+		"tool.memory.tidy":             "Какие из этих кандидатов стоит сохранить в памяти?",
+		"tool.memory.tidy-overflow":    "Осталось кандидатов для проверки: {count}.",
+		"tool.memory.purge":            "Стереть память, полученную из этого источника?\n\n{before}",
+		"tool.memory.purge-overflow":   "Будет стёрто ещё фактов из выбранного источника: {count}.",
+		"channel.memory-source-erased": "Память из источника стёрта. Копии могут оставаться в существующих бэкапах до окончания срока хранения.",
+		"err.memory-source-origin":     "У части старых фактов неизвестна беседа-источник. Сотрите эти факты по ходу-источнику.",
 
 		"tool.skills.already-loaded":      "Ресурс навыка включён в текущий контекст один раз.",
 		"tool.skills.content-unavailable": "Ревизия навыка недоступна. Найдите и активируйте действующую ревизию.",

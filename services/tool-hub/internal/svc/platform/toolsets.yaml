@@ -32,11 +32,12 @@ toolsets:
           type: object
           additionalProperties: false
           properties:
-            kind: {type: string, enum: [add, edit, move, delete, replace, forget]}
+            kind: {type: string, enum: [add, edit, move, delete, purge, replace, forget]}
             entry: {type: string}
             text: {type: string}
             path: {type: string}
             to: {type: string}
+            source: {type: string, description: "For purge only, use run:<id>, conversation:<id> or conversation:current."}
             summary: {type: string}
           required: [kind]
       - name: memory_view

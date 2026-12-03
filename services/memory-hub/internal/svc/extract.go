@@ -190,7 +190,7 @@ func storeCandidate(ctx context.Context, s *Server, req mv1.ExtractReq, c memory
 	if c.Quote != "" && strings.Contains(req.Input, c.Quote) {
 		proof.QuoteHash = digest(c.Quote)
 	}
-	remember := mv1.RememberReq{Scope: req.Scope, Job: req.Job, Run: req.Run, Path: c.Path, Line: c.Line, Summary: c.Summary,
+	remember := mv1.RememberReq{Scope: req.Scope, Job: req.Job, Run: req.Run, Origin: req.Origin, Path: c.Path, Line: c.Line, Summary: c.Summary,
 		Limits: req.Limits, UserTurn: true, Tainted: true, Candidate: proof}
 	_, err := s.remember(ctx, remember, "extract-"+digest(c.Line))
 	if herrors.CodeOf(err) == herrors.CodeInvalid || herrors.CodeOf(err) == herrors.CodeForbidden {

@@ -113,7 +113,7 @@ func makeVaultEdit(files map[string]string, p proposal, before string) (vaultEdi
 	var body string
 	var err error
 	switch {
-	case p.Kind == mv1.Remember || (p.Kind == mv1.Add && p.Path != ""):
+	case namedAppend(p):
 		body, err = appendFact(current, p)
 	case p.Path != "":
 		body, err = changeFact(current, before, p.Text)
@@ -121,6 +121,10 @@ func makeVaultEdit(files map[string]string, p proposal, before string) (vaultEdi
 		body, err = importedDocument(p.Text)
 	}
 	return vaultEdit{Path: name, Base: vaultBlob(current), Body: body}, err
+}
+
+func namedAppend(p proposal) bool {
+	return p.Kind == mv1.Remember || (p.Kind == mv1.Add && p.Path != "")
 }
 
 func (storage *vaultStorage) currentVaultHead(scope mv1.Scope) (head vaultHead, retErr error) {

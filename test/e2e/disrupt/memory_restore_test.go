@@ -42,6 +42,34 @@ func TestMemoryRestoreRebuildsApprovedRecall(t *testing.T) {
 	testkit.Deny(t, "adr.memory-erase.no-resurrection", len(result.Results) == 0)
 }
 
+func TestMemoryRestoreHonorsConversationPurge(t *testing.T) {
+	t.Parallel()
+	testkit.Req(t, "adr.memory-erase.no-resurrection")
+	suffix := strings.ToLower(rand.Text())
+	scope := mv1.Scope{Owner: "purge-owner-" + suffix, Space: "purge-space-" + suffix}
+	source := restoreMemoryClient(t, "http://memory-hub:9000")
+	remember := func(origin, line string) {
+		t.Helper()
+		_, err := source.Remember(t.Context(), mv1.RememberReq{Scope: scope, Job: rand.Text(), Run: rand.Text(), Origin: origin,
+			Path: "preferences.md", Summary: "Preferences", Line: line, UserTurn: true,
+			Limits: mv1.Limits{File: 2048, Vault: 8192, Pinned: 1024, InboxDays: 5}}, rand.Text())
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	remember("chat-faded", "Saffron mornings are retired.")
+	remember("chat-faded", "Saffron afternoons are retired.")
+	remember("chat-current", "Saffron evenings are retained.")
+	restored := restoreMemorySnapshot(t, suffix, func() {
+		seedRestoreRevision(t, source, scope, mv1.Change{Kind: mv1.Purge, Source: "conversation:chat-faded"})
+	})
+	res, err := restored.Recall(t.Context(), mv1.RecallReq{Scope: scope, Query: "saffron"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	testkit.Deny(t, "adr.memory-erase.no-resurrection", len(res.Results) == 1 && res.Results[0].Text == "Saffron evenings are retained.")
+}
+
 func restoreMemoryClient(t *testing.T, url string) mv1.Client {
 	t.Helper()
 	key, err := auth.LoadPrivateKey("/etc/hhub/services/tool-hub/service.key")

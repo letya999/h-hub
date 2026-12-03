@@ -44,10 +44,10 @@ func extractFinishedTurn(ctx context.Context, s *Server, run string) error {
 
 func extractionSource(ctx context.Context, db *sql.DB, run string) (mv1.ExtractReq, error) {
 	var req mv1.ExtractReq
-	err := db.QueryRowContext(ctx, `SELECT r.owner,r.space,r.id,j.id,j.input FROM runs r
+	err := db.QueryRowContext(ctx, `SELECT r.owner,r.space,r.id,j.id,j.input,j.conversation FROM runs r
 		JOIN jobs j ON r.job=j.id WHERE r.id=$1 AND j.user_turn AND octet_length(j.input)<=4096
 		AND EXISTS(SELECT 1 FROM fsm.machines m WHERE m.kind='run' AND m.id=r.id AND m.state='settled')`, run).
-		Scan(&req.Owner, &req.Space, &req.Run, &req.Job, &req.Input)
+		Scan(&req.Owner, &req.Space, &req.Run, &req.Job, &req.Input, &req.Origin)
 	if errors.Is(err, sql.ErrNoRows) || err == nil && strings.TrimSpace(req.Input) == "" {
 		return mv1.ExtractReq{}, nil
 	}

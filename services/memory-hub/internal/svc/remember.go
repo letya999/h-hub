@@ -51,6 +51,9 @@ func (s *Server) stageProposal(ctx context.Context, req mv1.StageReq, key string
 }
 
 func publicMemoryEdit(c mv1.Change) bool {
+	if c.Kind == mv1.Purge {
+		return true
+	}
 	if c.Summary != "" && !validText(c.Summary, 120) {
 		return false
 	}
@@ -94,7 +97,8 @@ func (s *Server) remember(ctx context.Context, req mv1.RememberReq, key string) 
 	}
 	unlock := s.vault.lockCapture(req.Scope)
 	defer unlock()
-	draft, err := s.stage(ctx, mv1.StageReq{Scope: req.Scope, Job: req.Job, Run: req.Run, Change: change, Limits: req.Limits, Candidate: req.Candidate}, key)
+	draft, err := s.stage(ctx, mv1.StageReq{Scope: req.Scope, Job: req.Job, Run: req.Run, Origin: req.Origin,
+		Change: change, Limits: req.Limits, Candidate: req.Candidate}, key)
 	if err != nil {
 		return mv1.PublishResp{}, err
 	}

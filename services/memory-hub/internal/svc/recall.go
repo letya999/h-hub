@@ -23,9 +23,9 @@ import (
 )
 
 const visibleFacts = `WITH latest AS (
-	SELECT DISTINCT ON (entry) id,entry,hash,job,run,kind,file_path,recorded_at
+	SELECT DISTINCT ON (entry) id,entry,hash,job,run,kind,file_path,recorded_at,source_conversation
 	FROM memory_facts WHERE owner=$1 AND space=$2 ORDER BY entry,sequence DESC
-) SELECT id,entry,hash,job,run,kind,file_path,recorded_at
+) SELECT id,entry,hash,job,run,kind,file_path,recorded_at,source_conversation
 FROM latest WHERE kind<>'forget' AND file_path NOT LIKE 'inbox/%' ORDER BY id`
 
 type memorySnapshot struct {
@@ -151,7 +151,7 @@ func scanIndexedFact(rows *sql.Rows, files map[string]string) (indexedFact, erro
 	var f indexedFact
 	var hash string
 	e := &f.evidence
-	if err := rows.Scan(&e.Revision, &e.Entry, &hash, &e.Job, &e.Run, &e.Kind, &e.Path, &f.recorded); err != nil {
+	if err := rows.Scan(&e.Revision, &e.Entry, &hash, &e.Job, &e.Run, &e.Kind, &e.Path, &f.recorded, &e.Origin); err != nil {
 		return f, fmt.Errorf("scan fact provenance: %w", err)
 	}
 	r := revisionFile{entry: e.Entry, path: e.Path, hash: hash}

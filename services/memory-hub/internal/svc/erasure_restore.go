@@ -59,11 +59,14 @@ type restoredErasure struct {
 func nextRestoredErasure(ctx context.Context, db *sql.DB) (restoredErasure, error) {
 	var r restoredErasure
 	err := db.QueryRowContext(ctx, `WITH current AS (
-		SELECT DISTINCT ON (owner,space,entry) owner,space,entry,run,hash,kind
+		SELECT DISTINCT ON (owner,space,entry) owner,space,entry,kind
 		FROM memory_facts ORDER BY owner,space,entry,sequence DESC
-	) SELECT c.owner,c.space,c.entry,e.operation FROM current c JOIN memory_erasures e
-		ON e.owner=c.owner AND e.space=c.space AND e.run_hash=encode(sha256(convert_to(c.run,'UTF8')),'hex')
-		AND e.line_hash=c.hash WHERE c.kind<>'forget' ORDER BY c.owner,c.space,c.entry LIMIT 1`).Scan(&r.Owner, &r.Space, &r.Entry, &r.Operation)
+	) SELECT c.owner,c.space,c.entry,e.operation FROM current c
+	JOIN memory_facts f ON f.owner=c.owner AND f.space=c.space AND f.entry=c.entry
+	JOIN memory_erasures e ON e.owner=c.owner AND e.space=c.space AND (
+		(e.line_hash='conversation' AND e.run_hash=encode(sha256(convert_to(f.source_conversation,'UTF8')),'hex'))
+		OR ((e.line_hash='run' OR e.line_hash=f.hash) AND e.run_hash=encode(sha256(convert_to(f.run,'UTF8')),'hex')))
+	WHERE c.kind<>'forget' ORDER BY c.owner,c.space,c.entry LIMIT 1`).Scan(&r.Owner, &r.Space, &r.Entry, &r.Operation)
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, nil
 	}

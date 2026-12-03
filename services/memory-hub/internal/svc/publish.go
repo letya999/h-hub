@@ -231,11 +231,19 @@ func (s *Server) installEvent(ctx context.Context, tx *sql.Tx, p proposal, head 
 	if p.Kind == mv1.Compact {
 		return compactEvent(s, p)
 	}
+	return s.commitMemoryFiles(ctx, tx, p)
+}
+
+func (s *Server) commitMemoryFiles(ctx context.Context, tx *sql.Tx, p proposal) (string, string, error) {
+	at := p.ApplyBy.Time.Add(-mv1.PublicationWindow)
+	if p.Kind == mv1.Purge {
+		commit, err := applySourcePurge(&s.vault, p, at)
+		return commit.Commit, "apply", err
+	}
 	before, err := previousFact(ctx, tx, p)
 	if err != nil {
 		return "", "", err
 	}
-	at := p.ApplyBy.Time.Add(-mv1.PublicationWindow)
 	commit, err := s.vault.writeVaultRevision(p, at, before)
 	if err != nil {
 		return "", "", err
@@ -246,7 +254,9 @@ func (s *Server) installEvent(ctx context.Context, tx *sql.Tx, p proposal, head 
 	return commit.Commit, "apply", err
 }
 
-func requiresVaultSwap(kind string) bool { return kind == mv1.Forget || kind == mv1.Compact }
+func requiresVaultSwap(kind string) bool {
+	return kind == mv1.Forget || kind == mv1.Compact || kind == mv1.Purge
+}
 
 func compactEvent(s *Server, p proposal) (string, string, error) {
 	current, err := s.vault.currentVaultHead(p.Scope)
@@ -269,7 +279,7 @@ func previousFact(ctx context.Context, tx *sql.Tx, p proposal) (string, error) {
 }
 
 func result(p proposal) mv1.PublishResp {
-	return mv1.PublishResp{Entry: p.Entry, Revision: p.ID, Erased: p.Kind == mv1.Forget}
+	return mv1.PublishResp{Entry: p.Entry, Revision: p.ID, Erased: p.Kind == mv1.Forget || p.Kind == mv1.Purge, Purged: p.Kind == mv1.Purge}
 }
 
 func commitRevision(ctx context.Context, tx *sql.Tx, p proposal, commit string) error {
@@ -278,11 +288,16 @@ func commitRevision(ctx context.Context, tx *sql.Tx, p proposal, commit string) 
 			return err
 		}
 	}
-	if p.Kind == mv1.Compact {
+	switch p.Kind {
+	case mv1.Purge:
+		if err := commitPurge(ctx, tx, p, commit); err != nil {
+			return err
+		}
+	case mv1.Compact:
 		if err := repointFacts(ctx, tx, p, commit); err != nil {
 			return err
 		}
-	} else {
+	default:
 		if err := insertMemoryFact(ctx, tx, p, commit); err != nil {
 			return err
 		}
@@ -300,13 +315,13 @@ func insertMemoryFact(ctx context.Context, tx *sql.Tx, p proposal, commit string
 	hash := digest(p.Text)
 	if p.Kind == mv1.Move {
 		p.Path = p.To
-		if err := tx.QueryRowContext(ctx, `SELECT hash,job,run FROM memory_facts WHERE id=$1`, p.Before).Scan(&hash, &p.Job, &p.Run); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT hash,job,run,source_conversation FROM memory_facts WHERE id=$1`, p.Before).Scan(&hash, &p.Job, &p.Run, &p.Origin); err != nil {
 			return fmt.Errorf("read moved memory provenance: %w", err)
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO memory_facts(id,owner,space,entry,hash,job,run,kind,vault_commit,file_path,recorded_at,expires_at)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,CASE WHEN $10 LIKE 'inbox/%' AND $12>0 THEN $11::timestamptz+$12*interval '1 day' END)`,
-		p.ID, p.Owner, p.Space, p.Entry, hash, p.Job, p.Run, p.Kind, commit, p.Path, p.Deadline.Add(-approvalTTL), p.Limits.InboxDays); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO memory_facts(id,owner,space,entry,hash,job,run,kind,vault_commit,file_path,recorded_at,expires_at,source_conversation)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,CASE WHEN $10 LIKE 'inbox/%' AND $12>0 THEN $11::timestamptz+$12*interval '1 day' END,$13)`,
+		p.ID, p.Owner, p.Space, p.Entry, hash, p.Job, p.Run, p.Kind, commit, p.Path, p.Deadline.Add(-approvalTTL), p.Limits.InboxDays, p.Origin); err != nil {
 		return fmt.Errorf("record memory revision: %w", err)
 	}
 	return nil

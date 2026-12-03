@@ -50,9 +50,17 @@ func (r Change) valid() bool {
 		return ValidRevision(r.Entry) && r.validExistingEdit(hasText)
 	case Compact:
 		return r == (Change{Kind: Compact})
+	case Purge:
+		_, _, valid := SourceSelector(r.Source)
+		return valid && r == (Change{Kind: Purge, Source: r.Source})
 	default:
 		return false
 	}
+}
+
+func SourceSelector(source string) (string, string, bool) {
+	kind, id, _ := strings.Cut(source, ":")
+	return kind, id, (kind == "run" || kind == "conversation") && sourceID.MatchString(id)
 }
 
 func (r Change) validExistingEdit(hasText bool) bool {
