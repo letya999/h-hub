@@ -21,21 +21,24 @@ import (
 
 func TestMemoryRestoreRebuildsApprovedRecall(t *testing.T) {
 	t.Parallel()
+	testkit.Req(t, "adr.memory-erase.no-resurrection")
 	suffix := strings.ToLower(rand.Text())
 	scope := mv1.Scope{Owner: "restore-owner-" + suffix, Space: "restore-space-" + suffix}
 	source := restoreMemoryClient(t, "http://memory-hub:9000")
 	forgotten := seedRestoreRevision(t, source, scope, mv1.Change{Kind: mv1.Capture, Text: "Carnelian retired-memory fixture"})
-	seedRestoreRevision(t, source, scope, mv1.Change{Kind: mv1.Forget, Entry: forgotten.Entry})
 	kept := seedRestoreRevision(t, source, scope, mv1.Change{Kind: mv1.Capture, Text: "Carnelian retained-memory fixture"})
-	restored := restoreMemorySnapshot(t, suffix)
+	restored := restoreMemorySnapshot(t, suffix, func() {
+		seedRestoreRevision(t, source, scope, mv1.Change{Kind: mv1.Forget, Entry: forgotten.Entry})
+	})
 	result, err := restored.Recall(t.Context(), mv1.RecallReq{Scope: scope, Query: "Carnelian"})
 	if err != nil || len(result.Results) != 1 || result.Results[0].Revision != kept.Revision || result.Results[0].Text != "Carnelian retained-memory fixture" {
 		t.Fatalf("restored index recalled %+v: %v", result, err)
 	}
 	result, err = restored.Recall(t.Context(), mv1.RecallReq{Scope: scope, Refs: []string{forgotten.Revision}})
-	if err != nil || len(result.Results) != 0 {
-		t.Fatalf("restored forgotten record: %+v %v", result, err)
+	if err != nil {
+		t.Fatal(err)
 	}
+	testkit.Deny(t, "adr.memory-erase.no-resurrection", len(result.Results) == 0)
 }
 
 func restoreMemoryClient(t *testing.T, url string) mv1.Client {
@@ -66,7 +69,7 @@ func seedRestoreRevision(t *testing.T, c mv1.Client, scope mv1.Scope, change mv1
 	return r
 }
 
-func restoreMemorySnapshot(t *testing.T, suffix string) mv1.Client {
+func restoreMemorySnapshot(t *testing.T, suffix string, afterSnapshot func()) mv1.Client {
 	t.Helper()
 	postgres := StackContainer("postgres")
 	database := "memory_copy_" + suffix
@@ -82,7 +85,7 @@ func restoreMemorySnapshot(t *testing.T, suffix string) mv1.Client {
 		cleanupMemoryDocker(t, "volume", "rm", volume)
 		cleanupMemoryDocker(t, "exec", postgres, "dropdb", "-U", "postgres", database)
 	})
-	restoreMemoryFiles(t, postgres, database, volume)
+	restoreMemoryFiles(t, postgres, database, volume, afterSnapshot)
 	dsn := "postgres://postgres@postgres:5432/" + database + "?sslmode=disable"
 	image := strings.TrimSpace(string(DockerOutput(t, "inspect", "--format", "{{.Image}}", StackContainer("memory-hub"))))
 	DockerOutput(t, "run", "-d", "--name", container, "--network", StackName(),
@@ -100,17 +103,29 @@ func restoreMemorySnapshot(t *testing.T, suffix string) mv1.Client {
 	return restoreMemoryClient(t, url)
 }
 
-func restoreMemoryFiles(t *testing.T, postgres, database, volume string) {
+func restoreMemoryFiles(t *testing.T, postgres, database, volume string, afterSnapshot func()) {
 	t.Helper()
-	const restore = `
+	const capture = `
 . /src/tools/backup/memory-files.sh
 mkdir "$1/db"
 capture_memory_files "$1" "$2" "$3"
-memory_archive restore "$4" < "$1/memory-vault.tar.gz"
-docker exec -i "$3" pg_restore -U postgres --no-owner --no-acl --exit-on-error -d "$5" < "$1/db/memory_hub.dump"
-docker exec "$3" psql -U postgres -d "$5" -v ON_ERROR_STOP=1 -c 'DELETE FROM memory_terms'
 `
-	cmd := exec.CommandContext(t.Context(), "sh", "-ec", restore, "memory-rehearsal", t.TempDir(), StackVolume("memory-vault"), postgres, volume, database)
+	const restore = `
+. /src/tools/backup/memory-files.sh
+memory_archive restore "$3" < "$1/memory-vault.tar.gz"
+docker exec -i "$2" pg_restore -U postgres --no-owner --no-acl --exit-on-error -d "$4" < "$1/db/memory_hub.dump"
+copy_memory_erasure_evidence "$2" "$2" "$4"
+docker exec "$2" psql -U postgres -d "$4" -v ON_ERROR_STOP=1 -c 'DELETE FROM memory_terms'
+`
+	dir := t.TempDir()
+	runMemoryRestore(t, capture, dir, StackVolume("memory-vault"), postgres)
+	afterSnapshot()
+	runMemoryRestore(t, restore, dir, postgres, volume, database)
+}
+
+func runMemoryRestore(t *testing.T, script string, args ...string) {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), "sh", append([]string{"-ec", script, "memory-rehearsal"}, args...)...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("archive and restore memory: %v\n%s", err, out)
 	}

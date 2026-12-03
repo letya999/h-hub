@@ -235,7 +235,7 @@ Opt-in provider infrastructure. Runs the pinned CLIProxyAPI integration.
 Agent zone · Postgres service.
 
 - Boundary. Tool-hub owns tool calls. Credential-broker owns secrets.
-- Owns Git vaults per owner and space, their volume, approved revisions, ingest, retrieval and governed publication.
+- Owns Git vaults per owner and space, their volume, approved revisions, ingest, retrieval, governed publication and restore-time erasure replay.
 - Target. Owns operation and line provenance records and the erased-source registry. Task-engine owns the completed-run trigger.
 
 | Status | Kind | Items |

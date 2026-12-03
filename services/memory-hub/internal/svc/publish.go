@@ -253,7 +253,9 @@ func previousFact(ctx context.Context, tx *sql.Tx, p proposal) (string, error) {
 	return hash, nil
 }
 
-func result(p proposal) mv1.PublishResp { return mv1.PublishResp{Entry: p.Entry, Revision: p.ID} }
+func result(p proposal) mv1.PublishResp {
+	return mv1.PublishResp{Entry: p.Entry, Revision: p.ID, Erased: p.Kind == mv1.Forget}
+}
 
 func commitRevision(ctx context.Context, tx *sql.Tx, p proposal, commit string) error {
 	if p.Kind == mv1.Forget {

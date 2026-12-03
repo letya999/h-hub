@@ -243,8 +243,9 @@ func TestMemoryEditAndForgetChangeFutureRecall(t *testing.T) {
 	f.chat("query-before-forget", input, "Found the memory to forget.")
 	input = f.load("history-before-forget", []workspaceStep{{ToolHistoryHas: []string{"Jade meetings at four"}, Respond: "The old search is still available."}})
 	f.chat("history-before-forget", input, "The old search is still available.")
-	f.ask("forget-edit", "memory_change", fmt.Sprintf(`{"kind":"forget","entry":%q}`, entry), "Forget this from future recall?")
-	f.approve("approve-forget")
+	f.ask("forget-edit", "memory_change", fmt.Sprintf(`{"kind":"forget","entry":%q}`, entry), "Erase this fact from active memory and its history?")
+	f.inject("approve-forget", "1", f.cursor)
+	f.wait("Copies in existing backups can remain until their retention period ends.")
 	if got := f.recall("jade"); len(got) != 0 {
 		t.Fatalf("forgotten search returned %+v", got)
 	}

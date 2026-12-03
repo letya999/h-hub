@@ -76,6 +76,7 @@ type PublishReq struct {
 type PublishResp struct {
 	Entry    string `json:"entry"`
 	Revision string `json:"revision"`
+	Erased   bool   `json:"erased,omitempty"`
 }
 
 type RecallReq struct {

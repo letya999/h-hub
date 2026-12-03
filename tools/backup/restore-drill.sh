@@ -195,6 +195,7 @@ docker volume create "$projections" >/dev/null
 docker volume create "$vault" >/dev/null
 if test -e "$dir/memory-vault.tar.gz"; then
   memory_archive restore "$vault" < "$dir/memory-vault.tar.gz"
+  copy_memory_erasure_evidence postgres "$pg" memory_hub
 fi
 case "$workspace_format" in
   1)

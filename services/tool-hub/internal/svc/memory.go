@@ -48,9 +48,8 @@ func invokeMemory(s *Server, ctx context.Context, c toolCall) (json.RawMessage, 
 	case "memory_remember":
 		return rememberFact(ctx, s, peer, c, mv1.RememberReq{Scope: scope, Path: args.Path, Line: args.Line, Summary: args.Summary})
 	}
-	change := args.Change
-	req := mv1.StageReq{Scope: scope, Change: change, Job: c.claims.Job, Run: c.claims.Run}
-	key, err := change.IdempotencyKey()
+	req := mv1.StageReq{Scope: scope, Change: args.Change, Job: c.claims.Job, Run: c.claims.Run}
+	key, err := req.IdempotencyKey()
 	if err != nil {
 		return nil, fmt.Errorf("identify memory change: %w", err)
 	}
@@ -58,9 +57,8 @@ func invokeMemory(s *Server, ctx context.Context, c toolCall) (json.RawMessage, 
 	if err != nil {
 		return nil, fmt.Errorf("stage memory: %w", err)
 	}
-	lang := locale.FromCode(c.language)
 	approval, err := ownerreq.ApproveHumanAction(s.oreq, ctx, c.claims, ownerreq.ActionProposal{
-		Durable: true, Key: c.name + ":" + proposal.ID + ":" + proposal.Hash, Prompt: memoryPreview(lang, change.Kind, proposal),
+		Durable: true, Key: c.name + ":" + proposal.ID + ":" + proposal.Hash, Prompt: memoryPreview(locale.FromCode(c.language), req.Kind, proposal),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("request memory approval: %w", err)
@@ -135,10 +133,13 @@ func publishMemoryAction(s *Server, ctx context.Context, a ownerreq.ApprovedActi
 	if err != nil {
 		return "", err
 	}
-	_, err = peer.Publish(ctx, mv1.PublishReq{Scope: mv1.Scope{Owner: a.Owner, Space: a.Space},
+	res, err := peer.Publish(ctx, mv1.PublishReq{Scope: mv1.Scope{Owner: a.Owner, Space: a.Space},
 		Job: a.Job, Proposal: parts[1], Hash: parts[2], Approval: a.Request,
 		StartBy: a.AcceptedAt.Add(mv1.StartWithin).Unix(), ExistingOnly: !allowed})
 	if err == nil {
+		if res.Erased {
+			return "channel.memory-erased", nil
+		}
 		return "channel.memory-saved", nil
 	}
 	switch herrors.CodeOf(err) {

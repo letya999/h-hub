@@ -141,7 +141,10 @@ func (s *Server) Rebuild(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("rebuild memory search: %w", err)
 	}
-	return s.vault.removeImportedFiles()
+	if err := s.vault.removeImportedFiles(); err != nil {
+		return err
+	}
+	return replayErasures(ctx, s)
 }
 
 func (v *vaultStorage) rebuildTerms(ctx context.Context, tx *sql.Tx) error {
