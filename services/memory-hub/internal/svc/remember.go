@@ -16,11 +16,11 @@ func (v *vaultStorage) prepareFiles(p proposal, before string) error {
 	if err != nil {
 		return err
 	}
-	edit, err := makeVaultEdit(files, p, before)
+	edits, err := memoryEdits(files, p, before)
 	if err != nil {
 		return herrors.Wrap(herrors.CodeInvalid, "err.invalid-arg", err)
 	}
-	if err := applyEdits(files, []vaultEdit{edit}, budgetFor(p)); err != nil {
+	if err := applyEdits(files, edits, budgetFor(p)); err != nil {
 		return herrors.Wrap(herrors.CodeInvalid, "err.memory-budget", err)
 	}
 	return nil
@@ -39,21 +39,49 @@ func (v *vaultStorage) publishedFiles(scope mv1.Scope) (_ map[string]string, ret
 	if err != nil {
 		return nil, err
 	}
-	return repo.Files(head, importedBudget)
+	return repo.Files(head, vaultReadBudget)
 }
 
 func (s *Server) stageProposal(ctx context.Context, req mv1.StageReq, key string) (mv1.Proposal, error) {
-	if req.Kind == mv1.Remember || req.Path != "" || req.Summary != "" || req.Candidate != (mv1.CandidateProof{}) {
+	req.Change = req.Canonical()
+	if !publicMemoryEdit(req.Change) || req.Candidate != (mv1.CandidateProof{}) {
 		return mv1.Proposal{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	return s.stage(ctx, req, key)
+}
+
+func publicMemoryEdit(c mv1.Change) bool {
+	if c.Summary != "" && !validText(c.Summary, 120) {
+		return false
+	}
+	switch c.Kind {
+	case mv1.Add:
+		return c.To == "" && approvedAdd(c)
+	case mv1.Move:
+		return c.Path == "" && approvedTopic(c.To)
+	case mv1.Replace, mv1.Forget:
+		return c.Path == "" && c.To == "" && c.Summary == ""
+	default:
+		return false
+	}
+}
+
+func approvedAdd(c mv1.Change) bool {
+	if c.Path == "" {
+		return c.Summary == ""
+	}
+	return approvedTopic(c.Path) && validText(c.Text, 280)
+}
+
+func approvedTopic(path string) bool {
+	return validVaultPath(path) && !strings.HasPrefix(path, "inbox/") && !strings.HasPrefix(path, "notes/fact-")
 }
 
 func (s *Server) remember(ctx context.Context, req mv1.RememberReq, key string) (mv1.PublishResp, error) {
 	if !req.UserTurn || strings.HasPrefix(req.Path, "pinned/") || strings.HasPrefix(req.Path, "inbox/") {
 		return mv1.PublishResp{}, herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
-	if !validVaultPath(req.Path) || !validText(req.Line, 280) || (req.Summary != "" && !validText(req.Summary, 120)) {
+	if !approvedTopic(req.Path) || !validText(req.Line, 280) || (req.Summary != "" && !validText(req.Summary, 120)) {
 		return mv1.PublishResp{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	if !req.Limits.Valid() {
@@ -83,6 +111,9 @@ func appendFact(raw string, p proposal) (string, error) {
 		if err != nil {
 			return "", err
 		}
+		if p.Summary != "" && p.Summary != doc.Summary {
+			return "", errVaultDocument
+		}
 	}
 	if slices.Contains(doc.Lines, p.Text) {
 		return raw, nil
@@ -107,6 +138,9 @@ func changeFact(raw, hash, replacement string) (string, error) {
 		return "", errVaultStale
 	}
 	if replacement != "" {
+		if doc.Lines[i] != replacement && slices.Contains(doc.Lines, replacement) {
+			return "", errVaultDocument
+		}
 		doc.Lines[i] = replacement
 	} else {
 		if strings.Contains(doc.Summary, doc.Lines[i]) {
@@ -121,10 +155,13 @@ func changeFact(raw, hash, replacement string) (string, error) {
 }
 
 func matchRemember(p proposal, r mv1.StageReq) (proposal, error) {
-	stored := p.StageReq
-	r.Entry = factID(r.Path, r.Text)
-	r.Text, stored.Text = "", ""
-	if stored != r {
+	r.Entry = p.Entry
+	p.Text = r.Text
+	hash, err := bindingDigest(p)
+	if err != nil {
+		return proposal{}, err
+	}
+	if p.StageReq != r || hash != p.Hash {
 		return proposal{}, herrors.New(herrors.CodeConflict, "err.request-closed")
 	}
 	return p, nil

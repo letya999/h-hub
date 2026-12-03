@@ -59,7 +59,7 @@ func matchStage(p proposal, req mv1.StageReq) (proposal, error) {
 		return matchRemember(p, req)
 	}
 	if req.Kind == mv1.Add || req.Kind == mv1.Capture {
-		req.Entry = p.ID
+		req.Entry = p.Entry
 	}
 	req.Path = p.Path
 	if p.StageReq != req || p.State != "staged" {
@@ -109,9 +109,9 @@ func insertIntent(ctx context.Context, tx *sql.Tx, p proposal) (sql.Result, erro
 		return nil, fmt.Errorf("marshal candidate proof: %w", err)
 	}
 	res, err := tx.ExecContext(ctx, `INSERT INTO memory_intents
-		(id,owner,space,job,run,kind,entry,body,base,before_revision,hash,deadline,file_path,summary,limits,candidate_proof)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) ON CONFLICT(id) DO NOTHING`,
-		p.ID, p.Owner, p.Space, p.Job, p.Run, p.Kind, p.Entry, p.Text, p.Base, p.Before, p.Hash, p.Deadline, p.Path, p.Summary, limits, proof)
+		(id,owner,space,job,run,kind,entry,body,base,before_revision,hash,deadline,file_path,summary,limits,candidate_proof,destination)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) ON CONFLICT(id) DO NOTHING`,
+		p.ID, p.Owner, p.Space, p.Job, p.Run, p.Kind, p.Entry, p.Text, p.Base, p.Before, p.Hash, p.Deadline, p.Path, p.Summary, limits, proof, p.To)
 	if err != nil {
 		return nil, fmt.Errorf("stage proposal: %w", err)
 	}
@@ -123,8 +123,10 @@ func (v *vaultStorage) prepareProposal(ctx context.Context, tx *sql.Tx, p *propo
 		return fmt.Errorf("get vault base: %w", err)
 	}
 	switch {
-	case p.Kind == mv1.Remember:
-		p.Entry = factID(p.Path, p.Text)
+	case p.Kind == mv1.Remember || (p.Kind == mv1.Add && p.Path != ""):
+		if err := setNamedEntry(ctx, tx, p); err != nil {
+			return err
+		}
 	case p.Entry == "":
 		p.Entry = p.ID
 	default:
@@ -140,6 +142,21 @@ func (v *vaultStorage) prepareProposal(ctx context.Context, tx *sql.Tx, p *propo
 		return err
 	}
 	return v.prepareFiles(*p, previous)
+}
+
+func setNamedEntry(ctx context.Context, tx *sql.Tx, p *proposal) error {
+	entry := factID(p.Path, p.Text)
+	err := tx.QueryRowContext(ctx, `WITH current AS (
+		SELECT DISTINCT ON (entry) entry,file_path,hash,kind FROM memory_facts
+		WHERE owner=$1 AND space=$2 ORDER BY entry,sequence DESC
+	) SELECT COALESCE(
+		(SELECT entry FROM current WHERE file_path=$3 AND hash=$4 AND kind<>'forget' ORDER BY entry LIMIT 1),
+		(SELECT $6 WHERE EXISTS (SELECT 1 FROM current WHERE entry=$5 AND file_path<>$3 AND kind<>'forget')),$5)`,
+		p.Owner, p.Space, p.Path, digest(p.Text), entry, p.ID).Scan(&p.Entry)
+	if err != nil {
+		return fmt.Errorf("resolve stable memory entry: %w", err)
+	}
+	return nil
 }
 
 func bindingDigest(p proposal) (string, error) {
@@ -172,9 +189,9 @@ func loadProposal(ctx context.Context, tx *sql.Tx, id string) (proposal, error) 
 	var p proposal
 	var limits, proof []byte
 	err := tx.QueryRowContext(ctx, `SELECT p.id,p.owner,p.space,p.job,p.run,p.kind,p.entry,p.body,p.base,p.before_revision,
-		p.hash,p.deadline,COALESCE(p.approval,''),m.state,m.deadline_at,p.file_path,p.summary,p.limits,p.candidate_proof FROM memory_intents p
+		p.hash,p.deadline,COALESCE(p.approval,''),m.state,m.deadline_at,p.file_path,p.summary,p.limits,p.candidate_proof,p.destination FROM memory_intents p
 		JOIN fsm.machines m ON m.kind='memory_proposal' AND m.id=p.id WHERE p.id=$1`, id).Scan(
-		&p.ID, &p.Owner, &p.Space, &p.Job, &p.Run, &p.Kind, &p.Entry, &p.Text, &p.Base, &p.Before, &p.Hash, &p.Deadline, &p.Approval, &p.State, &p.ApplyBy, &p.Path, &p.Summary, &limits, &proof)
+		&p.ID, &p.Owner, &p.Space, &p.Job, &p.Run, &p.Kind, &p.Entry, &p.Text, &p.Base, &p.Before, &p.Hash, &p.Deadline, &p.Approval, &p.State, &p.ApplyBy, &p.Path, &p.Summary, &limits, &proof, &p.To)
 	if err != nil {
 		return p, fmt.Errorf("load memory proposal: %w", err)
 	}
@@ -188,7 +205,7 @@ func loadProposal(ctx context.Context, tx *sql.Tx, id string) (proposal, error) 
 }
 
 func (s *Server) preview(ctx context.Context, p proposal) (mv1.Proposal, error) {
-	out := mv1.Proposal{ID: p.ID, Hash: p.Hash, After: p.Text, Deadline: p.Deadline.Unix()}
+	out := mv1.Proposal{ID: p.ID, Hash: p.Hash, After: p.Text, Deadline: p.Deadline.Unix(), Path: p.Path, To: p.To, Summary: p.Summary}
 	if p.Before == "" {
 		return out, nil
 	}
@@ -198,5 +215,8 @@ func (s *Server) preview(ctx context.Context, p proposal) (mv1.Proposal, error) 
 	}
 	var err error
 	out.Before, err = s.vault.readVaultRevision(r)
+	if p.Kind == mv1.Move {
+		out.Path = revisionPath(r)
+	}
 	return out, err
 }

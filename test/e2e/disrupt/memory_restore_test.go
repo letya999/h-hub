@@ -25,8 +25,8 @@ func TestMemoryRestoreRebuildsApprovedRecall(t *testing.T) {
 	suffix := strings.ToLower(rand.Text())
 	scope := mv1.Scope{Owner: "restore-owner-" + suffix, Space: "restore-space-" + suffix}
 	source := restoreMemoryClient(t, "http://memory-hub:9000")
-	forgotten := seedRestoreRevision(t, source, scope, mv1.Change{Kind: mv1.Capture, Text: "Carnelian retired-memory fixture"})
-	kept := seedRestoreRevision(t, source, scope, mv1.Change{Kind: mv1.Capture, Text: "Carnelian retained-memory fixture"})
+	forgotten := seedRestoreRevision(t, source, scope, mv1.Change{Kind: mv1.Add, Text: "Carnelian retired-memory fixture"})
+	kept := seedRestoreRevision(t, source, scope, mv1.Change{Kind: mv1.Add, Text: "Carnelian retained-memory fixture"})
 	restored := restoreMemorySnapshot(t, suffix, func() {
 		seedRestoreRevision(t, source, scope, mv1.Change{Kind: mv1.Forget, Entry: forgotten.Entry})
 	})

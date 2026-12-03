@@ -44,17 +44,30 @@ func (r Change) valid() bool {
 	}
 	hasText := strings.TrimSpace(r.Text) != ""
 	switch r.Kind {
-	case Capture, Add:
-		return r.Entry == "" && hasText
-	case Remember:
-		return r.Entry == "" && r.Path != "" && hasText
-	case Replace:
-		return ValidRevision(r.Entry) && hasText
-	case Forget:
-		return ValidRevision(r.Entry) && r.Text == ""
+	case Capture, Add, Remember:
+		return r.Entry == "" && hasText && (r.Kind != Remember || r.Path != "")
+	case Replace, Forget, Move:
+		return ValidRevision(r.Entry) && r.validExistingEdit(hasText)
 	default:
 		return false
 	}
+}
+
+func (r Change) validExistingEdit(hasText bool) bool {
+	if r.Kind == Replace {
+		return hasText
+	}
+	return r.Text == "" && (r.Kind != Move || r.To != "")
+}
+
+func (r Change) Canonical() Change {
+	switch r.Kind {
+	case "edit":
+		r.Kind = Replace
+	case "delete":
+		r.Kind = Forget
+	}
+	return r
 }
 
 func validText(text string) bool {

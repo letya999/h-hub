@@ -26,15 +26,18 @@ toolsets:
             query: {type: string}
           required: [query]
       - name: memory_change
-        description: Propose adding, replacing or forgetting a fact. Use the exact entry ID for replace or forget. Wait for the confirmation outcome.
+        description: Propose adding, editing, moving or physically forgetting a fact. Use the exact entry ID for changes. Set path and summary when creating a topic, and to when moving a fact. Wait for confirmation.
         capability: memory.propose
         parameters:
           type: object
           additionalProperties: false
           properties:
-            kind: {type: string, enum: [add, replace, forget]}
+            kind: {type: string, enum: [add, edit, move, delete, replace, forget]}
             entry: {type: string}
             text: {type: string}
+            path: {type: string}
+            to: {type: string}
+            summary: {type: string}
           required: [kind]
       - name: memory_view
         description: Open a topic by its path. Verify facts that may be stale and cite the path when using them.

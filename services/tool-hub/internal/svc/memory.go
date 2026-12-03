@@ -58,7 +58,7 @@ func invokeMemory(s *Server, ctx context.Context, c toolCall) (json.RawMessage, 
 		return nil, fmt.Errorf("stage memory: %w", err)
 	}
 	approval, err := ownerreq.ApproveHumanAction(s.oreq, ctx, c.claims, ownerreq.ActionProposal{
-		Durable: true, Key: c.name + ":" + proposal.ID + ":" + proposal.Hash, Prompt: memoryPreview(locale.FromCode(c.language), req.Kind, proposal),
+		Durable: true, Key: c.name + ":" + proposal.ID + ":" + proposal.Hash, Prompt: thv1.MemoryPreview(locale.FromCode(c.language), req.Kind, proposal),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("request memory approval: %w", err)
@@ -76,17 +76,6 @@ func rememberFact(ctx context.Context, s *Server, peer mv1.Client, c toolCall, r
 		return nil, fmt.Errorf("remember fact: %w", err)
 	}
 	return fmt.Appendf(nil, `{"saved":%t,"queued":%t}`, !r.Tainted, r.Tainted), nil
-}
-
-func memoryPreview(lang locale.Lang, kind string, p mv1.Proposal) string {
-	key := "tool.memory.save"
-	switch kind {
-	case mv1.Replace:
-		key = "tool.memory.replace"
-	case mv1.Forget:
-		key = "tool.memory.forget"
-	}
-	return locale.T(lang, key, "before", p.Before, "after", p.After)
 }
 
 func memoryReferences(ctx context.Context, peer mv1.Client, req mv1.RecallReq) (json.RawMessage, error) {

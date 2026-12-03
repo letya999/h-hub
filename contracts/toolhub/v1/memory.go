@@ -4,6 +4,7 @@ import (
 	"context"
 
 	mv1 "github.com/letya999/h-hub/contracts/memory/v1"
+	"github.com/letya999/h-hub/shared/locale"
 )
 
 type MemoryContextReq struct {
@@ -28,4 +29,24 @@ func (c *Client) MemoryContext(ctx context.Context, req MemoryContextReq) (mv1.R
 	var out mv1.RecallResp
 	err := c.call(ctx, "MemoryContext", req, &out)
 	return out, err
+}
+
+func MemoryPreview(lang locale.Lang, kind string, p mv1.Proposal) string {
+	key := "tool.memory.save"
+	switch (mv1.Change{Kind: kind}).Canonical().Kind {
+	case mv1.Replace:
+		key = "tool.memory.replace"
+	case mv1.Forget:
+		key = "tool.memory.forget"
+	case mv1.Move:
+		key = "tool.memory.move"
+	}
+	prompt := locale.T(lang, key, "before", p.Before, "after", p.After, "from", p.Path, "to", p.To)
+	if p.To == "" && p.Path != "" {
+		prompt += "\n\n" + p.Path
+	}
+	if p.Summary != "" {
+		prompt += "\n\n" + p.Summary
+	}
+	return prompt
 }

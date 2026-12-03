@@ -244,7 +244,7 @@ func (s *Server) installEvent(ctx context.Context, tx *sql.Tx, p proposal, head 
 }
 
 func previousFact(ctx context.Context, tx *sql.Tx, p proposal) (string, error) {
-	if p.Path == "" || p.Before == "" {
+	if p.Before == "" {
 		return "", nil
 	}
 	var hash string
@@ -264,10 +264,8 @@ func commitRevision(ctx context.Context, tx *sql.Tx, p proposal, commit string) 
 			return err
 		}
 	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO memory_facts(id,owner,space,entry,hash,job,run,kind,vault_commit,file_path,recorded_at,expires_at)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,CASE WHEN $10 LIKE 'inbox/%' AND $12>0 THEN $11::timestamptz+$12*interval '1 day' END)`,
-		p.ID, p.Owner, p.Space, p.Entry, digest(p.Text), p.Job, p.Run, p.Kind, commit, p.Path, p.Deadline.Add(-approvalTTL), p.Limits.InboxDays); err != nil {
-		return fmt.Errorf("record memory revision: %w", err)
+	if err := insertMemoryFact(ctx, tx, p, commit); err != nil {
+		return err
 	}
 	if err := recordCandidate(ctx, tx, p); err != nil {
 		return err
@@ -276,6 +274,22 @@ func commitRevision(ctx context.Context, tx *sql.Tx, p proposal, commit string) 
 		return fmt.Errorf("advance vault head: %w", err)
 	}
 	return clearMemoryBody(ctx, tx, fsm.Change{ID: p.ID})
+}
+
+func insertMemoryFact(ctx context.Context, tx *sql.Tx, p proposal, commit string) error {
+	hash := digest(p.Text)
+	if p.Kind == mv1.Move {
+		p.Path = p.To
+		if err := tx.QueryRowContext(ctx, `SELECT hash,job,run FROM memory_facts WHERE id=$1`, p.Before).Scan(&hash, &p.Job, &p.Run); err != nil {
+			return fmt.Errorf("read moved memory provenance: %w", err)
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO memory_facts(id,owner,space,entry,hash,job,run,kind,vault_commit,file_path,recorded_at,expires_at)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,CASE WHEN $10 LIKE 'inbox/%' AND $12>0 THEN $11::timestamptz+$12*interval '1 day' END)`,
+		p.ID, p.Owner, p.Space, p.Entry, hash, p.Job, p.Run, p.Kind, commit, p.Path, p.Deadline.Add(-approvalTTL), p.Limits.InboxDays); err != nil {
+		return fmt.Errorf("record memory revision: %w", err)
+	}
+	return nil
 }
 
 func recordCandidate(ctx context.Context, tx *sql.Tx, p proposal) error {

@@ -173,6 +173,34 @@ func TestMemoryViewChangesTheScriptedReplyAndRecordsItsCitation(t *testing.T) {
 	}
 }
 
+func TestMemoryMovesIntoPinnedOnlyAfterOwnerApproval(t *testing.T) {
+	t.Parallel()
+	testkit.Req(t, "adr.memory-write.user-authority")
+	f := newMemoryFlow(t, "move-pinned")
+	const fact = "Cobalt updates go out every Friday."
+	f.script("add-for-move", []workspaceCheck{
+		{"memory_remember", `{"path":"pinned/profile.md","summary":"Profile","line":"` + fact + `"}`, "tool call refused by admission"},
+		{"memory_remember", `{"path":"preferences.md","summary":"Schedule","line":"` + fact + `"}`, `"saved":true`},
+	})
+	got := f.recall("cobalt")
+	if len(got) != 1 || got[0].Path != "preferences.md" {
+		t.Fatalf("direct write was not confined to a topic: %+v", got)
+	}
+	args := fmt.Sprintf(`{"kind":"move","entry":%q,"to":"pinned/profile.md","summary":"Profile"}`, got[0].Entry)
+	f.ask("move-reviewed", "memory_change", args, "Move this fact from preferences.md to pinned/profile.md?")
+	testkit.Deny(t, "adr.memory-write.user-authority", reflect.DeepEqual(f.recall("cobalt"), got))
+	f.approve("approve-move")
+	moved := f.recall("cobalt")
+	if len(moved) != 1 || moved[0].Path != "pinned/profile.md" || moved[0].Run != got[0].Run {
+		t.Fatalf("reviewed move changed fact provenance: %+v", moved)
+	}
+	input := f.loadInput("pinned-next", "What's new?", []workspaceStep{
+		{ToolHistoryHas: []string{`"pinned":`, fact}, SystemLacks: []string{fact}, Respond: "Friday."},
+	})
+	f.chat("pinned-next", input, "Friday.")
+	verifyMemoryScenario(t, input)
+}
+
 func TestMemoryRejectsUnconfirmedOrStaleRevision(t *testing.T) {
 	t.Parallel()
 	testkit.Req(t, "adr.memory-authority.confirmed-revision")
@@ -285,7 +313,7 @@ func TestMemoryEditAndForgetChangeFutureRecall(t *testing.T) {
 		t.Fatalf("original recall: %+v", original)
 	}
 	entry := original[0].Entry
-	f.ask("replace-edit", "memory_change", fmt.Sprintf(`{"kind":"replace","entry":%q,"text":"Jade meetings at four"}`, entry), "Ruby {after} meetings at two\n\nAfter\nJade meetings at four")
+	f.ask("replace-edit", "memory_change", fmt.Sprintf(`{"kind":"edit","entry":%q,"text":"Jade meetings at four"}`, entry), "Ruby {after} meetings at two\n\nAfter\nJade meetings at four")
 	f.approve("approve-replace")
 	if got := f.recall("", original[0].Revision); len(got) != 0 {
 		t.Fatalf("old revision remains visible: %+v", got)
@@ -301,7 +329,7 @@ func TestMemoryEditAndForgetChangeFutureRecall(t *testing.T) {
 	f.chat("query-before-forget", input, "Found the memory to forget.")
 	input = f.load("history-before-forget", []workspaceStep{{ToolHistoryHas: []string{"Jade meetings at four"}, Respond: "The old search is still available."}})
 	f.chat("history-before-forget", input, "The old search is still available.")
-	f.ask("forget-edit", "memory_change", fmt.Sprintf(`{"kind":"forget","entry":%q}`, entry), "Erase this fact from active memory and its history?")
+	f.ask("forget-edit", "memory_change", fmt.Sprintf(`{"kind":"delete","entry":%q}`, entry), "Erase this fact from active memory and its history?")
 	f.inject("approve-forget", "1", f.cursor)
 	f.wait("Copies in existing backups can remain until their retention period ends.")
 	if got := f.recall("jade"); len(got) != 0 {
@@ -332,7 +360,7 @@ func publishMemoryFixture(t *testing.T, c mv1.Client, scope OwnerSpace, text str
 	t.Helper()
 	s := mv1.Scope{Owner: scope.Owner, Space: scope.Space}
 	job := rand.Text()
-	p, err := c.Stage(t.Context(), mv1.StageReq{Scope: s, Change: mv1.Change{Kind: mv1.Capture, Text: text}, Job: job, Run: "fixture"}, rand.Text())
+	p, err := c.Stage(t.Context(), mv1.StageReq{Scope: s, Change: mv1.Change{Kind: mv1.Add, Text: text}, Job: job, Run: "fixture"}, rand.Text())
 	if err != nil {
 		t.Fatal(err)
 	}

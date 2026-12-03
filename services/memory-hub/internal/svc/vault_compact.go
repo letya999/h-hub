@@ -53,7 +53,7 @@ func (v *vaultStorage) compactSnapshot(name string, head vaultHead) (_ map[strin
 	if len(commit.ParentHashes) == 0 {
 		return nil, true, nil
 	}
-	files, err := repo.Files(head, importedBudget)
+	files, err := repo.Files(head, vaultReadBudget)
 	return files, false, err
 }
 

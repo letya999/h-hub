@@ -24,9 +24,13 @@ type vaultStorage struct {
 }
 
 var importedBudget = vaultBudget{File: 8 * 1024, Vault: 1024 * 1024, Pinned: 2 * 1024}
+var vaultReadBudget = vaultBudget{File: 8 * 1024, Vault: 1024 * 1024, Pinned: 1024 * 1024}
 
 func budgetFor(p proposal) vaultBudget {
-	if p.Limits == (mv1.Limits{}) || p.Kind == mv1.Forget {
+	if p.Kind == mv1.Forget {
+		return vaultReadBudget
+	}
+	if p.Limits == (mv1.Limits{}) {
 		return importedBudget
 	}
 	return vaultBudget{File: p.Limits.File, Vault: p.Limits.Vault, Pinned: p.Limits.Pinned}
@@ -60,15 +64,44 @@ func (storage *vaultStorage) writeVaultRevision(p proposal, at time.Time, before
 	if head.Operation == p.ID {
 		return head, syncTree(v.root, ".")
 	}
-	docs, err := v.Files(head, importedBudget)
+	docs, err := v.Files(head, vaultReadBudget)
 	if err != nil {
 		return vaultHead{}, err
 	}
-	edit, err := makeVaultEdit(docs, p, before)
+	edits, err := memoryEdits(docs, p, before)
 	if err != nil {
 		return vaultHead{}, err
 	}
-	return v.Apply(vaultOperation{ID: p.ID, At: at, Edits: []vaultEdit{edit}}, budgetFor(p))
+	return v.Apply(vaultOperation{ID: p.ID, At: at, Edits: edits}, budgetFor(p))
+}
+
+func memoryEdits(files map[string]string, p proposal, before string) ([]vaultEdit, error) {
+	if p.Kind == mv1.Move {
+		return moveMemoryEdits(files, p, before)
+	}
+	edit, err := makeVaultEdit(files, p, before)
+	return []vaultEdit{edit}, err
+}
+
+func moveMemoryEdits(files map[string]string, p proposal, before string) ([]vaultEdit, error) {
+	r := revisionFile{entry: p.Entry, path: p.Path, hash: before}
+	if revisionPath(r) == p.To {
+		return nil, errVaultDocument
+	}
+	line, err := revisionText(files[revisionPath(r)], r)
+	if err != nil {
+		return nil, err
+	}
+	remove, err := makeVaultEdit(files, p, before)
+	if err != nil {
+		return nil, err
+	}
+	p.Kind, p.Path, p.Text = mv1.Add, p.To, line
+	add, err := makeVaultEdit(files, p, "")
+	if err == nil && add.Body == files[p.Path] {
+		return nil, errVaultDocument
+	}
+	return []vaultEdit{remove, add}, err
 }
 
 func makeVaultEdit(files map[string]string, p proposal, before string) (vaultEdit, error) {
@@ -80,7 +113,7 @@ func makeVaultEdit(files map[string]string, p proposal, before string) (vaultEdi
 	var body string
 	var err error
 	switch {
-	case p.Kind == mv1.Remember:
+	case p.Kind == mv1.Remember || (p.Kind == mv1.Add && p.Path != ""):
 		body, err = appendFact(current, p)
 	case p.Path != "":
 		body, err = changeFact(current, before, p.Text)
@@ -178,7 +211,7 @@ func (v *vaultStorage) filesAt(scope mv1.Scope, head vaultHead) (_ map[string]st
 		return nil, err
 	}
 	defer func() { retErr = errors.Join(retErr, repo.Close()) }()
-	return repo.Files(head, importedBudget)
+	return repo.Files(head, vaultReadBudget)
 }
 
 func (v *vaultStorage) lockCapture(scope mv1.Scope) func() {

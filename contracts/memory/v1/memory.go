@@ -17,6 +17,7 @@ const (
 	Replace  = "replace"
 	Forget   = "forget"
 	Remember = "remember"
+	Move     = "move"
 	// This bound keeps one result within the recall budget after JSON escaping.
 	MaxText           = 480
 	MaxResults        = 5
@@ -51,6 +52,7 @@ type Change struct {
 	Text    string `json:"text,omitempty"`
 	Path    string `json:"path,omitempty"`
 	Summary string `json:"summary,omitempty"`
+	To      string `json:"to,omitempty"`
 }
 
 type RememberReq struct {
@@ -101,6 +103,9 @@ type Proposal struct {
 	Before   string `json:"before,omitempty"`
 	After    string `json:"after,omitempty"`
 	Deadline int64  `json:"deadline"`
+	Path     string `json:"path,omitempty"`
+	To       string `json:"to,omitempty"`
+	Summary  string `json:"summary,omitempty"`
 }
 
 type PublishReq struct {

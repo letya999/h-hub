@@ -198,7 +198,7 @@ func (v *vaultRepository) Apply(op vaultOperation, budget vaultBudget) (vaultHea
 	if head.Operation == op.ID {
 		return head, syncTree(v.root, ".")
 	}
-	files, err := v.Files(head, importedBudget)
+	files, err := v.Files(head, vaultReadBudget)
 	if err != nil {
 		return vaultHead{}, err
 	}
