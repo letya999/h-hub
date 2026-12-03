@@ -93,20 +93,19 @@ func connectorRecipeGuidance(ctx context.Context, s *Server, p thv1.ProjectionRe
 }
 
 func beginConnector(ctx context.Context, s *Server, c toolCall, a thv1.ConnectorArgs) (thv1.BeginConnectorResult, error) {
-	var out thv1.BeginConnectorResult
 	key, target := a.Recipe, thv1.ConnectorTarget(a.Target)
 	repository, revision := thv1.GitSourceLink(key)
 	if target == "" || key == "" || !a.ValidSourceOptions(repository != "") {
-		return out, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+		return thv1.BeginConnectorResult{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	if repository != "" {
 		recipes, err := installedRecipes(ctx, s.db)
 		if err != nil {
-			return out, err
+			return thv1.BeginConnectorResult{}, err
 		}
 		recipe, err := thv1.ReviewedGitRecipe(recipes, repository, revision)
 		if err != nil {
-			return out, fmt.Errorf("match reviewed Git recipe: %w", err)
+			return thv1.BeginConnectorResult{}, fmt.Errorf("match reviewed Git recipe: %w", err)
 		}
 		key = recipe.Ref()
 	}
@@ -115,7 +114,7 @@ func beginConnector(ctx context.Context, s *Server, c toolCall, a thv1.Connector
 	}
 	recipe, err := loadRecipe(ctx, s.db, key)
 	if err != nil {
-		return out, err
+		return thv1.BeginConnectorResult{}, err
 	}
 	return beginReviewedConnector(ctx, s, c, thv1.ConnectorReview{
 		Target: target, Passport: c.specDigest, Recipe: recipe, Installed: true,

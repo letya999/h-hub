@@ -198,11 +198,12 @@ func (a ConnectorAccess) Route(raw string, verify bool) (string, bool) {
 }
 
 type ConnectorReadReq struct {
-	Binding cv1.ConnectorBinding
-	Access  ConnectorAccess
-	Route   string
-	Query   string
-	Verify  bool
+	Binding       cv1.ConnectorBinding
+	Access        ConnectorAccess
+	Route         string
+	Query         string
+	Verify        bool
+	DispatchProof string `json:"dispatch_proof,omitempty"`
 }
 
 func (r ConnectorReadReq) ReviewedRead() (route, query string, ok bool) {
@@ -221,6 +222,12 @@ type ConnectorReadResp struct {
 
 func (c Client) ConnectorRead(ctx context.Context, r ConnectorReadReq, key string) (ConnectorReadResp, error) {
 	var out ConnectorReadResp
-	err := c.call(ctx, "ConnectorRead", r, &out, key)
+	r.DispatchProof = ""
+	proof, err := c.Dispatch.sign(dispatchFrame{ConnectorReadOp, key, r})
+	if err != nil {
+		return out, err
+	}
+	r.DispatchProof = proof
+	err = c.call(ctx, "ConnectorRead", r, &out, key)
 	return out, err
 }

@@ -55,6 +55,7 @@ type RemoteReq struct {
 	Arguments            json.RawMessage
 	DiscoverOAuth        bool                 `json:",omitempty"`
 	Authorization        *RemoteAuthorization `json:",omitempty"`
+	DispatchProof        string               `json:"dispatch_proof,omitempty"`
 }
 
 type RemoteAuthorization struct {
@@ -82,7 +83,10 @@ const (
 	ConnectorReadOp = "ConnectorRead"
 )
 
-type Client struct{ HTTP *httpapi.Client }
+type Client struct {
+	HTTP     *httpapi.Client
+	Dispatch DispatchSigner
+}
 
 func (c Client) ReadCatalog(ctx context.Context, r CatalogReq) (CatalogRecord, error) {
 	var out CatalogRecord
@@ -120,7 +124,13 @@ func (c Client) ResolveImage(ctx context.Context, r ImageReq) (Image, error) {
 
 func (c Client) RemoteMCP(ctx context.Context, r RemoteReq, key string) (RemoteResp, error) {
 	var out RemoteResp
-	err := c.call(ctx, "RemoteMCP", r, &out, key)
+	r.DispatchProof = ""
+	proof, err := c.Dispatch.sign(dispatchFrame{RemoteMCPOp, key, r})
+	if err != nil {
+		return out, err
+	}
+	r.DispatchProof = proof
+	err = c.call(ctx, "RemoteMCP", r, &out, key)
 	return out, err
 }
 

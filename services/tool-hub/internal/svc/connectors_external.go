@@ -26,7 +26,8 @@ func connectorEgress(ctx context.Context, s *Server) (ev1.Client, error) {
 	if err != nil {
 		return ev1.Client{}, fmt.Errorf("tool egress token: %w", err)
 	}
-	return ev1.Client{HTTP: httpapi.NewClientTimeout(s.deps.EgressURL, token, 16*time.Second)}, nil
+	return ev1.Client{HTTP: httpapi.NewClientTimeout(s.deps.EgressURL, token, 16*time.Second),
+		Dispatch: ev1.DispatchSigner{Key: s.deps.SelfKey, Now: s.deps.Now}}, nil
 }
 
 func beginExternalConnector(ctx context.Context, s *Server, c toolCall, args thv1.ConnectorArgs, target string) (thv1.BeginConnectorResult, error) {

@@ -1,0 +1,71 @@
+package svc
+
+import (
+	"bytes"
+	"context"
+	"crypto/ed25519"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
+	herrors "github.com/letya999/h-hub/shared/errors"
+	"github.com/letya999/h-hub/shared/httpapi"
+	"github.com/letya999/h-hub/shared/testkit"
+)
+
+func TestReviewedDispatchRejectsChangedDestinationAndCall(t *testing.T) {
+	t.Parallel()
+	testkit.Req(t, "sys.recipe-hosts")
+	pub, signer, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	verified := 0
+	caller := func(*http.Request) (httpapi.Principal, error) { return httpapi.Principal{Sub: "tool-hub"}, nil }
+	boundary := reviewedOperation(caller, pub, func(_ context.Context, _ ev1.ConnectorReadReq) (ev1.ConnectorReadResp, error) {
+		verified++
+		return ev1.ConnectorReadResp{Status: http.StatusOK}, nil
+	})
+	request := ev1.ConnectorReadReq{Access: ev1.ConnectorAccess{Origin: "https://example.com"}, Route: "/reviewed"}
+	opts := ev1.DispatchSigner{Key: signer, Now: time.Now}
+	if _, err := dispatchPeer(opts, boundary, nil).ConnectorRead(t.Context(), request, "approved-call"); err != nil {
+		t.Fatal(err)
+	}
+	for _, mutate := range []func(*http.Request, *ev1.ConnectorReadReq){
+		func(_ *http.Request, r *ev1.ConnectorReadReq) { r.Access.Origin = "https://other.example.com" },
+		func(_ *http.Request, r *ev1.ConnectorReadReq) { r.Route = "/undeclared" },
+		func(req *http.Request, _ *ev1.ConnectorReadReq) { req.Header.Set("Idempotency-Key", "other-call") },
+		func(_ *http.Request, r *ev1.ConnectorReadReq) { r.DispatchProof = "" },
+	} {
+		_, err := dispatchPeer(opts, boundary, mutate).ConnectorRead(t.Context(), request, "approved-call")
+		testkit.Deny(t, "sys.recipe-hosts", herrors.CodeOf(err) == herrors.CodeForbidden && verified == 1)
+	}
+}
+
+func dispatchPeer(signer ev1.DispatchSigner, boundary http.Handler,
+	mutate func(*http.Request, *ev1.ConnectorReadReq)) ev1.Client {
+	transport := fixtureTransport(func(req *http.Request) (*http.Response, error) {
+		req = req.Clone(req.Context())
+		if mutate != nil {
+			var wire ev1.ConnectorReadReq
+			if err := httpapi.Decode(req, &wire); err != nil {
+				return nil, fmt.Errorf("decode dispatch fixture: %w", err)
+			}
+			mutate(req, &wire)
+			body, err := json.Marshal(wire)
+			if err != nil {
+				return nil, fmt.Errorf("encode changed dispatch fixture: %w", err)
+			}
+			req.Body = io.NopCloser(bytes.NewReader(body))
+		}
+		response := httptest.NewRecorder()
+		boundary.ServeHTTP(response, req)
+		return response.Result(), nil
+	})
+	return ev1.Client{Dispatch: signer, HTTP: httpapi.NewClientTransport("https://egress.local", "test", time.Second, transport)}
+}
