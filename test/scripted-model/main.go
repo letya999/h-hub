@@ -2,7 +2,9 @@
 package main
 
 import (
+	"encoding/hex"
 	"encoding/json"
+	"io"
 	"log"
 	"net/http"
 	"slices"
@@ -27,6 +29,7 @@ func main() {
 	mux.HandleFunc("/v1/chat/completions", m.completions)
 	mux.HandleFunc("POST /v1/scenarios", m.loadScenario)
 	mux.HandleFunc("GET /v1/scenarios/{id}/verify", m.verifyScenario)
+	mux.HandleFunc("PUT /v1/recipe-drafts/{anchor}", m.loadDraftOverride)
 	log.Fatal(http.ListenAndServe(":9000", mux)) //nolint:gocritic // process exit
 }
 
@@ -65,13 +68,25 @@ func (m *model) completions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(req.Messages) > 0 && req.Messages[0] == (message{Role: "system", Content: thv1.RecipeFactsPrompt}) {
-		recipeDraftCompletion(w, input)
+		m.recipeDraftCompletion(w, input)
 		return
 	}
 	defaultCompletion(w, r, input)
 }
 
-func recipeDraftCompletion(w http.ResponseWriter, input string) {
+func (m *model) loadDraftOverride(w http.ResponseWriter, r *http.Request) {
+	anchor := r.PathValue("anchor")
+	pin, err := hex.DecodeString(anchor)
+	raw, readErr := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
+	if err != nil || len(pin) != 32 || readErr != nil || !json.Valid(raw) {
+		http.Error(w, "invalid draft fixture", http.StatusBadRequest)
+		return
+	}
+	m.draftOverrides.Store(anchor, raw)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (m *model) recipeDraftCompletion(w http.ResponseWriter, input string) {
 	var facts []thv1.RecipeFact
 	dec := json.NewDecoder(strings.NewReader(input))
 	dec.DisallowUnknownFields()
@@ -87,6 +102,14 @@ func recipeDraftCompletion(w http.ResponseWriter, input string) {
 	if err != nil {
 		http.Error(w, "cannot encode fact selection", http.StatusInternalServerError)
 		return
+	}
+	if override, ok := m.draftOverrides.LoadAndDelete(facts[0].Anchor); ok {
+		fixture, valid := override.([]byte)
+		if !valid {
+			http.Error(w, "bad draft fixture", http.StatusInternalServerError)
+			return
+		}
+		selected = fixture
 	}
 	writeJSON(w, map[string]any{
 		"choices": []map[string]any{{"message": message{Role: "assistant", Content: string(selected)}, "finish_reason": "stop"}},

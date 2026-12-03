@@ -1,6 +1,7 @@
 package v1
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,6 +20,7 @@ type RecipeFact struct {
 	ID         string            `json:"id"`
 	Part       string            `json:"part"`
 	Provenance string            `json:"provenance"`
+	Anchor     string            `json:"anchor,omitempty"`
 	Type       string            `json:"type,omitempty"`
 	Fields     []RecipeFieldFact `json:"fields,omitempty"`
 }
@@ -33,13 +35,17 @@ type RecipeFactSelection struct {
 	Facts []string `json:"facts"`
 }
 
+func RecipeSourceAnchor(source string) string {
+	return fmt.Sprintf("%x", sha256.Sum256([]byte(source)))
+}
+
 func recipeFacts(r Recipe) []RecipeFact {
 	launch := "oci-config"
 	if r.Packaging.Kind == "remote" {
 		launch = "endpoint-record"
 	}
 	facts := []RecipeFact{
-		{ID: "source", Part: "source", Provenance: "catalog-record"},
+		{ID: "source", Part: "source", Provenance: "catalog-record", Anchor: RecipeSourceAnchor(r.Source)},
 		{ID: "packaging", Part: "packaging", Provenance: "catalog-record", Type: r.Packaging.Kind},
 		{ID: "transport", Part: "transport", Provenance: "catalog-record", Type: r.Transport},
 		{ID: "launch", Part: "launch", Provenance: launch},

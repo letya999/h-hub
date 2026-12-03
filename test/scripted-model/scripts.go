@@ -40,7 +40,10 @@ type scriptStore struct {
 	mu   sync.Mutex
 	byID map[string]*scenario
 }
-type model struct{ scripts *scriptStore }
+type model struct {
+	scripts        *scriptStore
+	draftOverrides sync.Map
+}
 
 func newScriptStore() *scriptStore { return &scriptStore{byID: map[string]*scenario{}} }
 
