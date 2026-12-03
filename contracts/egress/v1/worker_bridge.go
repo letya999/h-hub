@@ -46,8 +46,13 @@ func workerBridgeHandler(ctx context.Context, fetch func(context.Context, string
 			w.WriteHeader(http.StatusBadGateway)
 			return
 		}
-		w.Header().Set("Content-Type", "application/json")
+		body := []byte(out.Body)
+		media := "application/json"
+		if out.GitRefs != "" {
+			body, media = []byte(out.GitRefs), "text/plain"
+		}
+		w.Header().Set("Content-Type", media)
 		w.WriteHeader(out.Status)
-		_, _ = w.Write(out.Body) //nolint:errcheck // the worker may close a completed response
+		_, _ = w.Write(body) //nolint:errcheck // the worker may close a completed response
 	}
 }

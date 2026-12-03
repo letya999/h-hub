@@ -100,6 +100,9 @@ func validGitLaunch(r Recipe) bool {
 }
 
 func (r Recipe) compatibleAccess(executor string, access *ev1.ConnectorAccess) bool {
+	if access.Response != "" && r.Launch.CLI == nil {
+		return false
+	}
 	env := r.delivery().Environment
 	if access.RemoteEndpoint == "" {
 		peer := wv1.PeerBinding{Credential: env, URL: access.PeerURLEnv, FileEnv: access.PeerFileEnv, JSONKey: access.PeerJSONKey}

@@ -31,6 +31,7 @@ type ConnectorAccess struct {
 	PeerURLEnv     string            `json:"peer_url_env,omitempty" yaml:"peer_url_env,omitempty"`
 	PeerFileEnv    string            `json:"peer_file_env,omitempty" yaml:"peer_file_env,omitempty"`
 	PeerJSONKey    string            `json:"peer_json_key,omitempty" yaml:"peer_json_key,omitempty"`
+	Response       string            `json:"response,omitempty" yaml:"response,omitempty"`
 }
 
 // ConnectorBasic maps the username and password to two fields in the approved form.
@@ -44,6 +45,14 @@ var connectorPattern = regexp.MustCompile(`^[/a-zA-Z0-9_.\-\*]{1,240}$`)
 var connectorQueryKey = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]{0,63}$`)
 
 const MaxConnectorQuery = 2048
+const GitRefsResponse = "git-refs"
+
+func (a ConnectorAccess) ResponseMediaType() string {
+	if a.Response == GitRefsResponse {
+		return "text/plain"
+	}
+	return "application/json"
+}
 
 func (a ConnectorAccess) Valid() bool {
 	fields := a.Fields()
@@ -51,11 +60,24 @@ func (a ConnectorAccess) Valid() bool {
 		return false
 	}
 	if a.RemoteEndpoint != "" {
-		return a.Origin+a.Probe+a.Prefix+a.PeerURLEnv+a.PeerFileEnv+a.PeerJSONKey == "" &&
-			len(a.Paths)+len(a.QueryKeys) == 0 && validCredentialEndpoint(a.RemoteEndpoint) && a.validFixedHeaders()
+		return a.validRemote()
 	}
 	return ConnectorOrigin(a.Origin) && ConnectorRoute(a.Probe) && a.validPaths() && a.validQueryKeys() &&
-		a.validLocalPeer() && len(a.FixedHeaders) == 0
+		a.validLocalPeer() && len(a.FixedHeaders) == 0 && (a.Response == "" || a.validGitResponse())
+}
+
+func (a ConnectorAccess) validRemote() bool {
+	return a.Origin+a.Probe+a.Prefix+a.PeerURLEnv+a.PeerFileEnv+a.PeerJSONKey == "" &&
+		len(a.Paths)+len(a.QueryKeys) == 0 && a.Response == "" && validCredentialEndpoint(a.RemoteEndpoint) && a.validFixedHeaders()
+}
+
+func (a ConnectorAccess) validGitResponse() bool {
+	if a.Response != GitRefsResponse || !strings.HasSuffix(a.Probe, "/info/refs") {
+		return false
+	}
+	base := strings.TrimSuffix(a.Probe, "/info/refs")
+	return base != "" && slices.Contains(a.Paths, a.Probe) && slices.Contains(a.Paths, base+"/HEAD") &&
+		len(a.Paths) == 2 && len(a.QueryKeys) == 0
 }
 
 func (a ConnectorAccess) validFixedHeaders() bool {
@@ -216,8 +238,9 @@ func (r ConnectorReadReq) ReviewedRead() (route, query string, ok bool) {
 }
 
 type ConnectorReadResp struct {
-	Status int
-	Body   json.RawMessage
+	Status  int
+	Body    json.RawMessage `json:",omitempty"`
+	GitRefs string          `json:",omitempty"`
 }
 
 func (c Client) ConnectorRead(ctx context.Context, r ConnectorReadReq, key string) (ConnectorReadResp, error) {

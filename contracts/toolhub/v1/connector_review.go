@@ -62,7 +62,7 @@ func ConnectorReviewGranted(r Recipe, installed bool, grants []string) bool {
 }
 
 func (r ConnectorReview) Preview(lang locale.Lang) (string, string, error) {
-	raw, err := json.Marshal(r)
+	raw, err := json.Marshal(r.approval())
 	if err != nil || len(raw) > 1800 {
 		return "", "", herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
@@ -93,6 +93,14 @@ func (r ConnectorReview) Preview(lang locale.Lang) (string, string, error) {
 		"peer", peer, "tools", cmp.Or(tools, locale.T(lang, "tool.connector-probe-only")),
 		"fields", strings.Join(r.Recipe.CredentialFieldIDs(), ", "), "source", r.Source, "issuer", issuer, "scopes", scopes, "command", command)
 	return string(raw), prompt, nil
+}
+
+func (r ConnectorReview) approval() ConnectorReview {
+	if r.Installed && r.Prior == "" {
+		recipe := r.Recipe
+		r.Recipe = Recipe{Registry: recipe.Registry, Name: recipe.Name, Version: recipe.Version, Digest: recipe.Digest}
+	}
+	return r
 }
 
 func credentialReviewPrompt(access *ev1.ConnectorAccess) (string, string) {

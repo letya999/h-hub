@@ -17,9 +17,9 @@ func TestConnectorReadRefusesCredentialRedirect(t *testing.T) {
 			"Location": {"https://other.example.com/resource"},
 		}, Body: http.NoBody}, nil
 	})}
-	status, _, err := readConnectorPeer(t.Context(), client, connectorRead{origin: "https://api.example.com", route: "/resource",
+	result, err := readConnectorPeer(t.Context(), client, connectorRead{origin: "https://api.example.com", route: "/resource",
 		headers: http.Header{"X-Api-Key": {"fixture-token"}}}, []string{"fixture-token"})
-	if err != nil || status != http.StatusFound || calls != 1 {
-		t.Fatalf("redirect was followed or lost: %d, %d requests, %v", status, calls, err)
+	if err != nil || result.Status != http.StatusFound || calls != 1 {
+		t.Fatalf("redirect was followed or lost: %d, %d requests, %v", result.Status, calls, err)
 	}
 }

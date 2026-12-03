@@ -23,7 +23,7 @@ var errCredentialRefused = errors.New("connector credential was refused or expir
 
 func beginReviewedConnector(ctx context.Context, s *Server, c toolCall, review thv1.ConnectorReview) (thv1.BeginConnectorResult, error) {
 	var out thv1.BeginConnectorResult
-	if _, err := reviewRights(ctx, s, c.claims.Owner, c.claims.Space, review); err != nil {
+	if _, err := reviewRights(ctx, s, c.claims.Owner, c.claims.Space, &review); err != nil {
 		return out, err
 	}
 	current, err := connectorSlot(ctx, s.db, c.claims.Owner, c.claims.Space, review.Target)
@@ -117,7 +117,7 @@ func verifyConnectorCredential(ctx context.Context, s *Server, broker cv1.Client
 	if err != nil {
 		return cv1.ConnectorFormState{}, fmt.Errorf("verify connector access: %w", err)
 	}
-	if _, err := reviewRights(ctx, s, binding.Owner, binding.Space, review); err != nil {
+	if _, err := reviewRights(ctx, s, binding.Owner, binding.Space, &review); err != nil {
 		return cv1.ConnectorFormState{}, err
 	}
 	state, err := broker.SettleConnectorForm(ctx, cv1.SettleConnectorFormReq{Binding: binding, Verified: verified})

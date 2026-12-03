@@ -63,7 +63,16 @@ func forwardConnectorPeer(ctx context.Context, client *http.Client, w http.Respo
 		return
 	}
 	defer resp.Body.Close() //nolint:errcheck // response is scoped to the request
-	w.Header().Set("Content-Type", "application/json")
+	media := resp.Header.Get("Content-Type")
+	if media == "" && resp.StatusCode >= 400 {
+		w.WriteHeader(resp.StatusCode)
+		return
+	}
+	if media != "application/json" && media != "text/plain" {
+		w.WriteHeader(http.StatusBadGateway)
+		return
+	}
+	w.Header().Set("Content-Type", media)
 	w.WriteHeader(resp.StatusCode)
 	if _, err := io.Copy(w, io.LimitReader(resp.Body, 128<<10)); err != nil {
 		fmt.Fprintln(os.Stderr, "Connector loopback response interrupted")

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
@@ -18,9 +19,25 @@ func (c Credentials) connectorRead(ctx context.Context, r ev1.ConnectorReadReq) 
 	if !ok {
 		return out, herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
+	client := c.connectorReadClient(r.Access.Origin)
+	if client == nil {
+		return out, herrors.New(herrors.CodeForbidden, "err.tool-denied")
+	}
 	return withConnectorLease(ctx, c, cv1.AcquireConnectorReq{Binding: r.Binding, Verify: r.Verify}, func(fields map[string]string) (ev1.ConnectorReadResp, error) {
-		return readReviewedAccess(ctx, publicClient(), r.Access, connectorRead{route: route, query: query}, fields)
+		return readReviewedAccess(ctx, client, r.Access, connectorRead{route: route, query: query}, fields)
 	})
+}
+
+func (c Credentials) connectorReadClient(origin string) *http.Client {
+	const route = "/mcp"
+	endpoint := strings.TrimSuffix(origin, "/") + route
+	if !localMCPAddress(endpoint) {
+		return publicClient()
+	}
+	if socket := c.Local[endpoint]; socket != "" {
+		return &http.Client{Timeout: 10 * time.Second, Transport: localTransport(socket)}
+	}
+	return nil
 }
 
 func readReviewedAccess(ctx context.Context, client *http.Client, access ev1.ConnectorAccess, call connectorRead,
@@ -29,10 +46,9 @@ func readReviewedAccess(ctx context.Context, client *http.Client, access ev1.Con
 	if err != nil {
 		return ev1.ConnectorReadResp{}, err
 	}
-	headers.Set("Accept", "application/json")
-	call.origin, call.headers = access.Origin, headers
-	status, body, err := readConnectorPeer(ctx, client, call, values)
-	return ev1.ConnectorReadResp{Status: status, Body: body}, err
+	headers.Set("Accept", access.ResponseMediaType())
+	call.origin, call.headers, call.projection = access.Origin, headers, access.Response
+	return readConnectorPeer(ctx, client, call, values)
 }
 
 func connectorCredentialHeaders(access ev1.ConnectorAccess, fields map[string]string) (http.Header, []string, error) {

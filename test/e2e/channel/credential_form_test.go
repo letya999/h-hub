@@ -150,7 +150,23 @@ func awaitMockFormTool(t *testing.T, f *workspaceProof, digest, tool string) {
 
 func serveFormMCP(t *testing.T, peer formPeer) {
 	t.Helper()
-	dir := "/run/hhub-local-mcp/" + peer.name
+	api := mcp.NewServer(&mcp.Implementation{Name: peer.name, Version: "1"}, nil)
+	mcp.AddTool(api, &mcp.Tool{Name: "verified_value"}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "credential-verified-in-mock"}}}, nil, nil
+	})
+	mcpHTTP := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return api }, &mcp.StreamableHTTPOptions{Stateless: true})
+	serveConnectorSocket(t, peer.name, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != peer.header {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		mcpHTTP.ServeHTTP(w, r)
+	}))
+}
+
+func serveConnectorSocket(t *testing.T, name string, handler http.Handler) {
+	t.Helper()
+	dir := "/run/hhub-local-mcp/" + name
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -166,18 +182,7 @@ func serveFormMCP(t *testing.T, peer formPeer) {
 	if err := os.Chmod(dir+"/mcp.sock", 0o666); err != nil {
 		t.Fatal(err)
 	}
-	api := mcp.NewServer(&mcp.Implementation{Name: peer.name, Version: "1"}, nil)
-	mcp.AddTool(api, &mcp.Tool{Name: "verified_value"}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "credential-verified-in-mock"}}}, nil, nil
-	})
-	mcpHTTP := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return api }, &mcp.StreamableHTTPOptions{Stateless: true})
-	server := &http.Server{ReadHeaderTimeout: time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != peer.header {
-			w.WriteHeader(http.StatusUnauthorized)
-			return
-		}
-		mcpHTTP.ServeHTTP(w, r)
-	})}
+	server := &http.Server{ReadHeaderTimeout: time.Second, Handler: handler}
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
 	t.Cleanup(func() {

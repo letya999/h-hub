@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
@@ -16,49 +17,52 @@ const connectorResponseLimit = 128 << 10
 
 type connectorRead struct {
 	origin, route, query string
+	projection           string
 	headers              http.Header
 }
 
 // readConnectorPeer performs a bounded read against one reviewed peer. No
 // caller-supplied URL, Host, or access header is forwarded to another origin.
-func readConnectorPeer(ctx context.Context, client *http.Client, call connectorRead, secrets []string) (int, json.RawMessage, error) {
+func readConnectorPeer(ctx context.Context, client *http.Client, call connectorRead, secrets []string) (ev1.ConnectorReadResp, error) {
+	var out ev1.ConnectorReadResp
 	endpoint, err := connectorReadURL(call)
 	if err != nil {
-		return 0, nil, err
+		return out, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint.String(), nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
-		return 0, nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+		return out, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	req.Header = call.headers.Clone()
 	noRedirects := *client
 	noRedirects.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	resp, err := noRedirects.Do(req)
 	if err != nil {
-		return 0, nil, herrors.New(herrors.CodeUnavailable, "err.unavailable")
+		return out, herrors.New(herrors.CodeUnavailable, "err.unavailable")
 	}
 	defer resp.Body.Close() //nolint:errcheck // the bounded read owns the response
-	if resp.StatusCode != http.StatusOK {
-		return resp.StatusCode, nil, nil
+	out.Status = resp.StatusCode
+	if resp.StatusCode == http.StatusOK {
+		if call.projection == ev1.GitRefsResponse {
+			out.GitRefs, err = readGitRefs(resp.Body, call.route, secrets)
+		} else {
+			out.Body, err = readConnectorResponse(resp.Body, secrets)
+		}
 	}
-	raw, err := readConnectorResponse(resp.Body, secrets)
-	return resp.StatusCode, raw, err
+	return out, err
 }
 
-func connectorReadURL(call connectorRead) (*url.URL, error) {
+func connectorReadURL(call connectorRead) (string, error) {
 	if !ev1.ConnectorOrigin(call.origin) || !ev1.ConnectorRoute(call.route) {
-		return nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+		return "", herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
-	peer, err := url.Parse(call.origin)
-	if err != nil {
-		return nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
-	}
-	return peer.ResolveReference(&url.URL{Path: call.route, RawQuery: call.query}), nil
+	resource := url.URL{Path: call.route, RawQuery: call.query}
+	return strings.TrimSuffix(call.origin, "/") + resource.RequestURI(), nil
 }
 
 func readConnectorResponse(body io.Reader, secrets []string) (json.RawMessage, error) {
-	raw, err := io.ReadAll(io.LimitReader(body, connectorResponseLimit+1))
-	if err != nil || len(raw) > connectorResponseLimit || !json.Valid(raw) {
+	raw, err := readConnectorBody(body)
+	if err != nil || !json.Valid(raw) {
 		return nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	for _, secret := range secrets {
@@ -71,6 +75,14 @@ func readConnectorResponse(body io.Reader, secrets []string) (json.RawMessage, e
 		}
 	}
 	if !json.Valid(raw) {
+		return nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+	}
+	return raw, nil
+}
+
+func readConnectorBody(body io.Reader) ([]byte, error) {
+	raw, err := io.ReadAll(io.LimitReader(body, connectorResponseLimit+1))
+	if err != nil || len(raw) > connectorResponseLimit {
 		return nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	return raw, nil

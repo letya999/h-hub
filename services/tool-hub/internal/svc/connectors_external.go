@@ -81,25 +81,25 @@ func externalProposal(lang locale.Lang, in thv1.ConnectorReview) (ownerreq.Actio
 	return ownerreq.ActionProposal{Durable: true, Group: externalApproval + in.Target + "/", Key: raw, Prompt: prompt}, nil
 }
 
-func reviewRights(ctx context.Context, s *Server, owner, space string, review thv1.ConnectorReview) (specView, error) {
+func reviewRights(ctx context.Context, s *Server, owner, space string, review *thv1.ConnectorReview) (specView, error) {
 	spec, err := connectorRights(ctx, s, owner, space, review.Passport)
 	if err != nil {
 		return spec, err
 	}
-	recipe := review.Recipe
 	if review.Installed {
-		recipe, err = loadRecipe(ctx, s.db, recipe.Ref())
+		recipe, err := loadRecipe(ctx, s.db, review.Recipe.Ref())
 		if err != nil {
 			return spec, err
 		}
 		if recipe.Digest != review.Recipe.Digest {
 			return spec, herrors.ErrStale
 		}
+		review.Recipe = recipe
 	}
-	if !recipe.Compatible() {
+	if !review.Recipe.Compatible() {
 		return spec, herrors.New(herrors.CodeForbidden, "err.connector-launch-config")
 	}
-	if !thv1.ConnectorReviewGranted(recipe, review.Installed, spec.Grants.Allow) {
+	if !thv1.ConnectorReviewGranted(review.Recipe, review.Installed, spec.Grants.Allow) {
 		return spec, herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
 	return spec, nil
@@ -120,7 +120,7 @@ func applyApprovedToolAction(ctx context.Context, s *Server, a ownerreq.Approved
 	if err != nil {
 		return "", fmt.Errorf("read approved connector review: %w", err)
 	}
-	result, err := connectReviewedImage(ctx, s, a, review)
+	result, err := connectReviewedImage(ctx, s, a, &review)
 	if errors.Is(err, errCredentialRefused) {
 		return "channel.credential-refused", nil
 	}
@@ -139,12 +139,12 @@ func applyApprovedToolAction(ctx context.Context, s *Server, a ownerreq.Approved
 	return result, nil
 }
 
-func connectReviewedImage(ctx context.Context, s *Server, a ownerreq.ApprovedAction, review thv1.ConnectorReview) (string, error) {
+func connectReviewedImage(ctx context.Context, s *Server, a ownerreq.ApprovedAction, review *thv1.ConnectorReview) (string, error) {
 	spec, err := reviewRights(ctx, s, a.Owner, a.Space, review)
 	if err != nil {
 		return "", err
 	}
-	conn, err := reviewedSlot(ctx, s, a, review)
+	conn, err := reviewedSlot(ctx, s, a, *review)
 	if err != nil {
 		return "", err
 	}
@@ -157,15 +157,15 @@ func connectReviewedImage(ctx context.Context, s *Server, a ownerreq.ApprovedAct
 			return "", fmt.Errorf("read remote connector draft: %w", err)
 		}
 		if draft.OAuth() != nil {
-			return followConnectorOAuth(ctx, s, a, review, draft)
+			return followConnectorOAuth(ctx, s, a, *review, draft)
 		}
 	}
 	if review.Scope() != "" {
-		if err := awaitConnectorCredential(ctx, s, a, review, conn); err != nil {
+		if err := awaitConnectorCredential(ctx, s, a, *review, conn); err != nil {
 			return "", err
 		}
 	}
-	return activateReviewedConnector(ctx, s, a, review, conn)
+	return activateReviewedConnector(ctx, s, a, *review, conn)
 }
 
 func activateReviewedConnector(ctx context.Context, s *Server, a ownerreq.ApprovedAction, review thv1.ConnectorReview, conn connectorRow) (string, error) {
@@ -178,7 +178,7 @@ func activateReviewedConnector(ctx context.Context, s *Server, a ownerreq.Approv
 		s.l.Error(ctx, "reviewed connector probe failed", err)
 		return "channel.connector-probe-failed", failConnector(ctx, s.db, conn)
 	}
-	spec, err := reviewRights(ctx, s, conn.owner, conn.space, review)
+	spec, err := reviewRights(ctx, s, conn.owner, conn.space, &review)
 	switch herrors.CodeOf(err) {
 	case herrors.CodeForbidden, herrors.CodeStale, herrors.CodeNotFound:
 		return "channel.connector-refused", failConnector(ctx, s.db, conn)
