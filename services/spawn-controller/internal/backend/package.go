@@ -13,6 +13,9 @@ import (
 )
 
 func BuildPackage(ctx context.Context, d *Docker, lock wv1.PackageLock, body []byte) (string, error) {
+	if git, ok := lock.GitArchive(); ok {
+		return BuildGitArchive(ctx, d, git, body)
+	}
 	name, err := lock.Wheel()
 	if err != nil || !lock.Verify(body) {
 		return "", fmt.Errorf("cannot build an unverified package")

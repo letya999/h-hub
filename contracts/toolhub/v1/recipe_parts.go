@@ -66,7 +66,7 @@ type RecipeDelivery struct {
 
 func (r Recipe) Executor() string {
 	switch r.Packaging.Kind + " " + r.Transport {
-	case "oci stdio", "package stdio":
+	case "oci stdio", "package stdio", "git stdio":
 		return "mcp"
 	case "remote streamable-http":
 		return "remote-mcp"

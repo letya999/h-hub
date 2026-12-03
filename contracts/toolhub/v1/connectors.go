@@ -58,7 +58,8 @@ func CommandRecipe(name, version string, command ev1.Command) (Recipe, error) {
 
 type PackageRecipe struct {
 	Lock   wv1.PackageLock `json:"lock"`
-	Module string          `json:"module"`
+	Module string          `json:"module,omitempty"`
+	Argv   []string        `json:"argv,omitempty"`
 	Tools  []string        `json:"tools"`
 }
 
@@ -66,8 +67,11 @@ var pythonModule = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*(\.[a-zA-Z_][a-zA-
 
 func (p PackageRecipe) Draft(name, version string) (Recipe, error) {
 	var out Recipe
-	if !pythonModule.MatchString(p.Module) || len(p.Tools) == 0 || len(p.Tools) > 32 {
+	if len(p.Tools) == 0 || len(p.Tools) > 32 {
 		return out, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+	}
+	if err := p.Lock.Validate(); err != nil {
+		return out, herrors.Wrap(herrors.CodeInvalid, "err.invalid-arg", err)
 	}
 	tools := make(map[string]string, len(p.Tools))
 	for _, name := range p.Tools {
@@ -76,10 +80,27 @@ func (p PackageRecipe) Draft(name, version string) (Recipe, error) {
 		}
 		tools[name] = "connectors.manage"
 	}
-	return Recipe{Registry: "package", Name: name, Version: version, Transport: "stdio",
+	out = Recipe{Registry: "package", Name: name, Version: version, Transport: "stdio",
 		Packaging: RecipePackaging{Kind: "package", Lock: p.Lock.Key()},
 		Launch:    RecipeLaunch{Argv: []string{"/usr/bin/env", "PYTHONPATH=/hhub-package", "python3", "-m", p.Module}},
-		Inventory: RecipeInventory{Tools: tools}}, nil
+		Inventory: RecipeInventory{Tools: tools}}
+	if p.Lock.Git != nil {
+		return draftGitLaunch(out, p)
+	}
+	if len(p.Argv) != 0 || !pythonModule.MatchString(p.Module) {
+		return Recipe{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+	}
+	return out, nil
+}
+
+func draftGitLaunch(r Recipe, p PackageRecipe) (Recipe, error) {
+	if p.Module != "" || !wv1.ValidGitProgram(p.Argv) {
+		return Recipe{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+	}
+	r.Source = p.Lock.URL
+	r.Packaging.Kind, r.Packaging.Commit = "git", p.Lock.Git.Commit
+	r.Launch = RecipeLaunch{Argv: p.Argv, WorkDir: wv1.GitSourceDir}
+	return r, nil
 }
 
 type RecipeImportResp struct {

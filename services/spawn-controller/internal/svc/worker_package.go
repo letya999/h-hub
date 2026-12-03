@@ -17,7 +17,7 @@ func buildReviewedPackage(ctx context.Context, s *Server, lock wv1.PackageLock) 
 	if err := workerCaller(ctx); err != nil {
 		return sv1.PackageImage{}, err
 	}
-	if _, err := lock.Wheel(); err != nil {
+	if err := lock.Validate(); err != nil {
 		return sv1.PackageImage{}, herrors.Wrap(herrors.CodeInvalid, "err.invalid-arg", err)
 	}
 	return store.Transaction(ctx, s.db, func(tx *sql.Tx) (sv1.PackageImage, error) { //nolint:wrapcheck // keep package refusal codes
@@ -46,7 +46,7 @@ func lockedPackageImage(ctx context.Context, s *Server, lock wv1.PackageLock) (s
 	if err != nil {
 		return "", fmt.Errorf("fetch reviewed package: %w", err)
 	}
-	image, err := backend.BuildPackage(ctx, s.deps.Docker, lock, raw.Wheel)
+	image, err := backend.BuildPackage(ctx, s.deps.Docker, lock, raw.BuildBytes(lock))
 	if err != nil {
 		return "", fmt.Errorf("build pinned package: %w", err)
 	}

@@ -70,12 +70,20 @@ func (r Recipe) validLaunch(executor string) bool {
 	}
 	switch executor {
 	case "mcp", "cli":
+		if r.Packaging.Kind == "git" {
+			return validGitLaunch(r)
+		}
 		return r.Packaging.Image != "" && len(r.Launch.Argv) != 0 && (r.Packaging.Kind != "package" || r.Packaging.Lock != "")
 	case "remote-mcp":
 		return r.Packaging.Endpoint != ""
 	default:
 		return false
 	}
+}
+
+func validGitLaunch(r Recipe) bool {
+	return wv1.BuiltPackage(r.Packaging.Image) && r.Packaging.Lock != "" && wv1.ValidGitCommit(r.Packaging.Commit) &&
+		wv1.ValidGitProgram(r.Launch.Argv)
 }
 
 func (r Recipe) validCommand() bool {

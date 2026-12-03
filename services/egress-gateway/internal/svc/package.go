@@ -9,7 +9,7 @@ import (
 )
 
 func fetchPackage(ctx context.Context, lock wv1.PackageLock) (ev1.Package, error) {
-	if _, err := lock.Wheel(); err != nil {
+	if err := lock.Validate(); err != nil {
 		return ev1.Package{}, herrors.Wrap(herrors.CodeInvalid, "err.invalid-arg", err)
 	}
 	raw, err := download(ctx, publicClient(), lock.URL, nil)
@@ -18,6 +18,9 @@ func fetchPackage(ctx context.Context, lock wv1.PackageLock) (ev1.Package, error
 	}
 	if len(raw) > maxResponse/2 || !lock.Verify(raw) {
 		return ev1.Package{}, herrors.New(herrors.CodeConflict, "err.stale")
+	}
+	if lock.Git != nil {
+		return ev1.Package{Archive: raw}, nil
 	}
 	return ev1.Package{Wheel: raw}, nil
 }

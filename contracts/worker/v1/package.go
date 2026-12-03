@@ -9,11 +9,32 @@ import (
 	"strings"
 )
 
-// PackageLock identifies a reviewed binary-only Python package and build base.
+// PackageLock identifies reviewed artifact bytes and their build base.
 type PackageLock struct {
-	URL    string `json:"url"`
-	SHA256 string `json:"sha256"`
-	Base   string `json:"base"`
+	URL    string         `json:"url"`
+	SHA256 string         `json:"sha256"`
+	Base   string         `json:"base"`
+	Git    *GitBuildInput `json:"git,omitempty"`
+}
+
+type GitBuildInput struct {
+	Commit    string   `json:"commit"`
+	BuildArgv []string `json:"build_argv,omitempty"`
+}
+
+func (l PackageLock) GitArchive() (GitArchiveLock, bool) {
+	if l.Git == nil {
+		return GitArchiveLock{}, false
+	}
+	return GitArchiveLock{URL: l.URL, SHA256: l.SHA256, Base: l.Base, Commit: l.Git.Commit, BuildArgv: l.Git.BuildArgv}, true
+}
+
+func (l PackageLock) Validate() error {
+	if git, ok := l.GitArchive(); ok {
+		return git.Validate()
+	}
+	_, err := l.Wheel()
+	return err
 }
 
 var wheelPath = regexp.MustCompile(`^/packages/[a-zA-Z0-9_./-]+/[a-zA-Z0-9_.-]+\.whl$`)
@@ -34,6 +55,13 @@ func wheelURL(u *url.URL) bool {
 		u.RawQuery == "" && u.Fragment == "" && wheelPath.MatchString(u.Path) && path.Clean(u.Path) == u.Path
 }
 func (l PackageLock) Key() string {
+	if git, ok := l.GitArchive(); ok {
+		key, err := git.Key()
+		if err != nil {
+			return ""
+		}
+		return key
+	}
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(l.URL+"\x00"+l.SHA256+"\x00"+l.Base)))
 }
 

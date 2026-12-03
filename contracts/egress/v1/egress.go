@@ -90,7 +90,15 @@ func (c Client) ReadCatalog(ctx context.Context, r CatalogReq) (CatalogRecord, e
 }
 
 type Package struct {
-	Wheel []byte `json:"wheel"`
+	Wheel   []byte `json:"wheel,omitempty"`
+	Archive []byte `json:"archive,omitempty"`
+}
+
+func (p Package) BuildBytes(lock wv1.PackageLock) []byte {
+	if lock.Git != nil {
+		return p.Archive
+	}
+	return p.Wheel
 }
 
 func (c Client) FetchPackage(ctx context.Context, lock wv1.PackageLock) (Package, error) {

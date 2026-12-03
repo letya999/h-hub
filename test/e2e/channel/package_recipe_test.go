@@ -3,6 +3,7 @@
 package channel
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -47,6 +48,67 @@ func TestPackageBuildRequiresReviewedLock(t *testing.T) {
 	testkit.Deny(t, "sys.package-build", true)
 	testkit.Deny(t, "adr.package-hosts.reviewed-build", true)
 }
+
+func TestGitPackageBuildsAndRunsThePinnedSource(t *testing.T) {
+	t.Parallel()
+	testkit.Req(t, "adr.package-hosts.reviewed-build", "adr.connector-recipe-contract.evidenced-recipe")
+	const commit = "7fd1a60b01f91b314f59955a4e4d4e80d8edf11d"
+	ref := "package:git-source-" + Nonce + "@1.0.0"
+	req := thv1.RecipeImportReq{Ref: ref, Package: &thv1.PackageRecipe{
+		Lock: wv1.PackageLock{
+			URL:    "https://codeload.github.com/octocat/Hello-World/tar.gz/" + commit,
+			SHA256: "39a4b97b9d108782fa7466b07160a2c9227a7da07725ad4110c41be6014e4160",
+			Base:   "docker.io/library/python@sha256:9ef1a599f863231c3d91e941389bfdc4a2d6070557243d54df1a4e57015b960e",
+			Git:    &wv1.GitBuildInput{Commit: commit, BuildArgv: []string{"python3", "-c", `from pathlib import Path; assert Path("README").is_file()`}},
+		}, Argv: []string{"/usr/local/bin/python3", "-c", gitReadmeMCP}, Tools: []string{"read_source"},
+	}}
+	client := operatorPackageClient(t)
+	first, err := client.RecipeImport(t.Context(), req)
+	if err != nil || first.Recipe.Packaging.Kind != "git" || first.Recipe.Packaging.Commit != commit || !wv1.BuiltPackage(first.Recipe.Packaging.Image) {
+		t.Fatalf("Git build has no pinned recipe: %+v, %v", first.Recipe.Packaging, err)
+	}
+	repeat, err := client.RecipeImport(t.Context(), req)
+	if err != nil || repeat.Recipe.Packaging.Image != first.Recipe.Packaging.Image || repeat.Recipe.Digest != first.Recipe.Digest {
+		t.Fatalf("replayed Git lock tried to change the image: %+v, %v", repeat.Recipe.Packaging, err)
+	}
+	req.Ref = "package:bad-git-source-" + Nonce + "@1.0.0"
+	req.Package.Lock.SHA256 = strings.Repeat("0", 64)
+	if _, err := client.RecipeImport(t.Context(), req); herrors.CodeOf(err) != herrors.CodeConflict {
+		t.Fatalf("unverified archive built an image: %v", err)
+	}
+	checkGitLaunch(t, ref)
+	testkit.Deny(t, "adr.package-hosts.reviewed-build", true)
+}
+
+func checkGitLaunch(t *testing.T, ref string) {
+	t.Helper()
+	f := newWorkspaceProof(t, "git-package-"+Nonce)
+	f.activate("user", `{"grants":{"allow":["tools.use"]}}`)
+	f.activate("platform", `{"tools":{"core":["ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage"]}}`)
+	f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage"]}}`)
+	input := f.load("connect-git", []workspaceStep{
+		{Calls: []workspaceCall{{"connectors_begin", fmt.Sprintf(`{"recipe":%q,"target":"gitsource"}`, ref)}}},
+		{ToolResult: `"state":"pending"`, Respond: "Git recipe confirmation pending."},
+	})
+	f.chat("connect-git", input, ref)
+	f.inject("approve-git", "1", f.cursor)
+	f.wait("Connector connected.")
+	f.script("read-reviewed-git", []workspaceCheck{{"conn_gitsource_read_source", `{}`, "Hello World"}})
+}
+
+const gitReadmeMCP = `import json, sys
+from pathlib import Path
+for line in sys.stdin:
+ r=json.loads(line)
+ if 'id' not in r: continue
+ m=r['method']
+ if m=='initialize':
+  result=dict(protocolVersion=r['params']['protocolVersion'],capabilities={'tools':{}},serverInfo={'name':'git','version':'1'})
+ elif m=='tools/list':
+  result={'tools':[{'name':'read_source','description':'Read Git fixture','inputSchema':{'type':'object'}}]}
+ else:
+  result={'content':[{'type':'text','text':Path('README').read_text().strip()}]}
+ print(json.dumps(dict(jsonrpc='2.0',id=r['id'],result=result)),flush=True)`
 
 func operatorPackageClient(t *testing.T) *thv1.Client {
 	t.Helper()
