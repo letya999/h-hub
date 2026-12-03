@@ -27,6 +27,9 @@ func TestForgetRemovesGitObjectsAndDerivedText(t *testing.T) {
 	check(t, err)
 	old, err := f.s.vault.currentVaultHead(f.scope)
 	check(t, err)
+	if len(f.search("citrine")) != 1 {
+		t.Fatal("expected a populated snapshot before forgetting")
+	}
 	f.publish(f.stage("forget", mv1.Change{Kind: mv1.Forget, Entry: first.Entry}))
 	assertErased(t, f, old)
 	_, err = f.s.remember(t.Context(), req, "another-extraction")
@@ -84,9 +87,7 @@ func assertErased(t *testing.T, f memoryFixture, previous vaultHead) {
 	if _, err := repo.repo.CommitObject(plumbing.NewHash(previous.Commit)); !errors.Is(err, plumbing.ErrObjectNotFound) {
 		t.Fatalf("retired commit still resolves: %v", err)
 	}
-	var terms int
-	check(t, f.s.db.QueryRowContext(t.Context(), `SELECT count(*) FROM memory_terms WHERE term='citrine'`).Scan(&terms))
-	if terms != 0 || len(f.search("citrine")) != 0 || len(f.search("violet")) != 1 {
-		t.Fatalf("expected only the retained fact, found %d retired terms", terms)
+	if len(f.search("citrine")) != 0 || len(f.search("violet")) != 1 {
+		t.Fatal("expected only the retained fact after erasure")
 	}
 }

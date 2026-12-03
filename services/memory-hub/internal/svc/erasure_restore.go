@@ -60,7 +60,7 @@ func nextRestoredErasure(ctx context.Context, db *sql.DB) (restoredErasure, erro
 	var r restoredErasure
 	err := db.QueryRowContext(ctx, `WITH current AS (
 		SELECT DISTINCT ON (owner,space,entry) owner,space,entry,run,hash,kind
-		FROM memory_revisions ORDER BY owner,space,entry,sequence DESC
+		FROM memory_facts ORDER BY owner,space,entry,sequence DESC
 	) SELECT c.owner,c.space,c.entry,e.operation FROM current c JOIN memory_erasures e
 		ON e.owner=c.owner AND e.space=c.space AND e.run_hash=encode(sha256(convert_to(c.run,'UTF8')),'hex')
 		AND e.line_hash=c.hash WHERE c.kind<>'forget' ORDER BY c.owner,c.space,c.entry LIMIT 1`).Scan(&r.Owner, &r.Space, &r.Entry, &r.Operation)

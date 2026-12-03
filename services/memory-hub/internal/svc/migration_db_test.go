@@ -43,8 +43,8 @@ func TestMigrationKeepsOnlyCurrentPublishedFact(t *testing.T) {
 func seedFlatFact(f memoryFixture, entry, body, kind string) string {
 	f.t.Helper()
 	id := digest(body)
-	_, err := f.s.db.ExecContext(f.t.Context(), `INSERT INTO memory_revisions(id,owner,space,entry,hash,job,run,kind,length)
-		VALUES($1,$2,$3,$4,$5,'origin-job','origin-run',$6,5)`, id, f.scope.Owner, f.scope.Space, entry, digest(body), kind)
+	_, err := f.s.db.ExecContext(f.t.Context(), `INSERT INTO memory_facts(id,owner,space,entry,hash,job,run,kind)
+		VALUES($1,$2,$3,$4,$5,'origin-job','origin-run',$6)`, id, f.scope.Owner, f.scope.Space, entry, digest(body), kind)
 	if err != nil {
 		f.t.Fatal(err)
 	}

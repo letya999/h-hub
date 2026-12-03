@@ -38,7 +38,7 @@ func TestRememberTwoFactsAndKeepExternalResultsOutOfRecall(t *testing.T) {
 		t.Fatal(err)
 	}
 	var expiry time.Time
-	check(t, f.s.db.QueryRowContext(t.Context(), `SELECT expires_at FROM memory_revisions WHERE id=$1`, queued.Revision).Scan(&expiry))
+	check(t, f.s.db.QueryRowContext(t.Context(), `SELECT expires_at FROM memory_facts WHERE id=$1`, queued.Revision).Scan(&expiry))
 	if expiry.Sub(f.s.clock.Now()).Round(time.Second) != time.Duration(req.Limits.InboxDays)*24*time.Hour {
 		t.Fatalf("inbox expiry did not follow the passport: %v", expiry)
 	}
@@ -74,7 +74,7 @@ func TestRememberRejectsPassportBudgetOutsideTheVault(t *testing.T) {
 	_, err := f.s.remember(t.Context(), req, "over-budget")
 	testkit.Deny(t, "adr.memory-vault.bounded-files", herrors.CodeOf(err) == herrors.CodeInvalid)
 	var count int
-	check(t, f.s.db.QueryRowContext(t.Context(), `SELECT count(*) FROM memory_proposals`).Scan(&count))
+	check(t, f.s.db.QueryRowContext(t.Context(), `SELECT count(*) FROM memory_intents`).Scan(&count))
 	if count != 0 {
 		t.Fatalf("over-budget change left %d proposals", count)
 	}

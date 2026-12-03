@@ -108,7 +108,7 @@ func insertIntent(ctx context.Context, tx *sql.Tx, p proposal) (sql.Result, erro
 	if err != nil {
 		return nil, fmt.Errorf("marshal candidate proof: %w", err)
 	}
-	res, err := tx.ExecContext(ctx, `INSERT INTO memory_proposals
+	res, err := tx.ExecContext(ctx, `INSERT INTO memory_intents
 		(id,owner,space,job,run,kind,entry,body,base,before_revision,hash,deadline,file_path,summary,limits,candidate_proof)
 		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) ON CONFLICT(id) DO NOTHING`,
 		p.ID, p.Owner, p.Space, p.Job, p.Run, p.Kind, p.Entry, p.Text, p.Base, p.Before, p.Hash, p.Deadline, p.Path, p.Summary, limits, proof)
@@ -119,7 +119,7 @@ func insertIntent(ctx context.Context, tx *sql.Tx, p proposal) (sql.Result, erro
 }
 
 func (v *vaultStorage) prepareProposal(ctx context.Context, tx *sql.Tx, p *proposal) error {
-	if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT revision FROM vault_heads WHERE owner=$1 AND space=$2),'')`, p.Owner, p.Space).Scan(&p.Base); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT revision FROM memory_scopes WHERE owner=$1 AND space=$2),'')`, p.Owner, p.Space).Scan(&p.Base); err != nil {
 		return fmt.Errorf("get vault base: %w", err)
 	}
 	switch {
@@ -155,7 +155,7 @@ func bindingDigest(p proposal) (string, error) {
 
 func currentRevision(ctx context.Context, tx *sql.Tx, p *proposal) error {
 	var kind string
-	err := tx.QueryRowContext(ctx, `SELECT id,kind,file_path FROM memory_revisions WHERE owner=$1 AND space=$2 AND entry=$3 ORDER BY sequence DESC LIMIT 1`, p.Owner, p.Space, p.Entry).Scan(&p.Before, &kind, &p.Path)
+	err := tx.QueryRowContext(ctx, `SELECT id,kind,file_path FROM memory_facts WHERE owner=$1 AND space=$2 AND entry=$3 ORDER BY sequence DESC LIMIT 1`, p.Owner, p.Space, p.Entry).Scan(&p.Before, &kind, &p.Path)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && kind == mv1.Forget) {
 		return herrors.New(herrors.CodeNotFound, "err.not-found")
 	}
@@ -172,7 +172,7 @@ func loadProposal(ctx context.Context, tx *sql.Tx, id string) (proposal, error) 
 	var p proposal
 	var limits, proof []byte
 	err := tx.QueryRowContext(ctx, `SELECT p.id,p.owner,p.space,p.job,p.run,p.kind,p.entry,p.body,p.base,p.before_revision,
-		p.hash,p.deadline,COALESCE(p.approval,''),m.state,m.deadline_at,p.file_path,p.summary,p.limits,p.candidate_proof FROM memory_proposals p
+		p.hash,p.deadline,COALESCE(p.approval,''),m.state,m.deadline_at,p.file_path,p.summary,p.limits,p.candidate_proof FROM memory_intents p
 		JOIN fsm.machines m ON m.kind='memory_proposal' AND m.id=p.id WHERE p.id=$1`, id).Scan(
 		&p.ID, &p.Owner, &p.Space, &p.Job, &p.Run, &p.Kind, &p.Entry, &p.Text, &p.Base, &p.Before, &p.Hash, &p.Deadline, &p.Approval, &p.State, &p.ApplyBy, &p.Path, &p.Summary, &limits, &proof)
 	if err != nil {
@@ -193,7 +193,7 @@ func (s *Server) preview(ctx context.Context, p proposal) (mv1.Proposal, error) 
 		return out, nil
 	}
 	r := revisionFile{Scope: p.Scope, id: p.Before, entry: p.Entry, path: p.Path}
-	if err := s.db.QueryRowContext(ctx, `SELECT hash,vault_commit FROM memory_revisions WHERE id=$1`, p.Before).Scan(&r.hash, &r.commit); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT hash,vault_commit FROM memory_facts WHERE id=$1`, p.Before).Scan(&r.hash, &r.commit); err != nil {
 		return out, fmt.Errorf("load preview hash: %w", err)
 	}
 	var err error

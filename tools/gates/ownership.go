@@ -24,6 +24,7 @@ type ownershipMap struct {
 }
 
 var tableDDL = regexp.MustCompile(`(?im)^\s*CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?"?([a-z_][a-z0-9_.]*)"?\s*\(`)
+var tableRenameDDL = regexp.MustCompile(`(?im)^\s*ALTER\s+TABLE\s+"?[a-z_][a-z0-9_.]*"?\s+RENAME\s+TO\s+"?([a-z_][a-z0-9_]*)"?\s*;`)
 
 // OwnershipCoverage checks that the repository inventory and ownership map agree.
 func OwnershipCoverage(root string) error {
@@ -110,6 +111,9 @@ func inventoryTables(root, rel, owner string, expected map[ownedItem]string) err
 		return fmt.Errorf("read migration %s: %w", rel, err)
 	}
 	for _, m := range tableDDL.FindAllStringSubmatch(string(data), -1) {
+		expected[ownedItem{"table", owner + "." + m[1]}] = owner
+	}
+	for _, m := range tableRenameDDL.FindAllStringSubmatch(string(data), -1) {
 		expected[ownedItem{"table", owner + "." + m[1]}] = owner
 	}
 	return nil

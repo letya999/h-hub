@@ -80,7 +80,7 @@ func TestMemoryRejectsSensitiveIntake(t *testing.T) {
 		}
 	}
 	var staged, events int
-	if err := f.s.db.QueryRowContext(t.Context(), `SELECT (SELECT count(*) FROM memory_proposals), (SELECT count(*) FROM fsm.history)`).Scan(&staged, &events); err != nil {
+	if err := f.s.db.QueryRowContext(t.Context(), `SELECT (SELECT count(*) FROM memory_intents), (SELECT count(*) FROM fsm.history)`).Scan(&staged, &events); err != nil {
 		t.Fatal(err)
 	}
 	if staged != 0 || events != 0 {
@@ -96,7 +96,7 @@ func TestMemoryPublicationRecoversAfterFileInstall(t *testing.T) {
 	t.Parallel()
 	t.Run("same bytes", func(t *testing.T) {
 		t.Parallel()
-		testkit.Req(t, "adr.memory-authority.replay-publication")
+		testkit.Req(t, "adr.memory-authority.replay-publication", "adr.memory-storage.atomic-head")
 		f := openMemory(t)
 		req := f.stage("save", mv1.Change{Kind: mv1.Capture, Text: "Встречи вечером"})
 		p := reserveDraft(f, req)
@@ -104,9 +104,7 @@ func TestMemoryPublicationRecoversAfterFileInstall(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := f.search("Встречи"); len(got) != 0 {
-			t.Fatalf("uncommitted file appeared: %+v", got)
-		}
+		testkit.Deny(t, "adr.memory-storage.atomic-head", len(f.search("Встречи")) == 0)
 		restarted, err := Open(t.Context(), f.s.db, f.s.vault.root, f.s.clock, "")
 		if err != nil {
 			t.Fatal(err)
@@ -163,12 +161,9 @@ func TestMemoryIndexRebuildPreservesRanking(t *testing.T) {
 	other.scope.Space = "other"
 	other.publish(other.stage("isolated", mv1.Change{Kind: mv1.Capture, Text: "violet"}))
 	assertMemoryRank(f, top, last)
-	if _, err := f.s.db.ExecContext(t.Context(), `DELETE FROM memory_terms`); err != nil {
-		t.Fatal(err)
-	}
-	if got := f.search("violet"); len(got) != 0 {
-		t.Fatalf("did not clear derived data: %+v", got)
-	}
+	restarted, err := Open(t.Context(), f.s.db, f.s.vault.root, f.s.clock, "")
+	check(t, err)
+	f.s = restarted
 	if err := f.s.Rebuild(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -179,6 +174,20 @@ func TestMemoryIndexRebuildPreservesRanking(t *testing.T) {
 	if err := f.s.Rebuild(t.Context()); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("missing published file not refused: %v", err)
 	}
+}
+
+func TestRecallRanksRussianAndEnglishMorphology(t *testing.T) {
+	t.Parallel()
+	testkit.Req(t, "adr.memory-recall.run-projection")
+	f := openMemory(t)
+	meeting := f.publish(f.stage("meeting", mv1.Change{Kind: mv1.Add, Text: "Встречи проходят вечером."}))
+	workout := f.publish(f.stage("workout", mv1.Change{Kind: mv1.Add, Text: "Running helps focus."}))
+	for query, want := range map[string]string{"встречами": meeting.Revision, "runs": workout.Revision} {
+		if got := f.search(query); len(got) != 1 || got[0].Revision != want {
+			t.Fatalf("query %q returned %+v", query, got)
+		}
+	}
+	testkit.Deny(t, "adr.memory-recall.run-projection", len(f.search("the and и для")) == 0 && len(f.search("unrelated")) == 0)
 }
 
 func TestMemoryRecallFitsAnEscapedRecord(t *testing.T) {

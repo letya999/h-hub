@@ -118,7 +118,7 @@ func TestMemoryExtractsOneCompletedUserTurn(t *testing.T) {
 	db := AdminDB(t, "memory_hub")
 	testkit.Poll(t, time.Minute, 250*time.Millisecond, func() bool {
 		var count int
-		err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM memory_candidates c JOIN memory_revisions r ON c.revision=r.id
+		err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM memory_candidates c JOIN memory_facts r ON c.revision=r.id
 			WHERE r.owner=$1 AND r.space=$2 AND c.topic='preferences.md' AND c.source_quote_hash<>''`, f.scope.Owner, f.scope.Space).Scan(&count)
 		return err == nil && count == 1
 	})

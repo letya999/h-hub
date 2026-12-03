@@ -143,7 +143,7 @@ func (s *Server) sweep(ctx context.Context) error {
 }
 
 func clearMemoryBody(ctx context.Context, tx *sql.Tx, change fsm.Change) error {
-	_, err := tx.ExecContext(ctx, `UPDATE memory_proposals SET body='' WHERE id=$1`, change.ID)
+	_, err := tx.ExecContext(ctx, `UPDATE memory_intents SET body='' WHERE id=$1`, change.ID)
 	if err != nil {
 		return fmt.Errorf("clear memory intent body: %w", err)
 	}

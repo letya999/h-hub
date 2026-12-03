@@ -32,7 +32,7 @@ func (s *Server) publish(ctx context.Context, req mv1.PublishReq, key string) (m
 }
 
 func (s *Server) reserve(ctx context.Context, tx *sql.Tx, req mv1.PublishReq) (proposal, error) {
-	if _, err := tx.ExecContext(ctx, `INSERT INTO vault_heads(owner,space) VALUES($1,$2) ON CONFLICT DO NOTHING`, req.Owner, req.Space); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO memory_scopes(owner,space) VALUES($1,$2) ON CONFLICT DO NOTHING`, req.Owner, req.Space); err != nil {
 		return proposal{}, fmt.Errorf("ensure vault head: %w", err)
 	}
 	head, err := lockVault(ctx, tx, req.Scope)
@@ -83,7 +83,7 @@ func lockVault(ctx context.Context, tx *sql.Tx, scope mv1.Scope) (string, error)
 		return "", err
 	}
 	var head string
-	if err := tx.QueryRowContext(ctx, `SELECT revision FROM vault_heads WHERE owner=$1 AND space=$2 FOR UPDATE`, scope.Owner, scope.Space).Scan(&head); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT revision FROM memory_scopes WHERE owner=$1 AND space=$2 FOR UPDATE`, scope.Owner, scope.Space).Scan(&head); err != nil {
 		return "", fmt.Errorf("lock vault head: %w", err)
 	}
 	return head, nil
@@ -98,7 +98,7 @@ func lockVaultWrites(ctx context.Context, tx *sql.Tx, scope mv1.Scope) error {
 
 func (s *Server) beginPublication(ctx context.Context, tx *sql.Tx, p proposal, approval string) error {
 	var active string
-	err := tx.QueryRowContext(ctx, `SELECT m.state FROM memory_proposals p JOIN fsm.machines m
+	err := tx.QueryRowContext(ctx, `SELECT m.state FROM memory_intents p JOIN fsm.machines m
 		ON m.kind='memory_proposal' AND m.id=p.id WHERE p.owner=$1 AND p.space=$2 AND m.state='publishing' LIMIT 1`, p.Owner, p.Space).Scan(&active)
 	if err == nil {
 		return herrors.New(herrors.CodeUnavailable, "err.unavailable")
@@ -108,7 +108,7 @@ func (s *Server) beginPublication(ctx context.Context, tx *sql.Tx, p proposal, a
 	}
 	r := fsm.Request{ID: p.ID, Event: "approve", Actor: "tool-hub", At: s.clock.Now(), Effects: []fsm.Effect{{Topic: "publish-memory-file", Payload: []byte(p.ID)}}}
 	hook := func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
-		if _, err := tx.ExecContext(ctx, `UPDATE memory_proposals SET approval=$1 WHERE id=$2`, approval, p.ID); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE memory_intents SET approval=$1 WHERE id=$2`, approval, p.ID); err != nil {
 			return fmt.Errorf("bind memory approval: %w", err)
 		}
 		return nil
@@ -213,6 +213,7 @@ func (s *Server) installEvent(ctx context.Context, tx *sql.Tx, p proposal, head 
 		return "", "stale", nil
 	}
 	if p.Kind == mv1.Forget {
+		s.vault.snapshots.retire(p.Scope)
 		recovered, err := s.vault.recoverErasure(p)
 		if err != nil || recovered.Commit != "" {
 			return recovered.Commit, "apply", err
@@ -247,7 +248,7 @@ func previousFact(ctx context.Context, tx *sql.Tx, p proposal) (string, error) {
 		return "", nil
 	}
 	var hash string
-	if err := tx.QueryRowContext(ctx, `SELECT hash FROM memory_revisions WHERE id=$1`, p.Before).Scan(&hash); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT hash FROM memory_facts WHERE id=$1`, p.Before).Scan(&hash); err != nil {
 		return "", fmt.Errorf("read previous fact hash: %w", err)
 	}
 	return hash, nil
@@ -263,19 +264,15 @@ func commitRevision(ctx context.Context, tx *sql.Tx, p proposal, commit string) 
 			return err
 		}
 	}
-	terms, length := tokenize(p.Text)
-	if _, err := tx.ExecContext(ctx, `INSERT INTO memory_revisions(id,owner,space,entry,hash,job,run,kind,length,vault_commit,file_path,expires_at)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,CASE WHEN $11 LIKE 'inbox/%' AND $12>0 THEN $13::timestamptz+$12*interval '1 day' END)`,
-		p.ID, p.Owner, p.Space, p.Entry, digest(p.Text), p.Job, p.Run, p.Kind, length, commit, p.Path, p.Limits.InboxDays, p.Deadline.Add(-approvalTTL)); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO memory_facts(id,owner,space,entry,hash,job,run,kind,vault_commit,file_path,recorded_at,expires_at)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,CASE WHEN $10 LIKE 'inbox/%' AND $12>0 THEN $11::timestamptz+$12*interval '1 day' END)`,
+		p.ID, p.Owner, p.Space, p.Entry, digest(p.Text), p.Job, p.Run, p.Kind, commit, p.Path, p.Deadline.Add(-approvalTTL), p.Limits.InboxDays); err != nil {
 		return fmt.Errorf("record memory revision: %w", err)
-	}
-	if err := indexTerms(ctx, tx, p.ID, terms); err != nil {
-		return err
 	}
 	if err := recordCandidate(ctx, tx, p); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE vault_heads SET revision=$1 WHERE owner=$2 AND space=$3`, p.ID, p.Owner, p.Space); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE memory_scopes SET revision=$1,head_commit=$2 WHERE owner=$3 AND space=$4`, p.ID, commit, p.Owner, p.Space); err != nil {
 		return fmt.Errorf("advance vault head: %w", err)
 	}
 	return clearMemoryBody(ctx, tx, fsm.Change{ID: p.ID})

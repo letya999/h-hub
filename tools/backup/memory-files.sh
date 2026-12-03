@@ -23,7 +23,7 @@ capture_memory_files() (
   docker exec "$postgres" pg_dump -U postgres -Fc memory_hub > "$dest/db/memory_hub.dump"
   manifest="$dest/.memory-records"
   docker exec "$postgres" psql -X -U postgres -d memory_hub -Atq -v ON_ERROR_STOP=1 \
-    -c "SELECT id FROM (SELECT DISTINCT ON (owner,space,entry) id,kind,vault_commit FROM memory_revisions ORDER BY owner,space,entry,sequence DESC) current WHERE kind<>'forget' AND vault_commit='' ORDER BY id" > "$manifest"
+    -c "SELECT id FROM (SELECT DISTINCT ON (owner,space,entry) id,kind,vault_commit FROM memory_facts ORDER BY owner,space,entry,sequence DESC) current WHERE kind<>'forget' AND vault_commit='' ORDER BY id" > "$manifest"
   memory_archive capture "$volume" < "$manifest" > "$dest/memory-vault.tar.gz"
   test "$epoch" = "$(memory_snapshot_epoch "$postgres")" || { echo 'memory changed during backup' >&2; exit 1; }
   rm "$manifest"
@@ -31,7 +31,7 @@ capture_memory_files() (
 
 memory_snapshot_epoch() {
   docker exec "$1" psql -X -U postgres -d memory_hub -Atq -v ON_ERROR_STOP=1 -c \
-    "SELECT COALESCE((SELECT max(sequence) FROM memory_revisions),0)::text || ':' || (SELECT count(*) FROM fsm.machines WHERE kind='memory_proposal' AND state='publishing')::text"
+    "SELECT COALESCE((SELECT max(sequence) FROM memory_facts),0)::text || ':' || (SELECT count(*) FROM fsm.machines WHERE kind='memory_proposal' AND state='publishing')::text"
 }
 
 copy_memory_erasure_evidence() (

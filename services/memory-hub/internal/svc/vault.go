@@ -16,10 +16,11 @@ import (
 )
 
 type vaultStorage struct {
-	root     *os.Root
-	clock    clock.Clock
-	writers  [64]sync.Mutex
-	captures [64]sync.Mutex
+	root      *os.Root
+	clock     clock.Clock
+	writers   [64]sync.Mutex
+	captures  [64]sync.Mutex
+	snapshots snapshotSlots
 }
 
 var importedBudget = vaultBudget{File: 8 * 1024, Vault: 1024 * 1024, Pinned: 2 * 1024}
@@ -139,14 +140,21 @@ func (storage *vaultStorage) readVaultRevision(r revisionFile) (body string, ret
 		return "", err
 	}
 	defer func() { retErr = errors.Join(retErr, v.Close()) }()
-	name := r.path
-	if name == "" {
-		name = importedPath(r.entry)
-	}
-	raw, err := v.Read(vaultHead{Commit: r.commit}, name, importedBudget.File)
+	raw, err := v.Read(vaultHead{Commit: r.commit}, revisionPath(r), importedBudget.File)
 	if err != nil {
 		return "", err
 	}
+	return revisionText(raw, r)
+}
+
+func revisionPath(r revisionFile) string {
+	if r.path != "" {
+		return r.path
+	}
+	return importedPath(r.entry)
+}
+
+func revisionText(raw string, r revisionFile) (string, error) {
 	doc, err := parseVaultFile(raw)
 	if err != nil {
 		return "", err
@@ -157,11 +165,20 @@ func (storage *vaultStorage) readVaultRevision(r revisionFile) (body string, ret
 		}
 		return "", errVaultDocument
 	}
-	body, err = strconv.Unquote(`"` + strings.Join(doc.Lines, "") + `"`)
+	body, err := strconv.Unquote(`"` + strings.Join(doc.Lines, "") + `"`)
 	if err != nil || digest(body) != r.hash {
 		return "", errors.Join(errVaultDocument, err)
 	}
 	return body, nil
+}
+
+func (v *vaultStorage) filesAt(scope mv1.Scope, head vaultHead) (_ map[string]string, retErr error) {
+	repo, err := openVault(v.root, vaultName(scope))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { retErr = errors.Join(retErr, repo.Close()) }()
+	return repo.Files(head, importedBudget)
 }
 
 func (v *vaultStorage) lockCapture(scope mv1.Scope) func() {

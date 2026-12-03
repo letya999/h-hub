@@ -116,7 +116,6 @@ capture_memory_files "$1" "$2" "$3"
 memory_archive restore "$3" < "$1/memory-vault.tar.gz"
 docker exec -i "$2" pg_restore -U postgres --no-owner --no-acl --exit-on-error -d "$4" < "$1/db/memory_hub.dump"
 copy_memory_erasure_evidence "$2" "$2" "$4"
-docker exec "$2" psql -U postgres -d "$4" -v ON_ERROR_STOP=1 -c 'DELETE FROM memory_terms'
 `
 	dir := t.TempDir()
 	runMemoryRestore(t, capture, dir, StackVolume("memory-vault"), postgres)
