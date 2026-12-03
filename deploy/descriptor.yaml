@@ -229,7 +229,7 @@ services:
       - to: egress-gateway
         ops: [ReadCatalog, ResolveImage, RemoteMCP, SSHExec, FileExec, ConnectorRead, WebSearch]
       - to: credential-broker
-        ops: [ConnectorFormState, SettleConnectorForm, ForgetConnectorCredential]
+        ops: [ConnectorFormState, SettleConnectorForm, ForgetConnectorCredential, RetireConnectorForm]
   - name: memory-hub
     endpoint: http://memory-hub:9000
     zone: agent

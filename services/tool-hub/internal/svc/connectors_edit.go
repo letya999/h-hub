@@ -89,7 +89,7 @@ func executeConnectorEdit(ctx context.Context, s *Server, a ownerreq.ApprovedAct
 		return "channel.connector-refused", nil
 	}
 	if edit.Action == "resend" && conn.request != a.Request {
-		if err := switchConnectorCredential(ctx, s, conn, a.Request, "reissue"); err != nil {
+		if err := reissueConnectorForm(ctx, s, conn, a.Request); err != nil {
 			return "", err
 		}
 		conn.request = a.Request
@@ -106,6 +106,17 @@ func executeConnectorEdit(ctx context.Context, s *Server, a ownerreq.ApprovedAct
 		return activateReviewedConnector(ctx, s, a, review, next)
 	}
 	return "channel.connector-rotated", switchConnectorCredential(ctx, s, conn, next.request, "rotate")
+}
+
+func reissueConnectorForm(ctx context.Context, s *Server, conn connectorRow, next string) error {
+	broker, err := connectorBroker(ctx, s)
+	if err != nil {
+		return err
+	}
+	if err := broker.RetireConnectorForm(ctx, connectorBinding(conn)); err != nil {
+		return fmt.Errorf("retire old form before reissue: %w", err)
+	}
+	return switchConnectorCredential(ctx, s, conn, next, "reissue")
 }
 
 func editRecipe(ctx context.Context, db *sql.DB, conn connectorRow) (thv1.Recipe, error) {

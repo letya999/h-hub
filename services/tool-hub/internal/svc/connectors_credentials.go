@@ -130,13 +130,8 @@ func sendConnectorForm(ctx context.Context, s *Server, a ownerreq.ApprovedAction
 	if err != nil {
 		return err
 	}
-	key := "channel.credential-form"
-	recipe := review.Recipe
-	if recipe.OAuth() != nil {
-		key = "channel.connector-oauth-form"
-	}
 	b := connectorBinding(conn)
-	if file := recipe.Launch.File; file != nil {
+	if file := review.Recipe.Launch.File; file != nil {
 		egress, err := connectorEgress(ctx, s)
 		if err != nil {
 			return err
@@ -145,17 +140,7 @@ func sendConnectorForm(ctx context.Context, s *Server, a ownerreq.ApprovedAction
 			return fmt.Errorf("preflight trusted credential delivery: %w", err)
 		}
 	}
-	definition := thv1.CredentialFormDefinition(recipe, review.FormGroups)
-	definition.Screens = review.FormScreens
-	if definition.AccountProof {
-		definition.PriorAccount = review.Rotates
-	}
-	_, err = channel.DeliverRequest(ctx, channelv1.DeliverRequestReq{
-		Request: channelv1.CredentialFormPrefix + b.Request, Owner: a.Owner, Kind: channelv1.CredentialFormKind,
-		Prompt: locale.T(locale.FromCode(a.Language), key), Deadline: a.AcceptedAt.Add(credentialFormTTL).Unix(),
-		Conversation: a.Conversation, Form: &b, OAuth: recipe.OAuth(), FormPlan: thv1.CredentialPlan(recipe, conn.id),
-		FormDefinition: definition,
-	})
+	_, err = channel.DeliverRequest(ctx, review.FormDelivery(b, conn.id, a.Conversation, a.AcceptedAt.Add(credentialFormTTL).Unix(), locale.FromCode(a.Language)))
 	if err != nil {
 		return fmt.Errorf("deliver connector credential form: %w", err)
 	}

@@ -10,7 +10,9 @@ import (
 	"slices"
 	"strings"
 
+	channelv1 "github.com/letya999/h-hub/contracts/channel/v1"
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
+	"github.com/letya999/h-hub/shared/locale"
 )
 
 func CredentialFormDefinition(r Recipe, groups [][]string) cv1.FormDefinition {
@@ -33,6 +35,22 @@ func CredentialFormDefinition(r Recipe, groups [][]string) cv1.FormDefinition {
 		out.Groups = nil
 	}
 	return out
+}
+
+func (r ConnectorReview) FormDelivery(b cv1.ConnectorBinding, connector, conversation string, deadline int64, lang locale.Lang) channelv1.DeliverRequestReq {
+	key := "channel.credential-form"
+	oauth := r.Recipe.OAuth()
+	if oauth != nil {
+		key = "channel.connector-oauth-form"
+	}
+	definition := CredentialFormDefinition(r.Recipe, r.FormGroups)
+	definition.Screens = r.FormScreens
+	if definition.AccountProof {
+		definition.PriorAccount = r.Rotates
+	}
+	return channelv1.DeliverRequestReq{Request: channelv1.CredentialFormPrefix + b.Request,
+		Owner: b.Owner, Kind: channelv1.CredentialFormKind, Prompt: locale.T(lang, key), Deadline: deadline,
+		Conversation: conversation, Form: &b, OAuth: oauth, FormPlan: CredentialPlan(r.Recipe, connector), FormDefinition: definition}
 }
 
 // CredentialPlan binds the form to the approved use. Compatibility excludes launch and transport.

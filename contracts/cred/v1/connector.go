@@ -104,6 +104,7 @@ type ConnectorFormHandlers struct {
 	State    func(context.Context, ConnectorBinding) (ConnectorFormState, error)
 	Settle   func(context.Context, SettleConnectorFormReq) (ConnectorFormState, error)
 	Forget   func(context.Context, ConnectorBinding) (ConnectorFormState, error)
+	Retire   func(context.Context, ConnectorBinding) (ConnectorFormState, error)
 	Acquire  func(context.Context, AcquireConnectorReq) (AcquireResp, error)
 }
 
@@ -116,6 +117,7 @@ func ConnectorFormOps(h ConnectorFormHandlers, view func(context.Context, Submit
 		"ConnectorFormState":        op(h.State),
 		"SettleConnectorForm":       op(h.Settle),
 		"ForgetConnectorCredential": op(h.Forget),
+		"RetireConnectorForm":       op(h.Retire),
 		"AcquireConnector":          op(h.Acquire),
 	}
 }
@@ -164,6 +166,14 @@ func (c Client) ForgetConnectorCredential(ctx context.Context, r ConnectorBindin
 	var out ConnectorFormState
 	if err := c.T.Call(ctx, "ForgetConnectorCredential", r, &out); err != nil {
 		return fmt.Errorf("forget connector credential: %w", err)
+	}
+	return nil
+}
+
+func (c Client) RetireConnectorForm(ctx context.Context, r ConnectorBinding) error {
+	var out ConnectorFormState
+	if err := c.T.Call(ctx, "RetireConnectorForm", r, &out); err != nil {
+		return fmt.Errorf("retire connector form: %w", err)
 	}
 	return nil
 }

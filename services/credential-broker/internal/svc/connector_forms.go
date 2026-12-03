@@ -44,6 +44,9 @@ type connectorFormOps struct{ *Server }
 func (s connectorFormOps) connectorForms() cv1.ConnectorFormHandlers {
 	return cv1.ConnectorFormHandlers{Open: s.openConnectorForm, Accounts: s.connectorFormAccounts, Submit: s.submitConnectorForm,
 		State: s.connectorFormState, Settle: s.settleConnectorForm, Forget: s.forgetConnectorCredential,
+		Retire: func(ctx context.Context, b cv1.ConnectorBinding) (cv1.ConnectorFormState, error) {
+			return endConnectorForm(s, ctx, b, true)
+		},
 		Acquire: func(ctx context.Context, r cv1.AcquireConnectorReq) (cv1.AcquireResp, error) {
 			return egressConnectorLease(s, ctx, r)
 		}}
@@ -357,6 +360,10 @@ func (s connectorFormOps) readConnectorAccess(ctx context.Context, f connectorFo
 }
 
 func (s connectorFormOps) forgetConnectorCredential(ctx context.Context, binding cv1.ConnectorBinding) (cv1.ConnectorFormState, error) {
+	return endConnectorForm(s, ctx, binding, false)
+}
+
+func endConnectorForm(s connectorFormOps, ctx context.Context, binding cv1.ConnectorBinding, retire bool) (cv1.ConnectorFormState, error) {
 	if !binding.Valid() {
 		return cv1.ConnectorFormState{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
@@ -371,7 +378,10 @@ func (s connectorFormOps) forgetConnectorCredential(ctx context.Context, binding
 		if !f.binding.EqualIntake(binding) {
 			return herrors.New(herrors.CodeForbidden, "err.forbidden")
 		}
-		return closeConnectorForm(ctx, tx, f, s.deps.Now())
+		if err := closeConnectorForm(ctx, tx, f, s.deps.Now()); err != nil || !retire {
+			return err
+		}
+		return connectorFormWrite(tx.ExecContext(ctx, `UPDATE connector_forms SET browser_session=NULL WHERE request=?1`, binding.Request))
 	})
 	if err != nil {
 		return cv1.ConnectorFormState{}, fmt.Errorf("forget connector credential: %w", err)
