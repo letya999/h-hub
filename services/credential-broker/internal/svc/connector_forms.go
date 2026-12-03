@@ -34,7 +34,10 @@ type connectorFormOps struct{ *Server }
 
 func (s connectorFormOps) connectorForms() cv1.ConnectorFormHandlers {
 	return cv1.ConnectorFormHandlers{Open: s.openConnectorForm, Accounts: s.connectorFormAccounts, Submit: s.submitConnectorForm,
-		State: s.connectorFormState, Settle: s.settleConnectorForm, Forget: s.forgetConnectorCredential, Acquire: s.acquireConnector}
+		State: s.connectorFormState, Settle: s.settleConnectorForm, Forget: s.forgetConnectorCredential,
+		Acquire: func(ctx context.Context, r cv1.AcquireConnectorReq) (cv1.AcquireResp, error) {
+			return egressConnectorLease(s, ctx, r)
+		}}
 }
 
 type connectorFormReader interface {
@@ -113,7 +116,7 @@ func validConnectorFormOpening(r cv1.OpenConnectorFormReq, now time.Time) bool {
 }
 
 func (f connectorForm) matchesOpen(r cv1.OpenConnectorFormReq, profile []byte) bool {
-	return f.binding == r.Binding && f.plan == r.Plan && f.user == r.UserID && f.bot == r.BotID && f.expires == r.ExpiresAt && bytes.Equal(f.oauthProfile, profile)
+	return f.binding.EqualIntake(r.Binding) && f.plan == r.Plan && f.user == r.UserID && f.bot == r.BotID && f.expires == r.ExpiresAt && bytes.Equal(f.oauthProfile, profile)
 }
 
 func (f connectorForm) status(now time.Time) cv1.ConnectorFormState {
@@ -132,7 +135,7 @@ func readBoundConnectorForm(ctx context.Context, db connectorFormReader, b cv1.C
 	if err != nil {
 		return f, err
 	}
-	if f.binding != b {
+	if !f.binding.EqualIntake(b) {
 		return f, herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
 	return f, nil
@@ -255,35 +258,24 @@ func (s connectorFormOps) acquireConnector(ctx context.Context, r cv1.AcquireCon
 		}
 		return cv1.AcquireResp{}, herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
-	fields, err := s.readConnectorAccess(ctx, f, r.Verify)
-	if err != nil {
-		return cv1.AcquireResp{}, err
-	}
-	ref := cv1.CredentialAccountPrefix + f.version.account
-	id, exp := s.leases.issue(ref, actorOf(ctx), s.deps.Now())
-	if err := s.auditConnectorLease(ctx, ref, id); err != nil {
-		s.leases.take(id, actorOf(ctx), now)
-		return cv1.AcquireResp{}, err
-	}
-	return cv1.AcquireResp{Lease: id, ExpiresAt: exp, Fields: fields}, nil
+	return issueConnectorLease(s, ctx, f, r)
 }
 
-func (s connectorFormOps) readConnectorAccess(ctx context.Context, f connectorForm, verify bool) (map[string]string, error) {
+func (s connectorFormOps) readConnectorAccess(ctx context.Context, f connectorForm, verify bool) (connectorLeaseMaterial, error) {
 	if f.version.id == "" || len(f.version.material) == 0 {
-		return nil, herrors.New(herrors.CodeForbidden, "err.forbidden")
+		return connectorLeaseMaterial{}, herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
 	if len(f.oauthProfile) != 0 {
-		value, err := (connectorOAuthOps{s}).oauthLeaseToken(ctx, f, verify)
-		if err != nil {
-			return nil, err
-		}
-		return map[string]string{"value": value}, nil
+		access, err := (connectorOAuthOps{s}).oauthLeaseToken(ctx, f, verify)
+		return connectorLeaseMaterial{version: access.version, fields: map[string]string{"value": access.value}}, err
 	}
 	plain, err := s.deps.Sealer.Open(connectorSealPurpose, f.version.sealContext, f.version.material)
 	if err != nil {
-		return nil, fmt.Errorf("open user credential: %w", err)
+		return connectorLeaseMaterial{}, fmt.Errorf("open user credential: %w", err)
 	}
-	return connectorLeaseFields(f, plain)
+	defer clear(plain)
+	fields, err := connectorLeaseFields(f, plain)
+	return connectorLeaseMaterial{version: f.version.id, fields: fields}, err
 }
 
 func (s connectorFormOps) forgetConnectorCredential(ctx context.Context, binding cv1.ConnectorBinding) (cv1.ConnectorFormState, error) {
@@ -298,7 +290,7 @@ func (s connectorFormOps) forgetConnectorCredential(ctx context.Context, binding
 		if err != nil {
 			return err
 		}
-		if f.binding != binding {
+		if !f.binding.EqualIntake(binding) {
 			return herrors.New(herrors.CodeForbidden, "err.forbidden")
 		}
 		return closeConnectorForm(ctx, tx, f, s.deps.Now())
@@ -319,21 +311,6 @@ func recordClosedConnectorIntake(ctx context.Context, tx *sql.Tx, b cv1.Connecto
 	if err := connectorFormMachine.Create(ctx, tx, clock.System(), fsm.CreateReq{
 		ID: b.Request, Initial: "rejected", Actor: actorOf(ctx)}); err != nil {
 		return fmt.Errorf("record closed credential intake: %w", err)
-	}
-	return nil
-}
-
-func (s connectorFormOps) auditConnectorLease(ctx context.Context, ref, id string) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("connector lease audit: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // rollback is harmless after commit
-	if err := audit(ctx, tx, auditEvent{actor: actorOf(ctx), event: "acquire", ref: ref, detail: id}); err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit connector lease audit: %w", err)
 	}
 	return nil
 }

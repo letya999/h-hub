@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
+	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 )
 
@@ -23,7 +24,7 @@ func openConnectorPeer(ctx context.Context, s *Server, conn connectorRow, in con
 			if latest.state != conn.state || latest.request != conn.request {
 				return ev1.ConnectorReadResp{}, herrors.New(herrors.CodeForbidden, "err.tool-denied")
 			}
-			call := ev1.ConnectorReadReq{Binding: connectorBinding(conn), Access: *in.recipe.Access(), Route: route, Query: query}
+			call := ev1.ConnectorReadReq{Binding: thv1.ConnectorOperationBinding(in.recipe, connectorBinding(conn), in.actual), Access: *in.recipe.Access(), Route: route, Query: query}
 			return client.ConnectorRead(request, call, in.key)
 		}, func(err error) { s.l.Error(ctx, "connector peer bridge", err) })
 }

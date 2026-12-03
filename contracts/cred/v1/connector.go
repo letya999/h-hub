@@ -13,6 +13,8 @@ import (
 type ConnectorBinding struct {
 	Request, Owner, Space, Recipe, Scope string
 	Fields                               string
+	Pin                                  ConnectorPin `json:",omitzero"`
+	Capability                           string       `json:",omitempty"`
 }
 
 var connectorRequest = regexp.MustCompile(`^[a-zA-Z0-9-]{12,96}$`)
@@ -76,8 +78,9 @@ type SettleConnectorFormReq struct {
 }
 
 type AcquireConnectorReq struct {
-	Binding ConnectorBinding
-	Verify  bool
+	Binding                       ConnectorBinding
+	Verify                        bool
+	Destination, Operation, Route string
 }
 
 type ConnectorFormHandlers struct {

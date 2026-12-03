@@ -3,6 +3,7 @@
 package svc
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
+	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/seal"
 	"github.com/letya999/h-hub/shared/testkit"
@@ -187,7 +189,11 @@ func connectorFormTestBroker(t *testing.T) connectorFormOps {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return connectorFormOps{New("credential-broker", db, Deps{Sealer: sealer, Now: time.Now, DBPath: path}, nil)}
+	return connectorFormOps{New("credential-broker", db, Deps{Sealer: sealer, Now: time.Now, DBPath: path, CheckGrant: allowTestConnectorGrant}, nil)}
+}
+
+func allowTestConnectorGrant(context.Context, sv1.CheckGrantReq) (sv1.CheckGrantResp, error) {
+	return sv1.CheckGrantResp{Passport: "fixture-passport"}, nil
 }
 
 func telegramFormTestData(signer ed25519.PrivateKey, user, bot int64, now time.Time) string {

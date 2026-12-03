@@ -11,6 +11,7 @@ import (
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
+	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
 )
 
@@ -47,8 +48,36 @@ func withBrokerLease[T any](ctx context.Context, c Credentials, acquire func(cv1
 	result, callErr := use(lease.Fields)
 	settle, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
+	var observeErr error
+	if lease.Decision != "" {
+		observeErr = broker.ObserveConnectorUse(settle, cv1.ConnectorOutcomeReq{
+			Decision: lease.Decision, Result: connectorUseResult(result, callErr)})
+	}
 	_, revokeErr := broker.Revoke(settle, cv1.RevokeReq{Lease: lease.Lease})
-	return result, errors.Join(callErr, revokeErr)
+	return result, errors.Join(callErr, observeErr, revokeErr)
+}
+
+func connectorUseResult[T any](result T, err error) string {
+	if err != nil {
+		if herrors.CodeOf(err) == herrors.CodeForbidden {
+			return cv1.ConnectorRejected
+		}
+		return cv1.ConnectorUncertain
+	}
+	switch out := any(result).(type) {
+	case ev1.ConnectorReadResp:
+		return observedConnectorResult(out.Status < 300)
+	case ev1.SSHResult:
+		return observedConnectorResult(out.ExitCode == 0)
+	}
+	return cv1.ConnectorSucceeded
+}
+
+func observedConnectorResult(ok bool) string {
+	if ok {
+		return cv1.ConnectorSucceeded
+	}
+	return cv1.ConnectorRejected
 }
 
 func ReviewedPrivateSSH(addresses []string) (map[string]bool, error) {

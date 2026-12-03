@@ -39,7 +39,8 @@ func (c Credentials) sshExec(ctx context.Context, r ev1.SSHRequest) (ev1.SSHResu
 	if err != nil {
 		return ev1.SSHResult{}, fmt.Errorf("review SSH command: %w", err)
 	}
-	return withConnectorLease(ctx, c, cv1.AcquireConnectorReq{Binding: r.Binding, Verify: r.Verify}, func(fields map[string]string) (ev1.SSHResult, error) {
+	lease := cv1.AcquireConnectorReq{Binding: r.Binding, Verify: r.Verify, Destination: r.Command.Address(), Operation: r.Command.Tool}
+	return withConnectorLease(ctx, c, lease, func(fields map[string]string) (ev1.SSHResult, error) {
 		return c.runSSH(ctx, r.Command, argv, fields[ev1.SSHPrivateKeyField])
 	})
 }

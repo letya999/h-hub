@@ -323,6 +323,8 @@ services:
     edges:
       - to: egress-gateway
         ops: [OAuthProvider]
+      - to: spawn-controller
+        ops: [CheckGrant]
   - name: egress-gateway
     endpoint: http://egress-gateway:9000
     zone: egress
@@ -339,7 +341,7 @@ services:
         path: /run/hhub-local-mcp
     edges:
       - to: credential-broker
-        ops: [Acquire, Revoke, AcquireConnector]
+        ops: [Acquire, Revoke, AcquireConnector, ObserveConnectorUse]
         credential_refs:
           - cred://builtin/platform/web-search
   - name: model-gateway

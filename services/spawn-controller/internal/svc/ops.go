@@ -37,6 +37,9 @@ func (s *Server) handlers() sv1.Handlers {
 		ResolveSpec: func(ctx context.Context, r sv1.ResolveSpecReq) (sv1.ResolveSpecResp, error) {
 			return resolveSpecOp(s, ctx, r)
 		},
+		CheckGrant: func(ctx context.Context, r sv1.CheckGrantReq) (sv1.CheckGrantResp, error) {
+			return checkGrantOp(s, ctx, r)
+		},
 		ReleaseRuntime: func(ctx context.Context, r sv1.ReleaseRuntimeReq) (sv1.ReleaseRuntimeResp, error) {
 			return releaseRuntimeOp(s, ctx, r)
 		},

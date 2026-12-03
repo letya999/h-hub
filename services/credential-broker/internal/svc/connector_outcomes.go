@@ -1,0 +1,88 @@
+package svc
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
+	herrors "github.com/letya999/h-hub/shared/errors"
+	"github.com/letya999/h-hub/shared/fsm"
+	"github.com/letya999/h-hub/shared/store"
+)
+
+var connectorIssueMachine = mustConnectorMachine(fsm.Spec{
+	Kind: "connector-issue", SQLite: true, Final: []string{"observed"}, LongLived: []string{"uncertain"},
+	Deadlines: map[string]fsm.Deadline{"awaiting-outcome": {Event: "expire", Actor: "broker", TTL: leaseTTL}},
+	Edges: []fsm.Edge{
+		{From: "awaiting-outcome", Event: "report", To: "observed"},
+		{From: "awaiting-outcome", Event: "unknown", To: "uncertain"},
+		{From: "awaiting-outcome", Event: "expire", To: "uncertain"},
+		{From: "uncertain", Event: "report", To: "observed"},
+	},
+})
+
+func (s *Server) observeConnectorUse(ctx context.Context, r cv1.ConnectorOutcomeReq) (cv1.RevokeResp, error) {
+	if !cv1.ValidConnectorRequest(r.Decision) || !validConnectorOutcome(r.Result) {
+		return cv1.RevokeResp{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+	}
+	actor, now := actorOf(ctx), s.deps.Now()
+	err := store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		var exists bool
+		err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM outcomes WHERE decision=?1 AND result=?3)
+			FROM issue_decisions WHERE id=?1 AND consumer=?2`, r.Decision, actor, r.Result).Scan(&exists)
+		if errors.Is(err, sql.ErrNoRows) {
+			return herrors.New(herrors.CodeForbidden, "err.forbidden")
+		}
+		if err != nil {
+			return fmt.Errorf("find connector issuance receipt: %w", err)
+		}
+		if exists {
+			return nil
+		}
+		return settleConnectorOutcome(ctx, tx, r, now)
+	})
+	if err != nil {
+		return cv1.RevokeResp{}, fmt.Errorf("commit connector outcome: %w", err)
+	}
+	return cv1.RevokeResp{OK: true}, nil
+}
+
+func validConnectorOutcome(result string) bool {
+	return result == cv1.ConnectorSucceeded || result == cv1.ConnectorRejected || result == cv1.ConnectorUncertain
+}
+
+func settleConnectorOutcome(ctx context.Context, tx *sql.Tx, r cv1.ConnectorOutcomeReq, at time.Time) error {
+	event := "report"
+	if r.Result == cv1.ConnectorUncertain {
+		event = "unknown"
+	}
+	req := fsm.Request{ID: r.Decision, Event: event, Actor: actorOf(ctx), At: at}
+	if err := connectorIssueMachine.Transition(ctx, tx, req, func(ctx context.Context, tx *sql.Tx, ch fsm.Change) error {
+		return recordConnectorOutcome(ctx, tx, ch, r.Result, at)
+	}); err != nil {
+		return fmt.Errorf("transition connector outcome: %w", err)
+	}
+	return nil
+}
+
+func recordConnectorOutcome(ctx context.Context, tx *sql.Tx, ch fsm.Change, result string, at time.Time) error {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO outcomes(decision,result,actor,observed_at) VALUES(?1,?2,?3,?4)`,
+		ch.ID, result, ch.Actor, at.Unix()); err != nil {
+		return fmt.Errorf("record connector outcome event: %w", err)
+	}
+	return nil
+}
+
+func (s *Server) sweepConnectorOutcomes(ctx context.Context) error {
+	now := s.deps.Now()
+	_, err := connectorIssueMachine.Sweep(ctx, s.db, now, 16, func(ctx context.Context, tx *sql.Tx, ch fsm.Change) error {
+		return recordConnectorOutcome(ctx, tx, ch, cv1.ConnectorUncertain, now)
+	})
+	if err != nil {
+		return fmt.Errorf("expire unobserved connector outcomes: %w", err)
+	}
+	return nil
+}

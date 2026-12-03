@@ -24,7 +24,7 @@ func TestConnectorFormLifecycleMigratesAndExpires(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ops := connectorFormOps{New("credential-broker", db, Deps{Sealer: sealer, Now: func() time.Time { return now }}, nil)}
+	ops := connectorFormOps{New("credential-broker", db, Deps{Sealer: sealer, Now: func() time.Time { return now }, CheckGrant: allowTestConnectorGrant}, nil)}
 	ready := legacyCredentialIntake(t, ops, "req-import-ready", now, now.Unix())
 	pending := legacyCredentialIntake(t, ops, "req-import-pending", now, nil)
 	if err := migrate(t.Context(), db); err != nil {

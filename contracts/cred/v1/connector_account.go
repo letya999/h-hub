@@ -31,6 +31,27 @@ type ConnectorBindingPlan struct {
 	Provider, Purpose              string
 	Destination, Operation         string
 	Consumer                       string
+	Capabilities                   string `json:",omitempty"`
+}
+
+type ConnectorPin struct {
+	Connector, Digest, Requirement string
+}
+
+func (p ConnectorBindingPlan) Pin() ConnectorPin {
+	return ConnectorPin{p.Connector, p.Digest, p.Requirement}
+}
+
+func (p ConnectorBindingPlan) Authorizes(req AcquireConnectorReq) bool {
+	return p.Valid() && p.Pin() == req.Binding.Pin && p.Destination == req.Destination && p.Operation == req.Operation &&
+		len(req.Route) <= 512 && !strings.ContainsAny(req.Route, "\r\n\x00")
+}
+
+// EqualIntake compares the original paired request, including migrated rows.
+func (b ConnectorBinding) EqualIntake(other ConnectorBinding) bool {
+	b.Pin, other.Pin = ConnectorPin{}, ConnectorPin{}
+	b.Capability, other.Capability = "", ""
+	return b == other
 }
 
 var credentialDigest = regexp.MustCompile(`^[a-f0-9]{64}$`)
@@ -40,7 +61,7 @@ func (p ConnectorBindingPlan) Valid() bool {
 	return ValidConnectorRequest(p.Connector) && credentialDigest.MatchString(p.Digest) &&
 		connectorField.MatchString(p.Requirement) && credentialDigest.MatchString(p.Purpose) &&
 		validPlanText(p.Provider) && validPlanText(p.Destination) && validPlanText(p.Operation) &&
-		p.Consumer == "egress-gateway"
+		p.Consumer == "egress-gateway" && len(p.Capabilities) <= 1024
 }
 
 func validPlanText(value string) bool {

@@ -23,7 +23,8 @@ func (c Credentials) connectorRead(ctx context.Context, r ev1.ConnectorReadReq) 
 	if client == nil {
 		return out, herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
-	return withConnectorLease(ctx, c, cv1.AcquireConnectorReq{Binding: r.Binding, Verify: r.Verify}, func(fields map[string]string) (ev1.ConnectorReadResp, error) {
+	lease := cv1.AcquireConnectorReq{Binding: r.Binding, Verify: r.Verify, Destination: r.Access.Origin, Operation: "GET", Route: route}
+	return withConnectorLease(ctx, c, lease, func(fields map[string]string) (ev1.ConnectorReadResp, error) {
 		return readReviewedAccess(ctx, client, r.Access, connectorRead{route: route, query: query}, fields)
 	})
 }

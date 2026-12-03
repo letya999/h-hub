@@ -231,6 +231,7 @@ type Handlers struct {
 	DestroySpace   func(context.Context, DestroySpaceReq) (DestroySpaceResp, error)
 	EnsureRuntime  func(context.Context, EnsureRuntimeReq) (EnsureRuntimeResp, error)
 	ResolveSpec    func(context.Context, ResolveSpecReq) (ResolveSpecResp, error)
+	CheckGrant     func(context.Context, CheckGrantReq) (CheckGrantResp, error)
 	ReleaseRuntime func(context.Context, ReleaseRuntimeReq) (ReleaseRuntimeResp, error)
 	DrainRuntime   func(context.Context, DrainRuntimeReq) (DrainRuntimeResp, error)
 	WatchdogStatus func(context.Context, WatchdogStatusReq) (WatchdogStatusResp, error)
@@ -253,6 +254,7 @@ func Ops(h Handlers) map[string]httpapi.Handler {
 		"DestroySpace":   op(h.DestroySpace),
 		"EnsureRuntime":  op(h.EnsureRuntime),
 		"ResolveSpec":    op(h.ResolveSpec),
+		"CheckGrant":     op(h.CheckGrant),
 		"ReleaseRuntime": op(h.ReleaseRuntime),
 		"DrainRuntime":   op(h.DrainRuntime),
 		"WatchdogStatus": op(h.WatchdogStatus),

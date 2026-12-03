@@ -57,7 +57,10 @@ func TestReusedConnectorAccountSurvivesOtherBindingRevocation(t *testing.T) {
 	if _, err := reopened.acquireConnector(ctx, cv1.AcquireConnectorReq{Binding: first}); herrors.CodeOf(err) != herrors.CodeForbidden {
 		t.Fatalf("revoked binding acquired a version: %v", err)
 	}
-	lease, err := reopened.acquireConnector(ctx, cv1.AcquireConnectorReq{Binding: second})
+	second.Pin = plan.Pin()
+	lease, err := reopened.acquireConnector(ctx, cv1.AcquireConnectorReq{
+		Binding: second, Destination: plan.Destination, Operation: plan.Operation,
+	})
 	if err != nil || lease.Fields["api_key"] != secret {
 		t.Fatalf("the remaining binding lost access after reopening: %v", err)
 	}

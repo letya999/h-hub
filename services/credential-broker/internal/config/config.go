@@ -54,9 +54,9 @@ func Env() (Cfg, error) {
 	if missing != "" {
 		return c, fmt.Errorf("config: missing %s", missing)
 	}
-	peers, err := endpoints.Required(os.Getenv("HHUB_ENDPOINTS"), "identity-hub", "egress-gateway")
+	peers, err := endpoints.Required(os.Getenv("HHUB_ENDPOINTS"), "identity-hub", "egress-gateway", "spawn-controller")
 	if err != nil {
-		return c, fmt.Errorf("OAuth service endpoints: %w", err)
+		return c, fmt.Errorf("credential broker service endpoints: %w", err)
 	}
 	c.Peers = peers
 	return c, nil

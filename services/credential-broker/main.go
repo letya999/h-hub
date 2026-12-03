@@ -16,6 +16,7 @@ import (
 
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	iv1 "github.com/letya999/h-hub/contracts/identity/v1"
+	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	"github.com/letya999/h-hub/services/credential-broker/internal/config"
 	"github.com/letya999/h-hub/services/credential-broker/internal/svc"
 	"github.com/letya999/h-hub/shared/auth"
@@ -76,10 +77,11 @@ func run(ctx context.Context, l *log.L) error {
 	if err != nil {
 		return fmt.Errorf("credential policy: %w", err)
 	}
-	provider, err := oauthClient(cfg)
+	key, err := auth.LoadPrivateKey(filepath.Join(cfg.Keys, "service.key"))
 	if err != nil {
-		return err
+		return fmt.Errorf("read broker service key: %w", err)
 	}
+	tokens := iv1.NewServiceTokens(cfg.Peers["identity-hub"], cfg.Sub, key, time.Now)
 	s := svc.New(cfg.Sub, db, svc.Deps{
 		Issuer:      issuer,
 		OperatorPub: opPub,
@@ -88,7 +90,8 @@ func run(ctx context.Context, l *log.L) error {
 		Sealer:      sealer,
 		DBPath:      cfg.DBPath,
 		Now:         time.Now,
-		OAuthClient: provider,
+		OAuthClient: oauthClient(cfg, tokens),
+		CheckGrant:  checkGrantClient(cfg, tokens),
 	}, l)
 	sctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -96,19 +99,25 @@ func run(ctx context.Context, l *log.L) error {
 	return serve(sctx, l, s.Mux())
 }
 
-func oauthClient(cfg config.Cfg) (func(context.Context) (ev1.Client, error), error) {
-	key, err := auth.LoadPrivateKey(filepath.Join(cfg.Keys, "service.key"))
-	if err != nil {
-		return nil, fmt.Errorf("read broker service key: %w", err)
-	}
-	tokens := iv1.NewServiceTokens(cfg.Peers["identity-hub"], cfg.Sub, key, time.Now)
+func oauthClient(cfg config.Cfg, tokens *iv1.ServiceTokens) func(context.Context) (ev1.Client, error) {
 	return func(ctx context.Context) (ev1.Client, error) {
 		token, err := tokens.Token(ctx, "egress-gateway")
 		if err != nil {
 			return ev1.Client{}, fmt.Errorf("authorize OAuth egress: %w", err)
 		}
 		return ev1.Client{HTTP: httpapi.NewClientTimeout(cfg.Peers["egress-gateway"], token, 16*time.Second)}, nil
-	}, nil
+	}
+}
+
+func checkGrantClient(cfg config.Cfg, tokens *iv1.ServiceTokens) func(context.Context, sv1.CheckGrantReq) (sv1.CheckGrantResp, error) {
+	return func(ctx context.Context, r sv1.CheckGrantReq) (sv1.CheckGrantResp, error) {
+		token, err := tokens.Token(ctx, "spawn-controller")
+		if err != nil {
+			return sv1.CheckGrantResp{}, fmt.Errorf("authorize credential grant lookup: %w", err)
+		}
+		client := sv1.Client{T: sv1.HTTP{C: httpapi.NewClientTimeout(cfg.Peers["spawn-controller"], token, 4*time.Second)}}
+		return sv1.CheckGrant(ctx, &client, r)
+	}
 }
 
 // readDBKey reads the hex database key installed outside the Docker

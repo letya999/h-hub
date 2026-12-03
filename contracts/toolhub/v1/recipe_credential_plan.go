@@ -5,7 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/url"
+	"slices"
+	"strings"
 
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 )
@@ -32,7 +35,26 @@ func CredentialPlan(r Recipe, connector string) cv1.ConnectorBindingPlan {
 		Connector: connector, Digest: cmp.Or(r.Digest, r.ContentDigest()), Requirement: requirement.ID,
 		Provider: credentialProvider(r), Purpose: fmt.Sprintf("%x", sha256.Sum256(shape)),
 		Destination: requirement.Recipient.Destination, Operation: requirement.Recipient.Operation, Consumer: "egress-gateway",
+		Capabilities: credentialCapabilities(r),
 	}
+}
+
+func credentialCapabilities(r Recipe) string {
+	capabilities := slices.Sorted(maps.Values(r.Inventory.Tools))
+	return strings.Join(slices.Compact(capabilities), ",")
+}
+
+func PinConnectorBinding(b cv1.ConnectorBinding, connector string, draft []byte) cv1.ConnectorBinding {
+	recipe, err := DecodeRecipe(draft)
+	if err == nil {
+		b.Pin = CredentialPlan(recipe, connector).Pin()
+	}
+	return b
+}
+
+func ConnectorOperationBinding(r Recipe, b cv1.ConnectorBinding, tool string) cv1.ConnectorBinding {
+	b.Capability = r.Inventory.Tools[tool]
+	return b
 }
 
 func credentialProvider(r Recipe) string {

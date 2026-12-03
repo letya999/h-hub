@@ -22,19 +22,21 @@ func oauthSignInAgain() error {
 	return herrors.New(herrors.CodeForbidden, "err.connector-sign-in-again")
 }
 
-func (s connectorOAuthOps) oauthLeaseToken(ctx context.Context, f connectorForm, verify bool) (string, error) {
+type oauthAccess struct{ value, version string }
+
+func (s connectorOAuthOps) oauthLeaseToken(ctx context.Context, f connectorForm, verify bool) (oauthAccess, error) {
 	ctx, cancel := context.WithTimeout(ctx, 9*time.Second)
 	defer cancel()
 	for {
 		credential, err := s.openOAuthCredential(f)
 		if err != nil {
-			return "", err
+			return oauthAccess{}, err
 		}
 		if credential.ExpiresAt > s.deps.Now().Unix() {
-			return credential.Token.AccessToken, nil
+			return oauthAccess{value: credential.Token.AccessToken, version: f.version.id}, nil
 		}
 		if verify || !ev1.ValidOAuthValue(credential.Token.RefreshToken) {
-			return "", oauthSignInAgain()
+			return oauthAccess{}, oauthSignInAgain()
 		}
 		value, err := s.refreshOAuth(ctx, f, credential)
 		if !errors.Is(err, herrors.ErrStale) {
@@ -42,7 +44,7 @@ func (s connectorOAuthOps) oauthLeaseToken(ctx context.Context, f connectorForm,
 		}
 		f, err = s.awaitOAuthRefresh(ctx, f.binding)
 		if err != nil {
-			return "", err
+			return oauthAccess{}, err
 		}
 	}
 }
@@ -74,20 +76,20 @@ func (s connectorOAuthOps) openOAuthCredential(f connectorForm) (oauthCredential
 	return credential, nil
 }
 
-func (s connectorOAuthOps) refreshOAuth(ctx context.Context, f connectorForm, old oauthCredential) (string, error) {
+func (s connectorOAuthOps) refreshOAuth(ctx context.Context, f connectorForm, old oauthCredential) (oauthAccess, error) {
 	var config oauthForm
 	if err := json.Unmarshal(f.oauthProfile, &config); err != nil || config.Profile.Scope() != f.binding.Scope {
-		return "", oauthSignInAgain()
+		return oauthAccess{}, oauthSignInAgain()
 	}
 	client, err := s.oauthProvider(ctx)
 	if err != nil {
-		return "", err
+		return oauthAccess{}, err
 	}
 	if err := s.claimOAuthRefresh(ctx, f); err != nil {
 		if errors.Is(err, fsm.ErrBadTransition) {
-			return "", herrors.ErrStale
+			return oauthAccess{}, herrors.ErrStale
 		}
-		return "", err
+		return oauthAccess{}, err
 	}
 
 	// Settle the claimed rotation even when the triggering call disconnects.
@@ -101,12 +103,13 @@ func (s connectorOAuthOps) refreshOAuth(ctx context.Context, f connectorForm, ol
 	next, accept := old.renewed(reply.Token, s.deps.Now())
 	if err != nil || !accept {
 		// A provider may already have rotated the old grant when its response is lost.
-		return "", errors.Join(oauthSignInAgain(), s.failOAuth(work, f))
+		return oauthAccess{}, errors.Join(oauthSignInAgain(), s.failOAuth(work, f))
 	}
-	if err := s.storeOAuthRefresh(work, f, next); err != nil {
-		return "", err
+	version, err := s.storeOAuthRefresh(work, f, next)
+	if err != nil {
+		return oauthAccess{}, err
 	}
-	return next.Token.AccessToken, nil
+	return oauthAccess{value: next.Token.AccessToken, version: version}, nil
 }
 
 func (c oauthCredential) renewed(token *ev1.OAuthToken, now time.Time) (oauthCredential, bool) {
@@ -136,13 +139,13 @@ func (s connectorOAuthOps) claimOAuthRefresh(ctx context.Context, f connectorFor
 	})
 }
 
-func (s connectorOAuthOps) storeOAuthRefresh(ctx context.Context, f connectorForm, next oauthCredential) error {
+func (s connectorOAuthOps) storeOAuthRefresh(ctx context.Context, f connectorForm, next oauthCredential) (string, error) {
 	id := "version-" + rand.Text()
 	blob, err := s.sealOAuth(connectorSealPurpose, id, next)
 	if err != nil {
-		return err
+		return "", err
 	}
-	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error { //nolint:wrapcheck // retain the closed binding refusal
+	err = store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		now := s.deps.Now()
 		req := oauthRequest(f, "refresh-store", "broker", now)
 		return oauthMachine.Transition(ctx, tx, req, func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
@@ -153,6 +156,10 @@ func (s connectorOAuthOps) storeOAuthRefresh(ctx context.Context, f connectorFor
 			return replaceConnectorVersion(ctx, tx, f.version.id, v, now)
 		})
 	})
+	if err != nil {
+		return "", fmt.Errorf("publish refreshed credential: %w", err)
+	}
+	return id, nil
 }
 
 func checkOAuthRefreshBinding(ctx context.Context, tx *sql.Tx, f connectorForm) error {

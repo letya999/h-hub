@@ -45,8 +45,8 @@ func beginReviewedConnector(ctx context.Context, s *Server, c toolCall, review t
 }
 
 func connectorBinding(conn connectorRow) cv1.ConnectorBinding {
-	return cv1.ConnectorBinding{Request: conn.request, Owner: conn.owner, Space: conn.space,
-		Recipe: conn.key, Scope: conn.repository, Fields: conn.fields}
+	return thv1.PinConnectorBinding(cv1.ConnectorBinding{Request: conn.request, Owner: conn.owner, Space: conn.space,
+		Recipe: conn.key, Scope: conn.repository, Fields: conn.fields}, conn.id, conn.draft)
 }
 
 func connectorBroker(ctx context.Context, s *Server) (cv1.Client, error) {

@@ -14,6 +14,7 @@ import (
 
 	credv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
+	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	"github.com/letya999/h-hub/shared/edges"
 	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/log"
@@ -32,6 +33,7 @@ type Deps struct {
 	DBPath      string // for the VACUUM INTO snapshot destination
 	Now         func() time.Time
 	OAuthClient func(context.Context) (ev1.Client, error)
+	CheckGrant  func(context.Context, sv1.CheckGrantReq) (sv1.CheckGrantResp, error)
 }
 
 // Server owns the operation table.
@@ -69,6 +71,7 @@ func (s *Server) Mux() *http.ServeMux {
 	}
 	forms := connectorFormOps{s}
 	formOps := credv1.ConnectorFormOps(forms.connectorForms())
+	formOps["ObserveConnectorUse"] = credv1.ConnectorOutcomeOp(s.observeConnectorUse)
 	oauth := connectorOAuthOps{forms}
 	maps.Copy(formOps, credv1.ConnectorOAuthOps(oauth.startConnectorOAuth, oauth.completeConnectorOAuth))
 	for name, op := range formOps {

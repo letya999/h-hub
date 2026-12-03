@@ -75,7 +75,7 @@ Control plane · Postgres. Own the Docker lifecycle of spaces and workers.
 | built | volume | `keys-spawn-controller`, `hhub-render`, `hhub-space-worker-sockets` |
 | built | contract | `spawn` |
 | built | operation | `spawn.Activate`, `spawn.ClaimWorker`, `spawn.CreateSpace`, `spawn.DestroySpace`, `spawn.DrainRuntime`, `spawn.EditConfig` |
-| built | operation | `spawn.EnsureRuntime`, `spawn.Explain`, `spawn.GetSpace`, `spawn.Preview`, `spawn.ReleaseRuntime`, `spawn.ResolveSpec` |
+| built | operation | `spawn.CheckGrant`, `spawn.EnsureRuntime`, `spawn.Explain`, `spawn.GetSpace`, `spawn.Preview`, `spawn.ReleaseRuntime`, `spawn.ResolveSpec` |
 | built | operation | `spawn.RestartRequest`, `spawn.Rollback`, `spawn.SetModel`, `spawn.SubmitLayers`, `spawn.VerifyWorker`, `spawn.PinWorkerImage` |
 | built | operation | `spawn.WatchdogStatus`, `spawn.WorkerLease` |
 | built | operation | `spawn.BuildPackage` |
@@ -146,13 +146,13 @@ Secret zone · SQLCipher. Hold secrets and issue short-lived leases.
 
 | Status | Kind | Items |
 |---|---|---|
-| built | table | `audit_events`, `connector_accounts`, `connector_bindings`, `connector_forms`, `connector_versions`, `credentials`, `fsm_history`, `fsm_machines`, `fsm_outbox`, `meta`, `skill_bindings`, `versions` |
+| built | table | `audit_events`, `connector_accounts`, `connector_bindings`, `connector_forms`, `connector_versions`, `credentials`, `fsm_history`, `fsm_machines`, `fsm_outbox`, `issue_decisions`, `meta`, `outcomes`, `skill_bindings`, `versions` |
 | retired | table | `connector_forms_next` |
 | built | volume | `broker-data`, `keys-credential-broker` |
 | built | contract | `cred` |
 | built | operation | `cred.Acquire`, `cred.AcquireSkill`, `cred.BindSkill`, `cred.ListConnections`, `cred.Revoke`, `cred.SetSecret` |
 | built | operation | `cred.SetSkillCredential`, `cred.Snapshot` |
-| built | operation | `cred.OpenConnectorForm`, `cred.ConnectorFormAccounts`, `cred.SubmitConnectorForm`, `cred.ConnectorFormState`, `cred.SettleConnectorForm`, `cred.AcquireConnector`, `cred.ForgetConnectorCredential` |
+| built | operation | `cred.OpenConnectorForm`, `cred.ConnectorFormAccounts`, `cred.SubmitConnectorForm`, `cred.ConnectorFormState`, `cred.SettleConnectorForm`, `cred.AcquireConnector`, `cred.ObserveConnectorUse`, `cred.ForgetConnectorCredential` |
 | built | operation | `cred.StartConnectorOAuth`, `cred.CompleteConnectorOAuth` |
 
 ## harness-runtime

@@ -97,6 +97,9 @@ func (s *Server) SweepConnectorIntake(ctx context.Context) {
 			if _, err := connectorFormMachine.Sweep(ctx, s.db, s.deps.Now(), 16, clearConnectorIntake); err != nil {
 				s.l.Error(ctx, "expire connector intake", err)
 			}
+			if err := s.sweepConnectorOutcomes(ctx); err != nil {
+				s.l.Error(ctx, "expire connector outcomes", err)
+			}
 		}
 	}
 }
