@@ -12,7 +12,6 @@ import (
 	credv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
-	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/log"
 )
 
@@ -306,5 +305,5 @@ func (s *Server) brokerClient(ctx context.Context) (*credv1.Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &credv1.Client{T: credv1.HTTP{C: httpapi.NewClient(s.deps.BrokerURL, token)}}, nil
+	return &credv1.Client{T: credv1.HTTP{C: s.deps.BrokerPeer.Client(s.deps.BrokerURL, "credential-broker", token, 10*time.Second)}}, nil
 }

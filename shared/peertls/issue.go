@@ -17,7 +17,7 @@ import (
 )
 
 func Participates(name string) bool {
-	return name == "ingress-gateway" || name == "credential-broker" || name == "tool-hub" || name == "egress-gateway"
+	return name == "ingress-gateway" || name == "credential-broker" || name == "tool-hub" || name == "egress-gateway" || name == "channel-hub"
 }
 
 func keyFor(source ed25519.PrivateKey, use string) ed25519.PrivateKey {

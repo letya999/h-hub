@@ -16,6 +16,7 @@ import (
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	"github.com/letya999/h-hub/shared/edges"
+	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/log"
 	"github.com/letya999/h-hub/shared/seal"
@@ -65,11 +66,7 @@ func (s *Server) Mux() *http.ServeMux {
 	opVer := httpapi.EdgeVerifier(s.deps.OperatorPub, "operator", s.sub,
 		s.deps.EdgeTab, s.deps.Now)
 	for _, name := range []string{"Acquire", "Revoke", "AcquireSkill"} {
-		op := ops[name]
-		mux.Handle("/v1/"+name, httpapi.HandleAuth(svcVer,
-			func(w http.ResponseWriter, r *http.Request, _ httpapi.Principal) error {
-				return op(w, r)
-			}))
+		mux.Handle("/v1/"+name, httpapi.HandleAuth(svcVer, credentialServiceOp(name, ops[name])))
 	}
 	forms := connectorFormOps{s}
 	formOps := credv1.ConnectorFormOps(forms.connectorForms(), forms.connectorFormView)
@@ -89,6 +86,15 @@ func (s *Server) Mux() *http.ServeMux {
 	}
 	mux.HandleFunc("/healthz", s.healthz)
 	return mux
+}
+
+func credentialServiceOp(name string, op httpapi.Handler) httpapi.AuthHandler {
+	return func(w http.ResponseWriter, r *http.Request, p httpapi.Principal) error {
+		if name == "Acquire" && p.Sub == "egress-gateway" && r.TLS == nil {
+			return herrors.New(herrors.CodeForbidden, "err.forbidden")
+		}
+		return op(w, r)
+	}
 }
 
 func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {

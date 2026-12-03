@@ -13,6 +13,7 @@ import (
 	"github.com/letya999/h-hub/shared/edges"
 	"github.com/letya999/h-hub/shared/fsm"
 	"github.com/letya999/h-hub/shared/httpapi"
+	"github.com/letya999/h-hub/shared/peertls"
 )
 
 //go:embed migrations
@@ -28,6 +29,7 @@ type Deps struct {
 	Edges                                                        edges.Table
 	TG                                                           *tgAPI // nil in tests without the adapter
 	Now                                                          func() time.Time
+	BrokerPeer                                                   *peertls.Identity
 }
 type Server struct {
 	sub      string

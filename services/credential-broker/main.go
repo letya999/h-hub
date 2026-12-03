@@ -183,7 +183,7 @@ func readDBKey(path string) (string, error) {
 
 func serve(ctx context.Context, h http.Handler, peer *peertls.Identity) error {
 	srv := &http.Server{Addr: listenAddr, Handler: h, ReadHeaderTimeout: 5 * time.Second}
-	protected := []string{"ConnectorFormView", "ConnectorFormAccounts", "SubmitConnectorForm",
+	protected := []string{"OpenConnectorForm", "ConnectorFormView", "ConnectorFormAccounts", "SubmitConnectorForm",
 		"StartConnectorOAuth", "CompleteConnectorOAuth", "ConnectorFormState", "SettleConnectorForm",
 		"ForgetConnectorCredential", "RetireConnectorForm", "AcquireConnector", "ObserveConnectorUse"}
 	if err := peer.Serve(ctx, srv, protected); err != nil {

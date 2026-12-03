@@ -17,6 +17,7 @@ import (
 	"github.com/letya999/h-hub/shared/fsm"
 	"github.com/letya999/h-hub/shared/lifecycle"
 	"github.com/letya999/h-hub/shared/log"
+	"github.com/letya999/h-hub/shared/peertls"
 	"github.com/letya999/h-hub/shared/store"
 )
 
@@ -82,9 +83,13 @@ func loadDeps(cfg config.C) (svc.Deps, error) {
 	if err != nil {
 		return svc.Deps{}, fmt.Errorf("edge table: %w", err)
 	}
+	peer, err := peertls.Load(cfg.Keys)
+	if err != nil {
+		return svc.Deps{}, fmt.Errorf("configure channel peer TLS: %w", err)
+	}
 	return svc.Deps{IdentityURL: cfg.IdentityURL, TaskURL: cfg.TaskURL,
 		SpawnURL: cfg.SpawnURL, ModelURL: cfg.ModelURL, BrokerURL: cfg.BrokerURL, FormOrigin: cfg.FormOrigin,
 		ToolURL: cfg.ToolURL, Issuer: issuer,
-		OperatorPub: opPub, SelfKey: key, Edges: tab.For(cfg.Sub),
+		OperatorPub: opPub, SelfKey: key, Edges: tab.For(cfg.Sub), BrokerPeer: peer,
 		TG: svc.NewTGAPI("https://api.telegram.org"), Now: time.Now}, nil
 }
