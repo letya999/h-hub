@@ -29,10 +29,11 @@ const gitPeerOrigin = "https://" + gitPeerHost + ".mcp.hhub.invalid"
 
 func TestReviewedCLIReadsGitThroughApprovedPeer(t *testing.T) {
 	t.Parallel()
-	testkit.Req(t, "adr.command-recipes.bounded-call", "sys.recipe-hosts", "adr.tool-egress.reviewed-peer", "adr.oci-credential-egress.token-at-peer")
+	testkit.Req(t, "adr.command-recipes.bounded-call", "sys.recipe-hosts", "adr.tool-egress.reviewed-peer",
+		"adr.oci-credential-egress.token-at-peer", "adr.credential-application.approved-recipient")
 	want, upstream := startGitHTTPFixture(t)
-	user, secret := "fixture-"+rand.Text(), rand.Text()
-	seen := serveGitPeer(t, upstream, user, secret)
+	user, secret := "fixture-"+rand.Text(), "hhub-secret-canary-"+rand.Text()
+	peer := serveGitPeer(t, upstream, user, secret)
 	ref := "command:git-http-" + Nonce + "@1"
 	draft := gitCLIRecipe()
 	if _, err := operatorPackageClient(t).RecipeImport(t.Context(), thv1.RecipeImportReq{Ref: ref, CLI: &draft}); err != nil {
@@ -41,7 +42,7 @@ func TestReviewedCLIReadsGitThroughApprovedPeer(t *testing.T) {
 	f, digest := connectGitCLI(t, ref, map[string]string{"username": user, "password": secret})
 	const tool = "conn_gitproof_read_refs"
 	f.script("read-git-refs", []workspaceCheck{{tool, `{"repo":"reviewed"}`, want}})
-	observation := seen.Load()
+	observation := peer.seen.Load()
 	if observation < 2 {
 		t.Fatal("the pinned peer did not receive the verified credential for the command")
 	}
@@ -51,9 +52,14 @@ func TestReviewedCLIReadsGitThroughApprovedPeer(t *testing.T) {
 	if err != nil || json.Unmarshal(raw, &out) != nil || out.ExitCode == 0 || strings.Contains(string(raw), secret) {
 		t.Fatalf("unexpected result from an undeclared Git route: %v", err)
 	}
-	testkit.Deny(t, "sys.recipe-hosts", seen.Load() == observation)
+	testkit.Deny(t, "sys.recipe-hosts", peer.seen.Load() == observation)
 	testkit.Deny(t, "adr.tool-egress.reviewed-peer", !strings.Contains(string(raw), want))
-	testkit.Deny(t, "adr.oci-credential-egress.token-at-peer", !strings.Contains(string(raw), secret) && seen.Load() == observation)
+	testkit.Deny(t, "adr.oci-credential-egress.token-at-peer", !strings.Contains(string(raw), secret) && peer.seen.Load() == observation)
+	peer.reflect.Store(true)
+	raw, err = invokeConnectorTool(t, client, run, digest, tool, `{"repo":"reviewed"}`)
+	testkit.Deny(t, "adr.credential-application.approved-recipient", err == nil && json.Unmarshal(raw, &out) == nil &&
+		out.ExitCode != 0 && peer.seen.Load() > observation && !strings.Contains(string(raw), secret))
+	assertFormCanary(t, f, map[string]string{"password": secret})
 }
 
 func gitCLIRecipe() thv1.CLIRecipe {
@@ -67,6 +73,8 @@ func gitCLIRecipe() thv1.CLIRecipe {
 }
 
 const gitProofArgv = `test "$GIT_AUTH" = hhub-placeholder
+if env | grep -q 'hhub-secr[e]t-canary-'; then exit 91; fi
+if grep -rsq 'hhub-secr[e]t-canary-' /tmp /var/tmp; then exit 92; fi
 export GIT_SMART_HTTP=0 GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1
 exec /usr/bin/git -c 'http.extraHeader=Host: unrelated.invalid' -c http.followRedirects=false ls-remote --exit-code "$GIT_PEER/$1.git" HEAD`
 
@@ -110,9 +118,14 @@ git --git-dir=/srv/git/reviewed.git rev-parse HEAD`)
 	return strings.TrimSpace(string(pin)), &url.URL{Scheme: "http", Host: name}
 }
 
-func serveGitPeer(t *testing.T, upstream *url.URL, username, secret string) *atomic.Int32 {
+type gitCredentialPeer struct {
+	seen    atomic.Int32
+	reflect atomic.Bool
+}
+
+func serveGitPeer(t *testing.T, upstream *url.URL, username, secret string) *gitCredentialPeer {
 	t.Helper()
-	var seen atomic.Int32
+	var peer gitCredentialPeer
 	proxy := httputil.NewSingleHostReverseProxy(upstream)
 	proxy.Transport = &http.Transport{ResponseHeaderTimeout: 2 * time.Second}
 	serveConnectorSocket(t, gitPeerHost, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -121,8 +134,14 @@ func serveGitPeer(t *testing.T, upstream *url.URL, username, secret string) *ato
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		seen.Add(1)
+		peer.seen.Add(1)
+		if peer.reflect.Load() {
+			if _, err := fmt.Fprintf(w, "0000000000000000000000000000000000000000\trefs/heads/%s\n", secret); err != nil {
+				t.Error("write reflection fixture")
+			}
+			return
+		}
 		proxy.ServeHTTP(w, r)
 	}))
-	return &seen
+	return &peer
 }

@@ -72,6 +72,9 @@ func ConnectorOperationBinding(r Recipe, b cv1.ConnectorBinding, tool string) cv
 }
 
 func credentialProvider(r Recipe) string {
+	if file := r.Launch.File; file != nil {
+		return file.Recipient()
+	}
 	if ssh := r.Launch.SSH; ssh != nil {
 		return fmt.Sprintf("ssh://%s@%s#%x", ssh.User, ssh.Address(), sha256.Sum256([]byte(ssh.HostKey)))
 	}

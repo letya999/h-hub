@@ -286,15 +286,7 @@ func callEgressConnector(ctx context.Context, s *Server, receipt terminalCall, c
 		return raw, err
 	}
 	return recordToolEffect(ctx, s, receipt, func() (json.RawMessage, error) {
-		if ssh := call.Recipe.Launch.SSH; ssh != nil {
-			return marshalJSON(client.SSHExec(ctx, ev1.SSHRequest{Command: *ssh, Binding: thv1.ConnectorOperationBinding(call.Recipe, connectorBinding(call.Connector), call.Tool), Arguments: call.Args}, receipt.id))
-		}
-		res, err := client.RemoteMCP(ctx, ev1.RemoteReq{URL: call.Recipe.Packaging.Endpoint, Inventory: call.Connector.inventory,
-			Authorization: call.Recipe.RemoteAuthorization(thv1.ConnectorOperationBinding(call.Recipe, connectorBinding(call.Connector), call.Tool), false),
-			Tool:          call.Tool, Arguments: call.Args}, receipt.id)
-		if err != nil {
-			return nil, fmt.Errorf("call reviewed MCP endpoint: %w", err)
-		}
-		return res.Result, nil
+		return thv1.CallConnectorPeer(ctx, client, thv1.ConnectorPeerCall{Recipe: call.Recipe, Binding: connectorBinding(call.Connector),
+			Tool: call.Tool, Inventory: call.Connector.inventory, Args: call.Args}, receipt.id)
 	})
 }

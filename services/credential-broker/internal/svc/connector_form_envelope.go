@@ -138,24 +138,28 @@ func (s connectorFormOps) openFormFields(f connectorForm, ciphertext []byte) (ma
 }
 
 func encodeConnectorInput(f connectorForm, values map[string]string) ([]byte, error) {
-	n := 0
-	for _, field := range f.definition.Fields {
-		value, ok := values[field.ID]
-		if !ok && !field.Required {
-			continue
-		}
-		if !validFormValue(field, value) {
-			return nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
-		}
-		n++
-	}
-	if n != len(values) || n == 0 {
+	if !validFormValues(f.definition, values) {
 		return nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	if f.binding.Fields == "" {
 		return []byte(values["value"]), nil
 	}
 	return json.Marshal(values) //nolint:wrapcheck // a bounded map of strings has no marshal failure
+}
+
+func validFormValues(definition cv1.FormDefinition, values map[string]string) bool {
+	n := 0
+	for _, field := range definition.Fields {
+		value, ok := values[field.ID]
+		if !ok && !field.Required {
+			continue
+		}
+		if !validFormValue(field, value) {
+			return false
+		}
+		n++
+	}
+	return n == len(values) && n > 0
 }
 
 func validFormValue(field cv1.FormField, value string) bool {

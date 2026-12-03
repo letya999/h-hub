@@ -44,6 +44,10 @@ func (c Credentials) connectorReadClient(origin string) *http.Client {
 
 func readReviewedAccess(ctx context.Context, client *http.Client, access ev1.ConnectorAccess, call connectorRead,
 	fields map[string]string) (ev1.ConnectorReadResp, error) {
+	client, err := connectorSecurityClient(client, access, fields)
+	if err != nil {
+		return ev1.ConnectorReadResp{}, err
+	}
 	headers, values, err := connectorCredentialHeaders(access, fields)
 	if err != nil {
 		return ev1.ConnectorReadResp{}, err
@@ -55,7 +59,7 @@ func readReviewedAccess(ctx context.Context, client *http.Client, access ev1.Con
 
 func connectorCredentialHeaders(access ev1.ConnectorAccess, fields map[string]string) (http.Header, []string, error) {
 	headers := make(http.Header, len(access.Headers)+len(access.FixedHeaders)+1)
-	values := make([]string, 0, len(fields))
+	values := connectorResponseSecrets(access, fields)
 	for header, name := range access.Headers {
 		value := fields[name]
 		if !validConnectorCredential(value) {
@@ -84,4 +88,30 @@ func connectorCredentialHeaders(access ev1.ConnectorAccess, fields map[string]st
 
 func validConnectorCredential(value string) bool {
 	return value != "" && !strings.ContainsFunc(value, func(c rune) bool { return c < ' ' || c == 0x7f })
+}
+
+func connectorResponseSecrets(access ev1.ConnectorAccess, fields map[string]string) []string {
+	var secrets []string
+	if p := access.MTLS; p != nil {
+		for _, name := range p.BinaryFields() {
+			secrets = append(secrets, binarySecretForms(fields[name])...)
+		}
+		if p.Password != "" {
+			secrets = append(secrets, fields[p.Password])
+		}
+	}
+	if p := access.Signature; p != nil {
+		secrets = append(secrets, fields[p.Key])
+	}
+	return secrets
+}
+
+func binarySecretForms(encoded string) []string {
+	forms := []string{encoded}
+	raw, err := base64.StdEncoding.Strict().DecodeString(encoded)
+	if err == nil && len(raw) != 0 {
+		forms = append(forms, string(raw))
+	}
+	clear(raw)
+	return forms
 }

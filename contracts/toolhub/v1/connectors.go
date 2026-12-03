@@ -35,10 +35,11 @@ type RecipeCandidate struct {
 
 // RecipeImportReq names one pinned registry record: <registry>:<name>@<version>.
 type RecipeImportReq struct {
-	Ref     string          `json:"ref"`
-	Package *PackageRecipe  `json:"package,omitempty"`
-	CLI     *CLIRecipe      `json:"cli,omitempty"`
-	SSH     *ev1.SSHCommand `json:"ssh,omitempty"`
+	Ref     string           `json:"ref"`
+	Package *PackageRecipe   `json:"package,omitempty"`
+	CLI     *CLIRecipe       `json:"cli,omitempty"`
+	SSH     *ev1.SSHCommand  `json:"ssh,omitempty"`
+	File    *ev1.FileCommand `json:"file,omitempty"`
 }
 
 type CLIRecipe struct {

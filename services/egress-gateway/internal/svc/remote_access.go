@@ -45,6 +45,10 @@ func useAuthorizedRemote(ctx context.Context, r ev1.RemoteReq, client *http.Clie
 	if reviewed := r.Authorization.Access; reviewed != nil {
 		access = *reviewed
 	}
+	client, err := connectorSecurityClient(client, access, fields)
+	if err != nil {
+		return ev1.RemoteResp{}, err
+	}
 	headers, secrets, err := connectorCredentialHeaders(access, fields)
 	if err != nil {
 		return ev1.RemoteResp{}, err
@@ -65,6 +69,9 @@ func useAuthorizedRemote(ctx context.Context, r ev1.RemoteReq, client *http.Clie
 }
 
 func reflectsCredential(raw []byte, secret string) bool {
+	if secret == "" {
+		return false
+	}
 	quoted, err := json.Marshal(secret)
 	return err != nil || bytes.Contains(raw, []byte(secret)) || bytes.Contains(raw, quoted[1:len(quoted)-1])
 }

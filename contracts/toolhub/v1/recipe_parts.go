@@ -3,6 +3,7 @@ package v1
 import (
 	"cmp"
 	"reflect"
+	"slices"
 	"strings"
 
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
@@ -23,6 +24,7 @@ type RecipeLaunch struct {
 	Hosts   []string             `json:"hosts,omitempty"`
 	CLI     *wv1.CommandTemplate `json:"cli,omitempty"`
 	SSH     *ev1.SSHCommand      `json:"ssh,omitempty"`
+	File    *ev1.FileCommand     `json:"file,omitempty"`
 }
 
 type RecipeInventory struct {
@@ -74,7 +76,7 @@ func (r Recipe) Executor() string {
 		return "remote-mcp"
 	case "oci adapter:cli":
 		return "cli"
-	case "remote adapter:ssh":
+	case "remote adapter:ssh", "package adapter:trusted-cli":
 		return "command"
 	default:
 		return ""
@@ -119,20 +121,47 @@ func oauthRequirement(oauth *ev1.RemoteOAuth) RecipeRequirement {
 }
 
 func HTTPRequirement(access *ev1.ConnectorAccess, environment string) RecipeRequirement {
-	kind, delivery, operation := "static-header", "egress-header", "mcp"
-	if access.Basic != nil {
-		kind, delivery = "basic", "egress-basic"
-	}
-	if access.Headers["Authorization"] != "" {
-		kind = "bearer"
-	}
+	kind, delivery := httpCredentialKind(access)
+	operation := "mcp"
 	if access.RemoteEndpoint == "" {
 		operation, delivery = "GET", "bridge-placeholder"
 	}
 	return RecipeRequirement{ID: "http", Scope: access.Scope(),
 		Recipient: RecipeRecipient{Destination: cmp.Or(access.RemoteEndpoint, access.Origin), Operation: operation, Routes: access.Paths},
-		Auth:      []RecipeAuth{{Kind: kind, HTTP: access}}, Fields: RecipeFields(strings.Split(access.Fields(), ",")),
+		Auth:      []RecipeAuth{{Kind: kind, HTTP: access}}, Fields: httpRecipeFields(access),
 		Delivery: RecipeDelivery{Kind: delivery, Environment: environment}}
+}
+
+func httpCredentialKind(access *ev1.ConnectorAccess) (string, string) {
+	switch {
+	case access.MTLS != nil:
+		return "mtls", "egress-tls"
+	case access.Signature != nil:
+		return "signature", "signer"
+	case access.Basic != nil:
+		return "basic", "egress-basic"
+	case access.Headers["Authorization"] != "":
+		return "bearer", "egress-header"
+	default:
+		return "static-header", "egress-header"
+	}
+}
+
+func httpRecipeFields(access *ev1.ConnectorAccess) []RecipeField {
+	fields := RecipeFields(strings.Split(access.Fields(), ","))
+	var binary []string
+	if access.MTLS != nil {
+		binary = append(binary, access.MTLS.BinaryFields()...)
+	}
+	if access.Signature != nil {
+		binary = append(binary, access.Signature.Key)
+	}
+	for i := range fields {
+		if slices.Contains(binary, fields[i].ID) {
+			fields[i].Kind, fields[i].Max = "bytes", 32768
+		}
+	}
+	return fields
 }
 
 func RecipeFields(names []string) []RecipeField {
@@ -147,8 +176,11 @@ func RecipeFields(names []string) []RecipeField {
 }
 
 func (r Recipe) supportedRequirement() bool {
+	if r.Launch.File != nil {
+		return soleRequirementMatches(r.Requirements, fileRequirement(*r.Launch.File))
+	}
 	if r.Launch.SSH != nil {
-		return len(r.Requirements) == 1 && reflect.DeepEqual(r.Requirements[0], sshRequirement(*r.Launch.SSH))
+		return soleRequirementMatches(r.Requirements, sshRequirement(*r.Launch.SSH))
 	}
 	if len(r.Requirements) == 0 {
 		return true
@@ -165,6 +197,10 @@ func (r Recipe) supportedRequirement() bool {
 	default:
 		return r.Registry == "operator" && r.Executor() == "cli" && got.Delivery.Kind == "builtin-cli" && got.Delivery.Builtin != ""
 	}
+}
+
+func soleRequirementMatches(requirements []RecipeRequirement, expected RecipeRequirement) bool {
+	return len(requirements) == 1 && reflect.DeepEqual(requirements[0], expected)
 }
 
 func sshRequirement(command ev1.SSHCommand) RecipeRequirement {

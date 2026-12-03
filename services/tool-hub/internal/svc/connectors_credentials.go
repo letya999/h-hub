@@ -10,6 +10,7 @@ import (
 
 	channelv1 "github.com/letya999/h-hub/contracts/channel/v1"
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
+	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	"github.com/letya999/h-hub/services/tool-hub/internal/ownerreq"
 	herrors "github.com/letya999/h-hub/shared/errors"
@@ -138,6 +139,15 @@ func sendConnectorForm(ctx context.Context, s *Server, a ownerreq.ApprovedAction
 		key = "channel.connector-oauth-form"
 	}
 	b := connectorBinding(conn)
+	if file := recipe.Launch.File; file != nil {
+		egress, err := connectorEgress(ctx, s)
+		if err != nil {
+			return err
+		}
+		if _, err := egress.FileExec(ctx, ev1.FileExecReq{Command: *file, Binding: b, Preflight: true}, b.Request+"-preflight"); err != nil {
+			return fmt.Errorf("preflight trusted credential delivery: %w", err)
+		}
+	}
 	_, err = channel.DeliverRequest(ctx, channelv1.DeliverRequestReq{
 		Request: channelv1.CredentialFormPrefix + b.Request, Owner: a.Owner, Kind: channelv1.CredentialFormKind,
 		Prompt: locale.T(locale.FromCode(a.Language), key), Deadline: a.AcceptedAt.Add(credentialFormTTL).Unix(),

@@ -19,19 +19,21 @@ import (
 // ConnectorAccess describes either a reviewed read-only API surface or the
 // exact remote MCP endpoint and headers that may receive a credential.
 type ConnectorAccess struct {
-	Origin         string            `json:"origin"`
-	Probe          string            `json:"probe"`
-	Prefix         string            `json:"prefix,omitempty"`
-	Paths          []string          `json:"paths"`
-	QueryKeys      []string          `json:"query_keys,omitempty" yaml:"query_keys,omitempty"`
-	Headers        map[string]string `json:"headers"`
-	FixedHeaders   map[string]bool   `json:"fixed_headers,omitempty" yaml:"fixed_headers,omitempty"`
-	Basic          *ConnectorBasic   `json:"basic,omitempty" yaml:"basic,omitempty"`
-	RemoteEndpoint string            `json:"remote_endpoint,omitempty" yaml:"remote_endpoint,omitempty"`
-	PeerURLEnv     string            `json:"peer_url_env,omitempty" yaml:"peer_url_env,omitempty"`
-	PeerFileEnv    string            `json:"peer_file_env,omitempty" yaml:"peer_file_env,omitempty"`
-	PeerJSONKey    string            `json:"peer_json_key,omitempty" yaml:"peer_json_key,omitempty"`
-	Response       string            `json:"response,omitempty" yaml:"response,omitempty"`
+	Origin         string              `json:"origin"`
+	Probe          string              `json:"probe"`
+	Prefix         string              `json:"prefix,omitempty"`
+	Paths          []string            `json:"paths"`
+	QueryKeys      []string            `json:"query_keys,omitempty" yaml:"query_keys,omitempty"`
+	Headers        map[string]string   `json:"headers"`
+	FixedHeaders   map[string]bool     `json:"fixed_headers,omitempty" yaml:"fixed_headers,omitempty"`
+	Basic          *ConnectorBasic     `json:"basic,omitempty" yaml:"basic,omitempty"`
+	RemoteEndpoint string              `json:"remote_endpoint,omitempty" yaml:"remote_endpoint,omitempty"`
+	PeerURLEnv     string              `json:"peer_url_env,omitempty" yaml:"peer_url_env,omitempty"`
+	PeerFileEnv    string              `json:"peer_file_env,omitempty" yaml:"peer_file_env,omitempty"`
+	PeerJSONKey    string              `json:"peer_json_key,omitempty" yaml:"peer_json_key,omitempty"`
+	Response       string              `json:"response,omitempty" yaml:"response,omitempty"`
+	MTLS           *ConnectorTLS       `json:"mtls,omitempty" yaml:"mtls,omitempty"`
+	Signature      *ConnectorSignature `json:"signature,omitempty" yaml:"signature,omitempty"`
 }
 
 // ConnectorBasic maps the username and password to two fields in the approved form.
@@ -100,6 +102,10 @@ func (a ConnectorAccess) AcceptsRemoteAuth(kind string) bool {
 		return a.Basic != nil
 	case "bearer":
 		return a.Headers["Authorization"] != ""
+	case "mtls":
+		return a.MTLS != nil
+	case "signature":
+		return a.Signature != nil
 	default:
 		return false
 	}
@@ -154,7 +160,10 @@ func (a ConnectorAccess) validPaths() bool {
 }
 
 func (a ConnectorAccess) Fields() string {
-	fields := make([]string, 0, len(a.Headers)+2)
+	fields, valid := a.securityFields()
+	if !valid {
+		return ","
+	}
 	if basic := a.Basic; basic != nil {
 		if basic.Username == "" || basic.Password == "" || basic.Username == basic.Password || a.Headers["Authorization"] != "" {
 			return ","

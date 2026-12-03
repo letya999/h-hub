@@ -141,6 +141,7 @@ linters:
             - github.com/letya999/h-hub/shared
             - github.com/letya999/h-hub/contracts
             - github.com/letya999/h-hub/services
+            - software.sslmate.com/src/go-pkcs12
         tools:
           files: ["tools/**"]
           allow:
@@ -222,6 +223,7 @@ linters:
             - github.com/letya999/h-hub/shared
             - github.com/letya999/h-hub/contracts
             - github.com/letya999/h-hub/services/egress-gateway
+            - software.sslmate.com/src/go-pkcs12
         svc-model-gateway:
           files: ["services/model-gateway/**"]
           allow:

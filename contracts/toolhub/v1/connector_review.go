@@ -23,6 +23,9 @@ type ConnectorReview struct {
 }
 
 func (r ConnectorReview) Scope() string {
+	if file := r.Recipe.Launch.File; file != nil {
+		return file.Scope()
+	}
 	if ssh := r.Recipe.Launch.SSH; ssh != nil {
 		return ssh.Scope()
 	}

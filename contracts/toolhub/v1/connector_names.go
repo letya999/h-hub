@@ -62,6 +62,9 @@ func (r Recipe) Compatible() bool {
 }
 
 func (r Recipe) validLaunch(executor string) bool {
+	if command := r.Launch.File; command != nil {
+		return validTrustedFileLaunch(r, command, executor)
+	}
 	if executor == "command" {
 		return validSSH(r)
 	}
@@ -79,6 +82,12 @@ func (r Recipe) validLaunch(executor string) bool {
 	default:
 		return false
 	}
+}
+
+func validTrustedFileLaunch(r Recipe, command *ev1.FileCommand, executor string) bool {
+	return executor == "command" && r.Transport == "adapter:trusted-cli" && command.Valid() &&
+		r.Launch.SSH == nil && r.Launch.CLI == nil && r.Packaging.Lock == command.Digest &&
+		len(r.Inventory.Tools) == 1 && r.Inventory.Tools[command.Tool] == "connectors.manage"
 }
 
 func validSSH(r Recipe) bool {

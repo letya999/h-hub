@@ -148,6 +148,13 @@ func (r Recipe) WorkerProfile() wv1.Profile {
 
 func (r Recipe) VerifyCredential(ctx context.Context, client ev1.Client, binding cv1.ConnectorBinding) (bool, error) {
 	key := binding.Request + "-verify"
+	if file := r.Launch.File; file != nil {
+		out, err := client.FileExec(ctx, ev1.FileExecReq{Binding: binding, Command: *file, Verify: true}, key)
+		if err != nil {
+			return verifiedConnectorPeer(err)
+		}
+		return out.ExitCode == 0, nil
+	}
 	if ssh := r.Launch.SSH; ssh != nil {
 		_, err := client.SSHExec(ctx, ev1.SSHRequest{Binding: binding, Command: *ssh, Verify: true}, key)
 		return verifiedConnectorPeer(err)
@@ -190,6 +197,9 @@ func ProbeRemoteRecipe(ctx context.Context, r Recipe, client ev1.Client, binding
 }
 
 func CommandSchemas(r Recipe) map[string]json.RawMessage {
+	if file := r.Launch.File; file != nil {
+		return map[string]json.RawMessage{file.Tool: file.Launch.Parameters}
+	}
 	if ssh := r.Launch.SSH; ssh != nil {
 		return map[string]json.RawMessage{ssh.Tool: ssh.Launch.Parameters}
 	}

@@ -227,7 +227,7 @@ services:
       - to: model-gateway
         ops: [Complete]
       - to: egress-gateway
-        ops: [ReadCatalog, ResolveImage, RemoteMCP, SSHExec, ConnectorRead, WebSearch]
+        ops: [ReadCatalog, ResolveImage, RemoteMCP, SSHExec, FileExec, ConnectorRead, WebSearch]
       - to: credential-broker
         ops: [ConnectorFormState, SettleConnectorForm, ForgetConnectorCredential]
   - name: memory-hub

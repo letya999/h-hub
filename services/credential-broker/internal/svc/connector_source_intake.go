@@ -99,6 +99,12 @@ func readSourcedConnectorAccess(s connectorFormOps, ctx context.Context, f conne
 
 func externalConnectorFields(f connectorForm, raw []byte) (map[string]string, error) {
 	fields, err := connectorLeaseFields(f, raw)
+	if err == nil && len(f.definition.Fields) > 0 {
+		if !validFormValues(f.definition, fields) {
+			return nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+		}
+		return fields, nil
+	}
 	want := cv1.ConnectorFields(f.binding.Fields)
 	if err != nil || len(fields) != len(want) {
 		return nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg")

@@ -57,8 +57,15 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	return serve(ctx, httpapi.ServiceVerifier(issuer, cfg.Sub, tab, time.Now), credentials)
+}
+
+func serve(ctx context.Context, verify httpapi.Verifier, credentials svc.Credentials) error {
+	if err := svc.PrepareCredentialFiles(); err != nil {
+		return fmt.Errorf("prepare credential file delivery: %w", err)
+	}
 	server := &http.Server{Addr: ":9000", ReadHeaderTimeout: 5 * time.Second,
-		Handler: svc.Mux(httpapi.ServiceVerifier(issuer, cfg.Sub, tab, time.Now), credentials)}
+		Handler: svc.Mux(verify, credentials)}
 	if err := lifecycle.Serve(ctx, server, 5*time.Second); err != nil {
 		return fmt.Errorf("serve egress: %w", err)
 	}
