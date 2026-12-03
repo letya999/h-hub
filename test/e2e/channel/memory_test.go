@@ -256,6 +256,8 @@ func TestMemoryScopeAndRevokedGrantsDenyAccess(t *testing.T) {
 	testkit.Req(t, "cap.memory.capture")
 	testkit.Req(t, "cap.memory.search")
 	testkit.Req(t, "cap.memory.propose")
+	const recallScope = "adr.memory-authority.recall-scope"
+	testkit.Req(t, recallScope)
 	f := newMemoryFlow(t, "grants")
 	f.ask("save-grant", "memory_change", `{"kind":"add","text":"Cerulean private fixture"}`, "Cerulean private fixture")
 	f.approve("approve-grant")
@@ -266,6 +268,7 @@ func TestMemoryScopeAndRevokedGrantsDenyAccess(t *testing.T) {
 	other := newMemoryFlow(t, "rival")
 	assertForeignMemoryEmpty(t, f, other.scope.Owner, f.scope.Space, got[0].Revision)
 	assertForeignMemoryEmpty(t, other, f.scope.Owner, other.scope.Space, got[0].Revision)
+	assertScopedMemoryContext(t, f, other, got[0].Revision)
 	c, run := probeClient(t, f.workspaceProof, f.digest)
 	f.activate("user", `{"grants":{"allow":["tools.use"]}}`)
 	p, err := c.Projection(t.Context(), thv1.ProjectionReq{Run: run, Digest: f.digest})
@@ -284,10 +287,21 @@ func TestMemoryScopeAndRevokedGrantsDenyAccess(t *testing.T) {
 		_, err := c.Invoke(t.Context(), thv1.InvokeReq{Run: run, Digest: f.digest, Toolset: "memory", Tool: check.tool, Arguments: json.RawMessage(`{}`)})
 		testkit.Deny(t, check.requirement, herrors.CodeOf(err) == herrors.CodeForbidden)
 	}
-	_, err = c.MemoryContext(t.Context(), thv1.MemoryContextReq{Run: run, Digest: f.digest, Refs: []string{got[0].Revision}})
-	if herrors.CodeOf(err) != herrors.CodeForbidden {
-		t.Fatalf("revoked pre-turn recall: %v", err)
+	_, err = c.MemoryContext(t.Context(), thv1.MemoryContextReq{Run: run, Digest: f.digest, Query: "cerulean", Project: true})
+	testkit.Deny(t, recallScope, herrors.CodeOf(err) == herrors.CodeForbidden)
+}
+
+func assertScopedMemoryContext(t *testing.T, own, other memoryFlow, ref string) {
+	t.Helper()
+	c, run := probeClient(t, own.workspaceProof, own.digest)
+	res, err := c.MemoryContext(t.Context(), thv1.MemoryContextReq{Run: run, Digest: own.digest, Query: "cerulean", Project: true})
+	if err != nil || len(res.Results) != 1 || res.Results[0].Revision != ref {
+		t.Fatalf("owner did not receive the admitted memory fact: %v", err)
 	}
+	c, run = probeClient(t, other.workspaceProof, other.digest)
+	res, err = c.MemoryContext(t.Context(), thv1.MemoryContextReq{Run: run, Digest: other.digest, Query: "cerulean", Project: true})
+	testkit.Deny(t, "adr.memory-authority.recall-scope",
+		err == nil && len(res.Results) == 0 && len(res.Pinned) == 0 && len(res.Topics) == 0)
 }
 
 func assertForeignMemoryEmpty(t *testing.T, f memoryFlow, owner, space, ref string) {
@@ -331,7 +345,7 @@ func TestMemoryEditAndForgetChangeFutureRecall(t *testing.T) {
 	f.chat("history-before-forget", input, "The old search is still available.")
 	f.ask("forget-edit", "memory_change", fmt.Sprintf(`{"kind":"delete","entry":%q}`, entry), "Erase this fact from active memory and its history?")
 	f.inject("approve-forget", "1", f.cursor)
-	f.wait("Copies in existing backups can remain until their retention period ends.")
+	f.wait("This installation has no recorded backup expiry.")
 	if got := f.recall("jade"); len(got) != 0 {
 		t.Fatalf("forgotten search returned %+v", got)
 	}

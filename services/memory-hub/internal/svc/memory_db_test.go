@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -188,6 +189,35 @@ func TestRecallRanksRussianAndEnglishMorphology(t *testing.T) {
 		}
 	}
 	testkit.Deny(t, "adr.memory-recall.run-projection", len(f.search("the and и для")) == 0 && len(f.search("unrelated")) == 0)
+}
+
+func TestRecallGoldenBilingualTopOneAndThreshold(t *testing.T) {
+	t.Parallel()
+	f := openMemory(t)
+	golden := []struct{ text, query string }{
+		{"Archive архив вечерние встречи.", "встречами"},
+		{"Archive архив morning runs.", "running"},
+		{"Archive архив revised invoices.", "invoices"},
+		{"Archive архив новые маршруты.", "маршрутом"},
+		{"Archive архив green apples.", "apples"},
+		{"Archive архив обычные отчёты.", "отчётами"},
+		{"Archive архив late payments.", "payments"},
+		{"Archive архив быстрые ответы.", "ответами"},
+	}
+	revisions := make(map[string]string, len(golden))
+	for index, item := range golden {
+		revisions[item.query] = f.publish(f.stage("golden-"+strconv.Itoa(index), mv1.Change{Kind: mv1.Add, Text: item.text})).Revision
+	}
+	for _, item := range golden {
+		if got := f.search(item.query); len(got) < 1 || got[0].Revision != revisions[item.query] {
+			t.Errorf("query %q missed the expected fact at rank 1: %+v", item.query, got)
+		}
+	}
+	for _, common := range []string{"archive", "архив"} {
+		if got := f.search(common); len(got) != 0 {
+			t.Errorf("common term %q exceeded the relevance threshold: %+v", common, got)
+		}
+	}
 }
 
 func TestMemoryRecallFitsAnEscapedRecord(t *testing.T) {
