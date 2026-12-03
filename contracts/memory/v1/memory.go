@@ -3,6 +3,7 @@ package v1
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"time"
@@ -20,6 +21,7 @@ const (
 	MaxText           = 480
 	MaxResults        = 5
 	RecallBudget      = 4096
+	DocumentBudget    = 16 * 1024
 	StartWithin       = 30 * time.Second
 	PublicationWindow = 2 * time.Minute
 )
@@ -119,8 +121,11 @@ type PublishResp struct {
 
 type RecallReq struct {
 	Scope
-	Query string   `json:"query,omitempty"`
-	Refs  []string `json:"refs,omitempty"`
+	Query     string   `json:"query,omitempty"`
+	Refs      []string `json:"refs,omitempty"`
+	Run       string   `json:"run,omitempty"`
+	Path      string   `json:"path,omitempty"`
+	Citations []string `json:"citations,omitempty"`
 }
 
 type Evidence struct {
@@ -135,6 +140,32 @@ type Evidence struct {
 
 type RecallResp struct {
 	Results []Evidence `json:"results"`
+	Topics  []Topic    `json:"topics,omitempty"`
+	Pinned  []Document `json:"pinned,omitempty"`
+	View    *Document  `json:"view,omitempty"`
+}
+
+type Topic struct {
+	Path    string `json:"path"`
+	Summary string `json:"summary"`
+}
+
+type Document struct {
+	Topic
+	Lines []string `json:"lines"`
+}
+
+// HistoryLink keeps tool history replayable without retaining fact text.
+func (r RecallResp) HistoryLink() (json.RawMessage, error) {
+	var link any = map[string][]string{"memory_refs": r.References()}
+	if r.View != nil {
+		link = map[string]string{"memory_path": r.View.Path}
+	}
+	raw, err := json.Marshal(link)
+	if err != nil {
+		return nil, fmt.Errorf("encode recall references: %w", err)
+	}
+	return raw, nil
 }
 
 type Client struct{ HTTP *httpapi.Client }

@@ -36,6 +36,15 @@ toolsets:
             entry: {type: string}
             text: {type: string}
           required: [kind]
+      - name: memory_view
+        description: Open a topic by its path. Verify facts that may be stale and cite the path when using them.
+        capability: memory.search
+        parameters:
+          type: object
+          additionalProperties: false
+          properties:
+            path: {type: string, minLength: 1}
+          required: [path]
   - name: connectors
     provider: connectors
     tools:

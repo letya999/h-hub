@@ -5,8 +5,10 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	mv1 "github.com/letya999/h-hub/contracts/memory/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
@@ -15,26 +17,43 @@ import (
 )
 
 type memorySelection struct {
-	refs        []string
+	ready       bool
 	unavailable bool
+}
+
+var citedPath = regexp.MustCompile("`([a-z0-9-]+(?:/[a-z0-9-]+)?\\.md)`")
+
+func recordMemoryCitations(ctx context.Context, s *Server, a *Admission, answer string) {
+	if !a.memoryPlan.ready {
+		return
+	}
+	var paths []string
+	for _, match := range citedPath.FindAllStringSubmatch(answer, mv1.MaxResults) {
+		paths = append(paths, match[1])
+	}
+	if len(paths) > 0 {
+		bounded, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		if _, err := fetchMemory(bounded, s, a, thv1.MemoryContextReq{Project: true, Citations: paths}); err != nil {
+			noteMemoryUnavailable(s, bounded, err)
+		}
+	}
 }
 
 func pinMemory(ctx context.Context, s *Server, a *Admission, tools map[string]string, input string) memorySelection {
 	if tools["memory_search"] != "memory" {
 		return memorySelection{}
 	}
-	if len(input) > mv1.RecallBudget {
-		input = strings.ToValidUTF8(input[:mv1.RecallBudget], "")
+	input = strings.ToValidUTF8(input[:min(len(input), mv1.RecallBudget)], " ")
+	if input == "" {
+		input = " "
 	}
-	if strings.TrimSpace(input) == "" {
-		return memorySelection{}
-	}
-	res, err := fetchMemory(ctx, s, a, thv1.MemoryContextReq{Query: input})
+	_, err := fetchMemory(ctx, s, a, thv1.MemoryContextReq{Query: input, Project: true})
 	if err != nil {
 		noteMemoryUnavailable(s, ctx, err)
 		return memorySelection{unavailable: true}
 	}
-	return memorySelection{refs: res.References()}
+	return memorySelection{ready: true}
 }
 
 func noteMemoryUnavailable(s *Server, ctx context.Context, err error) {
@@ -63,11 +82,11 @@ func hydrateMemory(s *Server, ctx context.Context, a *Admission, req map[string]
 		return "", fmt.Errorf("decode memory history: %w", err)
 	}
 	unavailable := a.memoryPlan.unavailable
-	lookup := func(refs []string) mv1.RecallResp {
-		if !offered || len(refs) == 0 {
+	lookup := func(query thv1.MemoryContextReq) mv1.RecallResp {
+		if !offered {
 			return mv1.RecallResp{}
 		}
-		res, err := fetchMemory(ctx, s, a, thv1.MemoryContextReq{Refs: refs})
+		res, err := fetchMemory(ctx, s, a, query)
 		if err != nil {
 			noteMemoryUnavailable(s, ctx, err)
 			unavailable = true
@@ -76,7 +95,11 @@ func hydrateMemory(s *Server, ctx context.Context, a *Admission, req map[string]
 		return res
 	}
 	cut := memoryTurnStart(messages)
-	pinned, err := hydrateMemoryHistory(messages, cut, a.memoryPlan.refs, lookup)
+	var contextData mv1.RecallResp
+	if a.memoryPlan.ready {
+		contextData = lookup(thv1.MemoryContextReq{Project: true})
+	}
+	pinned, err := hydrateMemoryHistory(messages, cut, contextData, lookup)
 	if err != nil {
 		return "", err
 	}
@@ -89,18 +112,16 @@ func hydrateMemory(s *Server, ctx context.Context, a *Admission, req map[string]
 	return writeMemoryContext(req, messages, offered, a.language)
 }
 
-func hydrateMemoryHistory(messages []map[string]json.RawMessage, cut int, refs []string, lookup func([]string) mv1.RecallResp) (string, error) {
+func hydrateMemoryHistory(messages []map[string]json.RawMessage, cut int, res mv1.RecallResp, lookup func(thv1.MemoryContextReq) mv1.RecallResp) (string, error) {
 	budget, err := hydrateMemoryLinks(messages[cut:], lookup, mv1.RecallBudget)
 	if err != nil {
 		return "", err
 	}
-	pinned, err := memoryContent(lookup(refs), budget)
+	pinned, err := memoryContent(res, budget+mv1.DocumentBudget)
 	if err != nil {
 		return "", err
 	}
-	if pinned != emptyMemory {
-		budget -= len(pinned)
-	}
+	budget = max(0, budget-len(pinned))
 	if _, err := hydrateMemoryLinks(messages[:cut], lookup, budget); err != nil {
 		return "", err
 	}
@@ -128,21 +149,21 @@ func memoryTurnStart(messages []map[string]json.RawMessage) int {
 	return len(messages)
 }
 
-func hydrateMemoryLinks(messages []map[string]json.RawMessage, lookup func([]string) mv1.RecallResp, budget int) (int, error) {
+func hydrateMemoryLinks(messages []map[string]json.RawMessage, lookup func(thv1.MemoryContextReq) mv1.RecallResp, budget int) (int, error) {
 	remaining := mv1.MaxResults
 	for i := len(messages) - 1; i >= 0; i-- {
 		msg := messages[i]
-		refs, ok := memoryLink(msg)
+		link, ok := memoryLink(msg)
 		if !ok {
 			continue
 		}
-		if remaining > 0 && budget > 32 && len(refs) <= mv1.MaxResults {
+		var res mv1.RecallResp
+		if remaining > 0 && budget > 32 {
 			remaining--
-		} else {
-			refs = nil
+			res = lookup(link)
 		}
 		var err error
-		budget, err = replaceMemoryToolResult(msg, lookup(refs), budget)
+		budget, err = replaceMemoryToolResult(msg, res, budget)
 		if err != nil {
 			return 0, err
 		}
@@ -151,7 +172,11 @@ func hydrateMemoryLinks(messages []map[string]json.RawMessage, lookup func([]str
 }
 
 func replaceMemoryToolResult(msg map[string]json.RawMessage, res mv1.RecallResp, budget int) (int, error) {
-	body, err := memoryContent(res, budget)
+	limit := budget
+	if res.View != nil {
+		limit = mv1.DocumentBudget
+	}
+	body, err := memoryContent(res, limit)
 	if err != nil {
 		return 0, err
 	}
@@ -163,27 +188,32 @@ func replaceMemoryToolResult(msg map[string]json.RawMessage, res mv1.RecallResp,
 	if body == emptyMemory {
 		return budget, nil
 	}
-	return budget - len(body), nil
+	return max(0, budget-len(body)), nil
 }
 
-func memoryLink(msg map[string]json.RawMessage) ([]string, bool) {
+func memoryLink(msg map[string]json.RawMessage) (thv1.MemoryContextReq, bool) {
+	var empty thv1.MemoryContextReq
 	var text string
 	var link struct {
 		Refs *[]string `json:"memory_refs"`
+		Path string    `json:"memory_path"`
 	}
-	if string(msg["role"]) != `"tool"` || json.Unmarshal(msg["content"], &text) != nil || json.Unmarshal([]byte(text), &link) != nil || link.Refs == nil {
-		return nil, false
+	if string(msg["role"]) != `"tool"` || json.Unmarshal(msg["content"], &text) != nil || json.Unmarshal([]byte(text), &link) != nil {
+		return empty, false
 	}
-	return *link.Refs, true
+	if link.Refs != nil {
+		return thv1.MemoryContextReq{Refs: *link.Refs}, true
+	}
+	return thv1.MemoryContextReq{Path: link.Path}, link.Path != ""
 }
 
 const emptyMemory = `{"results":[]}`
 
 func memoryContent(res mv1.RecallResp, budget int) (string, error) {
-	if len(res.Results) == 0 {
-		return emptyMemory, nil
+	if res.Results == nil {
+		res.Results = []mv1.Evidence{}
 	}
-	for len(res.Results) > 0 {
+	for {
 		raw, err := json.Marshal(res)
 		if err != nil {
 			return "", fmt.Errorf("encode evidence: %w", err)
@@ -191,9 +221,11 @@ func memoryContent(res mv1.RecallResp, budget int) (string, error) {
 		if len(raw) <= budget {
 			return string(raw), nil
 		}
+		if len(res.Results) == 0 {
+			return emptyMemory, nil
+		}
 		res.Results = res.Results[:len(res.Results)-1]
 	}
-	return emptyMemory, nil
 }
 
 func insertMemoryEvidence(messages []map[string]json.RawMessage, at int, data string, unavailable bool, lang locale.Lang) ([]map[string]json.RawMessage, error) {

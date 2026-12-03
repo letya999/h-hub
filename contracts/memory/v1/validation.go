@@ -69,8 +69,29 @@ func (r PublishReq) Valid(key string) bool {
 }
 
 func (r RecallReq) Valid() bool {
-	return r.valid() && len(r.Query) <= RecallBudget && len(r.Refs) <= MaxResults &&
-		(r.Query == "" || len(r.Refs) == 0)
+	if !r.valid() || !validQuery(r.Query) || len(r.Refs) > MaxResults {
+		return false
+	}
+	bare := r.Query == "" && len(r.Refs) == 0
+	switch {
+	case r.Path != "":
+		return bare && r.validView()
+	case r.Run != "":
+		return r.validRun()
+	default:
+		return len(r.Citations) == 0 && (r.Query == "" || len(r.Refs) == 0)
+	}
+}
+
+func validQuery(query string) bool { return len(query) <= RecallBudget && utf8.ValidString(query) }
+
+func (r RecallReq) validView() bool {
+	return len(r.Path) <= 128 && r.Run == "" && len(r.Citations) == 0
+}
+
+func (r RecallReq) validRun() bool {
+	return sourceID.MatchString(r.Run) && len(r.Refs) == 0 && len(r.Citations) <= MaxResults &&
+		(len(r.Citations) == 0 || r.Query == "")
 }
 
 func (r RecallResp) References() []string {

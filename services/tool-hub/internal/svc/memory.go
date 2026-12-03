@@ -40,11 +40,11 @@ func invokeMemory(s *Server, ctx context.Context, c toolCall) (json.RawMessage, 
 	}
 	scope := mv1.Scope{Owner: c.claims.Owner, Space: c.claims.Space}
 	switch c.name {
-	case memorySearch:
-		if strings.TrimSpace(args.Query) == "" {
+	case memorySearch, "memory_view":
+		if strings.TrimSpace(args.Query) == "" && args.Path == "" {
 			return nil, herrors.New(herrors.CodeInvalid, "err.missing-input")
 		}
-		return memoryReferences(ctx, peer, mv1.RecallReq{Scope: scope, Query: args.Query})
+		return memoryReferences(ctx, peer, mv1.RecallReq{Scope: scope, Query: args.Query, Path: args.Path})
 	case "memory_remember":
 		return rememberFact(ctx, s, peer, c, mv1.RememberReq{Scope: scope, Path: args.Path, Line: args.Line, Summary: args.Summary})
 	}
@@ -94,11 +94,11 @@ func memoryReferences(ctx context.Context, peer mv1.Client, req mv1.RecallReq) (
 	if err != nil {
 		return nil, fmt.Errorf("search memory: %w", err)
 	}
-	raw, err := json.Marshal(map[string][]string{"memory_refs": res.References()})
+	link, err := res.HistoryLink()
 	if err != nil {
-		return nil, fmt.Errorf("encode recall references: %w", err)
+		return nil, fmt.Errorf("project memory history: %w", err)
 	}
-	return raw, nil
+	return link, nil
 }
 
 func memoryContext(s *Server, ctx context.Context, req thv1.MemoryContextReq) (mv1.RecallResp, error) {
@@ -113,7 +113,8 @@ func memoryContext(s *Server, ctx context.Context, req thv1.MemoryContextReq) (m
 	if err != nil {
 		return mv1.RecallResp{}, err
 	}
-	res, err := peer.Recall(ctx, mv1.RecallReq{Scope: mv1.Scope{Owner: a.claims.Owner, Space: a.claims.Space}, Query: req.Query, Refs: req.Refs})
+	scope := mv1.Scope{Owner: a.claims.Owner, Space: a.claims.Space}
+	res, err := peer.Recall(ctx, req.RecallFor(scope, a.claims.Run))
 	if err != nil {
 		return res, fmt.Errorf("resolve memory context: %w", err)
 	}

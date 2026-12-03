@@ -152,6 +152,27 @@ func TestMemorySavedAndRecalledInSameConversation(t *testing.T) {
 	}
 }
 
+func TestMemoryViewChangesTheScriptedReplyAndRecordsItsCitation(t *testing.T) {
+	t.Parallel()
+	testkit.Req(t, "cap.memory.search", "adr.memory-recall.run-projection")
+	f := newMemoryFlow(t, "view")
+	const fact = "Violet meetings start at four."
+	f.script("create-topic", []workspaceCheck{
+		{"memory_remember", `{"path":"preferences.md","summary":"Meetings","line":"` + fact + `"}`, `"saved":true`},
+	})
+	input := f.loadInput("open-topic", "Open the preferences topic and tell me the time.", []workspaceStep{
+		{ToolHistoryHas: []string{`"topics":`, "preferences.md"}, Calls: []workspaceCall{{"memory_view", `{"path":"preferences.md"}`}}},
+		{ToolResult: fact, SystemLacks: []string{fact}, Respond: "At four, per `preferences.md`."},
+	})
+	f.chat("open-topic", input, "At four")
+	verifyMemoryScenario(t, input)
+	var count int
+	if err := AdminDB(t, "memory_hub").QueryRowContext(t.Context(), `SELECT count(*) FROM memory_path_use WHERE owner=$1 AND space=$2 AND path=$3`,
+		f.scope.Owner, f.scope.Space, "preferences.md").Scan(&count); err != nil || count != 1 {
+		t.Fatalf("one scoped citation expected, got %d: %v", count, err)
+	}
+}
+
 func TestMemoryRejectsUnconfirmedOrStaleRevision(t *testing.T) {
 	t.Parallel()
 	testkit.Req(t, "adr.memory-authority.confirmed-revision")

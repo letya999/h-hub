@@ -240,7 +240,7 @@ Agent zone · Postgres service.
 
 | Status | Kind | Items |
 |---|---|---|
-| built | table | `memory_scopes`, `memory_intents`, `memory_facts`, `memory_erasures`, `memory_extractions`, `memory_candidates` |
+| built | table | `memory_scopes`, `memory_intents`, `memory_facts`, `memory_erasures`, `memory_extractions`, `memory_candidates`, `memory_run_recall`, `memory_path_use` |
 | retired | table | `vault_heads`, `memory_proposals`, `memory_revisions`, `memory_terms` |
 | built | volume | `memory-vault`, `keys-memory-hub` |
 | built | contract | `memory` |

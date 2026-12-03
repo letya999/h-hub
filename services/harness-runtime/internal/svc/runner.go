@@ -89,7 +89,11 @@ func (s *Server) runHermes(ctx context.Context, a *Admission, request hv1.Submit
 	close(s.changed)
 	s.changed = make(chan struct{})
 	s.mu.Unlock()
-	return observeHermes(ctx, s, a, run.ID)
+	answer, err = observeHermes(ctx, s, a, run.ID)
+	if err == nil {
+		recordMemoryCitations(ctx, s, a, answer)
+	}
+	return answer, err
 }
 
 func observeHermes(ctx context.Context, s *Server, a *Admission, id string) (string, error) {

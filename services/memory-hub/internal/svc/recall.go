@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -36,6 +35,9 @@ type memorySnapshot struct {
 	byID   map[string]int
 	df     map[string]int
 	avgLen float64
+	docs   map[string]mv1.Document
+	topics []mv1.Topic
+	pinned []mv1.Document
 }
 
 type indexedFact struct {
@@ -56,23 +58,17 @@ func (s *Server) recall(ctx context.Context, req mv1.RecallReq) (mv1.RecallResp,
 	if err != nil {
 		return out, err
 	}
-	indexes := snap.selectFacts(req, s.clock.Now())
-	size := len(`{"results":[]}`)
-	for _, i := range indexes {
-		e := snap.facts[i].evidence
-		encoded, err := json.Marshal(e)
-		if err != nil {
-			return out, fmt.Errorf("encode memory evidence: %w", err)
-		}
-		if size+len(encoded)+1 <= mv1.RecallBudget {
-			out.Results = append(out.Results, e)
-			size += len(encoded) + 1
-		}
-		if len(out.Results) == mv1.MaxResults {
-			break
-		}
+	if req.Path != "" {
+		return viewMemory(snap, req.Path)
 	}
-	return out, nil
+	if len(req.Citations) > 0 {
+		return out, recordCitations(ctx, s, snap, req)
+	}
+	if req.Run != "" {
+		return projectMemory(ctx, s, snap, req)
+	}
+	out.Results, err = snap.boundedResults(snap.selectFacts(req, s.clock.Now(), nil), false)
+	return out, err
 }
 
 func invalidMemoryRef(ref string) bool { return !mv1.ValidRevision(ref) }
@@ -116,12 +112,15 @@ func (slots *snapshotSlots) retire(scope mv1.Scope) {
 }
 
 func loadSnapshot(ctx context.Context, tx *sql.Tx, v *vaultStorage, scope mv1.Scope, head string) (*memorySnapshot, error) {
-	snap := &memorySnapshot{scope: scope, head: head, byID: map[string]int{}, df: map[string]int{}}
+	snap := &memorySnapshot{scope: scope, head: head, byID: map[string]int{}, df: map[string]int{}, docs: map[string]mv1.Document{}}
 	if head == "" {
 		return snap, nil
 	}
 	files, err := v.filesAt(scope, vaultHead{Commit: head})
 	if err != nil {
+		return nil, err
+	}
+	if err := snap.loadDocuments(files); err != nil {
 		return nil, err
 	}
 	rows, err := tx.QueryContext(ctx, visibleFacts, scope.Owner, scope.Space)
@@ -161,11 +160,12 @@ func scanIndexedFact(rows *sql.Rows, files map[string]string) (indexedFact, erro
 		return f, err
 	}
 	e.Text = text
+	e.Path = revisionPath(r)
 	f.terms, f.length = tokenize(text)
 	return f, nil
 }
 
-func (s *memorySnapshot) selectFacts(req mv1.RecallReq, now time.Time) []int {
+func (s *memorySnapshot) selectFacts(req mv1.RecallReq, now time.Time, use map[string]int) []int {
 	if len(req.Refs) > 0 {
 		var out []int
 		for _, ref := range req.Refs {
@@ -176,10 +176,10 @@ func (s *memorySnapshot) selectFacts(req mv1.RecallReq, now time.Time) []int {
 		return out
 	}
 	tokens, _ := tokenize(req.Query)
-	return s.rank(slices.Sorted(maps.Keys(tokens)), now)
+	return s.rank(slices.Sorted(maps.Keys(tokens)), now, use)
 }
 
-func (s *memorySnapshot) rank(tokens []string, now time.Time) []int {
+func (s *memorySnapshot) rank(tokens []string, now time.Time, use map[string]int) []int {
 	type match struct {
 		i     int
 		score float64
@@ -187,7 +187,7 @@ func (s *memorySnapshot) rank(tokens []string, now time.Time) []int {
 	var matches []match
 	for i, fact := range s.facts {
 		if score := s.bm25(fact, tokens, now); score >= 0.08 {
-			matches = append(matches, match{i, score})
+			matches = append(matches, match{i, score * (1 + 0.01*float64(min(5, use[fact.evidence.Path])))})
 		}
 	}
 	slices.SortStableFunc(matches, func(a, b match) int { return cmp.Compare(b.score, a.score) })
