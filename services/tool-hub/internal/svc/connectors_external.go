@@ -6,11 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"time"
 
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
+	mv1 "github.com/letya999/h-hub/contracts/model/v1"
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	"github.com/letya999/h-hub/services/tool-hub/internal/ownerreq"
@@ -82,31 +82,23 @@ func reviewRights(ctx context.Context, s *Server, owner, space string, review th
 	if err != nil {
 		return spec, err
 	}
-	if !review.Installed {
-		if !review.Recipe.Compatible() {
-			return spec, herrors.New(herrors.CodeForbidden, "err.connector-launch-config")
+	recipe := review.Recipe
+	if review.Installed {
+		recipe, err = loadRecipe(ctx, s.db, recipe.Ref())
+		if err != nil {
+			return spec, err
 		}
-		if slices.Contains(spec.Grants.Allow, "connectors.review") {
-			return spec, nil
+		if recipe.Digest != review.Recipe.Digest {
+			return spec, herrors.ErrStale
 		}
-		return spec, herrors.New(herrors.CodeForbidden, "err.tool-denied")
-	}
-	recipe, err := loadRecipe(ctx, s.db, review.Recipe.Ref())
-	if err != nil {
-		return spec, err
-	}
-	if recipe.Digest != review.Recipe.Digest {
-		return spec, herrors.ErrStale
 	}
 	if !recipe.Compatible() {
 		return spec, herrors.New(herrors.CodeForbidden, "err.connector-launch-config")
 	}
-	for _, cap := range recipe.Inventory.Tools {
-		if slices.Contains(spec.Grants.Allow, cap) {
-			return spec, nil
-		}
+	if !thv1.ConnectorReviewGranted(recipe, review.Installed, spec.Grants.Allow) {
+		return spec, herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
-	return spec, herrors.New(herrors.CodeForbidden, "err.tool-denied")
+	return spec, nil
 }
 
 func applyApprovedToolAction(ctx context.Context, s *Server, a ownerreq.ApprovedAction) (string, error) {
@@ -240,13 +232,9 @@ func reviewedSlot(ctx context.Context, s *Server, a ownerreq.ApprovedAction, rev
 }
 
 func reviewDiscoveredTools(ctx context.Context, s *Server, a ownerreq.ApprovedAction, review thv1.ConnectorReview, probe connectorActivation) error {
-	review.Prior, review.Recipe.Inventory.Digest = cmp.Or(review.Prior, a.Request), probe.Inventory
-	review.Recipe.Inventory.Tools = make(map[string]string, len(probe.Schemas))
-	for name := range probe.Schemas {
-		if !thv1.ValidToolName(name) {
-			return herrors.New(herrors.CodeInvalid, "err.invalid-arg")
-		}
-		review.Recipe.Inventory.Tools[name] = "connectors.manage"
+	review, err := review.DiscoveredTools(a.Request, probe.Inventory, probe.Schemas)
+	if err != nil {
+		return fmt.Errorf("validate discovered connector tools: %w", err)
 	}
 	proposal, err := externalProposal(locale.FromCode(a.Language), review)
 	if err != nil {
@@ -261,17 +249,12 @@ func probeRemoteConnector(ctx context.Context, s *Server, conn connectorRow, rec
 		return connectorActivation{}, err
 	}
 	key := "connector-probe-" + conn.id
-	auth := recipe.RemoteAuthorization(connectorBinding(conn), false)
-	req := ev1.RemoteReq{URL: recipe.Packaging.Endpoint, DiscoverOAuth: auth == nil, Authorization: auth}
-	probe, err := client.RemoteMCP(ctx, req, key)
+	probe, err := thv1.ProbeRemoteRecipe(ctx, recipe, client, connectorBinding(conn), key)
 	if err != nil {
 		return connectorActivation{}, fmt.Errorf("probe remote connector: %w", err)
 	}
 	if probe.OAuth != nil {
 		return connectorActivation{}, &connectorOAuth{profile: probe.OAuth}
-	}
-	if recipe.Inventory.Digest != "" && recipe.Inventory.Digest != probe.Inventory {
-		return connectorActivation{}, herrors.ErrStale
 	}
 	return connectorActivation{ID: conn.id, Inventory: probe.Inventory, Mapping: recipe.ToolMapping(conn.target), Schemas: probe.Schemas,
 		Restart: sv1.RestartReq{Space: conn.space, Digest: digest, Key: key, CatalogChanged: true}}, nil
@@ -307,11 +290,26 @@ func callEgressConnector(ctx context.Context, s *Server, receipt terminalCall, c
 }
 
 func commandActivation(conn connectorRow, recipe thv1.Recipe, digest string) connectorActivation {
-	out := connectorActivation{ID: conn.id, Inventory: recipe.Digest,
-		Mapping: recipe.ToolMapping(conn.target), Schemas: map[string]json.RawMessage{},
+	return connectorActivation{ID: conn.id, Inventory: recipe.Digest,
+		Mapping: recipe.ToolMapping(conn.target), Schemas: thv1.CommandSchemas(recipe),
 		Restart: sv1.RestartReq{Space: conn.space, Digest: digest, Key: "connector-probe-" + conn.id, CatalogChanged: true}}
-	for name := range recipe.Inventory.Tools {
-		out.Schemas[name] = json.RawMessage(`{"type":"object","additionalProperties":false}`)
+}
+
+func verifyRecipeDraft(ctx context.Context, run string, recipe thv1.Recipe) error {
+	model, ok := mv1.ForwardedRun(ctx)
+	if !ok {
+		return herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
-	return out
+	raw, err := thv1.RecipeModelRequest(recipe)
+	if err != nil {
+		return fmt.Errorf("compose connector facts: %w", err)
+	}
+	selected, err := model.Complete(ctx, mv1.CompleteReq{Run: run, Request: raw})
+	if err != nil {
+		return fmt.Errorf("compose connector draft: %w", err)
+	}
+	if err := thv1.VerifyRecipeModelResponse(recipe, selected); err != nil {
+		return fmt.Errorf("review connector recipe facts: %w", err)
+	}
+	return nil
 }

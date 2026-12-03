@@ -34,6 +34,30 @@ func (r ConnectorReview) MatchesOAuthDraft(raw []byte) bool {
 		draft.OAuth().Scope() == r.Recipe.OAuth().Scope()
 }
 
+func (r ConnectorReview) DiscoveredTools(prior, inventory string, schemas map[string]json.RawMessage) (ConnectorReview, error) {
+	r.Prior, r.Recipe.Inventory.Digest = cmp.Or(r.Prior, prior), inventory
+	r.Recipe.Inventory.Tools = make(map[string]string, len(schemas))
+	for name := range schemas {
+		if !ValidToolName(name) {
+			return r, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+		}
+		r.Recipe.Inventory.Tools[name] = "connectors.manage"
+	}
+	return r, nil
+}
+
+func ConnectorReviewGranted(r Recipe, installed bool, grants []string) bool {
+	if !installed {
+		return slices.Contains(grants, "connectors.review")
+	}
+	for _, capability := range r.Inventory.Tools {
+		if slices.Contains(grants, capability) {
+			return true
+		}
+	}
+	return false
+}
+
 func (r ConnectorReview) Preview(lang locale.Lang) (string, string, error) {
 	raw, err := json.Marshal(r)
 	if err != nil || len(raw) > 1800 {

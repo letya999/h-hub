@@ -1,6 +1,7 @@
 package v1
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -23,7 +24,7 @@ func DecodeRecipe(raw []byte) (Recipe, error) {
 
 // DraftCatalogRecipe converts resolved registry facts into an approval payload.
 func DraftCatalogRecipe(source ev1.CatalogRecord, pin ev1.Image) (Recipe, error) {
-	recipe := Recipe{Registry: source.Source, Name: source.Name, Version: source.Version, Source: source.Provenance,
+	recipe := Recipe{Registry: source.Source, Name: source.Name, Version: source.Version, Source: cmp.Or(source.Provenance, source.RemoteURL),
 		Transport: "stdio", Packaging: RecipePackaging{Kind: "oci"}}
 	if source.RemoteURL != "" {
 		recipe.Transport = "streamable-http"
@@ -85,7 +86,7 @@ func ReadCatalogDraft(ctx context.Context, client ev1.Client, req ev1.CatalogReq
 		}
 	}
 	draft, err := DraftCatalogRecipe(source, pin)
-	return CatalogDraft{Recipe: draft, Source: source.Provenance}, err
+	return CatalogDraft{Recipe: draft, Source: draft.Source}, err
 }
 
 // MatchesCatalogLaunch compares published launch data. An empty tool list
@@ -127,4 +128,24 @@ func (r Recipe) VerifyCredential(ctx context.Context, client ev1.Client, binding
 		err = herrors.New(herrors.CodeUnavailable, "err.unavailable")
 	}
 	return res.Status == 200, err
+}
+
+func ProbeRemoteRecipe(ctx context.Context, r Recipe, client ev1.Client, binding cv1.ConnectorBinding, key string) (ev1.RemoteResp, error) {
+	auth := r.RemoteAuthorization(binding, false)
+	res, err := client.RemoteMCP(ctx, ev1.RemoteReq{URL: r.Packaging.Endpoint, DiscoverOAuth: auth == nil, Authorization: auth}, key)
+	if err != nil {
+		return res, fmt.Errorf("probe remote connector: %w", err)
+	}
+	if res.OAuth == nil && r.Inventory.Digest != "" && r.Inventory.Digest != res.Inventory {
+		return res, herrors.ErrStale
+	}
+	return res, nil
+}
+
+func CommandSchemas(r Recipe) map[string]json.RawMessage {
+	schemas := make(map[string]json.RawMessage, len(r.Inventory.Tools))
+	for name := range r.Inventory.Tools {
+		schemas[name] = json.RawMessage(`{"type":"object","additionalProperties":false}`)
+	}
+	return schemas
 }

@@ -49,7 +49,7 @@ func TestStructuredRecipeRefusesUnreviewedDelivery(t *testing.T) {
 			const endpoint = "https://example.com/mcp"
 			draft, err := DraftCatalogRecipe(ev1.CatalogRecord{Source: "remote", Name: "fixture", Version: "1", RemoteURL: endpoint,
 				Access: &ev1.ConnectorAccess{RemoteEndpoint: endpoint, Headers: map[string]string{"Authorization": "api_key"}}}, ev1.Image{})
-			if err != nil || !draft.Compatible() {
+			if err != nil || !draft.Compatible() || draft.Source != endpoint {
 				t.Fatalf("declared HTTPS recipe refused: %v", err)
 			}
 			tc.mutate(&draft)

@@ -36,6 +36,11 @@ func beginReviewedConnector(ctx context.Context, s *Server, c toolCall, review t
 	if herrors.CodeOf(err) != herrors.CodeNotFound {
 		return out, err
 	}
+	if !review.Installed {
+		if err := verifyRecipeDraft(ctx, c.claims.Run, review.Recipe); err != nil {
+			return out, err
+		}
+	}
 	return requestExternalReview(ctx, s, c, review)
 }
 

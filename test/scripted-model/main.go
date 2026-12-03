@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 )
 
 type message struct {
@@ -62,7 +64,34 @@ func (m *model) completions(w http.ResponseWriter, r *http.Request) {
 		m.scriptCompletion(w, r, input, req.Messages)
 		return
 	}
+	if len(req.Messages) > 0 && req.Messages[0] == (message{Role: "system", Content: thv1.RecipeFactsPrompt}) {
+		recipeDraftCompletion(w, input)
+		return
+	}
 	defaultCompletion(w, r, input)
+}
+
+func recipeDraftCompletion(w http.ResponseWriter, input string) {
+	var facts []thv1.RecipeFact
+	dec := json.NewDecoder(strings.NewReader(input))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&facts); err != nil || len(facts) == 0 {
+		http.Error(w, "missing normalized recipe facts", http.StatusBadRequest)
+		return
+	}
+	ids := make([]string, 0, len(facts))
+	for _, fact := range facts {
+		ids = append(ids, fact.ID)
+	}
+	selected, err := json.Marshal(thv1.RecipeFactSelection{Facts: ids})
+	if err != nil {
+		http.Error(w, "cannot encode fact selection", http.StatusInternalServerError)
+		return
+	}
+	writeJSON(w, map[string]any{
+		"choices": []map[string]any{{"message": message{Role: "assistant", Content: string(selected)}, "finish_reason": "stop"}},
+		"usage":   usageOf(int64(len(input)+len(selected)+3) / 4),
+	})
 }
 
 func matchesSpaceContext(messages []message, names []string) bool {

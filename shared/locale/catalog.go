@@ -33,6 +33,7 @@ var catalogs = map[Lang]map[string]string{
 		"tool.memory.tidy-overflow":    "Additional candidates waiting for review: {count}.",
 		"tool.memory.purge":            "Erase the memory derived from this source?\n\n{before}",
 		"tool.memory.purge-overflow":   "This also erases {count} additional facts from the selected source.",
+		"err.connector-model-draft":    "The connector draft needs a reviewed declaration before it can be connected.",
 		"channel.memory-source-erased": "Source memory erased. Copies in existing backups can remain until their retention period ends.",
 		"err.memory-source-origin":     "Some older facts have no conversation provenance. Erase those facts individually by source run.",
 
@@ -196,6 +197,7 @@ var catalogs = map[Lang]map[string]string{
 		"tool.memory.tidy-overflow":    "Осталось кандидатов для проверки: {count}.",
 		"tool.memory.purge":            "Стереть память, полученную из этого источника?\n\n{before}",
 		"tool.memory.purge-overflow":   "Будет стёрто ещё фактов из выбранного источника: {count}.",
+		"err.connector-model-draft":    "Перед подключением коннектору требуется проверенная декларация.",
 		"channel.memory-source-erased": "Память из источника стёрта. Копии могут оставаться в существующих бэкапах до окончания срока хранения.",
 		"err.memory-source-origin":     "У части старых фактов неизвестна беседа-источник. Сотрите эти факты по ходу-источнику.",
 
