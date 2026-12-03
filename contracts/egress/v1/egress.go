@@ -75,6 +75,7 @@ type RemoteResp struct {
 	Result       json.RawMessage
 	OAuth        *RemoteOAuth `json:",omitempty"`
 	Verification string       `json:",omitempty"`
+	Account      string       `json:",omitempty"`
 }
 
 // RemoteOAuth is verified discovery metadata. It contains no credentials.

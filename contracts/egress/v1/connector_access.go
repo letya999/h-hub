@@ -294,6 +294,7 @@ type ConnectorReadResp struct {
 	Body                      json.RawMessage `json:",omitempty"`
 	GitRefs                   string          `json:",omitempty"`
 	Verification, NeededField string          `json:",omitempty"`
+	Account                   string          `json:",omitempty"`
 }
 
 func (c Client) ConnectorRead(ctx context.Context, r ConnectorReadReq, key string) (ConnectorReadResp, error) {

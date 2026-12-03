@@ -57,7 +57,7 @@ func verifyRemoteOAuth(ctx context.Context, client *http.Client, profile ev1.Rem
 		Headers:      map[string]string{"Authorization": "value"},
 		Verification: &ev1.ConnectorVerification{AccountKey: "account", PermissionKey: "permission", Permission: profile.VerifyPermission}}
 	result, err := verifyReviewedAccess(ctx, client, access, fields)
-	return ev1.RemoteResp{Verification: result.Verification}, err
+	return ev1.RemoteResp{Verification: result.Verification, Account: result.Account}, err
 }
 
 func useRemoteCredential(ctx context.Context, r ev1.RemoteReq, client *http.Client, fields map[string]string) (ev1.RemoteResp, error) {

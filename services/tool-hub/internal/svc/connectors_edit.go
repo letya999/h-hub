@@ -79,6 +79,9 @@ func executeConnectorEdit(ctx context.Context, s *Server, a ownerreq.ApprovedAct
 		return "", err
 	}
 	review := thv1.ConnectorReview{Target: conn.target, Passport: edit.Passport, Recipe: recipe, Installed: edit.Action == "rotate"}
+	if review.Installed {
+		review.Rotates = conn.request
+	}
 	if edit.Action == "restart" {
 		return "channel.connector-restarted", restartConnector(ctx, s, conn, review, a.Request)
 	}

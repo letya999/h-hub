@@ -88,6 +88,7 @@ type SettleConnectorFormReq struct {
 	Revision int64  `json:",omitempty"`
 	Outcome  string `json:",omitempty"`
 	Field    string `json:",omitempty"`
+	Account  string `json:",omitempty"`
 }
 
 type AcquireConnectorReq struct {

@@ -22,6 +22,7 @@ type ConnectorReview struct {
 	Installed               bool
 	FormGroups              [][]string       `json:",omitempty"`
 	FormScreens             []cv1.FormScreen `json:",omitempty"`
+	Rotates                 string           `json:",omitempty"`
 }
 
 func (r ConnectorReview) Scope() string {

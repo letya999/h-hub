@@ -234,7 +234,9 @@ func verifyCredential(ctx context.Context, r Recipe, client ev1.Client, binding 
 	}
 	if auth := r.RemoteAuthorization(binding, true); auth != nil {
 		out, err := client.RemoteMCP(ctx, ev1.RemoteReq{URL: r.Packaging.Endpoint, SSE: r.Launch.SSE, Authorization: auth}, key)
-		return credentialVerdict(out.Verification == "" || out.Verification == "confirmed", out.Verification, err)
+		verdict := credentialVerdict(out.Verification == "" || out.Verification == "confirmed", out.Verification, err)
+		verdict.Account = out.Account
+		return verdict
 	}
 	access := r.Access()
 	if access == nil || !r.supportedRequirement() {
@@ -245,7 +247,7 @@ func verifyCredential(ctx context.Context, r Recipe, client ev1.Client, binding 
 		err = herrors.New(herrors.CodeUnavailable, "err.unavailable")
 	}
 	if res.Verification != "" {
-		return cv1.SettleConnectorFormReq{Verified: res.Verification == "confirmed", Outcome: res.Verification, Field: res.NeededField}
+		return cv1.SettleConnectorFormReq{Verified: res.Verification == "confirmed", Outcome: res.Verification, Field: res.NeededField, Account: res.Account}
 	}
 	return credentialVerdict(res.Status == 200, "", err)
 }

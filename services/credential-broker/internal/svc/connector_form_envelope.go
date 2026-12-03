@@ -91,6 +91,7 @@ func formViewForState(ctx context.Context, s connectorFormOps, f connectorForm) 
 		Operation: f.plan.Operation, OAuth: len(f.oauthProfile) != 0,
 		Snapshot: cv1.FormSnapshot{Step: "check", State: f.state, ExpiresAt: f.expires, PollAfterMS: 1500,
 			Revision: f.revision, Needed: f.needed, Reason: f.reason}}
+	out.PriorAccount = ""
 	if f.plan.Capabilities != "" {
 		out.Rights = strings.Split(f.plan.Capabilities, ",")
 	}

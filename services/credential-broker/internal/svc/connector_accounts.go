@@ -54,6 +54,7 @@ func mustConnectorMachine(spec fsm.Spec) *fsm.Machine {
 type connectorVersion struct {
 	id, account, sealContext, active string
 	source, item, mode, state        string
+	providerAccount                  string
 	material                         []byte
 }
 

@@ -135,7 +135,7 @@ func otherRecoveryBinding(t *testing.T, s connectorFormOps, in cv1.AcquireConnec
 	} else {
 		sealBrokerForm(t, s, &proof, map[string]string{"api_key": rand.Text()})
 	}
-	activateAccountForm(t, s, binding, proof)
+	activateAccountForm(t, s, binding, proof, "")
 	if external != "" {
 		markFixtureExternal(t, s, binding.Request)
 	}

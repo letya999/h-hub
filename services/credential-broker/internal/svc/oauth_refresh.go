@@ -117,6 +117,10 @@ func (c oauthCredential) renewed(token *ev1.OAuthToken, now time.Time) (oauthCre
 		return c, false
 	}
 	next := *token
+	if next.Subject != "" && next.Subject != c.Token.Subject {
+		return c, false
+	}
+	next.Subject = c.Token.Subject
 	if next.RefreshToken == "" {
 		next.RefreshToken = c.Token.RefreshToken
 	}

@@ -55,8 +55,8 @@ func linkConnectorAccount(ctx context.Context, tx *sql.Tx, f connectorForm, acco
 	b := f.binding
 	err := tx.QueryRowContext(ctx, `SELECT a.active_version FROM connector_accounts a
 		JOIN fsm_machines m ON m.kind='credential-version' AND m.id=a.active_version AND m.state='published'
-		WHERE a.id=?1 AND a.owner=?2 AND a.space=?3 AND a.provider=?4 AND a.purpose=?5`,
-		account, b.Owner, b.Space, f.plan.Provider, f.plan.Purpose).Scan(&v.id)
+		WHERE a.id=?1 AND a.owner=?2 AND a.space=?3 AND a.provider=?4 AND a.purpose=?5 AND (NOT ?6 OR a.provider_account<>'')`,
+		account, b.Owner, b.Space, f.plan.Provider, f.plan.Purpose, f.definition.AccountProof).Scan(&v.id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}

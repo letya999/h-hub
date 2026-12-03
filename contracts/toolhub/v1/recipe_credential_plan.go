@@ -14,8 +14,9 @@ import (
 )
 
 func CredentialFormDefinition(r Recipe, groups [][]string) cv1.FormDefinition {
-	out := cv1.FormDefinition{Groups: groups}
+	out := cv1.FormDefinition{Groups: groups, AccountProof: r.Access() != nil && r.Access().Verification != nil}
 	if oauth := r.OAuth(); oauth != nil {
+		out.AccountProof = oauth.VerifyPath != "" || oauth.JWKS != ""
 		out.Methods = []string{"authorization-code"}
 		if oauth.DeviceAuthorization != "" {
 			out.Methods = append(out.Methods, "device")

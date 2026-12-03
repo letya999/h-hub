@@ -21,10 +21,12 @@ type FormField struct {
 }
 
 type FormDefinition struct {
-	Fields  []FormField
-	Groups  [][]string   `json:",omitempty"`
-	Screens []FormScreen `json:",omitempty"`
-	Methods []string     `json:",omitempty"`
+	AccountProof bool   `json:",omitempty"`
+	PriorAccount string `json:",omitempty"`
+	Fields       []FormField
+	Groups       [][]string   `json:",omitempty"`
+	Screens      []FormScreen `json:",omitempty"`
+	Methods      []string     `json:",omitempty"`
 }
 
 type ConnectorFormView struct {
@@ -52,6 +54,9 @@ type FormSnapshot struct {
 }
 
 func (f FormDefinition) Valid(binding ConnectorBinding, oauth bool) bool {
+	if !f.validPriorAccount(binding.Request) {
+		return false
+	}
 	if oauth {
 		return len(f.Fields) == 0 && len(f.Groups) == 0 && f.ValidScreens(true) &&
 			(len(f.Methods) == 0 || slices.Equal(f.Methods, []string{"authorization-code"}) ||
@@ -69,6 +74,10 @@ func (f FormDefinition) Valid(binding ConnectorBinding, oauth bool) bool {
 	}
 	slices.Sort(names)
 	return slices.Equal(names, ConnectorFields(binding.Fields)) && f.ValidScreens(false)
+}
+
+func (f FormDefinition) validPriorAccount(request string) bool {
+	return f.PriorAccount == "" || f.AccountProof && ValidConnectorRequest(f.PriorAccount) && f.PriorAccount != request
 }
 
 func (f FormField) valid() bool {

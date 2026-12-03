@@ -147,6 +147,9 @@ func sendConnectorForm(ctx context.Context, s *Server, a ownerreq.ApprovedAction
 	}
 	definition := thv1.CredentialFormDefinition(recipe, review.FormGroups)
 	definition.Screens = review.FormScreens
+	if definition.AccountProof {
+		definition.PriorAccount = review.Rotates
+	}
 	_, err = channel.DeliverRequest(ctx, channelv1.DeliverRequestReq{
 		Request: channelv1.CredentialFormPrefix + b.Request, Owner: a.Owner, Kind: channelv1.CredentialFormKind,
 		Prompt: locale.T(locale.FromCode(a.Language), key), Deadline: a.AcceptedAt.Add(credentialFormTTL).Unix(),

@@ -191,7 +191,7 @@ func formReason(lang locale.Lang, form cv1.ConnectorFormView) string {
 	switch form.Snapshot.Reason {
 	case "needs-field":
 		return locale.T(lang, "form.needs-field", "field", form.Snapshot.Needed)
-	case "insufficient-rights", "review-required", "unavailable", "uncertain", "rejected":
+	case "account-mismatch", "insufficient-rights", "review-required", "unavailable", "uncertain", "rejected":
 		return locale.T(lang, "form.result."+form.Snapshot.Reason)
 	default:
 		return ""

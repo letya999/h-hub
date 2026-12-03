@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 )
 
@@ -50,7 +51,7 @@ func checkReviewedPermission(ctx context.Context, client *http.Client, call conn
 	out.Status = resp.StatusCode
 	switch resp.StatusCode {
 	case http.StatusOK:
-		out.Verification = verifiedPermissionBody(resp, policy)
+		out.Verification, out.Account = verifiedPermissionBody(resp, policy)
 	case http.StatusBadRequest, http.StatusUnprocessableEntity:
 		needed := resp.Header.Get(policy.MissingFieldHeader)
 		if needed != "" && fields[needed] == "" && policy.MayOmit(needed) {
@@ -68,10 +69,10 @@ func checkReviewedPermission(ctx context.Context, client *http.Client, call conn
 	return out, nil
 }
 
-func verifiedPermissionBody(resp *http.Response, policy *ev1.ConnectorVerification) string {
+func verifiedPermissionBody(resp *http.Response, policy *ev1.ConnectorVerification) (string, string) {
 	raw, err := readConnectorBody(resp.Body)
 	if err != nil {
-		return "uncertain"
+		return "uncertain", ""
 	}
 	defer clear(raw)
 	var proof map[string]json.RawMessage
@@ -79,7 +80,10 @@ func verifiedPermissionBody(resp *http.Response, policy *ev1.ConnectorVerificati
 	if json.Unmarshal(raw, &proof) != nil ||
 		json.Unmarshal(proof[policy.AccountKey], &account) != nil || account == "" ||
 		json.Unmarshal(proof[policy.PermissionKey], &permission) != nil || permission != policy.Permission {
-		return "insufficient-rights"
+		return "insufficient-rights", ""
 	}
-	return "confirmed"
+	if proof := cv1.ProviderAccount(account); proof != "" {
+		return "confirmed", proof
+	}
+	return "insufficient-rights", ""
 }
