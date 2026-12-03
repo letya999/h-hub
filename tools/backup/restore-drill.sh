@@ -286,7 +286,7 @@ docker run -d --rm --name "$toolhub" --network "$net" --network-alias "$(endpoin
   -v "$worker_sockets:/run/hhub-worker-slots" hhub-tool-hub:local >/dev/null
 docker run -d --rm --name "$memoryhub" --network "$net" --network-alias "$(endpoint_host memory-hub)" \
   -e HHUB_SUB=memory-hub -e 'HHUB_DSN=postgres://memory_hub@postgres:5432/memory_hub?sslmode=disable' \
-  -e HHUB_KEYS=/etc/hhub -e "HHUB_MEMORY_VAULT=$memory_path" \
+  -e HHUB_KEYS=/etc/hhub -e "HHUB_MEMORY_VAULT=$memory_path" -e "HHUB_ENDPOINTS=$endpoint_table" \
   -v "hhub-restore-keys-memory-hub-$id:/etc/hhub:ro" -v "$vault:$memory_path" hhub-memory-hub:local >/dev/null
 docker run -d --rm --name "$egress" --network "$net" --network-alias "$(endpoint_host egress-gateway)" \
   -e HHUB_SUB=egress-gateway -e HHUB_KEYS=/etc/hhub -e "HHUB_ENDPOINTS=$endpoint_table" \

@@ -102,6 +102,30 @@ func TestMemoryRemembersWithinPassportLimits(t *testing.T) {
 	testkit.Deny(t, "adr.memory-vault.bounded-files", len(got) == 1 && got[0].Text == "I prefer mornings.")
 }
 
+func TestMemoryExtractsOneCompletedUserTurn(t *testing.T) {
+	t.Parallel()
+	testkit.Req(t, "adr.memory-write.user-authority", "adr.memory-source-text.derived-facts")
+	f := newMemoryFlow(t, "extract-turn")
+	f.digest = f.activate("user", `{"config":{"memory":{"extract_tokens":128}}}`).Digest
+	const source = "I prefer the atlas summary in Russian. Please wait until tomorrow to retry."
+	const fact = "Prefers atlas summaries in Russian."
+	const candidate = `[{"path":"preferences.md","summary":"Response preferences","line":"` + fact + `","quote":"I prefer the atlas summary in Russian."}]`
+	input := f.loadInput("extract-fact", source, []workspaceStep{
+		{Respond: "Understood."},
+		{SystemHas: []string{"Propose up to three durable facts"}, Respond: candidate},
+	})
+	f.chat("extract-fact", input, "Understood.")
+	db := AdminDB(t, "memory_hub")
+	testkit.Poll(t, time.Minute, 250*time.Millisecond, func() bool {
+		var count int
+		err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM memory_candidates c JOIN memory_revisions r ON c.revision=r.id
+			WHERE r.owner=$1 AND r.space=$2 AND c.topic='preferences.md' AND c.source_quote_hash<>''`, f.scope.Owner, f.scope.Space).Scan(&count)
+		return err == nil && count == 1
+	})
+	verifyMemoryScenario(t, input)
+	testkit.Deny(t, "adr.memory-source-text.derived-facts", len(f.recall("atlas")) == 0)
+}
+
 func TestMemorySavedAndRecalledInSameConversation(t *testing.T) {
 	t.Parallel()
 	f := newMemoryFlow(t, "same")

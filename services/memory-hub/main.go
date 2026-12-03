@@ -47,7 +47,7 @@ func run(ctx context.Context, l *log.L) error {
 		return fmt.Errorf("memory store: %w", err)
 	}
 	defer db.Close() //nolint:errcheck // database handle
-	s, err := svc.Open(ctx, db, vault, clock.System())
+	s, err := svc.Open(ctx, db, vault, clock.System(), cfg.ModelURL)
 	if err != nil {
 		return fmt.Errorf("initialize memory service: %w", err)
 	}

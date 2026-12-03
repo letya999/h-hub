@@ -256,6 +256,8 @@ func (lp *loopRunner) execEffect(ctx context.Context, f fsm.OutEffect) error {
 	switch f.Topic {
 	case "cancel-run":
 		return lp.execCancelRun(ctx, string(f.Payload))
+	case "memory-turn":
+		return extractFinishedTurn(ctx, lp.s, string(f.Payload))
 	case "release-runtime":
 		var e releaseEffect
 		if err := json.Unmarshal(f.Payload, &e); err != nil {

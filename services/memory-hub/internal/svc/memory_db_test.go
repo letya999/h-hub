@@ -35,7 +35,7 @@ func openMemory(t *testing.T) memoryFixture {
 			t.Error(err)
 		}
 	})
-	s, err := Open(t.Context(), db, vault, clock.NewFake(time.Now()))
+	s, err := Open(t.Context(), db, vault, clock.NewFake(time.Now()), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestMemoryPublicationRecoversAfterFileInstall(t *testing.T) {
 		if got := f.search("Встречи"); len(got) != 0 {
 			t.Fatalf("uncommitted file appeared: %+v", got)
 		}
-		restarted, err := Open(t.Context(), f.s.db, f.s.vault.root, f.s.clock)
+		restarted, err := Open(t.Context(), f.s.db, f.s.vault.root, f.s.clock, "")
 		if err != nil {
 			t.Fatal(err)
 		}

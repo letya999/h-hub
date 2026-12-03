@@ -240,10 +240,10 @@ Agent zone · Postgres service.
 
 | Status | Kind | Items |
 |---|---|---|
-| built | table | `vault_heads`, `memory_proposals`, `memory_revisions`, `memory_terms`, `memory_erasures` |
+| built | table | `vault_heads`, `memory_proposals`, `memory_revisions`, `memory_terms`, `memory_erasures`, `memory_extractions`, `memory_candidates` |
 | built | volume | `memory-vault`, `keys-memory-hub` |
 | built | contract | `memory` |
-| built | operation | `memory.Stage`, `memory.Publish`, `memory.Recall`, `memory.Remember` |
+| built | operation | `memory.Stage`, `memory.Publish`, `memory.Recall`, `memory.Remember`, `memory.Extract` |
 
 ## egress-gateway
 

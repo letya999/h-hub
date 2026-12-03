@@ -49,7 +49,7 @@ func TestForgetRecoversInterruptedRepositorySwap(t *testing.T) {
 	p := reserveDraft(f, req)
 	interruptVaultSwap(t, f, p)
 	f.s.clock.(*clock.Fake).Advance(mv1.PublicationWindow)
-	restarted, err := Open(t.Context(), f.s.db, f.s.vault.root, f.s.clock)
+	restarted, err := Open(t.Context(), f.s.db, f.s.vault.root, f.s.clock, "")
 	check(t, err)
 	f.s = restarted
 	check(t, restarted.Rebuild(t.Context()))

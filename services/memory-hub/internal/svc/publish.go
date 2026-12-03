@@ -272,10 +272,25 @@ func commitRevision(ctx context.Context, tx *sql.Tx, p proposal, commit string) 
 	if err := indexTerms(ctx, tx, p.ID, terms); err != nil {
 		return err
 	}
+	if err := recordCandidate(ctx, tx, p); err != nil {
+		return err
+	}
 	if _, err := tx.ExecContext(ctx, `UPDATE vault_heads SET revision=$1 WHERE owner=$2 AND space=$3`, p.ID, p.Owner, p.Space); err != nil {
 		return fmt.Errorf("advance vault head: %w", err)
 	}
 	return clearMemoryBody(ctx, tx, fsm.Change{ID: p.ID})
+}
+
+func recordCandidate(ctx context.Context, tx *sql.Tx, p proposal) error {
+	if p.Candidate.Topic == "" {
+		return nil
+	}
+	_, err := tx.ExecContext(ctx, `INSERT INTO memory_candidates(revision,topic,summary,source_quote_hash)
+		VALUES($1,$2,$3,$4)`, p.ID, p.Candidate.Topic, p.Candidate.Summary, p.Candidate.QuoteHash)
+	if err != nil {
+		return fmt.Errorf("record candidate source proof: %w", err)
+	}
+	return nil
 }
 
 func (v *vaultStorage) readImport(id, hash string) (string, error) {

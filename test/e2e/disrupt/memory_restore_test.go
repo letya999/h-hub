@@ -90,6 +90,7 @@ func restoreMemorySnapshot(t *testing.T, suffix string, afterSnapshot func()) mv
 	image := strings.TrimSpace(string(DockerOutput(t, "inspect", "--format", "{{.Image}}", StackContainer("memory-hub"))))
 	DockerOutput(t, "run", "-d", "--name", container, "--network", StackName(),
 		"-e", "HHUB_SUB=memory-hub", "-e", "HHUB_DSN="+dsn, "-e", "HHUB_KEYS=/etc/hhub", "-e", "HHUB_MEMORY_VAULT=/memory-vault",
+		"-e", "HHUB_ENDPOINTS=model-gateway=http://model-gateway:9000",
 		"-v", StackVolume("keys-memory-hub")+":/etc/hhub:ro", "-v", volume+":/memory-vault", image)
 	url := "http://" + container + ":9000"
 	client := &http.Client{Timeout: 3 * time.Second}

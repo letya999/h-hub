@@ -68,6 +68,7 @@ func run(ctx context.Context, l *log.L) error {
 		SpawnURL:    cfg.SpawnURL,
 		ChannelURL:  cfg.ChannelURL,
 		ToolURL:     cfg.ToolURL,
+		MemoryURL:   cfg.MemoryURL,
 		Issuer:      issuer,
 		SelfKey:     key,
 		EdgeTab:     tab.For(cfg.Sub),

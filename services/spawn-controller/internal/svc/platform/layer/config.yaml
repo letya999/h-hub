@@ -7,3 +7,4 @@ memory:
   vault_bytes: 1048576
   pinned_bytes: 2048
   inbox_days: 7
+  extract_tokens: 0

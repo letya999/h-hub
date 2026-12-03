@@ -32,6 +32,12 @@ func (r StageReq) Valid(key string) bool {
 		key != "" && len(key) <= 256 && r.Change.valid() && (r.Limits == (Limits{}) || r.Limits.Valid())
 }
 
+func (r ExtractReq) Valid(key string) bool {
+	return r.valid() && sourceID.MatchString(r.Job) && sourceID.MatchString(r.Run) &&
+		key == r.Run && r.ModelToken != "" && r.Limits.Valid() && r.Limits.ExtractTokens > 0 &&
+		strings.TrimSpace(r.Input) != "" && len(r.Input) <= 4096 && utf8.ValidString(r.Input)
+}
+
 func (r Change) valid() bool {
 	if !validText(r.Text) {
 		return false

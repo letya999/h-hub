@@ -18,6 +18,7 @@ type C struct {
 	SpawnURL    string
 	ChannelURL  string
 	ToolURL     string
+	MemoryURL   string
 }
 
 // Env loads C from the environment; every declared variable is
@@ -30,11 +31,12 @@ func Env() (C, error) {
 		}
 	}
 	t, err := endpoints.Required(os.Getenv("HHUB_ENDPOINTS"),
-		"identity-hub", "spawn-controller", "channel-hub", "tool-hub")
+		"identity-hub", "spawn-controller", "channel-hub", "tool-hub", "memory-hub")
 	if err != nil {
 		return c, fmt.Errorf("task endpoints: %w", err)
 	}
 	c.IdentityURL, c.SpawnURL = t["identity-hub"], t["spawn-controller"]
 	c.ChannelURL, c.ToolURL = t["channel-hub"], t["tool-hub"]
+	c.MemoryURL = t["memory-hub"]
 	return c, nil
 }

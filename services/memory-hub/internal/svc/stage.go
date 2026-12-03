@@ -78,16 +78,9 @@ func (s *Server) stageNew(ctx context.Context, tx *sql.Tx, p proposal) (proposal
 		return p, err
 	}
 	p.Hash = hash
-	limits, err := json.Marshal(p.Limits)
+	res, err := insertIntent(ctx, tx, p)
 	if err != nil {
-		return p, fmt.Errorf("marshal memory limits: %w", err)
-	}
-	res, err := tx.ExecContext(ctx, `INSERT INTO memory_proposals
-		(id,owner,space,job,run,kind,entry,body,base,before_revision,hash,deadline,file_path,summary,limits)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) ON CONFLICT(id) DO NOTHING`,
-		p.ID, p.Owner, p.Space, p.Job, p.Run, p.Kind, p.Entry, p.Text, p.Base, p.Before, p.Hash, p.Deadline, p.Path, p.Summary, limits)
-	if err != nil {
-		return p, fmt.Errorf("stage proposal: %w", err)
+		return p, err
 	}
 	n, err := res.RowsAffected()
 	if err != nil {
@@ -104,6 +97,25 @@ func (s *Server) stageNew(ctx context.Context, tx *sql.Tx, p proposal) (proposal
 		return p, fmt.Errorf("create proposal machine: %w", err)
 	}
 	return p, nil
+}
+
+func insertIntent(ctx context.Context, tx *sql.Tx, p proposal) (sql.Result, error) {
+	limits, err := json.Marshal(p.Limits)
+	if err != nil {
+		return nil, fmt.Errorf("marshal memory limits: %w", err)
+	}
+	proof, err := json.Marshal(p.Candidate)
+	if err != nil {
+		return nil, fmt.Errorf("marshal candidate proof: %w", err)
+	}
+	res, err := tx.ExecContext(ctx, `INSERT INTO memory_proposals
+		(id,owner,space,job,run,kind,entry,body,base,before_revision,hash,deadline,file_path,summary,limits,candidate_proof)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) ON CONFLICT(id) DO NOTHING`,
+		p.ID, p.Owner, p.Space, p.Job, p.Run, p.Kind, p.Entry, p.Text, p.Base, p.Before, p.Hash, p.Deadline, p.Path, p.Summary, limits, proof)
+	if err != nil {
+		return nil, fmt.Errorf("stage proposal: %w", err)
+	}
+	return res, nil
 }
 
 func (v *vaultStorage) prepareProposal(ctx context.Context, tx *sql.Tx, p *proposal) error {
@@ -158,16 +170,19 @@ func currentRevision(ctx context.Context, tx *sql.Tx, p *proposal) error {
 
 func loadProposal(ctx context.Context, tx *sql.Tx, id string) (proposal, error) {
 	var p proposal
-	var limits []byte
+	var limits, proof []byte
 	err := tx.QueryRowContext(ctx, `SELECT p.id,p.owner,p.space,p.job,p.run,p.kind,p.entry,p.body,p.base,p.before_revision,
-		p.hash,p.deadline,COALESCE(p.approval,''),m.state,m.deadline_at,p.file_path,p.summary,p.limits FROM memory_proposals p
+		p.hash,p.deadline,COALESCE(p.approval,''),m.state,m.deadline_at,p.file_path,p.summary,p.limits,p.candidate_proof FROM memory_proposals p
 		JOIN fsm.machines m ON m.kind='memory_proposal' AND m.id=p.id WHERE p.id=$1`, id).Scan(
-		&p.ID, &p.Owner, &p.Space, &p.Job, &p.Run, &p.Kind, &p.Entry, &p.Text, &p.Base, &p.Before, &p.Hash, &p.Deadline, &p.Approval, &p.State, &p.ApplyBy, &p.Path, &p.Summary, &limits)
+		&p.ID, &p.Owner, &p.Space, &p.Job, &p.Run, &p.Kind, &p.Entry, &p.Text, &p.Base, &p.Before, &p.Hash, &p.Deadline, &p.Approval, &p.State, &p.ApplyBy, &p.Path, &p.Summary, &limits, &proof)
 	if err != nil {
 		return p, fmt.Errorf("load memory proposal: %w", err)
 	}
 	if err := json.Unmarshal(limits, &p.Limits); err != nil {
 		return p, fmt.Errorf("decode memory limits: %w", err)
+	}
+	if err := json.Unmarshal(proof, &p.Candidate); err != nil {
+		return p, fmt.Errorf("decode candidate proof: %w", err)
 	}
 	return p, nil
 }

@@ -328,8 +328,8 @@ var approvalModes = []string{"ask", "auto", "bypass"}
 // the registry, because they derive from the effective document.
 func checkChoice(path string, v any) error {
 	switch path {
-	case "models.default":
-		return nil // domain = effective routes; validateSpec enforces it
+	case "models.default", "config.memory.extract_tokens":
+		return nil // validateSpec checks the typed domains
 	case "config.approvals.mode":
 		s, ok := v.(string)
 		if !ok || !slices.Contains(approvalModes, s) {

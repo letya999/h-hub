@@ -151,6 +151,8 @@ services:
         ops: [SubmitRun, CancelRun]
       - to: tool-hub
         ops: [GetRequest, BindRequest]
+      - to: memory-hub
+        ops: [Extract]
   - name: harness-runtime
     zone: space
     deploy: false
@@ -229,14 +231,16 @@ services:
     mem: 192m
     cpu: 0.5
     pids: 256
-    env: [HHUB_SUB, HHUB_DSN, HHUB_KEYS, HHUB_MEMORY_VAULT]
+    env: [HHUB_SUB, HHUB_DSN, HHUB_KEYS, HHUB_MEMORY_VAULT, HHUB_ENDPOINTS]
     volumes:
       - name: keys-memory-hub
         path: /etc/hhub
       - name: memory-vault
         path: /memory-vault
         rw: true
-    edges: []
+    edges:
+      - to: model-gateway
+        ops: [Complete]
   - name: channel-hub
     endpoint: http://channel-hub:9000
     zone: edge

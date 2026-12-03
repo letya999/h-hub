@@ -43,7 +43,7 @@ func (v *vaultStorage) publishedFiles(scope mv1.Scope) (_ map[string]string, ret
 }
 
 func (s *Server) stageProposal(ctx context.Context, req mv1.StageReq, key string) (mv1.Proposal, error) {
-	if req.Kind == mv1.Remember || req.Path != "" || req.Summary != "" {
+	if req.Kind == mv1.Remember || req.Path != "" || req.Summary != "" || req.Candidate != (mv1.CandidateProof{}) {
 		return mv1.Proposal{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	return s.stage(ctx, req, key)
@@ -66,7 +66,7 @@ func (s *Server) remember(ctx context.Context, req mv1.RememberReq, key string) 
 	}
 	unlock := s.vault.lockCapture(req.Scope)
 	defer unlock()
-	draft, err := s.stage(ctx, mv1.StageReq{Scope: req.Scope, Job: req.Job, Run: req.Run, Change: change, Limits: req.Limits}, key)
+	draft, err := s.stage(ctx, mv1.StageReq{Scope: req.Scope, Job: req.Job, Run: req.Run, Change: change, Limits: req.Limits, Candidate: req.Candidate}, key)
 	if err != nil {
 		return mv1.PublishResp{}, err
 	}

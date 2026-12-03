@@ -21,6 +21,7 @@ leaves:
   - {path: config.memory.vault_bytes, class: narrow, consumer: memory-hub, effect: live, proven: true}
   - {path: config.memory.pinned_bytes, class: narrow, consumer: memory-hub, effect: live, proven: true}
   - {path: config.memory.inbox_days, class: narrow, consumer: memory-hub, effect: live, proven: true}
+  - {path: config.memory.extract_tokens, class: choice, consumer: task-engine, effect: live, proven: true}
   - {path: models.default, class: choice, consumer: model-gateway, effect: live, proven: true}
   - {path: models.routes, class: narrow, consumer: model-gateway, effect: live, proven: true}
   - {path: models.daily_tokens, class: narrow, consumer: model-gateway, effect: live, proven: true}

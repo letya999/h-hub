@@ -30,15 +30,17 @@ type Scope struct {
 }
 
 type Limits struct {
-	File      int `json:"file_bytes"`
-	Vault     int `json:"vault_bytes"`
-	Pinned    int `json:"pinned_bytes"`
-	InboxDays int `json:"inbox_days"`
+	File          int `json:"file_bytes"`
+	Vault         int `json:"vault_bytes"`
+	Pinned        int `json:"pinned_bytes"`
+	InboxDays     int `json:"inbox_days"`
+	ExtractTokens int `json:"extract_tokens"`
 }
 
 func (l Limits) Valid() bool {
 	return l.File > 0 && l.File <= 8192 && l.Vault >= l.File && l.Vault <= 1<<20 &&
-		l.Pinned > 0 && l.Pinned <= l.Vault && l.InboxDays > 0 && l.InboxDays <= 90
+		l.Pinned > 0 && l.Pinned <= l.Vault && l.InboxDays > 0 && l.InboxDays <= 90 &&
+		l.ExtractTokens >= 0 && l.ExtractTokens <= 256
 }
 
 type Change struct {
@@ -51,22 +53,44 @@ type Change struct {
 
 type RememberReq struct {
 	Scope
-	Job      string `json:"job"`
-	Run      string `json:"run"`
-	Path     string `json:"path"`
-	Line     string `json:"line"`
-	Summary  string `json:"summary,omitempty"`
-	UserTurn bool   `json:"user_turn"`
-	Tainted  bool   `json:"tainted"`
-	Limits   Limits `json:"limits"`
+	Job       string         `json:"job"`
+	Run       string         `json:"run"`
+	Path      string         `json:"path"`
+	Line      string         `json:"line"`
+	Summary   string         `json:"summary,omitempty"`
+	UserTurn  bool           `json:"user_turn"`
+	Tainted   bool           `json:"tainted"`
+	Limits    Limits         `json:"limits"`
+	Candidate CandidateProof `json:"candidate,omitzero"`
+}
+
+type CandidateProof struct {
+	Topic     string `json:"topic"`
+	Summary   string `json:"summary"`
+	QuoteHash string `json:"quote_hash,omitempty"`
+}
+
+type ExtractReq struct {
+	Scope
+	Job        string `json:"job"`
+	Run        string `json:"run"`
+	Input      string `json:"input"`
+	ModelToken string `json:"model_token"`
+	Limits     Limits `json:"limits"`
+}
+
+type ExtractResp struct {
+	Accepted int    `json:"accepted"`
+	State    string `json:"state"`
 }
 
 type StageReq struct {
 	Scope
 	Change
-	Job    string `json:"job"`
-	Run    string `json:"run"`
-	Limits Limits `json:"limits,omitzero"`
+	Job       string         `json:"job"`
+	Run       string         `json:"run"`
+	Limits    Limits         `json:"limits,omitzero"`
+	Candidate CandidateProof `json:"candidate,omitzero"`
 }
 
 type Proposal struct {
@@ -124,6 +148,12 @@ func (c Client) Stage(ctx context.Context, req StageReq, key string) (Proposal, 
 func (c Client) Remember(ctx context.Context, req RememberReq, key string) (PublishResp, error) {
 	var out PublishResp
 	err := c.call(ctx, "Remember", req, &out, key)
+	return out, err
+}
+
+func (c Client) Extract(ctx context.Context, req ExtractReq) (ExtractResp, error) {
+	var out ExtractResp
+	err := c.call(ctx, "Extract", req, &out, req.Run)
 	return out, err
 }
 
