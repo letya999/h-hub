@@ -15,11 +15,8 @@ import (
 
 	orv1 "github.com/letya999/h-hub/contracts/ownerreq/v1"
 	"github.com/letya999/h-hub/services/tool-hub/internal/ownerreq"
-	"github.com/letya999/h-hub/shared/fsm"
 	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/log"
-	"github.com/letya999/h-hub/shared/store"
-	"github.com/letya999/h-hub/shared/testkit"
 )
 
 // flipMode is a mutable mode source: the spec value the module
@@ -37,15 +34,9 @@ type oreqServer struct {
 	mode *flipMode
 }
 
-func newOreqServer(t *testing.T, ctx context.Context) (*oreqServer, *orv1.Client) {
+func newOreqServer(t *testing.T) (*oreqServer, *orv1.Client) {
 	t.Helper()
-	db, _ := testkit.TempSchema(t, ctx, "pgx", testkit.DSN())
-	if err := fsm.EnsureSchema(ctx, db, "fsm"); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Migrate(ctx, db, Migrations(), "migrations"); err != nil {
-		t.Fatal(err)
-	}
+	_, db := toolDB(t)
 	mode := &flipMode{mode: "ask"}
 	mod := ownerreq.New(db, ownerreq.Deps{Now: time.Now, Mode: mode},
 		log.New("tool-hub", io.Discard))
@@ -79,7 +70,7 @@ func serviceReq(kind string) orv1.CreateReq {
 func TestModeAnswersApprovalsAtOnce(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	o, cl := newOreqServer(t, ctx)
+	o, cl := newOreqServer(t)
 	res, err := cl.CreateRequest(ctx, serviceReq(orv1.KindApproval))
 	if err != nil {
 		t.Fatal(err)
@@ -113,7 +104,7 @@ func TestModeAnswersApprovalsAtOnce(t *testing.T) {
 func TestModeLeavesQuestionsToTheHuman(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	o, cl := newOreqServer(t, ctx)
+	o, cl := newOreqServer(t)
 	for _, mode := range []string{"ask", "auto", "bypass"} {
 		o.mode.mode = mode
 		res, err := cl.CreateRequest(ctx, serviceReq(orv1.KindQuestion))
@@ -158,14 +149,7 @@ func deliverEffects(t *testing.T, ctx context.Context, db *sql.DB, id string) in
 // effect exactly once — the idempotent repeat never arms a second.
 func TestRunRequestBindsLazily(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
-	db, _ := testkit.TempSchema(t, ctx, "pgx", testkit.DSN())
-	if err := fsm.EnsureSchema(ctx, db, "fsm"); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Migrate(ctx, db, Migrations(), "migrations"); err != nil {
-		t.Fatal(err)
-	}
+	ctx, db := toolDB(t)
 	mod := ownerreq.New(db, ownerreq.Deps{Now: time.Now, Mode: &flipMode{mode: "ask"}},
 		log.New("tool-hub", io.Discard))
 	ver := func(r *http.Request) (httpapi.Principal, error) {
