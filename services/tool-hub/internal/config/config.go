@@ -2,7 +2,6 @@
 package config
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path"
@@ -54,24 +53,15 @@ func Env() (C, error) {
 		return c, err
 	}
 	c.Workers = workers
-	c.ReviewedAccess, err = loadDeclaredAccess()
-	return c, err
-}
-
-func loadDeclaredAccess() ([]ev1.DeclaredAccess, error) {
-	root, err := os.OpenRoot("/run/hhub-connector-config")
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
+	raw, err := store.ReadOptionalBoundedFile("/run/hhub-connector-config", "access.yaml", 64<<10)
 	if err != nil {
-		return nil, fmt.Errorf("open connector declarations: %w", err)
+		return c, fmt.Errorf("read connector declarations: %w", err)
 	}
-	defer root.Close() //nolint:errcheck // read-only directory handle
-	raw, err := store.ReadBoundedFile(root, "access.yaml", 64<<10, false)
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("read connector declarations: %w", err)
+	c.ReviewedAccess, err = ev1.ParseDeclaredAccess(raw)
+	if err != nil {
+		return c, fmt.Errorf("decode connector declarations: %w", err)
 	}
-	return ev1.ParseDeclaredAccess(raw) //nolint:wrapcheck // decoder identifies invalid declarations
+	return c, nil
 }
 
 func checkWorkspaceMount(dir string) error {

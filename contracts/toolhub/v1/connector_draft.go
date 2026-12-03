@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
@@ -77,6 +78,13 @@ type ConnectorArgs struct {
 	Source   string `json:"source"`
 	Target   string `json:"target"`
 	Endpoint string `json:"endpoint"`
+}
+
+func (a ConnectorArgs) ValidSourceOptions(git bool) bool {
+	if git {
+		return a.Auth == "" && a.Endpoint == "" && a.Source == ""
+	}
+	return strings.HasPrefix(a.Recipe, "https://") || a.Auth == "" && a.Endpoint == ""
 }
 
 type BeginConnectorResult struct {

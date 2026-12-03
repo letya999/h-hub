@@ -95,8 +95,20 @@ func connectorRecipeGuidance(ctx context.Context, s *Server, p thv1.ProjectionRe
 func beginConnector(ctx context.Context, s *Server, c toolCall, a thv1.ConnectorArgs) (thv1.BeginConnectorResult, error) {
 	var out thv1.BeginConnectorResult
 	key, target := a.Recipe, thv1.ConnectorTarget(a.Target)
-	if target == "" || key == "" || (a.Auth != "" || a.Endpoint != "") && !strings.HasPrefix(key, "https://") {
+	repository, revision := thv1.GitSourceLink(key)
+	if target == "" || key == "" || !a.ValidSourceOptions(repository != "") {
 		return out, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+	}
+	if repository != "" {
+		recipes, err := installedRecipes(ctx, s.db)
+		if err != nil {
+			return out, err
+		}
+		recipe, err := thv1.ReviewedGitRecipe(recipes, repository, revision)
+		if err != nil {
+			return out, fmt.Errorf("match reviewed Git recipe: %w", err)
+		}
+		key = recipe.Ref()
 	}
 	if strings.HasPrefix(key, "https://") || cv1.ParseLoopbackOAuthEndpoint(key) != nil || ev1.CatalogOCIAddress(key) {
 		return beginExternalConnector(ctx, s, c, a, target)
