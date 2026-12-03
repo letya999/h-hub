@@ -15,7 +15,8 @@ import (
 
 func TestCatalogLinkConnectsInSameConversation(t *testing.T) {
 	t.Parallel()
-	testkit.Req(t, "cap.connectors.review")
+	const invariant = "adr.connector-catalog.review-required"
+	testkit.Req(t, "cap.connectors.review", invariant)
 	f := newWorkspaceProof(t, "catalog-link-"+Nonce)
 	f.activate("user", `{"grants":{"allow":["tools.use"]}}`)
 	f.activate("platform", `{"tools":{"core":["probe","ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage","connectors.review"]}}`)
@@ -31,6 +32,7 @@ func TestCatalogLinkConnectsInSameConversation(t *testing.T) {
 	}
 	testkit.Deny(t, "cap.connectors.review", true)
 	granted := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.review"]},"config":{"approvals":{"mode":"auto"}}}`)
+	assertCatalogEntryStaysPending(t, f, unreviewed)
 	approvePublicClock(t, f, url, granted.Digest)
 	checkConnectorProjection(t, f, granted.Digest, projected, true)
 	f.script("tokyo-time", []workspaceCheck{{projected, `{"timezone":"Asia/Tokyo"}`, "+09:00"}})
@@ -39,6 +41,15 @@ func TestCatalogLinkConnectsInSameConversation(t *testing.T) {
 	deleteConnectorAndVerifyZero(t, f, granted.Digest, "publicclock", projected)
 	approvePublicClock(t, f, "ghcr.io/stacklok/dockyard/uvx/mcp-server-time:2026.11.18", granted.Digest)
 	f.script("time-from-image", []workspaceCheck{{projected, `{"timezone":"Asia/Tokyo"}`, "+09:00"}})
+}
+
+func assertCatalogEntryStaysPending(t *testing.T, f *workspaceProof, arguments string) {
+	t.Helper()
+	f.script("fresh-catalog-entry", []workspaceCheck{{"connectors_begin", arguments, `"state":"pending"`}})
+	var published int
+	err := AdminDB(t, "tool_hub").QueryRowContext(t.Context(),
+		"SELECT count(*) FROM connector_slots WHERE owner=$1 AND space=$2", f.scope.Owner, f.scope.Space).Scan(&published)
+	testkit.Deny(t, "adr.connector-catalog.review-required", err == nil && published == 0)
 }
 
 func TestDockerCatalogConnectsInSameConversation(t *testing.T) {

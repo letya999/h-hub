@@ -91,6 +91,8 @@ func TestConnectorDeletionClosesUndeliveredForm(t *testing.T) {
 
 func TestPrivateMockFormRequiresBoundBrowserTicket(t *testing.T) {
 	t.Parallel()
+	const invariant = "adr.mock-credential-form.private-origin"
+	testkit.Req(t, invariant)
 	s := connectorFormTestBroker(t)
 	b := cv1.ConnectorBinding{Request: "req-mock-ticket-proof", Owner: "alice", Space: "space-a", Recipe: "recipe", Fields: "api_key"}
 	open := cv1.OpenConnectorFormReq{Binding: b, ExpiresAt: s.deps.Now().Add(time.Minute).Unix()}
@@ -102,10 +104,15 @@ func TestPrivateMockFormRequiresBoundBrowserTicket(t *testing.T) {
 	if err != nil || form.BrowserTicket == "" {
 		t.Fatalf("mock did not receive an approval-bound ticket: %v", err)
 	}
-	input := cv1.SubmitConnectorFormReq{Request: b.Request, BrowserTicket: "wrong-ticket", Loopback: true}
-	if _, err := s.submitConnectorForm(t.Context(), input); herrors.CodeOf(err) != herrors.CodeForbidden {
-		t.Fatalf("wrong mock ticket was accepted: %v", err)
+	foreign := open
+	foreign.Binding.Request, foreign.Binding.Owner, foreign.Binding.Space = "req-foreign-mock-ticket", "bob", "space-b"
+	other, err := s.openConnectorForm(t.Context(), foreign)
+	if err != nil || other.BrowserTicket == "" {
+		t.Fatalf("second owner did not receive a paired mock ticket: %v", err)
 	}
+	input := cv1.SubmitConnectorFormReq{Request: b.Request, BrowserTicket: other.BrowserTicket, Loopback: true}
+	_, err = s.submitConnectorForm(t.Context(), input)
+	testkit.Deny(t, invariant, herrors.CodeOf(err) == herrors.CodeForbidden)
 	input.BrowserTicket = form.BrowserTicket
 	sealBrokerForm(t, s, &input, map[string]string{"api_key": rand.Text()})
 	if result, err := s.submitConnectorForm(t.Context(), input); err != nil || result.State != "pending" {

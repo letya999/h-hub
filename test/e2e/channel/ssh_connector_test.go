@@ -25,7 +25,8 @@ const sshFixtureImage = "lscr.io/linuxserver/openssh-server@sha256:6e3ca2367a25a
 
 func TestReviewedSSHUsesUserKeyAtPinnedPeer(t *testing.T) {
 	t.Parallel()
-	testkit.Req(t, "cap.ssh.exec", "adr.command-recipes.bounded-call")
+	const leaseScope = "adr.ssh-connector-key.scoped-lease"
+	testkit.Req(t, "cap.ssh.exec", "adr.command-recipes.bounded-call", leaseScope)
 	command, encoded := sshFixture(t)
 	ref := "command:ssh-proof-" + Nonce + "@1"
 	admin := operatorPackageClient(t)
@@ -46,6 +47,11 @@ func TestReviewedSSHUsesUserKeyAtPinnedPeer(t *testing.T) {
 	reviewSSHFixture(t, f, sshProofReview{recipe: ref, target: "sshproof", digest: active.Digest, key: encoded})
 	awaitMockFormTool(t, f, active.Digest, tool)
 	f.script("approved-ssh-command", []workspaceCheck{{tool, `{"label":"reviewed ssh fixture"}`, "reviewed ssh fixture"}})
+	foreign := newWorkspaceProof(t, "ssh-foreign-"+Nonce)
+	foreign.activate("user", `{"grants":{"allow":["tools.use"]}}`)
+	foreign.activate("platform", `{"tools":{"core":["connectors"]},"grants":{"allow":["tools.use","connectors.manage","ssh.exec"]}}`)
+	foreignGrant := foreign.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","ssh.exec"]}}`)
+	foreign.denyCall(foreignGrant.Digest, "connectors", tool, leaseScope)
 	client, run := connectorRunClient(t, f, active.Digest)
 	_, err := invokeConnectorTool(t, client, run, active.Digest, tool, `{"label":"unexpected;parameter"}`)
 	testkit.Deny(t, "adr.command-recipes.bounded-call", herrors.CodeOf(err) == herrors.CodeInvalid)
@@ -54,6 +60,7 @@ func TestReviewedSSHUsesUserKeyAtPinnedPeer(t *testing.T) {
 	checkConnectorProjection(t, f, active.Digest, "conn_wrongkey_read_label", false)
 	revoked := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage"]}}`)
 	f.denyCall(revoked.Digest, "connectors", tool, "cap.ssh.exec")
+	f.denyCall(revoked.Digest, "connectors", tool, leaseScope)
 }
 
 type sshProofReview struct{ recipe, target, digest, key string }

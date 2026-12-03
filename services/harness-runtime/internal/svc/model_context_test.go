@@ -13,6 +13,7 @@ import (
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	"github.com/letya999/h-hub/services/harness-runtime/internal/config"
 	"github.com/letya999/h-hub/shared/httpapi"
+	"github.com/letya999/h-hub/shared/testkit"
 )
 
 func TestModelReceivesOnlyCurrentToolNamesAndConversation(t *testing.T) {
@@ -192,6 +193,8 @@ func connectorCheckProvider(t *testing.T, observed *atomic.Int32, first, second 
 
 func TestCurrentConnectorReplacesStaleDenialAndSchema(t *testing.T) {
 	t.Parallel()
+	const invariant = "adr.live-connector-catalog.turn-projection"
+	testkit.Req(t, invariant)
 	const name = "conn_vault_search_records"
 	const denial = `{"choices":[{"message":{"content":"Доступа нет, инструмент search_records недоступен."}}]}`
 	const call = `{"choices":[{"message":{"tool_calls":[{"function":{"name":"conn_vault_search_records","arguments":"{}"}}]}}]}`
@@ -223,6 +226,9 @@ func TestCurrentConnectorReplacesStaleDenialAndSchema(t *testing.T) {
 		{"role":"assistant","content":"earlier-denial: search_records is not available"},
 		{"role":"user","content":"Покажи мои записи"}],
 		"tools":[{"type":"function","function":{"name":"conn_vault_search_records","parameters":{"old_signature":true}}}]}`
+	removed := strings.Replace(input, name, "conn_vault_removed_records", 1)
+	err := s.serveModel(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/", strings.NewReader(removed)), a)
+	testkit.Deny(t, invariant, err != nil)
 	recorder := httptest.NewRecorder()
 	if err := s.serveModel(recorder, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(input)), a); err != nil {
 		t.Fatal(err)

@@ -31,6 +31,8 @@ type telegramReplyCall struct {
 
 func TestMockDeliversAnOwnerBoundLoopbackForm(t *testing.T) {
 	t.Parallel()
+	const invariant = "adr.mock-credential-form.private-origin"
+	testkit.Req(t, invariant)
 	db, key := schemaDB(t)
 	bind := credv1.ConnectorBinding{Request: "req-mock-form-proof", Owner: "mock-owner", Space: "mock-space",
 		Recipe: "remote:fixture@1", Scope: "fixture-scope", Fields: "api_key"}
@@ -54,9 +56,8 @@ func TestMockDeliversAnOwnerBoundLoopbackForm(t *testing.T) {
 	wrong := bind
 	wrong.Space = "different-space"
 	request.Form = &wrong
-	if _, err := ops.deliverRequest(t.Context(), request); herrors.CodeOf(err) != herrors.CodeForbidden {
-		t.Fatalf("mock form for a different space was accepted: %v", err)
-	}
+	_, err := ops.deliverRequest(t.Context(), request)
+	testkit.Deny(t, invariant, herrors.CodeOf(err) == herrors.CodeForbidden)
 	request.Form = &bind
 	delivered, err := ops.deliverRequest(t.Context(), request)
 	if err != nil {
