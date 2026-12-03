@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 )
 
 const FormKeyContext = "h-hub credential form v1"
@@ -15,23 +16,49 @@ type FormField struct {
 	ID, Kind, LabelKey  string
 	Required, Sensitive bool
 	Max                 int
+	Mode, SourceRule    string `json:",omitempty"`
+	Provenance          string `json:",omitempty"`
 }
 
 type FormDefinition struct {
-	Fields []FormField
-	Groups [][]string `json:",omitempty"`
+	Fields  []FormField
+	Groups  [][]string   `json:",omitempty"`
+	Screens []FormScreen `json:",omitempty"`
+	Methods []string     `json:",omitempty"`
 }
 
 type ConnectorFormView struct {
 	FormDefinition
 	Destination, Operation string
 	OAuth                  bool
+	DeviceAvailable        bool     `json:",omitempty"`
+	Rights                 []string `json:",omitempty"`
+	AccountLabel           string   `json:",omitempty"`
 	PublicKey, Context     []byte
+	Snapshot               FormSnapshot
+}
+
+type FormSnapshot struct {
+	Step, State string
+	ExpiresAt   int64
+	PollAfterMS int
+	Device      *DevicePrompt `json:",omitempty"`
+	Reason      string        `json:",omitempty"`
+	Revision    int64         `json:",omitempty"`
+	Needed      string        `json:",omitempty"`
+	Received    []string      `json:",omitempty"`
+	Activation  string        `json:",omitempty"`
+	Actions     []string      `json:",omitempty"`
 }
 
 func (f FormDefinition) Valid(binding ConnectorBinding, oauth bool) bool {
 	if oauth {
-		return len(f.Fields) == 0 && len(f.Groups) == 0
+		return len(f.Fields) == 0 && len(f.Groups) == 0 && f.ValidScreens(true) &&
+			(len(f.Methods) == 0 || slices.Equal(f.Methods, []string{"authorization-code"}) ||
+				slices.Equal(f.Methods, []string{"authorization-code", "device"}))
+	}
+	if len(f.Methods) != 0 {
+		return false
 	}
 	names := make([]string, 0, len(f.Fields))
 	for _, field := range f.Fields {
@@ -41,13 +68,15 @@ func (f FormDefinition) Valid(binding ConnectorBinding, oauth bool) bool {
 		names = append(names, field.ID)
 	}
 	slices.Sort(names)
-	return slices.Equal(names, ConnectorFields(binding.Fields))
+	return slices.Equal(names, ConnectorFields(binding.Fields)) && f.ValidScreens(false)
 }
 
 func (f FormField) valid() bool {
 	return connectorField.MatchString(f.ID) && f.Max > 0 && f.Max <= 32768 &&
-		(f.Kind == "text" || f.Kind == "json" || f.Kind == "bytes") &&
-		(f.LabelKey == "form.credential.field" || f.LabelKey == "form.token")
+		slices.Contains([]string{"text", "json", "bytes"}, f.Kind) &&
+		slices.Contains([]string{"", "required", "optional", "probe"}, f.Mode) &&
+		slices.Contains([]string{"", "required", "optional"}, f.SourceRule) && len(f.Provenance) <= 240 &&
+		slices.Contains([]string{"form.credential.field", "form.token"}, f.LabelKey)
 }
 
 func (f FormDefinition) ValidGroups() bool {
@@ -78,6 +107,15 @@ func FormSubmissionContext(b ConnectorBinding, p ConnectorBindingPlan, f FormDef
 		return nil, fmt.Errorf("encode form context: %w", err)
 	}
 	hash := sha256.Sum256(raw)
+	return hash[:], nil
+}
+
+func FormAttemptContext(b ConnectorBinding, p ConnectorBindingPlan, f FormDefinition, revision int64) ([]byte, error) {
+	base, err := FormSubmissionContext(b, p, f)
+	if err != nil || revision == 0 {
+		return base, err
+	}
+	hash := sha256.Sum256(strconv.AppendInt(base, revision, 10))
 	return hash[:], nil
 }
 

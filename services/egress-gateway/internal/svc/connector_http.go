@@ -25,20 +25,9 @@ type connectorRead struct {
 // caller-supplied URL, Host, or access header is forwarded to another origin.
 func readConnectorPeer(ctx context.Context, client *http.Client, call connectorRead, secrets []string) (ev1.ConnectorReadResp, error) {
 	var out ev1.ConnectorReadResp
-	endpoint, err := connectorReadURL(call)
+	resp, err := requestConnectorPeer(ctx, client, call)
 	if err != nil {
 		return out, err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-	if err != nil {
-		return out, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
-	}
-	req.Header = call.headers.Clone()
-	noRedirects := *client
-	noRedirects.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	resp, err := noRedirects.Do(req)
-	if err != nil {
-		return out, herrors.New(herrors.CodeUnavailable, "err.unavailable")
 	}
 	defer resp.Body.Close() //nolint:errcheck // the bounded read owns the response
 	out.Status = resp.StatusCode
@@ -50,6 +39,25 @@ func readConnectorPeer(ctx context.Context, client *http.Client, call connectorR
 		}
 	}
 	return out, err
+}
+
+func requestConnectorPeer(ctx context.Context, client *http.Client, call connectorRead) (*http.Response, error) {
+	endpoint, err := connectorReadURL(call)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+	}
+	req.Header = call.headers.Clone()
+	noRedirects := *client
+	noRedirects.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := noRedirects.Do(req)
+	if err != nil {
+		return nil, herrors.New(herrors.CodeUnavailable, "err.unavailable")
+	}
+	return resp, nil
 }
 
 func connectorReadURL(call connectorRead) (string, error) {

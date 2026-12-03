@@ -9,18 +9,18 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"syscall"
 	"time"
 
+	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 	"github.com/letya999/h-hub/services/tool-hub/internal/config"
 	"github.com/letya999/h-hub/services/tool-hub/internal/svc"
-	"github.com/letya999/h-hub/shared/auth"
-	"github.com/letya999/h-hub/shared/edges"
 	"github.com/letya999/h-hub/shared/fsm"
+	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/lifecycle"
 	"github.com/letya999/h-hub/shared/log"
+	"github.com/letya999/h-hub/shared/peertls"
 	"github.com/letya999/h-hub/shared/store"
 )
 
@@ -93,7 +93,11 @@ func run(ctx context.Context, l *log.L) error {
 	if err := svc.RestoreSkillViews(ctx, db, cfg.SkillProjectionsDir); err != nil {
 		return fmt.Errorf("restore registry views: %w", err)
 	}
-	s, err := openServer(ctx, cfg, db, l)
+	peer, err := peertls.Load(cfg.Keys)
+	if err != nil {
+		return fmt.Errorf("configure tool peer TLS: %w", err)
+	}
+	s, err := openServer(ctx, cfg, db, l, peer)
 	if err != nil {
 		return err
 	}
@@ -102,32 +106,16 @@ func run(ctx context.Context, l *log.L) error {
 	g := lifecycle.NewGroup(sctx)
 	defer g.Stop()
 	g.Go(func(ctx context.Context) { s.Loops(ctx, l) })
-	return serve(sctx, l, s.Mux())
+	return serve(sctx, s.Mux(), peer)
 }
 
-func openServer(ctx context.Context, cfg config.C, db *sql.DB, l *log.L) (*svc.Server, error) {
+func openServer(ctx context.Context, cfg config.C, db *sql.DB, l *log.L, peer *peertls.Identity) (*svc.Server, error) {
 	if err := svc.SeedOperatorRecipes(ctx, db); err != nil {
 		return nil, fmt.Errorf("seed operator recipes: %w", err)
 	}
-	key, err := auth.LoadPrivateKey(filepath.Join(cfg.Keys, "service.key"))
+	keys, err := httpapi.LoadServiceMaterial(cfg.Keys, cfg.Sub)
 	if err != nil {
-		return nil, fmt.Errorf("service key: %w", err)
-	}
-	issuer, err := auth.LoadPublicKey(filepath.Join(cfg.Keys, "pubs", "identity-hub.pub"))
-	if err != nil {
-		return nil, fmt.Errorf("issuer key: %w", err)
-	}
-	operator, err := auth.LoadPublicKey(filepath.Join(cfg.Keys, "pubs", "operator.pub"))
-	if err != nil {
-		return nil, fmt.Errorf("operator key: %w", err)
-	}
-	edgeData, err := os.ReadFile(filepath.Join(cfg.Keys, "edges"))
-	if err != nil {
-		return nil, fmt.Errorf("edges: %w", err)
-	}
-	tab, err := edges.Parse(string(edgeData))
-	if err != nil {
-		return nil, fmt.Errorf("edge table: %w", err)
+		return nil, fmt.Errorf("tool service identity: %w", err)
 	}
 	return svc.New(cfg.Sub, db, svc.Deps{
 		WorkerProfiles:      cfg.Workers.Profiles,
@@ -142,18 +130,18 @@ func openServer(ctx context.Context, cfg config.C, db *sql.DB, l *log.L) (*svc.S
 		BrokerURL:           cfg.BrokerURL,
 		WorkspaceDir:        cfg.WorkspaceDir,
 		SkillProjectionsDir: cfg.SkillProjectionsDir,
-		Issuer:              issuer,
-		OperatorPub:         operator,
-		SelfKey:             key,
-		Edges:               tab.For(cfg.Sub),
+		Issuer:              keys.Issuer,
+		OperatorPub:         keys.Operator,
+		SelfKey:             keys.Key,
+		Edges:               keys.Edges,
 		Now:                 time.Now,
+		Peer:                peer,
 	}, l), nil
 }
 
-func serve(ctx context.Context, l *log.L, h http.Handler) error {
+func serve(ctx context.Context, h http.Handler, peer *peertls.Identity) error {
 	srv := &http.Server{Addr: listenAddr, Handler: h, ReadHeaderTimeout: 5 * time.Second}
-	l.Info(ctx, "listening", "addr", listenAddr)
-	if err := lifecycle.Serve(ctx, srv, 5*time.Second); err != nil {
+	if err := peer.Serve(ctx, srv, []string{thv1.FormProgressOp}); err != nil {
 		return fmt.Errorf("serve: %w", err)
 	}
 	return nil

@@ -131,9 +131,3 @@ func oauthEndpoint(raw string) (*url.URL, error) {
 	}
 	return parseRemoteURL(raw)
 }
-
-func invalidOAuthScope(scope string) bool {
-	return len(scope) == 0 || len(scope) > 128 || strings.ContainsFunc(scope, func(r rune) bool {
-		return r < '!' || r > '~' || r == '"' || r == '\\'
-	})
-}

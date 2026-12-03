@@ -13,6 +13,7 @@ import (
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
+	"github.com/letya999/h-hub/shared/peertls"
 )
 
 type Credentials struct {
@@ -24,6 +25,7 @@ type Credentials struct {
 	Reviewer   ed25519.PublicKey
 	PrivateSSH map[string]bool
 	WebSearch  ev1.WebSearchProvider
+	Peer       *peertls.Identity
 }
 
 func withConnectorLease[T any](ctx context.Context, c Credentials, ask cv1.AcquireConnectorReq,
@@ -40,7 +42,11 @@ func withBrokerLease[T any](ctx context.Context, c Credentials, acquire func(cv1
 	if err != nil {
 		return zero, fmt.Errorf("connector broker token: %w", err)
 	}
-	broker := cv1.Client{T: cv1.HTTP{C: httpapi.NewClientTimeout(c.Broker, token, 10*time.Second)}}
+	wire := httpapi.NewClientTimeout(c.Broker, token, 10*time.Second)
+	if c.Peer != nil {
+		wire = c.Peer.Client(c.Broker, "credential-broker", token, 10*time.Second)
+	}
+	broker := cv1.Client{T: cv1.HTTP{C: wire}}
 	lease, err := acquire(broker)
 	if err != nil {
 		return zero, fmt.Errorf("connector credential lease: %w", err)

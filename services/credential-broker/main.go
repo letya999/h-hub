@@ -15,16 +15,18 @@ import (
 	"syscall"
 	"time"
 
+	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	iv1 "github.com/letya999/h-hub/contracts/identity/v1"
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
+	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	"github.com/letya999/h-hub/services/credential-broker/internal/config"
 	"github.com/letya999/h-hub/services/credential-broker/internal/svc"
 	"github.com/letya999/h-hub/shared/auth"
 	"github.com/letya999/h-hub/shared/edges"
 	"github.com/letya999/h-hub/shared/httpapi"
-	"github.com/letya999/h-hub/shared/lifecycle"
 	"github.com/letya999/h-hub/shared/log"
+	"github.com/letya999/h-hub/shared/peertls"
 	"github.com/letya999/h-hub/shared/seal"
 )
 
@@ -83,6 +85,10 @@ func run(ctx context.Context, l *log.L, args []string) error {
 		return fmt.Errorf("read broker service key: %w", err)
 	}
 	tokens := iv1.NewServiceTokens(cfg.Peers["identity-hub"], cfg.Sub, key, time.Now)
+	peer, err := peertls.Load(cfg.Keys)
+	if err != nil {
+		return fmt.Errorf("configure broker peer TLS: %w", err)
+	}
 	s := svc.New(cfg.Sub, db, svc.Deps{
 		Issuer:      issuer,
 		OperatorPub: opPub,
@@ -91,14 +97,15 @@ func run(ctx context.Context, l *log.L, args []string) error {
 		Sealer:      sealer,
 		DBPath:      cfg.DBPath,
 		Now:         time.Now,
-		OAuthClient: oauthClient(cfg, tokens),
+		OAuthClient: oauthClient(cfg, tokens, peer),
+		Progress:    formProgressClient(cfg, tokens, peer),
 		CheckGrant:  checkGrantClient(cfg, tokens),
 		Sources:     sources,
 	}, l)
-	return startBroker(ctx, s, l, key, args)
+	return startBroker(ctx, s, key, args, peer)
 }
 
-func startBroker(ctx context.Context, s *svc.Server, l *log.L, key ed25519.PrivateKey, args []string) error {
+func startBroker(ctx context.Context, s *svc.Server, key ed25519.PrivateKey, args []string, peer *peertls.Identity) error {
 	if len(args) != 0 {
 		if err := runRecovery(ctx, s, key, args); err != nil || args[0] != "recovery-serve" {
 			return err
@@ -107,7 +114,17 @@ func startBroker(ctx context.Context, s *svc.Server, l *log.L, key ed25519.Priva
 	sctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	go s.SweepConnectorIntake(sctx)
-	return serve(sctx, l, s.Mux())
+	return serve(sctx, s.Mux(), peer)
+}
+
+func formProgressClient(cfg config.Cfg, tokens *iv1.ServiceTokens, peer *peertls.Identity) func(context.Context, cv1.FormProgressReq) (cv1.ConnectorFormState, error) {
+	return func(ctx context.Context, req cv1.FormProgressReq) (cv1.ConnectorFormState, error) {
+		token, err := tokens.Token(ctx, "tool-hub")
+		if err != nil {
+			return cv1.ConnectorFormState{}, fmt.Errorf("authorize connector progress lookup: %w", err)
+		}
+		return thv1.ConnectorFormProgress(ctx, peer.Client(cfg.Peers["tool-hub"], "tool-hub", token, 4*time.Second), req)
+	}
 }
 
 func credentialConfiguration(keys string) (map[string]map[string]bool, *svc.ConnectorSources, error) {
@@ -126,13 +143,13 @@ func credentialConfiguration(keys string) (map[string]map[string]bool, *svc.Conn
 	return refs, sources, nil
 }
 
-func oauthClient(cfg config.Cfg, tokens *iv1.ServiceTokens) func(context.Context) (ev1.Client, error) {
+func oauthClient(cfg config.Cfg, tokens *iv1.ServiceTokens, peer *peertls.Identity) func(context.Context) (ev1.Client, error) {
 	return func(ctx context.Context) (ev1.Client, error) {
 		token, err := tokens.Token(ctx, "egress-gateway")
 		if err != nil {
 			return ev1.Client{}, fmt.Errorf("authorize OAuth egress: %w", err)
 		}
-		return ev1.Client{HTTP: httpapi.NewClientTimeout(cfg.Peers["egress-gateway"], token, 16*time.Second)}, nil
+		return ev1.Client{HTTP: peer.Client(cfg.Peers["egress-gateway"], "egress-gateway", token, 16*time.Second)}, nil
 	}
 }
 
@@ -164,10 +181,12 @@ func readDBKey(path string) (string, error) {
 	return key, nil
 }
 
-func serve(ctx context.Context, l *log.L, h http.Handler) error {
+func serve(ctx context.Context, h http.Handler, peer *peertls.Identity) error {
 	srv := &http.Server{Addr: listenAddr, Handler: h, ReadHeaderTimeout: 5 * time.Second}
-	l.Info(ctx, "listening", "addr", listenAddr)
-	if err := lifecycle.Serve(ctx, srv, 5*time.Second); err != nil {
+	protected := []string{"ConnectorFormView", "ConnectorFormAccounts", "SubmitConnectorForm",
+		"StartConnectorOAuth", "CompleteConnectorOAuth", "ConnectorFormState", "SettleConnectorForm",
+		"ForgetConnectorCredential", "AcquireConnector", "ObserveConnectorUse"}
+	if err := peer.Serve(ctx, srv, protected); err != nil {
 		return fmt.Errorf("serve: %w", err)
 	}
 	return nil

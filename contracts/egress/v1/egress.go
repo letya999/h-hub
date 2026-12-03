@@ -39,6 +39,8 @@ type CatalogRecord struct {
 	Access                *ConnectorAccess
 	PeerEnv               string
 	LaunchArgs            []string
+	Git                   *wv1.PackageLock `json:",omitempty"`
+	OAuth                 *RemoteOAuth     `json:",omitempty"`
 }
 
 type ImageReq struct {
@@ -68,10 +70,11 @@ type RemoteAuthorization struct {
 }
 
 type RemoteResp struct {
-	Inventory string
-	Schemas   map[string]json.RawMessage
-	Result    json.RawMessage
-	OAuth     *RemoteOAuth `json:",omitempty"`
+	Inventory    string
+	Schemas      map[string]json.RawMessage
+	Result       json.RawMessage
+	OAuth        *RemoteOAuth `json:",omitempty"`
+	Verification string       `json:",omitempty"`
 }
 
 // RemoteOAuth is verified discovery metadata. It contains no credentials.

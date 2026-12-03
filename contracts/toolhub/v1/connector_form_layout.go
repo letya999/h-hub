@@ -11,18 +11,14 @@ import (
 	mv1 "github.com/letya999/h-hub/contracts/model/v1"
 )
 
-const formLayoutPrompt = `Group and order credential fields for a form. Return only {"groups":[["field-id"]]}. Use each provided field ID exactly once.`
+const formLayoutPrompt = `Group and order credential fields within the supplied form screens. Return only {"screens":[{"step":"input","template":"fields","groups":[["field-id"]]},{"step":"check","template":"progress"}]}. Keep each screen's step and template, and use each provided field ID exactly once on its screen.`
 
 func ComposeCredentialFormLayout(ctx context.Context, run string, form cv1.FormDefinition,
-	complete func(context.Context, mv1.CompleteReq) (mv1.CompleteResp, error)) [][]string {
-	if len(form.Fields) < 2 {
+	complete func(context.Context, mv1.CompleteReq) (mv1.CompleteResp, error)) []cv1.FormScreen {
+	if len(form.Fields) < 2 && len(form.Methods) == 0 {
 		return nil
 	}
-	ids := make([]string, 0, len(form.Fields))
-	for _, field := range form.Fields {
-		ids = append(ids, field.ID)
-	}
-	input, err := json.Marshal(ids)
+	input, err := json.Marshal(form.StandardScreens(len(form.Methods) != 0))
 	if err != nil {
 		return nil
 	}
@@ -39,10 +35,10 @@ func ComposeCredentialFormLayout(ctx context.Context, run string, form cv1.FormD
 	if err != nil {
 		return nil
 	}
-	return validateFormGroups(form, reply.Response)
+	return validateFormScreens(form, reply.Response)
 }
 
-func validateFormGroups(form cv1.FormDefinition, raw []byte) [][]string {
+func validateFormScreens(form cv1.FormDefinition, raw []byte) []cv1.FormScreen {
 	var reply struct {
 		Choices []struct {
 			Message struct{ Content string }
@@ -51,15 +47,15 @@ func validateFormGroups(form cv1.FormDefinition, raw []byte) [][]string {
 	if json.Unmarshal(raw, &reply) != nil || len(reply.Choices) != 1 {
 		return nil
 	}
-	var layout struct{ Groups [][]string }
+	var layout struct{ Screens []cv1.FormScreen }
 	decoder := json.NewDecoder(strings.NewReader(reply.Choices[0].Message.Content))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&layout); err != nil || decoder.Decode(new(any)) != io.EOF {
 		return nil
 	}
-	form.Groups = layout.Groups
-	if !form.ValidGroups() {
+	form.Screens = layout.Screens
+	if !form.ValidScreens(len(form.Methods) != 0) {
 		return nil
 	}
-	return form.Groups
+	return form.Screens
 }

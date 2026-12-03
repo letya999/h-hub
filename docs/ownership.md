@@ -117,7 +117,7 @@ Agent zone · Postgres. Admit calls and own their durable tool state.
 | built | table | `terminal_sessions` |
 | built | volume | `keys-tool-hub`, `hhub-workspace`, `hhub-skill-projections` |
 | built | contract | `toolhub`, `ownerreq` |
-| built | operation | `toolhub.AdmitCall`, `toolhub.DeleteConnector`, `toolhub.Invoke`, `toolhub.ListConnectors`, `toolhub.NotifyProjection`, `toolhub.PrepareSkillWorker` |
+| built | operation | `toolhub.AdmitCall`, `toolhub.DeleteConnector`, `toolhub.Invoke`, `toolhub.ListConnectors`, `toolhub.NotifyProjection`, `toolhub.PrepareSkillWorker`, `toolhub.ConnectorFormProgress` |
 | built | operation | `toolhub.PrepareWorkspace`, `toolhub.Projection`, `toolhub.PurgeWorkspace`, `toolhub.RecipeImport`, `toolhub.SkillPrompt`, `toolhub.SkillSource` |
 | built | operation | `ownerreq.AnswerRequest`, `ownerreq.BindRequest`, `ownerreq.CreateRequest`, `ownerreq.GetRequest` |
 | built | operation | `toolhub.MemoryContext` |

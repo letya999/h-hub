@@ -7,7 +7,9 @@
   body { font: 1rem system-ui, sans-serif; margin: 1.5rem auto; max-width: 30rem; padding: 0 1rem; color-scheme: light dark; }
   input, select, textarea, button { display: block; margin: .5rem 0 .75rem; font: inherit; padding: .625rem; }
   input, select, textarea { box-sizing: border-box; width: 100%; }
+  input[type=checkbox] { width: auto; display: inline-block; margin: 0 .5rem 0 0; }
   dd { margin: 0 0 .5rem; overflow-wrap: anywhere; }
+  #device img { display: block; max-width: 100%; height: auto; }
 </style>
 <h1>{{.Title}}</h1>
 {{if not .Loopback}}
@@ -17,21 +19,41 @@
   <button type="submit">{{.Open}}</button>
 </form>
 {{end}}
-<form id="credential" hidden>
-  <dl>
+  <dl id="approved-details" hidden>
     <dt>{{.Recipient}}</dt><dd id="destination"></dd>
     <dt>{{.Operation}}</dt><dd id="operation"></dd>
+    <dt id="rights-title" hidden>{{.Rights}}</dt><dd id="rights" hidden></dd>
+    <dt id="account-title" hidden>{{.AccountLabel}}</dt><dd id="verified-account" hidden></dd>
+    <dt id="deadline-title" hidden>{{.Deadline}}</dt><dd id="deadline" hidden></dd>
   </dl>
+<form id="credential" hidden>
   <div id="accounts" hidden>
     <label for="account">{{.NewAccount}}</label>
     <select id="account"><option value="">{{.NewAccount}}</option></select>
   </div>
   <div id="fields"></div>
+  <div id="auth-method" hidden>
+    <label for="login-mode">{{.Title}}</label>
+    <select id="login-mode"><option value="authorization-code">{{.OAuth}}</option><option value="device">{{.Device}}</option></select>
+  </div>
   <button id="submit" type="submit">{{.Submit}}</button>
 </form>
+<a id="provider" target="_blank" rel="noopener noreferrer" hidden>{{.OAuth}}</a>
+<section id="device" hidden>
+  <a id="device-url" target="_blank" rel="noopener noreferrer"></a>
+  <p><code id="device-code"></code> <time id="device-time"></time></p>
+  <button id="copy-code" type="button">{{.Copy}}</button>
+  <div id="device-qr"></div>
+</section>
+<button id="cancel" type="button" hidden>{{.Cancel}}</button>
+<button id="retry-launch" type="button" hidden>{{.RetryLaunch}}</button>
 <p role="status"></p>
+<p id="resume" hidden>{{.Resume}}</p>
 <script nonce="{{.Nonce}}">
-  const config = {loopback: {{.Loopback}}, language: {{.Language}}, oauth: {{.OAuth}}, success: {{.Success}}, refused: {{.Refused}}};
+  const config = {loopback: {{.Loopback}}, language: {{.Language}}, oauth: {{.OAuth}}, success: {{.Success}}, refused: {{.Refused}},
+    received: {{.Received}}, verified: {{.Verified}}, unavailable: {{.Unavailable}}, skip: {{.Skip}},
+    waiting: {{.Waiting}}, newCode: {{.NewCode}}, uncertain: {{.Uncertain}}, replace: {{.Replace}}, retained: {{.Retained}},
+    connected: {{.Connected}}, launchFailed: {{.LaunchFailed}}};
   {{template "form-script"}}
 </script>
 </html>

@@ -2,7 +2,6 @@ package svc
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"maps"
 
@@ -36,35 +35,14 @@ func connectorToolset(ctx context.Context, s *Server, space string, selection th
 }
 
 func connectorDefinitions(conn connectorRow, recipe thv1.Recipe) ([]toolDef, error) {
-	var schemas map[string]json.RawMessage
-	if recipe.Executor() != "cli" {
-		if len(conn.schemas) == 0 {
-			return nil, nil // explicit restart reconstructs inventories from older installs
-		}
-		if err := json.Unmarshal(conn.schemas, &schemas); err != nil {
-			return nil, fmt.Errorf("decode connector input schemas: %w", err)
-		}
+	projected, err := thv1.ProjectConnectorTools(recipe, conn.tools, conn.schemas)
+	if err != nil {
+		return nil, fmt.Errorf("project connector %s: %w", conn.target, err)
 	}
-	var mapping map[string]string
-	if err := json.Unmarshal(conn.tools, &mapping); err != nil {
-		return nil, fmt.Errorf("connector tool map: %w", err)
-	}
-	definitions := make([]toolDef, 0, len(mapping))
-	for projected, actual := range mapping {
-		capability := recipe.Inventory.Tools[actual]
-		if capability == "" || !thv1.ValidToolName(projected) {
-			continue
-		}
-		params := schemas[actual]
-		if recipe.Executor() == "cli" {
-			params = json.RawMessage(`{"type":"object"}`)
-		}
-		description := "Connector " + conn.target + ": " + actual
-		if len(params) == 0 {
-			return nil, fmt.Errorf("connector %s tool %s has no input schema", conn.target, actual)
-		}
-		definitions = append(definitions, toolDef{Name: projected, Capability: capability, Parameters: params,
-			Description: description, Target: conn.target, ConnectorID: conn.id, Actual: actual})
+	definitions := make([]toolDef, 0, len(projected))
+	for _, item := range projected {
+		definitions = append(definitions, toolDef{Name: item.Name, Capability: item.Capability, Parameters: item.Schema,
+			Description: "Connector " + conn.target + ": " + item.Tool, Target: conn.target, ConnectorID: conn.id, Actual: item.Tool})
 	}
 	return definitions, nil
 }

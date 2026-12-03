@@ -15,10 +15,17 @@ import (
 
 func CredentialFormDefinition(r Recipe, groups [][]string) cv1.FormDefinition {
 	out := cv1.FormDefinition{Groups: groups}
+	if oauth := r.OAuth(); oauth != nil {
+		out.Methods = []string{"authorization-code"}
+		if oauth.DeviceAuthorization != "" {
+			out.Methods = append(out.Methods, "device")
+		}
+	}
 	for _, requirement := range r.Requirements {
 		for _, field := range requirement.Fields {
 			out.Fields = append(out.Fields, cv1.FormField{ID: field.ID, Kind: field.Kind, LabelKey: field.LabelKey,
-				Required: field.Required, Sensitive: field.Sensitive, Max: field.Max})
+				Required: field.Required, Sensitive: field.Sensitive, Max: field.Max,
+				Mode: field.Mode, SourceRule: field.SourceRule, Provenance: field.Provenance})
 		}
 	}
 	if !out.ValidGroups() {

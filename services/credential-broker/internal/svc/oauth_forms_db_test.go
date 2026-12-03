@@ -56,8 +56,8 @@ func TestOAuthFormStoresCredentialOnceAcrossConcurrentCallbacks(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("provider exchange did not start")
 	}
-	if _, err := s.completeConnectorOAuth(t.Context(), callback); herrors.CodeOf(err) != herrors.CodeForbidden {
-		t.Fatalf("concurrent callback was not refused: %v", err)
+	if state, err := s.completeConnectorOAuth(t.Context(), callback); err != nil || state.State != "exchanging" {
+		t.Fatalf("concurrent callback did not return the recorded claim: %+v %v", state, err)
 	}
 	waitOAuthCallback(t, release, done)
 	checkOAuthCredential(t, restarted, bind, callback)
@@ -96,8 +96,12 @@ func waitOAuthCallback(t *testing.T, release chan struct{}, done <-chan error) {
 
 func checkOAuthCredential(t *testing.T, s connectorOAuthOps, bind cv1.ConnectorBinding, callback cv1.CompleteConnectorOAuthReq) {
 	t.Helper()
+	if state, err := s.completeConnectorOAuth(t.Context(), callback); err != nil || state.State != "pending" {
+		t.Fatalf("completed callback replay did not read the result: %+v %v", state, err)
+	}
+	callback.Code = "foreign-code"
 	if _, err := s.completeConnectorOAuth(t.Context(), callback); herrors.CodeOf(err) != herrors.CodeForbidden {
-		t.Fatalf("completed callback replay: %v", err)
+		t.Fatalf("modified replay was accepted: %v", err)
 	}
 	f, err := s.loadConnectorForm(t.Context(), bind.Request)
 	if err != nil || f.state != "pending" || len(f.oauthLogin) != 0 || len(f.version.material) == 0 ||

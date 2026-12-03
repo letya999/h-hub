@@ -9,6 +9,8 @@ import (
 	"io"
 	"time"
 
+	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
+	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 	"github.com/letya999/h-hub/shared/auth"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"gopkg.in/yaml.v3"
@@ -23,11 +25,13 @@ type DeclaredAccess struct {
 	PeerEnv              string `json:"peer_env" yaml:"peer_env"`
 	Access               ConnectorAccess
 	Revision             uint
+	OAuth                *cv1.OAuthProfile `json:",omitempty"`
+	GitBuild             *wv1.PackageLock  `json:",omitempty" yaml:"git_build,omitempty"`
 }
 
 func (d DeclaredAccess) ValidRemote() bool {
 	return d.Source != "" && d.Source == d.Access.RemoteEndpoint && d.Access.Valid() && d.Image == "" && d.Pin == "" &&
-		d.PeerEnv == "" && len(d.Tools)+len(d.Aliases)+len(d.Args) == 0 && d.Revision == 0
+		d.PeerEnv == "" && d.GitBuild == nil && len(d.Tools)+len(d.Aliases)+len(d.Args) == 0 && d.Revision == 0
 }
 
 func ParseDeclaredAccess(raw []byte) ([]DeclaredAccess, error) {

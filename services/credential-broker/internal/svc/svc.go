@@ -33,6 +33,7 @@ type Deps struct {
 	DBPath      string // for the VACUUM INTO snapshot destination
 	Now         func() time.Time
 	OAuthClient func(context.Context) (ev1.Client, error)
+	Progress    func(context.Context, credv1.FormProgressReq) (credv1.ConnectorFormState, error)
 	CheckGrant  func(context.Context, sv1.CheckGrantReq) (sv1.CheckGrantResp, error)
 	Sources     *ConnectorSources
 }

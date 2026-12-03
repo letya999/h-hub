@@ -37,9 +37,9 @@ func newTerminalMachine() *fsm.Machine {
 	return m
 }
 
-type terminalClock struct{ now func() time.Time }
+type hubClock struct{ now func() time.Time }
 
-func (c terminalClock) Now() time.Time { return c.now() }
+func (c hubClock) Now() time.Time { return c.now() }
 
 func terminalResult(s *Server, ctx context.Context, call terminalCall) (json.RawMessage, bool, error) {
 	var raw []byte
@@ -86,7 +86,7 @@ func beginTerminal(s *Server, ctx context.Context, call terminalCall) (bool, err
 }
 
 func recordTerminalAttempt(s *Server, ctx context.Context, tx *sql.Tx, id string) error {
-	if err := terminalMachine.Create(ctx, tx, terminalClock{s.deps.Now},
+	if err := terminalMachine.Create(ctx, tx, hubClock{s.deps.Now},
 		fsm.CreateReq{ID: id, Initial: "prepared", Actor: "invoke"}); err != nil {
 		return fmt.Errorf("create terminal call: %w", err)
 	}

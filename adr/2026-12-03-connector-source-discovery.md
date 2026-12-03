@@ -1,7 +1,7 @@
-# Defer automatic connector discovery and builds from arbitrary source
+# Prepare an approved Git connector from its pinned source
 
-Status: accepted (owner decision, 2026-12-03).
+Status: accepted (owner decision, 2026-12-03). Invariant `adr.connector-source-discovery.first-link` in the [proof register](../docs/proof.md).
 
-The [recipe contract](2026-12-03-connector-recipe-contract.md) accepts pinned catalog artifacts and operator-reviewed declarations. The [package boundary](2026-12-01-package-hosts.md) also supports approved Git commits with declared locks and a pinned build environment. Use these paths when the source cannot supply the required facts.
+Egress resolves public GitHub links to an exact commit and hashes the bounded archive. An operator declaration names that archive and the reviewed access operation, or explicitly declares anonymous access. For launch, use one supported regular root Python entry or an operator-declared fixed argv. Report the commit and missing declaration on refusal. Tool-hub gives the model normalized fact identifiers and puts the package lock and launch in the existing human review. After approval, Spawn Controller builds offline from the same archive and a pinned base.
 
-Defer normalizers for arbitrary repository metadata and automatic derivation of build plans. Reopen with representative repositories from which the needed facts can be extracted without sending README content, configuration values or secret defaults to the model. Require evidence that a missing fact stops admission and that two isolated builds of the chosen source produce the same pinned result without runtime secrets.
+Normalizers and dependency strategies can grow from reproducible fixtures. README content, source bytes and secret defaults stay outside the model request. A changed archive, access declaration or launch requires a matching reviewed revision.

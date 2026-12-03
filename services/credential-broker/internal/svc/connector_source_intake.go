@@ -20,6 +20,9 @@ func submitSourcedConnectorCredential(s connectorFormOps, ctx context.Context, f
 	}
 	err = store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		return submitConnectorIntake(ctx, tx, f, s.deps.Now(), func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
+			if f.needed != "" {
+				return replaceConnectorCandidate(ctx, tx, f, v, s.deps.Now())
+			}
 			return recordSourcedConnectorAccount(ctx, tx, f, v)
 		})
 	})

@@ -1,0 +1,85 @@
+package svc
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"time"
+
+	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
+)
+
+func verifyReviewedAccess(ctx context.Context, client *http.Client, access ev1.ConnectorAccess, fields map[string]string) (ev1.ConnectorReadResp, error) {
+	var out ev1.ConnectorReadResp
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	call := connectorRead{origin: access.Origin, route: access.Probe}
+	if access.MTLS == nil {
+		anonymous, err := readConnectorPeer(ctx, client, call, nil)
+		if err != nil && anonymous.Status != http.StatusOK {
+			out.Verification = "unavailable"
+			return out, nil
+		}
+		if anonymous.Status != http.StatusUnauthorized && anonymous.Status != http.StatusForbidden {
+			out.Verification = "review-required"
+			return out, nil
+		}
+	}
+	bound, err := connectorSecurityClient(client, access, fields)
+	if err != nil {
+		out.Verification = "rejected"
+		return out, nil
+	}
+	call.headers, _, err = connectorCredentialHeaders(access, fields)
+	if err != nil {
+		out.Verification = "rejected"
+		return out, nil
+	}
+	call.headers.Set("Accept", "application/json")
+	return checkReviewedPermission(ctx, bound, call, access.Verification, fields)
+}
+
+func checkReviewedPermission(ctx context.Context, client *http.Client, call connectorRead, policy *ev1.ConnectorVerification,
+	fields map[string]string) (ev1.ConnectorReadResp, error) {
+	out := ev1.ConnectorReadResp{Verification: "uncertain"}
+	resp, err := requestConnectorPeer(ctx, client, call)
+	if err != nil {
+		return out, nil
+	}
+	defer resp.Body.Close() //nolint:errcheck // no caller uses this response body
+	out.Status = resp.StatusCode
+	switch resp.StatusCode {
+	case http.StatusOK:
+		out.Verification = verifiedPermissionBody(resp, policy)
+	case http.StatusBadRequest, http.StatusUnprocessableEntity:
+		needed := resp.Header.Get(policy.MissingFieldHeader)
+		if needed != "" && fields[needed] == "" && policy.MayOmit(needed) {
+			out.Verification, out.NeededField = "needs-field", needed
+		} else {
+			out.Verification = "review-required"
+		}
+	case http.StatusUnauthorized:
+		out.Verification = "rejected"
+	case http.StatusForbidden:
+		out.Verification = "insufficient-rights"
+	default:
+		out.Verification = "unavailable"
+	}
+	return out, nil
+}
+
+func verifiedPermissionBody(resp *http.Response, policy *ev1.ConnectorVerification) string {
+	raw, err := readConnectorBody(resp.Body)
+	if err != nil {
+		return "uncertain"
+	}
+	defer clear(raw)
+	var proof map[string]json.RawMessage
+	var account, permission string
+	if json.Unmarshal(raw, &proof) != nil ||
+		json.Unmarshal(proof[policy.AccountKey], &account) != nil || account == "" ||
+		json.Unmarshal(proof[policy.PermissionKey], &permission) != nil || permission != policy.Permission {
+		return "insufficient-rights"
+	}
+	return "confirmed"
+}

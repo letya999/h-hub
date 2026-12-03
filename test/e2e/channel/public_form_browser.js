@@ -56,12 +56,35 @@ async function run() {
     "wrong browser pairing was not refused");
   await pair(code);
   await waitFor(evaluate, "!document.querySelector('#credential').hidden", "paired schema did not open");
+  await send("Page.reload", {}, sessionId);
+  await waitFor(evaluate, "document.querySelector('#credential') && !document.querySelector('#credential').hidden",
+    "paired form did not reopen in the same browser");
+  await refuseUnpairedBrowser();
   await evaluate(`for (const [name, value] of Object.entries(${JSON.stringify(fields)})) {
     document.getElementById("credential-" + name).value = value;
   }
   document.querySelector("#submit").click()`);
   await waitFor(evaluate, "document.querySelector('#credential').hidden && document.querySelector('[role=status]').textContent !== ''",
     "browser credential submission was not accepted");
+}
+
+async function refuseUnpairedBrowser() {
+  const {browserContextId} = await send("Target.createBrowserContext");
+  const {targetId} = await send("Target.createTarget", {url: "about:blank", browserContextId});
+  const {sessionId} = await send("Target.attachToTarget", {targetId, flatten: true});
+  const evaluate = async expression => {
+    const reply = await send("Runtime.evaluate", {expression, returnByValue: true, awaitPromise: true}, sessionId);
+    if (reply.exceptionDetails) throw new Error("credential status probe raised an exception");
+    return reply.result.value;
+  };
+  try {
+    await send("Page.navigate", {url: link}, sessionId);
+    await waitFor(evaluate, "!!document.querySelector('#pair-code')", "unpaired browser did not receive the confirmation page");
+    const status = await evaluate(`fetch(location.pathname + "/status", {cache: "no-store"}).then(response => response.status)`);
+    if (status !== 403) throw new Error("a different browser read the paired credential status");
+  } finally {
+    await send("Target.disposeBrowserContext", {browserContextId});
+  }
 }
 
 const guard = setTimeout(() => {

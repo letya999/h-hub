@@ -323,6 +323,8 @@ services:
     edges:
       - to: egress-gateway
         ops: [OAuthProvider]
+      - to: tool-hub
+        ops: [ConnectorFormProgress]
       - to: spawn-controller
         ops: [CheckGrant]
   - name: egress-gateway

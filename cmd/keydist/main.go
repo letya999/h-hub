@@ -17,6 +17,7 @@ import (
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 	"github.com/letya999/h-hub/internal/descriptor"
 	"github.com/letya999/h-hub/shared/edges"
+	"github.com/letya999/h-hub/shared/peertls"
 )
 
 func main() {
@@ -77,6 +78,11 @@ func distribute(conf, dst, name string, f *descriptor.File, rendered string) err
 	}
 	if err := distributePrivateKey(conf, dst, name); err != nil {
 		return err
+	}
+	if peertls.Participates(name) {
+		if err := distributeTLS(conf, dst, name); err != nil {
+			return err
+		}
 	}
 	pubs := filepath.Join(dst, "pubs")
 	if err := os.MkdirAll(pubs, 0o755); err != nil {

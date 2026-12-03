@@ -118,8 +118,16 @@ func validImageLaunch(r Recipe) bool {
 }
 
 func validGitLaunch(r Recipe) bool {
-	return wv1.BuiltPackage(r.Packaging.Image) && r.Packaging.Lock != "" && wv1.ValidGitCommit(r.Packaging.Commit) &&
-		wv1.ValidGitProgram(r.Launch.Argv)
+	p := r.Packaging
+	if p.Lock == "" || !wv1.ValidGitCommit(p.Commit) || !wv1.ValidGitProgram(r.Launch.Argv) {
+		return false
+	}
+	if p.Build == nil {
+		return wv1.BuiltPackage(p.Image)
+	}
+	return p.Build.Git != nil && p.Build.MCPB == nil && p.Build.Validate() == nil &&
+		p.Build.URL == r.Source && p.Build.Git.Commit == p.Commit && p.Build.Key() == p.Lock &&
+		(p.Image == "" || wv1.BuiltPackage(p.Image))
 }
 
 func (r Recipe) compatibleAccess(executor string, access *ev1.ConnectorAccess) bool {

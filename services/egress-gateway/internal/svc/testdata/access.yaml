@@ -11,3 +11,56 @@
     peer_url_env: POSTMAN_API_BASE_URL
     headers:
       X-Api-Key: POSTMAN_API_KEY
+- source: https://codeload.github.com/octocat/hello-world/tar.gz/7fd1a60b01f91b314f59955a4e4d4e80d8edf11d
+  pin: 39a4b97b9d108782fa7466b07160a2c9227a7da07725ad4110c41be6014e4160
+  tools: [source]
+  peer_env: SOURCE_TOKEN
+  access:
+    origin: https://git-onboarding.mcp.hhub.invalid
+    probe: /permission
+    paths: [/data]
+    peer_url_env: SOURCE_PEER
+    headers: {Authorization: api_key}
+    verification:
+      account_key: account
+      permission_key: permission
+      permission: source.read
+  args:
+    - /usr/local/bin/python3
+    - -c
+    - |
+      import json,os,sys,urllib.request
+      for line in sys.stdin:
+        r=json.loads(line)
+        if "id" not in r: continue
+        m=r["method"]
+        if m=="initialize": v={"protocolVersion":r["params"]["protocolVersion"],"capabilities":{"tools":{}},"serverInfo":{"name":"git","version":"1"}}
+        elif m=="tools/list": v={"tools":[{"name":"source","inputSchema":{"type":"object"}}]}
+        else:
+          assert os.environ["SOURCE_TOKEN"]=="hhub-placeholder"
+          assert "hhub-canary-" not in str(dict(os.environ))
+          result=json.load(urllib.request.urlopen(os.environ["SOURCE_PEER"]+"/data",timeout=4))
+          v={"content":[{"type":"text","text":open("README").read().strip()+" "+result["value"]}]}
+        print(json.dumps({"jsonrpc":"2.0","id":r["id"],"result":v}),flush=True)
+- source: https://oauth-proof.mcp.hhub.invalid/mcp
+  oauth: &oauth-proof
+    resource: https://oauth-proof.mcp.hhub.invalid/mcp
+    issuer: https://oauth-proof.mcp.hhub.invalid
+    authorization: https://oauth-proof.mcp.hhub.invalid/authorize
+    token: https://oauth-proof.mcp.hhub.invalid/token
+    deviceauthorization: https://oauth-proof.mcp.hhub.invalid/device
+    clientid: hhub-fixture
+    redirecturi: http://127.0.0.1:18719/connector-oauth/callback
+    issuerincallback: true
+    scopes: [fixture.read]
+    verifypath: /permission
+    verifypermission: fixture.read
+- source: https://oauth-code-proof.mcp.hhub.invalid/mcp
+  oauth:
+    <<: *oauth-proof
+    resource: https://oauth-code-proof.mcp.hhub.invalid/mcp
+    issuer: https://oauth-code-proof.mcp.hhub.invalid
+    authorization: https://oauth-code-proof.mcp.hhub.invalid/authorize
+    token: https://oauth-code-proof.mcp.hhub.invalid/token
+    deviceauthorization: ""
+    responsemode: form_post

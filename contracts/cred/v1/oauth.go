@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strconv"
 
 	"github.com/letya999/h-hub/shared/httpapi"
 )
@@ -17,6 +18,10 @@ type OAuthProfile struct {
 	Resource, Issuer, Authorization, Token, Registration string
 	Scopes                                               []string
 	ClientMetadata, IssuerInCallback                     bool
+	ResponseMode                                         string `json:",omitempty"`
+	ClientID, RedirectURI, ClientSecretRef, JWKS         string `json:",omitempty"`
+	DeviceAuthorization                                  string `json:",omitempty"`
+	VerifyPath, VerifyPermission                         string `json:",omitempty"`
 }
 
 func (p OAuthProfile) Scope() string {
@@ -30,9 +35,23 @@ func (p OAuthProfile) Scope() string {
 type StartConnectorOAuthReq struct {
 	Request, BrowserTicket string
 	Loopback               bool
+	BrowserSession         string `json:",omitempty"`
+	Mode                   string `json:",omitempty"`
+	Revision               int64  `json:",omitempty"`
 }
-type StartConnectorOAuthResp struct{ AuthorizationURL string }
-type CompleteConnectorOAuthReq struct{ State, Code, Issuer string }
+type StartConnectorOAuthResp struct {
+	AuthorizationURL string
+	Device           *DevicePrompt `json:",omitempty"`
+}
+
+type DevicePrompt struct {
+	UserCode, VerificationURI, VerificationURIComplete string
+	ExpiresAt                                          int64
+}
+type CompleteConnectorOAuthReq struct {
+	State, Code, Issuer string
+	Method, Failure     string `json:",omitempty"`
+}
 
 func ConnectorOAuthOps(
 	start func(context.Context, StartConnectorOAuthReq) (StartConnectorOAuthResp, error),
@@ -44,7 +63,7 @@ func ConnectorOAuthOps(
 func (c HTTP) StartConnectorOAuth(ctx context.Context, r StartConnectorOAuthReq) (StartConnectorOAuthResp, error) {
 	var out StartConnectorOAuthResp
 	if err := c.C.DoLimit(ctx, httpapi.Call{Method: http.MethodPost, Path: "/v1/StartConnectorOAuth", Req: r, Resp: &out,
-		Key: r.Request + "-oauth-start", Limit: httpapi.MaxBody}); err != nil {
+		Key: r.Request + "-oauth-start-" + strconv.FormatInt(r.Revision, 10), Limit: httpapi.MaxBody}); err != nil {
 		return out, fmt.Errorf("start connector OAuth: %w", err)
 	}
 	return out, nil

@@ -5,6 +5,7 @@ package lifecycle
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"sync"
@@ -48,7 +49,11 @@ func (g *Group) Stop() {
 func Serve(ctx context.Context, srv *http.Server, grace time.Duration) error {
 	errc := make(chan error, 1)
 	go func() {
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		listen := srv.ListenAndServe
+		if srv.TLSConfig != nil {
+			listen = func() error { return srv.ListenAndServeTLS("", "") }
+		}
+		if err := listen(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errc <- err
 			return
 		}

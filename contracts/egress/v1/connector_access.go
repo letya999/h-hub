@@ -19,21 +19,64 @@ import (
 // ConnectorAccess describes either a reviewed read-only API surface or the
 // exact remote MCP endpoint and headers that may receive a credential.
 type ConnectorAccess struct {
-	Origin         string              `json:"origin"`
-	Probe          string              `json:"probe"`
-	Prefix         string              `json:"prefix,omitempty"`
-	Paths          []string            `json:"paths"`
-	QueryKeys      []string            `json:"query_keys,omitempty" yaml:"query_keys,omitempty"`
-	Headers        map[string]string   `json:"headers"`
-	FixedHeaders   map[string]bool     `json:"fixed_headers,omitempty" yaml:"fixed_headers,omitempty"`
-	Basic          *ConnectorBasic     `json:"basic,omitempty" yaml:"basic,omitempty"`
-	RemoteEndpoint string              `json:"remote_endpoint,omitempty" yaml:"remote_endpoint,omitempty"`
-	PeerURLEnv     string              `json:"peer_url_env,omitempty" yaml:"peer_url_env,omitempty"`
-	PeerFileEnv    string              `json:"peer_file_env,omitempty" yaml:"peer_file_env,omitempty"`
-	PeerJSONKey    string              `json:"peer_json_key,omitempty" yaml:"peer_json_key,omitempty"`
-	Response       string              `json:"response,omitempty" yaml:"response,omitempty"`
-	MTLS           *ConnectorTLS       `json:"mtls,omitempty" yaml:"mtls,omitempty"`
-	Signature      *ConnectorSignature `json:"signature,omitempty" yaml:"signature,omitempty"`
+	Origin         string                 `json:"origin"`
+	Probe          string                 `json:"probe"`
+	Prefix         string                 `json:"prefix,omitempty"`
+	Paths          []string               `json:"paths"`
+	QueryKeys      []string               `json:"query_keys,omitempty" yaml:"query_keys,omitempty"`
+	Headers        map[string]string      `json:"headers"`
+	FixedHeaders   map[string]bool        `json:"fixed_headers,omitempty" yaml:"fixed_headers,omitempty"`
+	Basic          *ConnectorBasic        `json:"basic,omitempty" yaml:"basic,omitempty"`
+	RemoteEndpoint string                 `json:"remote_endpoint,omitempty" yaml:"remote_endpoint,omitempty"`
+	PeerURLEnv     string                 `json:"peer_url_env,omitempty" yaml:"peer_url_env,omitempty"`
+	PeerFileEnv    string                 `json:"peer_file_env,omitempty" yaml:"peer_file_env,omitempty"`
+	PeerJSONKey    string                 `json:"peer_json_key,omitempty" yaml:"peer_json_key,omitempty"`
+	Response       string                 `json:"response,omitempty" yaml:"response,omitempty"`
+	MTLS           *ConnectorTLS          `json:"mtls,omitempty" yaml:"mtls,omitempty"`
+	Signature      *ConnectorSignature    `json:"signature,omitempty" yaml:"signature,omitempty"`
+	Verification   *ConnectorVerification `json:"verification,omitempty" yaml:"verification,omitempty"`
+}
+
+type ConnectorVerification struct {
+	AccountKey         string            `json:"account_key" yaml:"account_key"`
+	PermissionKey      string            `json:"permission_key" yaml:"permission_key"`
+	Permission         string            `json:"permission" yaml:"permission"`
+	MissingFieldHeader string            `json:"missing_field_header,omitempty" yaml:"missing_field_header,omitempty"`
+	Skippable          []string          `json:"skippable,omitempty" yaml:"skippable,omitempty"`
+	Optional           []string          `json:"optional,omitempty" yaml:"optional,omitempty"`
+	SourceRules        map[string]string `json:"source_rules,omitempty" yaml:"source_rules,omitempty"`
+}
+
+func (a ConnectorAccess) validVerification() bool {
+	v := a.Verification
+	if v == nil {
+		return true
+	}
+	return a.Response+a.RemoteEndpoint == "" && v.valid() && a.validSkippableFields(slices.Concat(v.Skippable, v.Optional)) && a.validSourceRules()
+}
+
+func (v ConnectorVerification) valid() bool {
+	return connectorQueryKey.MatchString(v.AccountKey) && connectorQueryKey.MatchString(v.PermissionKey) &&
+		v.Permission != "" && len(v.Permission) <= 128 &&
+		(v.MissingFieldHeader == "" || validConnectorHeader(v.MissingFieldHeader))
+}
+
+func (a ConnectorAccess) validSkippableFields(fields []string) bool {
+	return cv1.ValidOptionalHeaderFields(a.Headers, fields, a.Basic != nil || a.MTLS != nil || a.Signature != nil)
+}
+
+func (a ConnectorAccess) validSourceRules() bool {
+	fields := cv1.ConnectorFields(a.Fields())
+	for id, rule := range a.Verification.SourceRules {
+		if !slices.Contains(fields, id) || rule != "required" && rule != "optional" {
+			return false
+		}
+	}
+	return true
+}
+
+func (v *ConnectorVerification) MayOmit(field string) bool {
+	return v != nil && (slices.Contains(v.Skippable, field) || slices.Contains(v.Optional, field))
 }
 
 // ConnectorBasic maps the username and password to two fields in the approved form.
@@ -58,7 +101,7 @@ func (a ConnectorAccess) ResponseMediaType() string {
 
 func (a ConnectorAccess) Valid() bool {
 	fields := a.Fields()
-	if fields == "" || cv1.ConnectorFields(fields) == nil {
+	if fields == "" || cv1.ConnectorFields(fields) == nil || !a.validVerification() {
 		return false
 	}
 	if a.RemoteEndpoint != "" {
@@ -247,9 +290,10 @@ func (r ConnectorReadReq) ReviewedRead() (route, query string, ok bool) {
 }
 
 type ConnectorReadResp struct {
-	Status  int
-	Body    json.RawMessage `json:",omitempty"`
-	GitRefs string          `json:",omitempty"`
+	Status                    int
+	Body                      json.RawMessage `json:",omitempty"`
+	GitRefs                   string          `json:",omitempty"`
+	Verification, NeededField string          `json:",omitempty"`
 }
 
 func (c Client) ConnectorRead(ctx context.Context, r ConnectorReadReq, key string) (ConnectorReadResp, error) {

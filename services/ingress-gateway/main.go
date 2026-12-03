@@ -16,6 +16,7 @@ import (
 	"github.com/letya999/h-hub/shared/auth"
 	"github.com/letya999/h-hub/shared/lifecycle"
 	"github.com/letya999/h-hub/shared/log"
+	"github.com/letya999/h-hub/shared/peertls"
 )
 
 func main() {
@@ -37,7 +38,11 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("ingress service key: %w", err)
 	}
 	tokens := v1.NewServiceTokens(c.Identity, c.Sub, key, time.Now)
-	server := &http.Server{Addr: ":9000", Handler: svc.Mux(tokens, c.Broker, c.FormOrigin), ReadHeaderTimeout: 3 * time.Second,
+	peer, err := peertls.Load(c.Keys)
+	if err != nil {
+		return fmt.Errorf("configure ingress peer TLS: %w", err)
+	}
+	server := &http.Server{Addr: ":9000", Handler: svc.Mux(tokens, c.Broker, c.FormOrigin, peer), ReadHeaderTimeout: 3 * time.Second,
 		ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second}
 	if err := lifecycle.Serve(ctx, server, 5*time.Second); err != nil {
 		return fmt.Errorf("serve ingress: %w", err)

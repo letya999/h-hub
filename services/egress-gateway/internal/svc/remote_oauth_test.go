@@ -66,12 +66,18 @@ func remoteCredentialClient(t *testing.T, server *mcp.Server, endpoint string, h
 		if r.URL.String() != endpoint {
 			t.Error("MCP token left its reviewed endpoint or was not used")
 		}
+		w := httptest.NewRecorder()
+		if presentCredentialHeaders(r.Header, headers) == 0 {
+			http.Error(w, "credential required", http.StatusUnauthorized)
+			resp := w.Result()
+			resp.Request = r
+			return resp, nil
+		}
 		for name, values := range headers {
 			if !reflect.DeepEqual(r.Header.Values(name), values) {
 				t.Errorf("required credential header %s was absent", name)
 			}
 		}
-		w := httptest.NewRecorder()
 		if status == http.StatusOK {
 			handler.ServeHTTP(w, r)
 		} else {
@@ -81,6 +87,16 @@ func remoteCredentialClient(t *testing.T, server *mcp.Server, endpoint string, h
 		resp.Request = r
 		return resp, nil
 	})}
+}
+
+func presentCredentialHeaders(actual, expected http.Header) int {
+	count := 0
+	for name := range expected {
+		if actual.Get(name) != "" {
+			count++
+		}
+	}
+	return count
 }
 
 func TestRemoteMCPDiscoversOAuthWithoutSendingAnyCredential(t *testing.T) {

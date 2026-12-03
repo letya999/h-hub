@@ -1,29 +1,14 @@
 package v1
 
 import (
-	"net/url"
-	"regexp"
 	"strings"
 
+	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 )
 
-var githubSourcePath = regexp.MustCompile(`^/([A-Za-z0-9][A-Za-z0-9_-]{0,99}/[A-Za-z0-9][A-Za-z0-9_.-]{0,99})(?:/tree/([^/]+))?/?$`)
-
-// GitSourceLink recognizes repositories and their exact revision pages.
-func GitSourceLink(raw string) (repository, revision string) {
-	u, err := url.Parse(raw)
-	if err != nil || u.Scheme != "https" || u.Host != "github.com" || u.User != nil ||
-		u.ForceQuery || u.RawQuery != "" || u.Fragment != "" || u.RawPath != "" {
-		return "", ""
-	}
-	parts := githubSourcePath.FindStringSubmatch(u.Path)
-	if parts == nil {
-		return "", ""
-	}
-	return strings.ToLower(strings.TrimSuffix(parts[1], ".git")), parts[2]
-}
+func GitSourceLink(raw string) (repository, revision string) { return ev1.GitSourceLink(raw) }
 
 // ReviewedGitRecipe resolves a repository only when the reviewed pin is unambiguous.
 func ReviewedGitRecipe(installed []Recipe, repository, revision string) (Recipe, error) {

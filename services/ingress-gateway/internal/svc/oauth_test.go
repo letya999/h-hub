@@ -66,20 +66,20 @@ func TestOAuthReturnRemovesCodeAndStateFromResult(t *testing.T) {
 		name, endpoint, query, location string
 		status                          int
 	}{
-		{"valid", host, "state=fixture-state&code=fixture-code&iss=https%3A%2F%2Fissuer.example", oauthFinished + "?result=accepted", http.StatusSeeOther},
-		{"duplicate", host, "state=fixture-state&code=fixture-code&code=duplicate", oauthFinished + "?result=refused", http.StatusSeeOther},
+		{"valid", host, "state=fixture-state&code=fixture-code&iss=https%3A%2F%2Fissuer.example", "/connector-form/req-fixture-login", http.StatusSeeOther},
+		{"duplicate", host, "state=fixture-state&code=fixture-code&code=duplicate", oauthFinished, http.StatusSeeOther},
 		{"foreign origin", "other.example", "state=fixture-state&code=fixture-code", "", http.StatusForbidden},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			r := httptest.NewRequest(http.MethodGet, "http://"+tc.endpoint+"/connector-oauth/callback?"+tc.query, nil)
 			w := httptest.NewRecorder()
-			finishOAuth(w, r, host, func(_ context.Context, in cv1.CompleteConnectorOAuthReq) error {
-				want := cv1.CompleteConnectorOAuthReq{State: "fixture-state", Code: "fixture-code", Issuer: "https://issuer.example"}
+			finishOAuth(w, r, host, func(_ context.Context, in cv1.CompleteConnectorOAuthReq) (cv1.ConnectorFormState, error) {
+				want := cv1.CompleteConnectorOAuthReq{State: "fixture-state", Code: "fixture-code", Issuer: "https://issuer.example", Method: "GET"}
 				if tc.name != "valid" || in != want {
 					t.Error("browser callback forwarded an invalid grant")
 				}
-				return nil
+				return cv1.ConnectorFormState{State: "pending", Request: "req-fixture-login"}, nil
 			})
 			if w.Code != tc.status || w.Header().Get("Location") != tc.location || w.Header().Get("Referrer-Policy") != "no-referrer" ||
 				strings.Contains(w.Body.String(), "fixture-code") || strings.Contains(w.Body.String(), "fixture-state") {

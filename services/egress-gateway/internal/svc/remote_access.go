@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"slices"
 
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
@@ -41,9 +42,31 @@ func (c Credentials) remoteAuthorized(ctx context.Context, r ev1.RemoteReq, clie
 }
 
 func useAuthorizedRemote(ctx context.Context, r ev1.RemoteReq, client *http.Client, fields map[string]string) (ev1.RemoteResp, error) {
+	if profile := r.Authorization.Profile; r.Authorization.Verify && profile != nil && profile.VerifyPath != "" {
+		return verifyRemoteOAuth(ctx, client, *profile, fields)
+	}
+	return useRemoteCredential(ctx, r, client, fields)
+}
+
+func verifyRemoteOAuth(ctx context.Context, client *http.Client, profile ev1.RemoteOAuth, fields map[string]string) (ev1.RemoteResp, error) {
+	endpoint, err := url.Parse(profile.Resource)
+	if err != nil {
+		return ev1.RemoteResp{}, herrors.New(herrors.CodeForbidden, "err.tool-denied")
+	}
+	access := ev1.ConnectorAccess{Origin: endpoint.Scheme + "://" + endpoint.Host, Probe: profile.VerifyPath,
+		Headers:      map[string]string{"Authorization": "value"},
+		Verification: &ev1.ConnectorVerification{AccountKey: "account", PermissionKey: "permission", Permission: profile.VerifyPermission}}
+	result, err := verifyReviewedAccess(ctx, client, access, fields)
+	return ev1.RemoteResp{Verification: result.Verification}, err
+}
+
+func useRemoteCredential(ctx context.Context, r ev1.RemoteReq, client *http.Client, fields map[string]string) (ev1.RemoteResp, error) {
 	access := ev1.ConnectorAccess{Headers: map[string]string{"Authorization": "value"}}
 	if reviewed := r.Authorization.Access; reviewed != nil {
 		access = *reviewed
+	}
+	if err := requireProtectedMCP(ctx, r, client, access); err != nil {
+		return ev1.RemoteResp{}, err
 	}
 	client, err := connectorSecurityClient(client, access, fields)
 	if err != nil {
@@ -66,6 +89,21 @@ func useAuthorizedRemote(ctx context.Context, r ev1.RemoteReq, client *http.Clie
 		return ev1.RemoteResp{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	return out, nil
+}
+
+func requireProtectedMCP(ctx context.Context, r ev1.RemoteReq, client *http.Client, access ev1.ConnectorAccess) error {
+	if !r.Authorization.Verify || access.MTLS != nil {
+		return nil
+	}
+	withoutCredential := *client
+	_, err := useRemoteHeaders(ctx, r, &withoutCredential, nil)
+	if err == nil {
+		return herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+	}
+	if herrors.CodeOf(err) != herrors.CodeForbidden {
+		return herrors.New(herrors.CodeUnavailable, "err.unavailable")
+	}
+	return nil
 }
 
 func reflectsCredential(raw []byte, secret string) bool {

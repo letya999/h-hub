@@ -15,7 +15,7 @@ import (
 func TestCredentialFormUsesSiteCodeAndServerSchema(t *testing.T) {
 	t.Parallel()
 	const origin = "https://forms.example"
-	mux := Mux(nil, "", origin)
+	mux := Mux(nil, "", origin, nil)
 	page := httptest.NewRecorder()
 	mux.ServeHTTP(page, httptest.NewRequest(http.MethodGet, origin+"/connector-form/req-connector-test?lang=ru&fields=injected", nil))
 	html, csp := page.Body.String(), page.Header().Get("Content-Security-Policy")
@@ -29,31 +29,86 @@ func TestCredentialFormUsesSiteCodeAndServerSchema(t *testing.T) {
 func TestFormForwardsOnlyCiphertextAndRequiresSameOrigin(t *testing.T) {
 	t.Parallel()
 	for _, origin := range []string{"http://localhost:18719", "https://forms.example"} {
-		for _, tc := range []struct {
-			site, body string
-			want       int
-		}{
-			{origin, `{"BrowserTicket":"fixture","Ciphertext":"AAEC"}`, http.StatusNoContent},
+		paired := `{"BrowserTicket":"fixture","Ciphertext":"AAEC"}`
+		if strings.HasPrefix(origin, "https://") {
+			paired = `{"Ciphertext":"AAEC"}`
+		}
+		for _, tc := range []formSubmissionCase{
+			{origin, paired, http.StatusNoContent},
 			{origin, `{"BrowserTicket":"fixture","Fields":{"token":"plaintext"}}`, http.StatusBadRequest},
 			{origin, `{"Ciphertext":"AAEC"}`, http.StatusForbidden},
 			{"https://other.example", `{"BrowserTicket":"fixture","Ciphertext":"AAEC"}`, http.StatusForbidden},
 		} {
-			r := httptest.NewRequest(http.MethodPost, origin+"/connector-form/req-connector-test", strings.NewReader(tc.body))
-			r.SetPathValue("request", "req-connector-test")
-			r.Header.Set("Content-Type", "application/json")
-			r.Header.Set("Origin", tc.site)
-			w := httptest.NewRecorder()
-			submitForm(w, r, origin, func(_ context.Context, in cv1.SubmitConnectorFormReq) error {
-				if tc.want != http.StatusNoContent || in.Request != r.PathValue("request") || !bytes.Equal(in.Ciphertext, []byte{0, 1, 2}) ||
-					in.Loopback != strings.HasPrefix(origin, "http://") {
-					t.Error("forwarded unexpected input")
-				}
-				return nil
-			})
-			if w.Code != tc.want || w.Body.Len() != 0 {
-				t.Errorf("origin %q and site %q returned %d, want %d", origin, tc.site, w.Code, tc.want)
-			}
+			checkFormSubmissionCase(t, origin, tc)
 		}
+	}
+}
+
+type formSubmissionCase struct {
+	site, body string
+	want       int
+}
+
+func checkFormSubmissionCase(t *testing.T, origin string, tc formSubmissionCase) {
+	t.Helper()
+	r := httptest.NewRequest(http.MethodPost, origin+"/connector-form/req-connector-test?action=submit", strings.NewReader(tc.body))
+	r.SetPathValue("request", "req-connector-test")
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Origin", tc.site)
+	if tc.want == http.StatusNoContent && strings.HasPrefix(origin, "https://") {
+		bindTestBrowser(r)
+	}
+	w := httptest.NewRecorder()
+	submitForm(w, r, origin, func(_ context.Context, in cv1.SubmitConnectorFormReq) error {
+		if tc.want != http.StatusNoContent || in.Request != r.PathValue("request") || !bytes.Equal(in.Ciphertext, []byte{0, 1, 2}) ||
+			in.Loopback != strings.HasPrefix(origin, "http://") {
+			t.Error("forwarded unexpected input")
+		}
+		return nil
+	})
+	if w.Code != tc.want || w.Body.Len() != 0 {
+		t.Errorf("origin %q and site %q returned %d, want %d", origin, tc.site, w.Code, tc.want)
+	}
+}
+
+func bindTestBrowser(r *http.Request) {
+	const session = "synthetic-browser-session-accepted"
+	r.AddCookie(&http.Cookie{Name: browserCookieName(r.PathValue("request")), Value: session})
+	r.Header.Set("X-HHub-CSRF", formCSRF(r.PathValue("request"), session))
+}
+
+func TestCredentialFormRefusesCrossSiteMutationWithValidBrowser(t *testing.T) {
+	t.Parallel()
+	r := httptest.NewRequest(http.MethodPost, "https://forms.example/connector-form/req-connector-test", strings.NewReader(`{"Cancel":true}`))
+	r.SetPathValue("request", "req-connector-test")
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Origin", "https://untrusted.example")
+	bindTestBrowser(r)
+	w := httptest.NewRecorder()
+	submitForm(w, r, "https://forms.example", func(context.Context, cv1.SubmitConnectorFormReq) error {
+		t.Error("cross-site request reached the broker")
+		return nil
+	})
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("cross-site mutation returned %d", w.Code)
+	}
+}
+
+func TestCredentialFormRejectsUnlistedPublicAction(t *testing.T) {
+	t.Parallel()
+	const origin = "https://forms.example"
+	r := httptest.NewRequest(http.MethodPost, origin+"/connector-form/req-connector-test?action=model-step", strings.NewReader(`{}`))
+	r.SetPathValue("request", "req-connector-test")
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Origin", origin)
+	bindTestBrowser(r)
+	w := httptest.NewRecorder()
+	submitForm(w, r, origin, func(context.Context, cv1.SubmitConnectorFormReq) error {
+		t.Error("unknown action reached the broker")
+		return nil
+	})
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("unknown action returned %d", w.Code)
 	}
 }
 

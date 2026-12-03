@@ -11,11 +11,12 @@ import (
 )
 
 type RecipePackaging struct {
-	Kind     string `json:"kind"`
-	Image    string `json:"image,omitempty"`
-	Endpoint string `json:"endpoint,omitempty"`
-	Lock     string `json:"lock,omitempty"`
-	Commit   string `json:"commit,omitempty"`
+	Kind     string           `json:"kind"`
+	Image    string           `json:"image,omitempty"`
+	Endpoint string           `json:"endpoint,omitempty"`
+	Lock     string           `json:"lock,omitempty"`
+	Commit   string           `json:"commit,omitempty"`
+	Build    *wv1.PackageLock `json:"build,omitempty"`
 }
 
 type RecipeLaunch struct {
@@ -55,12 +56,15 @@ type RecipeAuth struct {
 }
 
 type RecipeField struct {
-	ID        string `json:"id"`
-	Kind      string `json:"kind"`
-	Required  bool   `json:"required"`
-	Sensitive bool   `json:"sensitive"`
-	Max       int    `json:"max"`
-	LabelKey  string `json:"label_key" yaml:"label_key"`
+	ID         string `json:"id"`
+	Kind       string `json:"kind"`
+	Required   bool   `json:"required"`
+	Sensitive  bool   `json:"sensitive"`
+	Max        int    `json:"max"`
+	LabelKey   string `json:"label_key" yaml:"label_key"`
+	Mode       string `json:"mode,omitempty"`
+	SourceRule string `json:"source_rule,omitempty"`
+	Provenance string `json:"provenance,omitempty"`
 }
 
 type RecipeDelivery struct {
@@ -168,8 +172,23 @@ func httpRecipeFields(access *ev1.ConnectorAccess) []RecipeField {
 		if slices.Contains(binary, fields[i].ID) {
 			fields[i].Kind, fields[i].Max = "bytes", 32768
 		}
+		if v := access.Verification; v != nil {
+			setReviewedField(&fields[i], v)
+		}
 	}
 	return fields
+}
+
+func setReviewedField(field *RecipeField, v *ev1.ConnectorVerification) {
+	field.SourceRule = v.SourceRules[field.ID]
+	if slices.Contains(v.Skippable, field.ID) {
+		field.Mode = "probe"
+	} else if slices.Contains(v.Optional, field.ID) {
+		field.Mode, field.Required = "optional", false
+	}
+	if field.SourceRule != "" || field.Mode != "" {
+		field.Provenance = "reviewed peer declaration"
+	}
 }
 
 func RecipeFields(names []string) []RecipeField {

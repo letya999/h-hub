@@ -47,6 +47,8 @@ func recipeFacts(r Recipe) []RecipeFact {
 		launch = "endpoint-record"
 	case "mcpb":
 		launch = "mcpb-manifest"
+	case "git":
+		launch = "pinned-git-tree"
 	}
 	facts := []RecipeFact{
 		{ID: "source", Part: "source", Provenance: "catalog-record", Anchor: RecipeSourceAnchor(r.Source)},
@@ -76,8 +78,12 @@ func VerifyRecipeModelResponse(r Recipe, res mv1.CompleteResp) error {
 	return checkFactSelection(recipeFacts(r), res.Response)
 }
 
-func ComposeConnectorDraft(ctx context.Context, run string, recipe Recipe,
+func ComposePendingConnectorDraft(ctx context.Context, run string, review ConnectorReview,
 	complete func(context.Context, mv1.CompleteReq) (mv1.CompleteResp, error)) error {
+	if review.Installed {
+		return nil
+	}
+	recipe := review.Recipe
 	raw, err := RecipeModelRequest(recipe)
 	if err != nil {
 		return fmt.Errorf("compose connector facts: %w", err)

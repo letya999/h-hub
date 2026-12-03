@@ -8,6 +8,7 @@ import (
 
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
+	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/store"
@@ -34,18 +35,30 @@ func importPackageRecipe(ctx context.Context, s *Server, ref thv1.RecipeRef, p t
 		if herrors.CodeOf(err) != herrors.CodeNotFound {
 			return thv1.RecipeImportResp{}, err
 		}
-		token, err := s.toks.Token(ctx, "spawn-controller")
-		if err != nil {
-			return thv1.RecipeImportResp{}, fmt.Errorf("package build token: %w", err)
-		}
-		client := &sv1.Client{T: sv1.HTTP{C: httpapi.NewClientTimeout(s.deps.SpawnURL, token, 3*time.Minute)}}
-		pin, err := sv1.BuildPackage(ctx, client, p.Lock)
+		image, err := buildConnectorPackage(ctx, s, p.Lock)
 		if err != nil {
 			return thv1.RecipeImportResp{}, fmt.Errorf("build recipe package: %w", err)
 		}
-		draft.Packaging.Image = pin.Image
+		draft.Packaging.Image = image
 		draft.Digest = draft.ContentDigest()
 		err = putRecipe(ctx, tx, &draft)
 		return thv1.RecipeImportResp{Recipe: draft}, err
 	})
+}
+
+func buildReviewedConnector(ctx context.Context, s *Server, r *thv1.Recipe) error {
+	return thv1.ResolveReviewedBuild(r, func(lock wv1.PackageLock) (string, error) { return buildConnectorPackage(ctx, s, lock) }) //nolint:wrapcheck // the build contract labels failures
+}
+
+func buildConnectorPackage(ctx context.Context, s *Server, lock wv1.PackageLock) (string, error) {
+	token, err := s.toks.Token(ctx, "spawn-controller")
+	if err != nil {
+		return "", fmt.Errorf("package build token: %w", err)
+	}
+	client := &sv1.Client{T: sv1.HTTP{C: httpapi.NewClientTimeout(s.deps.SpawnURL, token, 3*time.Minute)}}
+	pin, err := sv1.BuildPackage(ctx, client, lock)
+	if err != nil {
+		return "", fmt.Errorf("build approved connector package: %w", err)
+	}
+	return pin.Image, nil
 }

@@ -17,13 +17,11 @@ import (
 	regwire "github.com/letya999/h-hub/contracts/toolhub/registry"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	mcpv1 "github.com/letya999/h-hub/contracts/worker/mcp"
-	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 	"github.com/letya999/h-hub/services/tool-hub/internal/ownerreq"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
 	"github.com/letya999/h-hub/shared/locale"
 	"github.com/letya999/h-hub/shared/store"
-	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func invokeConnectorTool(ctx context.Context, s *Server, c toolCall) (json.RawMessage, error) {
@@ -104,6 +102,9 @@ func beginConnector(ctx context.Context, s *Server, c toolCall, a thv1.Connector
 			return thv1.BeginConnectorResult{}, err
 		}
 		recipe, err := thv1.ReviewedGitRecipe(recipes, repository, revision)
+		if herrors.CodeOf(err) == herrors.CodeNotFound {
+			return beginExternalConnector(ctx, s, c, a, target)
+		}
 		if err != nil {
 			return thv1.BeginConnectorResult{}, fmt.Errorf("match reviewed Git recipe: %w", err)
 		}
@@ -155,28 +156,9 @@ func probeConnector(ctx context.Context, s *Server, conn connectorRow, recipe th
 
 func (a *connectorActivation) readInventory(ctx context.Context, target string, recipe thv1.Recipe, key string) error {
 	a.Mapping = recipe.ToolMapping(target)
-	if recipe.Executor() == "cli" {
-		sum := sha256.Sum256([]byte("cli\x00" + recipe.Digest))
-		a.Inventory = hex.EncodeToString(sum[:])
-		if recipe.Launch.CLI != nil {
-			a.Schemas = thv1.CommandSchemas(recipe)
-			return nil
-		}
-		return wv1.ProbeCLI(ctx, a.Worker.SocketSlot, a.Worker.Token, key) //nolint:wrapcheck // the worker probe labels failures
-	}
-	found, err := mcpv1.Probe(ctx, mcpv1.Worker{Slot: a.Worker.SocketSlot, Token: a.Worker.Token, Key: key})
-	if err != nil {
-		return fmt.Errorf("probe connector worker: %w", err)
-	}
-	if recipe.Inventory.Digest != "" && found.Digest != recipe.Inventory.Digest {
-		return herrors.New(herrors.CodeConflict, "err.stale")
-	}
-	schemas, err := found.SchemasFor(recipe.Inventory.Tools)
-	if err != nil {
-		return fmt.Errorf("validate discovered tools: %w", err)
-	}
-	a.Inventory, a.Schemas = found.Digest, schemas
-	return nil
+	var err error
+	a.Inventory, a.Schemas, err = thv1.ProbeWorkerRecipe(ctx, recipe, mcpv1.Worker{Slot: a.Worker.SocketSlot, Token: a.Worker.Token, Key: key})
+	return err //nolint:wrapcheck // the worker probe labels failures
 }
 
 type connectorActivation struct {
@@ -307,8 +289,9 @@ func callLiveConnectorWorker(ctx context.Context, s *Server, conn connectorRow, 
 	var result json.RawMessage
 	err := useConnectorPeer(ctx, s, conn, in, func() error {
 		var err error
-		result, err = invokeConnectorWorker(ctx, in)
-		return err
+		worker := mcpv1.Worker{Slot: in.worker.SocketSlot, Token: in.worker.Token, Key: in.key}
+		result, err = thv1.CallWorkerRecipe(ctx, worker, thv1.WorkerToolCall{Recipe: in.recipe, Actual: in.actual, Inventory: in.inventory, Arguments: in.args})
+		return err //nolint:wrapcheck // the contract reports worker failures
 	})
 	return result, err
 }
@@ -336,12 +319,4 @@ type connectorWorkerCall struct {
 	worker         sv1.ClaimWorkerResp
 	key, inventory string
 	args           json.RawMessage
-}
-
-func invokeConnectorWorker(ctx context.Context, in connectorWorkerCall) (json.RawMessage, error) {
-	if in.recipe.Executor() == "cli" {
-		return wv1.CallCLI(ctx, in.worker.SocketSlot, in.worker.Token, in.key, in.args) //nolint:wrapcheck // the worker call labels failures
-	}
-	return marshalJSON(mcpv1.Call(ctx, mcpv1.Worker{Slot: in.worker.SocketSlot, Token: in.worker.Token, Key: in.key},
-		in.inventory, &mcp.CallToolParams{Name: in.actual, Arguments: in.args}))
 }

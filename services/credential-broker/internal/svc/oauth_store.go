@@ -117,7 +117,11 @@ func (s connectorOAuthOps) saveOAuthCredential(ctx context.Context, f connectorF
 	}
 	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error { //nolint:wrapcheck // retain form and machine errors
 		now := s.deps.Now()
-		return oauthMachine.Transition(ctx, tx, oauthRequest(f, "store", "broker", now), func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
+		event := "store"
+		if len(f.deviceLogin) != 0 {
+			event = "store-device"
+		}
+		return oauthMachine.Transition(ctx, tx, oauthRequest(f, event, "broker", now), func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
 			return submitConnectorFormTx(ctx, tx, f, blob, now)
 		})
 	})

@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
+	"github.com/letya999/h-hub/services/egress-gateway/internal/gitsource"
 	herrors "github.com/letya999/h-hub/shared/errors"
 )
 
@@ -111,6 +112,9 @@ type catalogPackage struct {
 }
 
 func (c CatalogRecipes) readCatalog(ctx context.Context, r ev1.CatalogReq) (ev1.CatalogRecord, error) {
+	if repository, revision := ev1.GitSourceLink(r.URL); repository != "" && r.Auth == "" && r.Endpoint == "" && r.Source == "" {
+		return gitsource.Read(ctx, repository, revision, r.Reviewed, downloadGitArtifact) //nolint:wrapcheck // preserve the operator's exact revision gap
+	}
 	if r.Auth != "" || r.Endpoint != "" {
 		return c.readCatalogSelection(ctx, r)
 	}

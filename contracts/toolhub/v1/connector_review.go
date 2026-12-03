@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/locale"
@@ -19,7 +20,8 @@ type ConnectorReview struct {
 	Source                  string
 	Recipe                  Recipe
 	Installed               bool
-	FormGroups              [][]string `json:",omitempty"`
+	FormGroups              [][]string       `json:",omitempty"`
+	FormScreens             []cv1.FormScreen `json:",omitempty"`
 }
 
 func (r ConnectorReview) Scope() string {
@@ -33,6 +35,10 @@ func (r ConnectorReview) Scope() string {
 		return oauth.Scope()
 	}
 	return r.Recipe.Access().Scope()
+}
+
+func (r ConnectorReview) DiscoversOAuth() bool {
+	return !r.Installed && r.Recipe.Packaging.Endpoint != "" && r.Recipe.OAuth() == nil
 }
 
 func (r ConnectorReview) MatchesOAuthDraft(raw []byte) bool {
@@ -67,7 +73,7 @@ func ConnectorReviewGranted(r Recipe, installed bool, grants []string) bool {
 
 func (r ConnectorReview) Preview(lang locale.Lang) (string, string, error) {
 	raw, err := json.Marshal(r.approval())
-	if err != nil || len(raw) > 1800 {
+	if err != nil || len(raw) > 4096 {
 		return "", "", herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	tools := strings.Join(slices.Sorted(maps.Keys(r.Recipe.Inventory.Tools)), ", ")

@@ -4,18 +4,27 @@ const submit = document.querySelector("#submit");
 const fields = document.querySelector("#fields");
 const account = document.querySelector("#account");
 const statusText = document.querySelector("[role=status]");
+const provider = document.querySelector("#provider");
+const device = document.querySelector("#device");
+const cancel = document.querySelector("#cancel");
+const retryLaunch = document.querySelector("#retry-launch");
+const loginMode = document.querySelector("#login-mode");
 let ticket = config.loopback ? location.hash.slice(1) : "";
 let view;
+let pollTimer;
+let statusGeneration = 0;
 if (location.hash) history.replaceState(null, "", location.pathname + location.search);
 
 const callForm = (path, proof) => fetch(location.pathname + path, {
-  method: "POST", headers: {"Content-Type": "application/json"},
-  body: JSON.stringify({BrowserTicket: ticket, ...proof}), redirect: "error"
+  method: "POST", headers: {"Content-Type": "application/json", "X-HHub-CSRF": view?.CSRF || ""},
+  body: JSON.stringify({BrowserTicket: ticket, Revision: view?.Snapshot.Revision || 0, ...proof}), redirect: "error", cache: "no-store"
 });
 
 function renderFields(definition) {
+  fields.replaceChildren();
   const declared = new Map((definition.Fields || []).map(field => [field.ID, field]));
-  const groups = definition.Groups || [Array.from(declared.keys())];
+  const groups = definition.Screens?.flatMap(screen => screen.groups || []) ||
+    definition.Groups || [Array.from(declared.keys())];
   for (const group of groups) {
     const block = document.createElement("div");
     for (const id of group) {
@@ -25,21 +34,54 @@ function renderFields(definition) {
       input.id = "credential-" + id;
       input.name = id;
       if (field.Kind !== "json") input.type = field.Kind === "bytes" ? "file" : field.Sensitive ? "password" : "text";
-      input.required = field.Required;
+      input.required = id === definition.Snapshot.Needed || (field.Mode ? field.Mode !== "optional" : field.Required);
       input.maxLength = field.Max;
       input.autocomplete = "off";
       label.htmlFor = input.id;
       label.textContent = definition.Labels[id];
       block.append(label, input);
+      if (definition.Snapshot.Received?.includes(id)) addRetained(block, input);
+      else if (id !== definition.Snapshot.Needed && field.Mode === "probe") block.append(skipControl(id, input));
     }
     fields.append(block);
   }
+}
+
+function addRetained(block, input) {
+  input.hidden = input.disabled = true;
+  const value = document.createElement("span");
+  value.textContent = config.retained;
+  const replace = document.createElement("button");
+  replace.type = "button";
+  replace.textContent = config.replace;
+  replace.addEventListener("click", () => {
+    input.hidden = input.disabled = false;
+    input.focus();
+    replace.remove();
+    value.remove();
+  });
+  block.append(value, replace);
+}
+
+function skipControl(id, input) {
+  const label = document.createElement("label");
+  const skip = document.createElement("input");
+  skip.type = "checkbox";
+  skip.id = "skip-" + id;
+  skip.addEventListener("change", () => {
+    if (skip.checked) input.value = "";
+    input.disabled = skip.checked;
+    input.required = !skip.checked;
+  });
+  label.append(skip, document.createTextNode(config.skip));
+  return label;
 }
 
 async function loadAccounts() {
   const response = await callForm("/accounts");
   if (!response.ok) return;
   const out = await response.json();
+  account.options.length = 1;
   for (const choice of out.Accounts || []) account.add(new Option(choice.Label, choice.Ref));
   document.querySelector("#accounts").hidden = account.options.length <= 1;
 }
@@ -48,20 +90,131 @@ async function openForm() {
   try {
     const response = await callForm("/view?lang=" + encodeURIComponent(config.language));
     if (!response.ok) throw new Error();
-    view = await response.json();
-    document.querySelector("#destination").textContent = view.Destination;
-    document.querySelector("#operation").textContent = view.Operation;
-    renderFields(view);
-    if (view.OAuth) submit.textContent = config.oauth;
-    if (pair) {
-      pair.reset();
-      pair.hidden = true;
-    }
-    statusText.textContent = "";
-    form.hidden = false;
-    if (!view.OAuth) await loadAccounts();
+    if (!config.loopback) ticket = "";
+    await applySnapshot(await response.json());
   } catch {
     statusText.textContent = config.refused;
+  }
+}
+
+async function applySnapshot(current) {
+  view = current;
+  if (pair) {
+    pair.reset();
+    pair.hidden = true;
+  }
+  const state = current.Snapshot.State;
+  showApprovedDetails(current);
+  const actions = current.Snapshot.Actions || [];
+  const activation = current.Snapshot.Activation;
+  retryLaunch.hidden = !actions.includes("retry-launch");
+  cancel.hidden = !actions.includes("cancel");
+  document.querySelector("#resume").hidden = state !== "pending" && !(state === "ready" && activation === "pending");
+  if (state !== "open") {
+    showDevice(null);
+    provider.hidden = true;
+    form.reset();
+    form.hidden = true;
+    fields.replaceChildren();
+    statusText.textContent = current.Reason || (state === "pending" ? config.received :
+      state === "ready" ? config.verified : config.refused);
+    if (activation === "live") statusText.textContent = config.connected;
+    if (activation === "launch-failed") statusText.textContent = config.launchFailed;
+    if (state === "pending" || state === "ready" && activation === "pending") scheduleStatus();
+    return;
+  }
+  if (current.OAuth) {
+    applyOAuthSnapshot(current);
+    return;
+  }
+  statusText.textContent = current.Reason || "";
+  form.hidden = false;
+  submit.disabled = !actions.includes("submit");
+  renderFields(current);
+  document.querySelector("#accounts").hidden = true;
+  if (!current.Snapshot.Needed) await loadAccounts();
+}
+
+function showApprovedDetails(current) {
+  document.querySelector("#approved-details").hidden = false;
+  document.querySelector("#destination").textContent = current.Destination;
+  document.querySelector("#operation").textContent = current.Operation;
+  const rights = current.Rights?.join(", ") || "";
+  const accountLabel = current.AccountLabel || "";
+  const deadline = current.Snapshot.ExpiresAt ? new Date(current.Snapshot.ExpiresAt * 1000).toLocaleString(config.language) : "";
+  for (const [id, title, text] of [["rights", "rights-title", rights], ["verified-account", "account-title", accountLabel], ["deadline", "deadline-title", deadline]]) {
+    const field = document.getElementById(id);
+    field.textContent = text;
+    field.hidden = document.getElementById(title).hidden = text === "";
+  }
+}
+
+function applyOAuthSnapshot(current) {
+  const snapshot = current.Snapshot;
+  document.querySelector("#auth-method").hidden = !current.DeviceAvailable;
+  form.hidden = false;
+  showDevice(snapshot.Device, current.QR);
+  const expired = snapshot.Reason === "device-expired";
+  const waiting = ["waiting", "polling", "registering", "exchanging"].includes(snapshot.Reason) && !expired;
+  loginMode.disabled = waiting;
+  if (expired) loginMode.value = "device";
+  submit.textContent = expired ? config.newCode : config.oauth;
+  submit.hidden = Boolean(snapshot.Device) || snapshot.Reason === "uncertain";
+  submit.disabled = !snapshot.Actions?.includes(loginMode.value);
+  statusText.textContent = snapshot.Reason === "uncertain" ? config.uncertain : waiting ? config.waiting : "";
+  if (waiting) scheduleStatus();
+}
+
+function showDevice(prompt, qr) {
+  device.hidden = !prompt;
+  const images = document.querySelector("#device-qr");
+  if (!prompt) {
+    images.replaceChildren();
+    document.querySelector("#device-code").textContent = "";
+    document.querySelector("#device-url").removeAttribute("href");
+    return;
+  }
+  const link = document.querySelector("#device-url");
+  link.href = prompt.VerificationURI;
+  link.textContent = prompt.VerificationURI;
+  document.querySelector("#device-code").textContent = prompt.UserCode;
+  const seconds = Math.max(0, prompt.ExpiresAt - Math.floor(Date.now() / 1000));
+  document.querySelector("#device-time").textContent =
+    Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+  const source = qr ? "data:image/png;base64," + qr : "";
+  if (!qr) images.replaceChildren();
+  else if (images.firstChild?.src !== source) {
+    const img = new Image(256, 256);
+    img.alt = "QR";
+    img.addEventListener("error", () => img.remove(), {once: true});
+    img.src = source;
+    images.replaceChildren(img);
+  }
+}
+
+function scheduleStatus() {
+  clearTimeout(pollTimer);
+  pollTimer = setTimeout(() => void refreshStatus(true), view?.Snapshot.PollAfterMS || 1500);
+}
+
+async function refreshStatus(retry) {
+  const generation = ++statusGeneration;
+  const lang = "?lang=" + encodeURIComponent(config.language);
+  try {
+    const response = config.loopback ? await callForm("/status" + lang) :
+      await fetch(location.pathname + "/status" + lang, {cache: "no-store", redirect: "error"});
+    if (response.status === 403) {
+      if (view) statusText.textContent = config.refused;
+      return;
+    }
+    if (!response.ok) throw new Error();
+    const snapshot = await response.json();
+    if (generation === statusGeneration) await applySnapshot(snapshot);
+  } catch {
+    if (retry && generation === statusGeneration) {
+      statusText.textContent = config.unavailable;
+      scheduleStatus();
+    }
   }
 }
 
@@ -76,36 +229,56 @@ pair?.addEventListener("submit", async (event) => {
 
 account.addEventListener("change", () => {
   fields.hidden = account.value !== "";
-  fields.querySelectorAll("input,textarea").forEach(input => { input.disabled = fields.hidden; });
+  fields.querySelectorAll("input,textarea").forEach(input => {
+    input.disabled = fields.hidden || Boolean(document.getElementById("skip-" + input.name)?.checked);
+  });
 });
+
+loginMode.addEventListener("change", () => { submit.disabled = !view.Snapshot.Actions?.includes(loginMode.value); });
 
 async function credentialPayload() {
   if (account.value) return {AccountRef: account.value};
   const values = Object.create(null);
+  const skipped = [];
   for (const field of view.Fields) {
+    if (document.getElementById("skip-" + field.ID)?.checked) {
+      skipped.push(field.ID);
+      continue;
+    }
     const input = document.getElementById("credential-" + field.ID);
+    if (input.disabled) continue;
     const file = input.files?.[0];
     if (file && file.size > field.Max) throw new Error();
     const value = file ? to64(new Uint8Array(await file.arrayBuffer())) : input.value;
-    if (value && value.length > field.Max) throw new Error();
-    if (value || field.Required) values[field.ID] = value;
+    if (!file && value && new TextEncoder().encode(value).length > field.Max) throw new Error();
+    if (value || input.required) values[field.ID] = value;
   }
-  return {Ciphertext: await sealFormFields(view, values)};
+  const payload = view.Fields.some(field => field.Mode === "probe") ? {Values: values, Skipped: skipped} : values;
+  return {Ciphertext: await sealFormFields(view, payload)};
 }
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   submit.disabled = true;
+  statusGeneration++;
   try {
-    const response = view.OAuth ? await callForm("?flow=oauth") : await callForm("", await credentialPayload());
+    const action = view.OAuth ? loginMode.value : "submit";
+    const response = await callForm("?action=" + action, view.OAuth ? null : await credentialPayload());
     if (!response.ok) throw new Error();
     if (view.OAuth) {
-      location.assign((await response.json()).AuthorizationURL);
+      const out = await response.json();
+      if (out.AuthorizationURL) {
+        provider.href = out.AuthorizationURL;
+        provider.hidden = false;
+        provider.focus();
+      }
+      await refreshStatus(true);
     } else {
       form.reset();
+      fields.replaceChildren();
       form.hidden = true;
-      ticket = "";
-      statusText.textContent = config.success;
+      statusText.textContent = config.received;
+      scheduleStatus();
     }
   } catch {
     statusText.textContent = config.refused;
@@ -113,4 +286,44 @@ form.addEventListener("submit", async (event) => {
   }
 });
 
+cancel.addEventListener("click", async () => {
+  cancel.disabled = true;
+  statusGeneration++;
+  try {
+    if (!(await callForm("?action=cancel")).ok) throw new Error();
+    await refreshStatus(true);
+  } catch {
+    statusText.textContent = config.unavailable;
+  } finally {
+    cancel.disabled = false;
+  }
+});
+
+retryLaunch.addEventListener("click", async () => {
+  retryLaunch.disabled = true;
+  statusGeneration++;
+  try {
+    if (!(await callForm("?action=retry-launch")).ok) throw new Error();
+    await refreshStatus(true);
+  } catch {
+    statusText.textContent = config.unavailable;
+  } finally {
+    retryLaunch.disabled = false;
+  }
+});
+
+document.querySelector("#copy-code").addEventListener("click", async () => {
+  const code = document.querySelector("#device-code");
+  try {
+    await navigator.clipboard.writeText(code.textContent);
+  } catch {
+    const selection = getSelection();
+    selection.selectAllChildren(code);
+  }
+});
+
 if (ticket) void openForm();
+else if (!config.loopback) void refreshStatus(false);
+addEventListener("pageshow", event => {
+  if (event.persisted) void refreshStatus(false);
+});

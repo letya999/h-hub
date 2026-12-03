@@ -1,0 +1,12 @@
+ALTER TABLE connector_forms ADD COLUMN browser_session BLOB;
+ALTER TABLE connector_forms ADD COLUMN pair_failures INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE connector_forms ADD COLUMN oauth_return_hash TEXT;
+ALTER TABLE connector_forms ADD COLUMN oauth_return_proof TEXT;
+CREATE INDEX connector_oauth_return ON connector_forms(oauth_return_hash);
+ALTER TABLE connector_forms ADD COLUMN device_login BLOB;
+ALTER TABLE connector_forms ADD COLUMN device_next_poll INTEGER;
+CREATE INDEX connector_device_due ON connector_forms(device_next_poll) WHERE device_next_poll IS NOT NULL;
+ALTER TABLE connector_forms ADD COLUMN attempt_revision INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE connector_forms ADD COLUMN needed_field TEXT NOT NULL DEFAULT '';
+ALTER TABLE connector_forms ADD COLUMN received_fields TEXT NOT NULL DEFAULT '';
+ALTER TABLE connector_forms ADD COLUMN verification_reason TEXT NOT NULL DEFAULT '';

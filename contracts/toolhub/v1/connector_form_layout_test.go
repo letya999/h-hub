@@ -14,14 +14,15 @@ func TestCredentialLayoutMayOnlyGroupApprovedFields(t *testing.T) {
 		content string
 		valid   bool
 	}{
-		{`{"groups":[["password","username"]]}`, true},
-		{`{"groups":[["username","injected"]]}`, false},
-		{`{"groups":[["username","username"]]}`, false},
-		{`{"groups":[["username","password"]],"Required":false}`, false},
+		{`{"screens":[{"step":"input","template":"fields","groups":[["password","username"]]},{"step":"check","template":"progress"}]}`, true},
+		{`{"screens":[{"step":"input","template":"fields","groups":[["username","injected"]]},{"step":"check","template":"progress"}]}`, false},
+		{`{"screens":[{"step":"input","template":"fields","groups":[["username","username"]]},{"step":"check","template":"progress"}]}`, false},
+		{`{"screens":[{"step":"input","template":"fields","groups":[["username","password"]],"Required":false}]}`, false},
+		{`{"screens":[{"step":"input","template":"file","groups":[["username","password"]]},{"step":"check","template":"progress"}]}`, false},
 		{`not JSON`, false},
 	} {
 		wire := fmt.Appendf(nil, `{"choices":[{"message":{"content":%q}}]}`, tc.content)
-		if groups := validateFormGroups(f, wire); (groups != nil) != tc.valid {
+		if screens := validateFormScreens(f, wire); (screens != nil) != tc.valid {
 			t.Errorf("unexpected layout validation for %q", tc.content)
 		}
 	}

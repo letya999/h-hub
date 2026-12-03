@@ -1,6 +1,7 @@
 package svc
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdh"
 	"crypto/hpke"
@@ -8,6 +9,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
+	"slices"
+	"strings"
 
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
@@ -49,43 +53,82 @@ func newFormRecord(sealer *seal.Seal, r cv1.OpenConnectorFormReq) (formRecord, e
 	if r.OAuth != nil {
 		return out, nil
 	}
+	out.key, err = newFormKey(sealer, r.Binding.Request)
+	return out, err
+}
+
+func newFormKey(sealer *seal.Seal, request string) ([]byte, error) {
 	key, err := ecdh.P256().GenerateKey(rand.Reader)
 	if err != nil {
-		return out, fmt.Errorf("generate form key: %w", err)
+		return nil, fmt.Errorf("generate form key: %w", err)
 	}
 	private := key.Bytes()
 	defer clear(private)
-	out.key, err = sealer.Seal(formKeyPurpose, r.Binding.Request, private)
-	if err != nil {
-		return out, fmt.Errorf("seal form key: %w", err)
-	}
-	return out, nil
+	return sealer.Seal(formKeyPurpose, request, private) //nolint:wrapcheck // seal identifies the failed operation
 }
 
 func (s connectorFormOps) connectorFormView(ctx context.Context, r cv1.SubmitConnectorFormReq) (cv1.ConnectorFormView, error) {
 	var out cv1.ConnectorFormView
-	if len(r.Ciphertext) != 0 || r.AccountRef != "" || r.ExternalRef != "" {
+	if len(r.Ciphertext) != 0 || r.AccountRef+r.ExternalRef != "" || r.Cancel || r.RetryLaunch {
 		return out, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
-	f, err := s.pairedConnectorForm(ctx, r)
+	read := s.pairedConnectorForm
+	if r.BrowserTicket != "" && r.BrowserSession != "" {
+		read = s.pairBrowserForm
+	}
+	f, err := read(ctx, r)
 	if err != nil {
 		return out, err
 	}
-	if f.state != "open" {
+	if f.state != "open" && r.BrowserSession == "" && !r.StatusOnly {
 		return out, herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
-	out = cv1.ConnectorFormView{FormDefinition: f.definition, Destination: f.plan.Destination,
-		Operation: f.plan.Operation, OAuth: len(f.oauthProfile) != 0}
-	if out.OAuth {
-		return out, nil
+	return formViewForState(ctx, s, f)
+}
+
+func formViewForState(ctx context.Context, s connectorFormOps, f connectorForm) (cv1.ConnectorFormView, error) {
+	out := cv1.ConnectorFormView{FormDefinition: f.definition, Destination: f.plan.Destination,
+		Operation: f.plan.Operation, OAuth: len(f.oauthProfile) != 0,
+		Snapshot: cv1.FormSnapshot{Step: "check", State: f.state, ExpiresAt: f.expires, PollAfterMS: 1500,
+			Revision: f.revision, Needed: f.needed, Reason: f.reason}}
+	if f.plan.Capabilities != "" {
+		out.Rights = strings.Split(f.plan.Capabilities, ",")
 	}
+	if f.state == "ready" && len(f.version.account) >= 12 {
+		out.AccountLabel = f.version.account[len(f.version.account)-12:]
+	}
+	if f.received != "" {
+		out.Snapshot.Received = cv1.ConnectorFields(f.received)
+	}
+	if len(out.Screens) == 0 && !out.ValidGroups() {
+		out.Screens = out.StandardScreens(out.OAuth)
+	}
+	if f.state != "open" {
+		return formActivationSnapshot(ctx, s, f, out)
+	}
+	if out.OAuth {
+		return (connectorDeviceOps{connectorOAuthOps{s}}).oauthFormSnapshot(ctx, f, out)
+	}
+	out.Snapshot.Step = "input"
 	key, err := formPrivateKey(s.deps.Sealer, f)
 	if err != nil {
 		return out, err
 	}
 	out.PublicKey = key.PublicKey().Bytes()
-	out.Context, err = cv1.FormSubmissionContext(f.binding, f.plan, f.definition)
+	out.Context, err = cv1.FormAttemptContext(f.binding, f.plan, f.definition, f.revision)
 	return out, err //nolint:wrapcheck // context construction already names its failure
+}
+
+func formActivationSnapshot(ctx context.Context, s connectorFormOps, f connectorForm, out cv1.ConnectorFormView) (cv1.ConnectorFormView, error) {
+	if f.state != "ready" || s.deps.Progress == nil || !f.plan.Valid() {
+		return out, nil
+	}
+	state, err := s.deps.Progress(ctx, cv1.FormProgressReq{Binding: f.bindingWithPlan()})
+	if err != nil {
+		return out, fmt.Errorf("read verified connector progress: %w", err)
+	}
+	out.Snapshot.Activation = state.State
+	return out, nil
 }
 
 func formPrivateKey(sealer *seal.Seal, f connectorForm) (*ecdh.PrivateKey, error) {
@@ -113,7 +156,7 @@ func (s connectorFormOps) openFormFields(f connectorForm, ciphertext []byte) (ma
 	if err != nil {
 		return nil, fmt.Errorf("prepare form HPKE recipient: %w", err)
 	}
-	aad, err := cv1.FormSubmissionContext(f.binding, f.plan, f.definition)
+	aad, err := cv1.FormAttemptContext(f.binding, f.plan, f.definition, f.revision)
 	if err != nil {
 		return nil, err //nolint:wrapcheck // context construction already names its failure
 	}
@@ -130,11 +173,74 @@ func (s connectorFormOps) openFormFields(f connectorForm, ciphertext []byte) (ma
 		return nil, herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
 	defer clear(raw)
+	return decodeAttemptFields(f, raw)
+}
+
+func decodeFormFields(definition cv1.FormDefinition, raw []byte) (map[string]string, error) {
+	return decodeAttemptFields(connectorForm{definition: definition}, raw)
+}
+
+func decodeAttemptFields(f connectorForm, raw []byte) (map[string]string, error) {
+	definition := f.definition
 	var fields map[string]string
+	if slices.ContainsFunc(definition.Fields, func(f cv1.FormField) bool { return f.Mode == "probe" }) {
+		var envelope struct {
+			Values  map[string]string
+			Skipped []string
+		}
+		d := json.NewDecoder(bytes.NewReader(raw))
+		d.DisallowUnknownFields()
+		if d.Decode(&envelope) != nil || d.Decode(new(any)) != io.EOF ||
+			!formDecisionsWithRetained(f, envelope.Values, envelope.Skipped) {
+			return nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+		}
+		return envelope.Values, nil
+	}
 	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
 		return nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
+	if !validFormDecisions(definition, fields, nil) {
+		return nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+	}
 	return fields, nil
+}
+
+func formDecisionsWithRetained(f connectorForm, values map[string]string, skipped []string) bool {
+	copyFields := make(map[string]string, len(values))
+	for id, value := range values {
+		copyFields[id] = value
+	}
+	if f.received != "" {
+		for _, id := range cv1.ConnectorFields(f.received) {
+			copyFields[id] = values[id]
+		}
+	}
+	return values != nil && validFormDecisions(f.definition, copyFields, skipped)
+}
+
+func validFormDecisions(definition cv1.FormDefinition, values map[string]string, skipped []string) bool {
+	if values == nil {
+		return false
+	}
+	skip := make(map[string]bool, len(skipped))
+	for _, id := range skipped {
+		if skip[id] {
+			return false
+		}
+		skip[id] = true
+	}
+	for _, field := range definition.Fields {
+		_, submitted := values[field.ID]
+		if skip[field.ID] {
+			if field.Mode != "probe" || submitted {
+				return false
+			}
+			delete(skip, field.ID)
+		} else if !submitted && field.Mode == "probe" {
+			return false
+		}
+	}
+	return len(skip) == 0
 }
 
 func encodeConnectorInput(f connectorForm, values map[string]string) ([]byte, error) {
@@ -151,7 +257,7 @@ func validFormValues(definition cv1.FormDefinition, values map[string]string) bo
 	n := 0
 	for _, field := range definition.Fields {
 		value, ok := values[field.ID]
-		if !ok && !field.Required {
+		if !ok && (field.Mode == "optional" || field.Mode == "probe" || field.Mode == "" && !field.Required) {
 			continue
 		}
 		if !validFormValue(field, value) {
@@ -163,7 +269,7 @@ func validFormValues(definition cv1.FormDefinition, values map[string]string) bo
 }
 
 func validFormValue(field cv1.FormField, value string) bool {
-	if len(value) == 0 || len(value) > field.Max {
+	if len(value) == 0 || field.Kind != "bytes" && len(value) > field.Max {
 		return false
 	}
 	switch field.Kind {
@@ -172,7 +278,7 @@ func validFormValue(field cv1.FormField, value string) bool {
 	case "bytes":
 		raw, err := base64.StdEncoding.Strict().DecodeString(value)
 		defer clear(raw)
-		return err == nil && len(raw) > 0
+		return err == nil && len(raw) > 0 && len(raw) <= field.Max
 	default:
 		return validConnectorValue(value)
 	}

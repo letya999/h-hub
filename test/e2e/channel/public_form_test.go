@@ -68,7 +68,8 @@ func publicFormUser(t *testing.T, bot *publicTelegram) *workspaceProof {
 	f := &workspaceProof{t: t, scope: OwnerSpace{Owner: owner, Space: space}}
 	f.activate("user", `{"grants":{"allow":["tools.use"]}}`)
 	f.activate("platform", `{"tools":{"core":["ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage"]}}`)
-	f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage"]}}`)
+	spec := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage"]}}`)
+	warmConnectorHarness(t, f.scope.Space, spec.Digest)
 	return f
 }
 

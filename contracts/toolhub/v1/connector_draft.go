@@ -31,15 +31,20 @@ func DraftCatalogRecipe(source ev1.CatalogRecord, pin ev1.Image) (Recipe, error)
 	if source.RemoteURL != "" {
 		return draftRemoteCatalog(recipe, source)
 	}
+	if err := applySourcePackaging(&recipe, source, &pin); err != nil {
+		return recipe, err
+	}
 	recipe.Packaging.Image = pin.Reference
 	recipe.Launch = RecipeLaunch{Argv: pin.Argv, WorkDir: pin.WorkDir}
 	recipe.Inventory.Tools = make(map[string]string)
 	if source.Access != nil {
-		if pin.Reference != source.ApprovedPin || source.Access.RemoteEndpoint != "" || !source.Access.Valid() {
+		if (source.Git == nil && pin.Reference != source.ApprovedPin) || source.Access.RemoteEndpoint != "" || !source.Access.Valid() {
 			return recipe, herrors.ErrStale
 		}
 		recipe.Requirements = []RecipeRequirement{HTTPRequirement(source.Access, source.PeerEnv)}
-		recipe.Launch.Argv = append(slices.Clone(recipe.Launch.Argv), source.LaunchArgs...)
+		if source.Git == nil {
+			recipe.Launch.Argv = append(slices.Clone(recipe.Launch.Argv), source.LaunchArgs...)
+		}
 	}
 	for _, name := range source.Tools {
 		if !ValidToolName(name) || recipe.Inventory.Tools[name] != "" {
@@ -48,6 +53,32 @@ func DraftCatalogRecipe(source ev1.CatalogRecord, pin ev1.Image) (Recipe, error)
 		recipe.Inventory.Tools[name] = "connectors.manage"
 	}
 	return recipe, nil
+}
+
+func applySourcePackaging(recipe *Recipe, source ev1.CatalogRecord, pin *ev1.Image) error {
+	lock := source.Git
+	if lock == nil {
+		return nil
+	}
+	if lock.Git == nil || lock.URL != source.Provenance {
+		return herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+	}
+	recipe.Packaging = RecipePackaging{Kind: "git", Lock: lock.Key(), Commit: lock.Git.Commit, Build: lock}
+	pin.Argv, pin.WorkDir = source.LaunchArgs, wv1.GitSourceDir
+	return nil
+}
+
+func ResolveReviewedBuild(r *Recipe, build func(wv1.PackageLock) (string, error)) error {
+	if r.Packaging.Build == nil || r.Packaging.Image != "" {
+		return nil
+	}
+	image, err := build(*r.Packaging.Build)
+	if err != nil {
+		return fmt.Errorf("build pinned connector source: %w", err)
+	}
+	r.Packaging.Image = image
+	r.Digest = r.ContentDigest()
+	return nil
 }
 
 func draftRemoteCatalog(recipe Recipe, source ev1.CatalogRecord) (Recipe, error) {
@@ -61,6 +92,12 @@ func draftRemoteCatalog(recipe Recipe, source ev1.CatalogRecord) (Recipe, error)
 			return recipe, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
 		}
 		recipe.Requirements = []RecipeRequirement{HTTPRequirement(source.Access, "")}
+	}
+	if source.OAuth != nil {
+		if source.Access != nil || source.OAuth.Resource != source.RemoteURL {
+			return recipe, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+		}
+		recipe.SetOAuth(source.OAuth)
 	}
 	return recipe, nil
 }
@@ -136,11 +173,20 @@ func ReadCatalogDraft(ctx context.Context, client ev1.Client, req ev1.CatalogReq
 // MatchesCatalogLaunch compares published launch data. An empty tool list
 // leaves the inventory already discovered and approved by the owner in place.
 func (r Recipe) MatchesCatalogLaunch(candidate Recipe) bool {
-	return r.Packaging == candidate.Packaging && r.Transport == candidate.Transport && slices.Equal(r.Launch.Argv, candidate.Launch.Argv) &&
+	expected := candidate.Packaging
+	if expected.Build != nil && expected.Image == "" {
+		expected.Image = r.Packaging.Image
+	}
+	return reflect.DeepEqual(r.Packaging, expected) && matchesLaunch(r, candidate) &&
+		r.Access().Scope() == candidate.Access().Scope() &&
+		(len(candidate.Inventory.Tools) == 0 || maps.Equal(r.Inventory.Tools, candidate.Inventory.Tools))
+}
+
+func matchesLaunch(r, candidate Recipe) bool {
+	return r.Transport == candidate.Transport && slices.Equal(r.Launch.Argv, candidate.Launch.Argv) &&
 		reflect.DeepEqual(r.Launch.SSE, candidate.Launch.SSE) &&
 		(r.Launch.WorkDir == "" || r.Launch.WorkDir == candidate.Launch.WorkDir) &&
-		r.delivery().Environment == candidate.delivery().Environment && r.Access().Scope() == candidate.Access().Scope() &&
-		(len(candidate.Inventory.Tools) == 0 || maps.Equal(r.Inventory.Tools, candidate.Inventory.Tools))
+		r.delivery().Environment == candidate.delivery().Environment && reflect.DeepEqual(r.OAuth(), candidate.OAuth())
 }
 
 func (r Recipe) WorkerProfile() wv1.Profile {
@@ -155,42 +201,57 @@ func (r Recipe) WorkerProfile() wv1.Profile {
 		OCI: oci}
 }
 
-func (r Recipe) VerifyCredential(ctx context.Context, client ev1.Client, binding cv1.ConnectorBinding) (bool, error) {
-	key := binding.Request + "-verify"
+func (r Recipe) VerifyCredential(ctx context.Context, client ev1.Client, binding cv1.ConnectorBinding, revision int64) cv1.SettleConnectorFormReq {
+	result := verifyCredential(ctx, r, client, binding, fmt.Sprintf("%s-verify-%d", binding.Request, revision))
+	result.Binding, result.Revision = binding, revision
+	return result
+}
+
+func credentialVerdict(verified bool, outcome string, err error) cv1.SettleConnectorFormReq {
+	if err != nil {
+		switch herrors.CodeOf(err) {
+		case herrors.CodeUnavailable:
+			outcome = "unavailable"
+		case herrors.CodeForbidden:
+			outcome = "rejected"
+		case herrors.CodeInvalid:
+			outcome = "review-required"
+		default:
+			outcome = "uncertain"
+		}
+	}
+	return cv1.SettleConnectorFormReq{Verified: verified && err == nil, Outcome: outcome}
+}
+
+func verifyCredential(ctx context.Context, r Recipe, client ev1.Client, binding cv1.ConnectorBinding, key string) cv1.SettleConnectorFormReq {
 	if file := r.Launch.File; file != nil {
 		out, err := client.FileExec(ctx, ev1.FileExecReq{Binding: binding, Command: *file, Verify: true}, key)
-		if err != nil {
-			return verifiedConnectorPeer(err)
-		}
-		return out.ExitCode == 0, nil
+		return credentialVerdict(out.ExitCode == 0, "", err)
 	}
 	if ssh := r.Launch.SSH; ssh != nil {
-		_, err := client.SSHExec(ctx, ev1.SSHRequest{Binding: binding, Command: *ssh, Verify: true}, key)
-		return verifiedConnectorPeer(err)
+		out, err := client.SSHExec(ctx, ev1.SSHRequest{Binding: binding, Command: *ssh, Verify: true}, key)
+		return credentialVerdict(out.ExitCode == 0, "", err)
 	}
 	if auth := r.RemoteAuthorization(binding, true); auth != nil {
-		_, err := client.RemoteMCP(ctx, ev1.RemoteReq{URL: r.Packaging.Endpoint, SSE: r.Launch.SSE, Authorization: auth}, key)
-		return verifiedConnectorPeer(err)
+		out, err := client.RemoteMCP(ctx, ev1.RemoteReq{URL: r.Packaging.Endpoint, SSE: r.Launch.SSE, Authorization: auth}, key)
+		return credentialVerdict(out.Verification == "" || out.Verification == "confirmed", out.Verification, err)
 	}
 	access := r.Access()
 	if access == nil || !r.supportedRequirement() {
-		return false, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+		return cv1.SettleConnectorFormReq{Outcome: "review-required"}
 	}
 	res, err := client.ConnectorRead(ctx, ev1.ConnectorReadReq{Binding: binding, Access: *access, Verify: true}, key)
-	if err == nil && (res.Status >= 500 || res.Status == 429 || res.Status >= 300 && res.Status < 400) {
+	if err == nil && retryableProbeStatus(res.Status) {
 		err = herrors.New(herrors.CodeUnavailable, "err.unavailable")
 	}
-	return res.Status == 200, err
+	if res.Verification != "" {
+		return cv1.SettleConnectorFormReq{Verified: res.Verification == "confirmed", Outcome: res.Verification, Field: res.NeededField}
+	}
+	return credentialVerdict(res.Status == 200, "", err)
 }
 
-func verifiedConnectorPeer(err error) (bool, error) {
-	if err == nil {
-		return true, nil
-	}
-	if herrors.CodeOf(err) == herrors.CodeForbidden {
-		return false, nil
-	}
-	return false, fmt.Errorf("verify authenticated connector peer: %w", err)
+func retryableProbeStatus(status int) bool {
+	return status >= 500 || status == 429 || status >= 300 && status < 400
 }
 
 func ProbeRemoteRecipe(ctx context.Context, r Recipe, client ev1.Client, binding cv1.ConnectorBinding, key string) (ev1.RemoteResp, error) {

@@ -25,6 +25,9 @@ func (c Credentials) connectorRead(ctx context.Context, r ev1.ConnectorReadReq) 
 	}
 	lease := cv1.AcquireConnectorReq{Binding: r.Binding, Verify: r.Verify, Destination: r.Access.Origin, Operation: "GET", Route: route}
 	return withConnectorLease(ctx, c, lease, func(fields map[string]string) (ev1.ConnectorReadResp, error) {
+		if r.Verify && r.Access.Verification != nil {
+			return verifyReviewedAccess(ctx, client, r.Access, fields)
+		}
 		return readReviewedAccess(ctx, client, r.Access, connectorRead{route: route, query: query}, fields)
 	})
 }
@@ -62,6 +65,9 @@ func connectorCredentialHeaders(access ev1.ConnectorAccess, fields map[string]st
 	values := connectorResponseSecrets(access, fields)
 	for header, name := range access.Headers {
 		value := fields[name]
+		if value == "" && access.Verification.MayOmit(name) {
+			continue
+		}
 		if !validConnectorCredential(value) {
 			return nil, nil, herrors.New(herrors.CodeForbidden, "err.tool-denied")
 		}

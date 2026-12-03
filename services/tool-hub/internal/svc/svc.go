@@ -16,6 +16,7 @@ import (
 	"time"
 
 	cv1 "github.com/letya999/h-hub/contracts/channel/v1"
+	keyring "github.com/letya999/h-hub/contracts/cred/v1"
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
 	mv1 "github.com/letya999/h-hub/contracts/memory/v1"
@@ -28,6 +29,7 @@ import (
 	"github.com/letya999/h-hub/shared/edges"
 	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/log"
+	"github.com/letya999/h-hub/shared/peertls"
 )
 
 //go:embed migrations
@@ -55,6 +57,7 @@ type Deps struct {
 	SelfKey             ed25519.PrivateKey
 	Edges               edges.Table
 	Now                 func() time.Time
+	Peer                *peertls.Identity
 }
 
 // Server owns the operation table.
@@ -136,6 +139,9 @@ func (s *Server) Mux() *http.ServeMux {
 	svcVer := httpapi.ServiceVerifier(s.deps.Issuer, s.sub, s.deps.Edges, s.deps.Now)
 	ownerVer := httpapi.EdgeVerifier(s.deps.Issuer, "owner", s.sub, s.deps.Edges, s.deps.Now)
 	opVer := httpapi.EdgeVerifier(s.deps.OperatorPub, "operator", s.sub, s.deps.Edges, s.deps.Now)
+	ops[thv1.FormProgressOp] = thv1.ConnectorFormProgressHandler(func(ctx context.Context, req keyring.FormProgressReq) (keyring.ConnectorFormState, error) {
+		return connectorProgress(ctx, s, req)
+	})
 	dual := func(r *http.Request) (httpapi.Principal, error) {
 		if p, err := runVer(r); err == nil {
 			return p, nil
@@ -147,7 +153,7 @@ func (s *Server) Mux() *http.ServeMux {
 		switch name {
 		case "Projection":
 			v = dual
-		case "NotifyProjection":
+		case "NotifyProjection", thv1.FormProgressOp:
 			v = svcVer
 		case "RecipeImport":
 			v = opVer

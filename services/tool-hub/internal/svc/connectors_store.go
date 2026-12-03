@@ -17,10 +17,6 @@ import (
 
 const connectorKind = "connector"
 
-type connectorClock struct{ now func() time.Time }
-
-func (c connectorClock) Now() time.Time { return c.now() }
-
 func connectorMachine() *fsm.Machine {
 	m, err := fsm.New(fsm.Spec{
 		Kind:      connectorKind,
@@ -31,6 +27,10 @@ func connectorMachine() *fsm.Machine {
 			{From: "pending", Event: "review-oauth", To: "pending"},
 			{From: "pending", Event: "reissue", To: "pending"},
 			{From: "pending", Event: "fail", To: "failed"},
+			{From: "pending", Event: "launch-failed", To: "launch-failed"},
+			{From: "launch-failed", Event: "retry-launch", To: "pending"},
+			{From: "launch-failed", Event: "expire", To: "expired"},
+			{From: "launch-failed", Event: "delete", To: "deleting"},
 			{From: "pending", Event: "expire", To: "expired"},
 			{From: "pending", Event: "delete", To: "deleting"},
 			{From: "live", Event: "delete", To: "deleting"},
@@ -40,8 +40,9 @@ func connectorMachine() *fsm.Machine {
 			{From: "deleting", Event: "complete", To: "gone"},
 		},
 		Deadlines: map[string]fsm.Deadline{
-			"pending":  {Event: "expire", Actor: "connector", TTL: 20 * time.Minute},
-			"deleting": {Event: "recheck", Actor: "finalizer", TTL: time.Minute},
+			"pending":       {Event: "expire", Actor: "connector", TTL: 20 * time.Minute},
+			"launch-failed": {Event: "expire", Actor: "owner", TTL: 4 * time.Minute},
+			"deleting":      {Event: "recheck", Actor: "finalizer", TTL: time.Minute},
 		},
 	})
 	if err != nil {
@@ -98,7 +99,7 @@ type connectorCreate struct {
 func createConnector(ctx context.Context, db *sql.DB, m *fsm.Machine, in connectorCreate) (connectorRow, error) {
 	id := "conn-" + strings.ToLower(rand.Text())
 	return store.Transaction(ctx, db, func(tx *sql.Tx) (connectorRow, error) { //nolint:wrapcheck // preserve typed connector refusals
-		if err := m.Create(ctx, tx, connectorClock{func() time.Time { return in.now }}, fsm.CreateReq{ID: id, Initial: "pending", Actor: "connector"}); err != nil {
+		if err := m.Create(ctx, tx, hubClock{func() time.Time { return in.now }}, fsm.CreateReq{ID: id, Initial: "pending", Actor: "connector"}); err != nil {
 			return connectorRow{}, fmt.Errorf("connector machine: %w", err)
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO connectors(id,owner,space,target,recipe_key,request_id,repository,credential_fields,draft) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,

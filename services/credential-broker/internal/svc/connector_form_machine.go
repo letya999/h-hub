@@ -14,19 +14,21 @@ var connectorFormMachine = newConnectorFormMachine()
 
 func newConnectorFormMachine() *fsm.Machine {
 	expire := fsm.Deadline{Event: "expire", Actor: "broker", TTL: 10 * time.Minute}
-	m, err := fsm.New(fsm.Spec{
+	spec := fsm.Spec{
 		Kind: "connector-form", SQLite: true, Final: []string{"expired", "rejected"}, LongLived: []string{"ready"},
 		Edges: []fsm.Edge{
 			{From: "open", Event: "submit", To: "pending"},
 			{From: "pending", Event: "verify", To: "ready"},
-			{From: "open", Event: "expire", To: "expired"},
-			{From: "pending", Event: "expire", To: "expired"},
-			{From: "open", Event: "close", To: "rejected"},
-			{From: "pending", Event: "close", To: "rejected"},
+			{From: "pending", Event: "needs-field", To: "open"},
+			{From: "pending", Event: "unknown", To: "uncertain"},
 			{From: "ready", Event: "close", To: "rejected"},
 		},
-		Deadlines: map[string]fsm.Deadline{"open": expire, "pending": expire},
-	})
+		Deadlines: map[string]fsm.Deadline{"open": expire, "pending": expire, "uncertain": expire},
+	}
+	for state := range spec.Deadlines {
+		spec.Edges = append(spec.Edges, fsm.Edge{From: state, Event: "expire", To: "expired"}, fsm.Edge{From: state, Event: "close", To: "rejected"})
+	}
+	m, err := fsm.New(spec)
 	if err != nil {
 		panic(err)
 	}
@@ -45,7 +47,8 @@ func submitConnectorIntake(ctx context.Context, tx *sql.Tx, f connectorForm, now
 	}
 	req := fsm.Request{ID: f.binding.Request, Event: "submit", Actor: actorOf(ctx), At: now, DeadlineLimit: time.Unix(f.expires, 0)}
 	if err := connectorFormMachine.Transition(ctx, tx, req, func(ctx context.Context, tx *sql.Tx, change fsm.Change) error {
-		res, err := tx.ExecContext(ctx, "UPDATE connector_forms SET form_key=NULL WHERE request=?1", change.ID)
+		res, err := tx.ExecContext(ctx, `UPDATE connector_forms SET form_key=NULL,device_login=NULL,device_next_poll=NULL,
+			needed_field='',received_fields='',verification_reason='' WHERE request=?1 AND attempt_revision=?2`, change.ID, f.revision)
 		if err := connectorFormWrite(res, err); err != nil {
 			return err
 		}
@@ -58,7 +61,8 @@ func submitConnectorIntake(ctx context.Context, tx *sql.Tx, f connectorForm, now
 
 func clearConnectorIntake(ctx context.Context, tx *sql.Tx, change fsm.Change) error {
 	res, err := tx.ExecContext(ctx, `UPDATE connector_forms SET browser_ticket=NULL,
-		oauth_login=NULL,oauth_state_hash=NULL,form_key=NULL WHERE request=?1`, change.ID)
+		oauth_login=NULL,oauth_state_hash=NULL,form_key=NULL,device_login=NULL,device_next_poll=NULL,
+		needed_field='',received_fields='' WHERE request=?1`, change.ID)
 	if err := connectorFormWrite(res, err); err != nil {
 		return err
 	}

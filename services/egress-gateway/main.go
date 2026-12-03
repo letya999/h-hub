@@ -18,8 +18,8 @@ import (
 	"github.com/letya999/h-hub/shared/auth"
 	"github.com/letya999/h-hub/shared/edges"
 	"github.com/letya999/h-hub/shared/httpapi"
-	"github.com/letya999/h-hub/shared/lifecycle"
 	"github.com/letya999/h-hub/shared/log"
+	"github.com/letya999/h-hub/shared/peertls"
 )
 
 func main() {
@@ -66,7 +66,8 @@ func serve(ctx context.Context, verify httpapi.Verifier, credentials svc.Credent
 	}
 	server := &http.Server{Addr: ":9000", ReadHeaderTimeout: 5 * time.Second,
 		Handler: svc.Mux(verify, credentials)}
-	if err := lifecycle.Serve(ctx, server, 5*time.Second); err != nil {
+	protected := []string{"ReadCatalog", "ResolveImage", "RemoteMCP", "ConnectorRead", "OAuthProvider", "SSHExec", "FileExec", "WebSearch"}
+	if err := credentials.Peer.Serve(ctx, server, protected); err != nil {
 		return fmt.Errorf("serve egress: %w", err)
 	}
 	return nil
@@ -89,6 +90,10 @@ func configureCredentials(cfg config.C, key ed25519.PrivateKey) (svc.Credentials
 	if err != nil {
 		return svc.Credentials{}, fmt.Errorf("private SSH routes: %w", err)
 	}
+	peer, err := peertls.Load(cfg.Keys)
+	if err != nil {
+		return svc.Credentials{}, fmt.Errorf("configure egress peer TLS: %w", err)
+	}
 	return svc.Credentials{Tokens: idv1.NewServiceTokens(cfg.Identity, cfg.Sub, key, time.Now), Broker: cfg.Broker,
-		Private: private, Local: local, Catalog: cfg.CatalogSources, Reviewer: reviewer, PrivateSSH: sshPeers, WebSearch: cfg.WebSearch}, nil
+		Private: private, Local: local, Catalog: cfg.CatalogSources, Reviewer: reviewer, PrivateSSH: sshPeers, WebSearch: cfg.WebSearch, Peer: peer}, nil
 }

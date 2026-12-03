@@ -17,28 +17,40 @@ type CatalogRecipes struct {
 	Sources    ev1.CatalogSources
 	references map[string]catalogAccess
 	remotes    map[string]ev1.ConnectorAccess
+	logins     map[string]*ev1.RemoteOAuth
 }
 
 func catalogWithReview(sources ev1.CatalogSources, declared []ev1.DeclaredAccess) (CatalogRecipes, error) {
-	out := CatalogRecipes{Sources: sources, references: make(map[string]catalogAccess), remotes: make(map[string]ev1.ConnectorAccess)}
+	out := CatalogRecipes{Sources: sources, references: make(map[string]catalogAccess), remotes: make(map[string]ev1.ConnectorAccess),
+		logins: make(map[string]*ev1.RemoteOAuth)}
 	for i, access := range declared {
-		p := catalogAccess(access)
-		if p.Access.RemoteEndpoint != "" {
-			if err := out.addRemote(p); err != nil {
-				return out, fmt.Errorf("remote access recipe %d: %w", i+1, err)
-			}
-			continue
-		}
-		_, source, err := catalogEntry(p.Source)
-		if err != nil || !p.valid() {
-			return out, fmt.Errorf("invalid connector access recipe %d", i+1)
-		}
-		p.Source = source
-		if err := out.add(p); err != nil {
+		if err := addDeclaredAccess(out, catalogAccess(access)); err != nil {
 			return out, fmt.Errorf("connector access recipe %d: %w", i+1, err)
 		}
 	}
 	return out, nil
+}
+
+func addDeclaredAccess(c CatalogRecipes, p catalogAccess) error {
+	switch {
+	case p.OAuth != nil:
+		if p.Source != p.OAuth.Resource || !approvedOAuthProfile(*p.OAuth) || c.logins[p.Source] != nil ||
+			p.Image+p.Pin+p.Access.Origin+p.Access.RemoteEndpoint != "" || p.GitBuild != nil || p.OAuth.VerifyPath == "" {
+			return fmt.Errorf("invalid registered OAuth profile")
+		}
+		c.logins[p.Source] = p.OAuth
+		return nil
+	case strings.HasPrefix(p.Source, "https://codeload.github.com/"):
+		return nil // Git rows are validated against the resolved archive.
+	case p.Access.RemoteEndpoint != "":
+		return c.addRemote(p)
+	}
+	_, source, err := catalogEntry(p.Source)
+	if err != nil || !p.valid() {
+		return fmt.Errorf("invalid connector access recipe")
+	}
+	p.Source = source
+	return c.add(p)
 }
 
 func (c CatalogRecipes) addRemote(p catalogAccess) error {
@@ -53,6 +65,14 @@ func (c CatalogRecipes) addRemote(p catalogAccess) error {
 }
 
 func (c CatalogRecipes) applyRemoteAccess(r ev1.CatalogReq, record ev1.CatalogRecord) (ev1.CatalogRecord, error) {
+	if login := c.logins[record.RemoteURL]; login != nil {
+		if r.Auth != "" && r.Auth != "oauth" || record.Access != nil || record.OAuth != nil {
+			return ev1.CatalogRecord{}, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+		}
+		record.OAuth = login
+		record.Version = record.Version[:min(50, len(record.Version))] + "+oauth." + login.Scope()[:16]
+		return record, nil
+	}
 	declared, ok := c.remotes[record.RemoteURL]
 	if !ok {
 		return record, nil
@@ -93,7 +113,7 @@ func (p catalogAccess) valid() bool {
 	pin, pinErr := imageReference(p.Pin)
 	return err == nil && pinErr == nil && image.sameRepository(pin) &&
 		!strings.Contains(p.Image, "@") && strings.HasPrefix(pin.selector, "sha256:") &&
-		p.Access.Valid() && p.validPeer() &&
+		p.GitBuild == nil && p.Access.Valid() && p.validPeer() &&
 		len(p.Aliases) <= 16
 }
 

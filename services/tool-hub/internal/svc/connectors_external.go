@@ -15,7 +15,6 @@ import (
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	"github.com/letya999/h-hub/services/tool-hub/internal/ownerreq"
 	herrors "github.com/letya999/h-hub/shared/errors"
-	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/locale"
 )
 
@@ -26,7 +25,8 @@ func connectorEgress(ctx context.Context, s *Server) (ev1.Client, error) {
 	if err != nil {
 		return ev1.Client{}, fmt.Errorf("tool egress token: %w", err)
 	}
-	return ev1.Client{HTTP: httpapi.NewClientTimeout(s.deps.EgressURL, token, 16*time.Second),
+	wire := s.deps.Peer.Client(s.deps.EgressURL, "egress-gateway", token, 16*time.Second)
+	return ev1.Client{HTTP: wire,
 		Dispatch: ev1.DispatchSigner{Key: s.deps.SelfKey, Now: s.deps.Now}}, nil
 }
 
@@ -61,7 +61,7 @@ func beginExternalConnector(ctx context.Context, s *Server, c toolCall, args thv
 
 func requestExternalReview(ctx context.Context, s *Server, c toolCall, review thv1.ConnectorReview) (thv1.BeginConnectorResult, error) {
 	var out thv1.BeginConnectorResult
-	review.FormGroups = thv1.ComposeCredentialFormLayout(ctx, c.claims.Run, thv1.CredentialFormDefinition(review.Recipe, nil), completeConnectorModel)
+	review.FormScreens = thv1.ComposeCredentialFormLayout(ctx, c.claims.Run, thv1.CredentialFormDefinition(review.Recipe, nil), completeConnectorModel)
 	p, err := externalProposal(locale.FromCode(c.language), review)
 	if err != nil {
 		return out, err
@@ -79,11 +79,7 @@ func completeConnectorModel(ctx context.Context, req mv1.CompleteReq) (mv1.Compl
 	if !ok {
 		return mv1.CompleteResp{}, herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
-	out, err := model.Complete(ctx, req)
-	if err != nil {
-		return out, fmt.Errorf("complete connector metadata: %w", err)
-	}
-	return out, nil
+	return model.Complete(ctx, req) //nolint:wrapcheck // the model client labels its error
 }
 
 func externalProposal(lang locale.Lang, in thv1.ConnectorReview) (ownerreq.ActionProposal, error) {
@@ -157,6 +153,9 @@ func connectReviewedImage(ctx context.Context, s *Server, a ownerreq.ApprovedAct
 	if err != nil {
 		return "", err
 	}
+	if err := buildReviewedConnector(ctx, s, &review.Recipe); err != nil {
+		return "", err
+	}
 	conn, err := reviewedSlot(ctx, s, a, *review)
 	if err != nil {
 		return "", err
@@ -164,7 +163,10 @@ func connectReviewedImage(ctx context.Context, s *Server, a ownerreq.ApprovedAct
 	if conn.state == "live" {
 		return thv1.ConnectorReadyMessage(spec.Tools, conn.target), awaitConnectorCatalog(ctx, s.db, conn.id)
 	}
-	if review.Recipe.Packaging.Endpoint != "" && review.Recipe.OAuth() == nil && !review.Installed {
+	if conn.state == "launch-failed" {
+		return "", ownerreq.ErrAwaitingExternalInput
+	}
+	if review.DiscoversOAuth() {
 		draft, err := thv1.DecodeRecipe(conn.draft)
 		if err != nil {
 			return "", fmt.Errorf("read remote connector draft: %w", err)
@@ -189,7 +191,7 @@ func activateReviewedConnector(ctx context.Context, s *Server, a ownerreq.Approv
 			return stageConnectorOAuth(ctx, s, a, review, discovered.profile)
 		}
 		s.l.Error(ctx, "reviewed connector probe failed", err)
-		return "channel.connector-probe-failed", failConnector(ctx, s.db, conn)
+		return retainFailedLaunch(ctx, s, conn)
 	}
 	spec, err := reviewRights(ctx, s, conn.owner, conn.space, &review)
 	switch herrors.CodeOf(err) {
@@ -235,7 +237,7 @@ func reviewedSlot(ctx context.Context, s *Server, a ownerreq.ApprovedAction, rev
 		return conn, err
 	}
 	if conn.key != key || conn.request != cmp.Or(review.Prior, a.Request) ||
-		(conn.state != "pending" && conn.state != "live") {
+		(conn.state != "pending" && conn.state != "live" && conn.state != "launch-failed") {
 		return conn, herrors.New(herrors.CodeConflict, "err.stale")
 	}
 	return authorizeConnectorOAuth(ctx, s, conn, review)

@@ -35,6 +35,7 @@ var credentialBindingMachine = mustConnectorMachine(fsm.Spec{
 	Kind: "credential-binding", SQLite: true, LongLived: []string{"active"}, Final: []string{"revoked"},
 	Edges: []fsm.Edge{
 		{From: "pending", Event: "activate", To: "active"},
+		{From: "pending", Event: "correct", To: "pending"},
 		{From: "pending", Event: "revoke", To: "revoked"},
 		{From: "pending", Event: "expire", To: "revoked"},
 		{From: "active", Event: "revoke", To: "revoked"},

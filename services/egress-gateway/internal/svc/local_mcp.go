@@ -53,22 +53,32 @@ func (c Credentials) readCatalog(ctx context.Context, r ev1.CatalogReq) (ev1.Cat
 	if err := r.VerifyReview(c.Reviewer, time.Now()); err != nil {
 		return ev1.CatalogRecord{}, fmt.Errorf("verify catalog review: %w", err)
 	}
-	if !localMCPAddress(r.URL) {
-		catalog, err := catalogWithReview(c.Catalog, r.Reviewed)
-		if err != nil {
-			return ev1.CatalogRecord{}, herrors.Wrap(herrors.CodeInvalid, "err.connector-launch-config", err)
-		}
-		record, err := catalog.readCatalog(ctx, r)
-		if err != nil {
-			return record, err
-		}
-		return catalog.applyRemoteAccess(r, record)
+	catalog, err := catalogWithReview(c.Catalog, r.Reviewed)
+	if err != nil {
+		return ev1.CatalogRecord{}, herrors.Wrap(herrors.CodeInvalid, "err.connector-launch-config", err)
 	}
-	if c.Local[r.URL] == "" || r.Source+r.Endpoint != "" {
+	if r.Auth == "oauth" {
+		if catalog.logins[r.URL] == nil {
+			return ev1.CatalogRecord{}, herrors.New(herrors.CodeForbidden, "err.tool-denied")
+		}
+		r.Auth = ""
+	}
+	if localMCPAddress(r.URL) {
+		return readLocalCatalog(catalog, r, c.Local)
+	}
+	record, err := catalog.readCatalog(ctx, r)
+	if err != nil {
+		return record, err
+	}
+	return catalog.applyRemoteAccess(r, record)
+}
+
+func readLocalCatalog(c CatalogRecipes, r ev1.CatalogReq, local LocalMCP) (ev1.CatalogRecord, error) {
+	if local[r.URL] == "" || r.Source+r.Endpoint != "" {
 		return ev1.CatalogRecord{}, herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
-	if cv1.ParseLoopbackOAuthEndpoint(r.URL) != nil && r.Auth == "" {
-		return remoteCatalogRecord(r.URL), nil
+	if r.Auth == "" && (c.logins[r.URL] != nil || cv1.ParseLoopbackOAuthEndpoint(r.URL) != nil) {
+		return c.applyRemoteAccess(r, remoteCatalogRecord(r.URL))
 	}
 	return directRemote(r.URL, r.Auth)
 }

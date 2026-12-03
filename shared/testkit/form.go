@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-func SealForm(t testing.TB, publicKey, aad []byte, info string, fields map[string]string) []byte {
+func SealForm(t testing.TB, publicKey, aad []byte, info string, payload any) []byte {
 	t.Helper()
 	key, err := ecdh.P256().NewPublicKey(publicKey)
 	if err != nil {
@@ -21,7 +21,7 @@ func SealForm(t testing.TB, publicKey, aad []byte, info string, fields map[strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err := json.Marshal(fields)
+	raw, err := json.Marshal(payload)
 	if err != nil {
 		t.Fatal(err)
 	}

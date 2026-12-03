@@ -66,3 +66,20 @@ func TestStoredProviderCommandRequiresNewReview(t *testing.T) {
 		t.Fatalf("old command must remain readable but ineligible for execution: %+v, %v", recipe, err)
 	}
 }
+
+func TestReviewedFieldModePreservesSourceRule(t *testing.T) {
+	t.Parallel()
+	access := &ev1.ConnectorAccess{Origin: "https://fixture.example", Probe: "/proof", Paths: []string{"/data"},
+		Headers: map[string]string{"Authorization": "token", "X-Org": "org", "X-Region": "region"},
+		Verification: &ev1.ConnectorVerification{AccountKey: "account", PermissionKey: "permission", Permission: "read",
+			Skippable: []string{"org"}, Optional: []string{"region"}, SourceRules: map[string]string{"org": "required", "region": "optional"}}}
+	if !access.Valid() {
+		t.Fatal("reviewed access must allow the declared trial and optional headers")
+	}
+	fields := CredentialFormDefinition(Recipe{Requirements: []RecipeRequirement{HTTPRequirement(access, "")}}, nil).Fields
+	if fields[0].ID != "org" || fields[0].SourceRule != "required" || fields[0].Mode != "probe" ||
+		fields[1].ID != "region" || fields[1].SourceRule != "optional" || fields[1].Mode != "optional" || fields[1].Required ||
+		fields[2].ID != "token" || !fields[2].Required {
+		t.Fatalf("field modes did not reflect the reviewed credential policy: %+v", fields)
+	}
+}

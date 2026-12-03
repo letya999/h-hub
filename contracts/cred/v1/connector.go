@@ -59,12 +59,17 @@ type OpenConnectorFormReq struct {
 }
 
 type SubmitConnectorFormReq struct {
-	Request       string `json:",omitempty"`
-	BrowserTicket string
-	Loopback      bool   `json:",omitempty"`
-	AccountRef    string `json:",omitempty"`
-	ExternalRef   string `json:",omitempty"`
-	Ciphertext    []byte `json:",omitempty"`
+	Request        string `json:",omitempty"`
+	BrowserTicket  string
+	Loopback       bool   `json:",omitempty"`
+	AccountRef     string `json:",omitempty"`
+	ExternalRef    string `json:",omitempty"`
+	Ciphertext     []byte `json:",omitempty"`
+	BrowserSession string `json:",omitempty"`
+	StatusOnly     bool   `json:",omitempty"`
+	Cancel         bool   `json:",omitempty"`
+	RetryLaunch    bool   `json:",omitempty"`
+	Revision       int64  `json:",omitempty"`
 }
 
 type OpenConnectorFormResp struct {
@@ -72,12 +77,17 @@ type OpenConnectorFormResp struct {
 }
 
 type ConnectorFormState struct {
-	State string
+	State    string
+	Request  string `json:",omitempty"`
+	Revision int64  `json:",omitempty"`
 }
 
 type SettleConnectorFormReq struct {
 	Binding  ConnectorBinding
 	Verified bool
+	Revision int64  `json:",omitempty"`
+	Outcome  string `json:",omitempty"`
+	Field    string `json:",omitempty"`
 }
 
 type AcquireConnectorReq struct {

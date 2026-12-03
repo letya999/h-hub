@@ -101,6 +101,10 @@ func EdgeVerifier(pub ed25519.PublicKey, purpose, self string, tab edges.Table,
 		if !tab.Allows(self, p.Sub, opOf(r)) {
 			return p, herrors.New(herrors.CodeForbidden, "err.forbidden").With("sub", p.Sub)
 		}
+		if purpose == "service" && r.TLS != nil && (len(r.TLS.VerifiedChains) == 0 ||
+			len(r.TLS.PeerCertificates) == 0 || !slices.Equal(r.TLS.PeerCertificates[0].DNSNames, []string{p.Sub})) {
+			return p, herrors.New(herrors.CodeForbidden, "err.forbidden")
+		}
 		return p, nil
 	}
 }

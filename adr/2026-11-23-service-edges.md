@@ -25,8 +25,7 @@ token. Operator operations verify that token and its declared edge.
 - A shared internal token header trusted on arrival: the verifier is
   then a config file anyone can edit, and identity comes from headers —
   banned by rule 9.
-- mTLS inside the compose network: the same edges still need declaring,
-  and the CA adds another secrets path.
+- Installation-wide mTLS. The [credential-edge decision](2026-12-03-credential-peer-tls.md) narrows it to credential-sensitive operations and retains descriptor checks.
 
 ## Invariants
 

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
 	"github.com/letya999/h-hub/shared/store"
 )
@@ -15,11 +16,16 @@ const oauthMachineKind = "connector-oauth"
 var oauthMachine = newOAuthMachine()
 
 func newOAuthMachine() *fsm.Machine {
-	states := []string{"paired", "registering", "waiting", "exchanging", "refreshing"}
+	states := []string{"paired", "registering", "waiting", "exchanging", "refreshing", "uncertain", "polling"}
 	spec := fsm.Spec{Kind: oauthMachineKind, SQLite: true, Final: []string{"failed"}, LongLived: []string{"complete"},
 		Edges: []fsm.Edge{{From: "paired", Event: "register", To: "registering"},
 			{From: "registering", Event: "registered", To: "waiting"},
 			{From: "waiting", Event: "callback", To: "exchanging"},
+			{From: "exchanging", Event: "uncertain", To: "uncertain"},
+			{From: "waiting", Event: "poll-device", To: "polling"},
+			{From: "polling", Event: "continue-device", To: "waiting"},
+			{From: "polling", Event: "store-device", To: "complete"},
+			{From: "waiting", Event: "renew-device", To: "paired"},
 			{From: "exchanging", Event: "store", To: "complete"},
 			{From: "complete", Event: "refresh", To: "refreshing"},
 			{From: "refreshing", Event: "refresh-store", To: "complete"}},
@@ -39,7 +45,8 @@ func newOAuthMachine() *fsm.Machine {
 
 func oauthRequest(f connectorForm, event, actor string, now time.Time) fsm.Request {
 	r := fsm.Request{ID: f.binding.Request, Event: event, Actor: actor, At: now}
-	if event == "register" || event == "registered" || event == "callback" {
+	switch event {
+	case "register", "registered", "callback", "uncertain", "poll-device", "continue-device", "renew-device":
 		r.DeadlineLimit = time.Unix(f.expires, 0)
 	}
 	return r
@@ -78,11 +85,21 @@ func (s connectorOAuthOps) failOAuth(ctx context.Context, f connectorForm) error
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
 	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error { //nolint:wrapcheck // retain typed transition failure
-		return oauthMachine.Transition(ctx, tx, oauthRequest(f, "fail", "broker", s.deps.Now()), s.closeOAuthForm)
+		return oauthMachine.Transition(ctx, tx, oauthRequest(f, "fail", "broker", s.deps.Now()), func(ctx context.Context, tx *sql.Tx, change fsm.Change) error {
+			current, err := readConnectorForm(ctx, tx, change.ID)
+			if err != nil {
+				return err
+			}
+			if current.revision != f.revision {
+				return herrors.ErrStale
+			}
+			return s.closeOAuthForm(ctx, tx, change)
+		})
 	})
 }
 
 func (s *Server) SweepConnectorIntake(ctx context.Context) {
+	go (connectorDeviceOps{connectorOAuthOps{connectorFormOps{s}}}).pollDeviceAuthorizations(ctx)
 	ticker := time.NewTicker(30 * time.Second)
 	defer ticker.Stop()
 	for {
