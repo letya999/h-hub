@@ -100,8 +100,8 @@ func checkOAuthCredential(t *testing.T, s connectorOAuthOps, bind cv1.ConnectorB
 		t.Fatalf("completed callback replay: %v", err)
 	}
 	f, err := s.loadConnectorForm(t.Context(), bind.Request)
-	if err != nil || f.state != "pending" || len(f.oauthLogin) != 0 || len(f.sealed) == 0 ||
-		bytes.Contains(f.sealed, []byte(oauthFixtureRefresh)) || bytes.Contains(f.sealed, []byte(oauthFixtureAccess)) {
+	if err != nil || f.state != "pending" || len(f.oauthLogin) != 0 || len(f.version.material) == 0 ||
+		bytes.Contains(f.version.material, []byte(oauthFixtureRefresh)) || bytes.Contains(f.version.material, []byte(oauthFixtureAccess)) {
 		t.Fatalf("OAuth credential or consumed login not safely stored: %v", err)
 	}
 	lease, err := s.acquireConnector(t.Context(), cv1.AcquireConnectorReq{Binding: bind, Verify: true})

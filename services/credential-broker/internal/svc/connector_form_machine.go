@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
 )
 
@@ -33,11 +34,12 @@ func newConnectorFormMachine() *fsm.Machine {
 }
 
 func submitConnectorFormTx(ctx context.Context, tx *sql.Tx, f connectorForm, sealed []byte, now time.Time) error {
+	if f.expires <= now.Unix() {
+		return herrors.New(herrors.CodeForbidden, "err.forbidden")
+	}
 	req := fsm.Request{ID: f.binding.Request, Event: "submit", Actor: actorOf(ctx), At: now, DeadlineLimit: time.Unix(f.expires, 0)}
-	if err := connectorFormMachine.Transition(ctx, tx, req, func(ctx context.Context, tx *sql.Tx, change fsm.Change) error {
-		res, err := tx.ExecContext(ctx, `UPDATE connector_forms SET sealed=?2
-			WHERE request=?1 AND expires_at>?3`, change.ID, sealed, now.Unix())
-		return connectorFormWrite(res, err)
+	if err := connectorFormMachine.Transition(ctx, tx, req, func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
+		return recordConnectorAccount(ctx, tx, f, sealed)
 	}); err != nil {
 		return fmt.Errorf("submit credential intake: %w", err)
 	}
@@ -45,9 +47,12 @@ func submitConnectorFormTx(ctx context.Context, tx *sql.Tx, f connectorForm, sea
 }
 
 func clearConnectorIntake(ctx context.Context, tx *sql.Tx, change fsm.Change) error {
-	res, err := tx.ExecContext(ctx, `UPDATE connector_forms SET sealed=NULL,browser_ticket=NULL,
+	res, err := tx.ExecContext(ctx, `UPDATE connector_forms SET browser_ticket=NULL,
 		oauth_login=NULL,oauth_state_hash=NULL WHERE request=?1`, change.ID)
-	return connectorFormWrite(res, err)
+	if err := connectorFormWrite(res, err); err != nil {
+		return err
+	}
+	return revokeConnectorBinding(ctx, tx, change)
 }
 
 func closeConnectorForm(ctx context.Context, tx *sql.Tx, f connectorForm, now time.Time) error {

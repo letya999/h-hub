@@ -21,6 +21,10 @@ import (
 func TestOAuthRefreshRotatesOnceAndLeasesTheNewAccessToken(t *testing.T) {
 	t.Parallel()
 	s, binding, now := verifiedRefreshFixture(t)
+	before, err := s.loadConnectorForm(t.Context(), binding.Request)
+	if err != nil {
+		t.Fatal(err)
+	}
 	starts, release := make(chan struct{}, 2), make(chan struct{})
 	var exchanges atomic.Int32
 	refreshFixtureProvider(t, s, func(w http.ResponseWriter, r *http.Request, in ev1.OAuthProviderReq) {
@@ -47,6 +51,10 @@ func TestOAuthRefreshRotatesOnceAndLeasesTheNewAccessToken(t *testing.T) {
 	}
 	raceOAuthLeases(t, s, binding, starts, release)
 	reopened := reopenOAuthBroker(t, s)
+	after, err := reopened.loadConnectorForm(t.Context(), binding.Request)
+	if err != nil || after.version.id == before.version.id || after.version.account != before.version.account {
+		t.Fatalf("refresh did not replace the version in the same account: %v", err)
+	}
 	now.Add(60)
 	refreshFixtureProvider(t, reopened, func(w http.ResponseWriter, _ *http.Request, in ev1.OAuthProviderReq) {
 		if in.RefreshToken != "rotated-refresh" {
@@ -135,7 +143,7 @@ func assertOAuthNeedsConsent(t *testing.T, s connectorOAuthOps, binding cv1.Conn
 		t.Fatalf("invalid OAuth grant did not require renewed consent: %v", err)
 	}
 	form, err := s.boundConnectorForm(t.Context(), binding)
-	if err != nil || len(form.sealed) != 0 || form.state != "rejected" {
+	if err != nil || len(form.version.material) != 0 || form.state != "rejected" {
 		t.Fatalf("invalid OAuth grant was retained: %v", err)
 	}
 }

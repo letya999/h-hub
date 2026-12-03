@@ -66,6 +66,11 @@ func (s connectorOAuthOps) closeOAuthForm(ctx context.Context, tx *sql.Tx, chang
 	if err != nil {
 		return err
 	}
+	if form.state == "ready" && form.version.id != "" {
+		if err := holdUncertainConnectorVersion(ctx, tx, form.version, s.deps.Now()); err != nil {
+			return err
+		}
+	}
 	return closeConnectorForm(ctx, tx, form, s.deps.Now())
 }
 

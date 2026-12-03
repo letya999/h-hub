@@ -24,7 +24,8 @@ type connectorForm struct {
 	binding                  cv1.ConnectorBinding
 	user, bot, expires       int64
 	state                    string
-	sealed, ticket           []byte
+	ticket                   []byte
+	version                  connectorVersion
 	oauthProfile, oauthLogin []byte
 }
 
@@ -45,11 +46,21 @@ func (s connectorFormOps) loadConnectorForm(ctx context.Context, request string)
 
 func readConnectorForm(ctx context.Context, db connectorFormReader, request string) (connectorForm, error) {
 	f := connectorForm{binding: cv1.ConnectorBinding{Request: request}}
-	err := db.QueryRowContext(ctx, `SELECT owner,space,recipe,repository,fields,telegram_user,telegram_bot,expires_at,
-		m.state,sealed,browser_ticket,oauth_profile,oauth_login
-		FROM connector_forms f JOIN fsm_machines m ON m.kind='connector-form' AND m.id=f.request WHERE f.request=$1`,
+	err := db.QueryRowContext(ctx, `SELECT f.owner,f.space,f.recipe,f.repository,f.fields,f.telegram_user,f.telegram_bot,f.expires_at,
+		m.state,f.browser_ticket,f.oauth_profile,f.oauth_login,coalesce(v.id,''),coalesce(v.account,''),coalesce(v.seal_context,''),v.material
+		FROM connector_forms f JOIN fsm_machines m ON m.kind='connector-form' AND m.id=f.request
+		LEFT JOIN connector_bindings b ON b.request=f.request
+		LEFT JOIN connector_accounts a ON a.id=b.account AND a.owner=f.owner AND a.space=f.space
+		LEFT JOIN fsm_machines binding ON binding.kind='credential-binding' AND binding.id=b.request
+		LEFT JOIN connector_versions v ON v.account=a.id AND v.id=
+			CASE WHEN m.state='pending' AND binding.state='pending' THEN b.candidate_version
+			     WHEN m.state='ready' AND binding.state='active' THEN a.active_version END
+			AND EXISTS (SELECT 1 FROM fsm_machines version WHERE version.kind='credential-version' AND version.id=v.id
+				AND version.state=CASE WHEN m.state='pending' THEN 'staged' ELSE 'published' END)
+		WHERE f.request=$1`,
 		request).Scan(&f.binding.Owner, &f.binding.Space, &f.binding.Recipe,
-		&f.binding.Scope, &f.binding.Fields, &f.user, &f.bot, &f.expires, &f.state, &f.sealed, &f.ticket, &f.oauthProfile, &f.oauthLogin)
+		&f.binding.Scope, &f.binding.Fields, &f.user, &f.bot, &f.expires, &f.state, &f.ticket, &f.oauthProfile, &f.oauthLogin,
+		&f.version.id, &f.version.account, &f.version.sealContext, &f.version.material)
 	if errors.Is(err, sql.ErrNoRows) {
 		return f, herrors.New(herrors.CodeNotFound, "err.not-found")
 	}
@@ -220,7 +231,9 @@ func settleConnectorIntake(ctx context.Context, tx *sql.Tx, f connectorForm, ver
 		return f.status(now), nil
 	}
 	req := fsm.Request{ID: f.binding.Request, Event: "verify", Actor: actorOf(ctx), At: now}
-	if err := connectorFormMachine.Transition(ctx, tx, req, nil); err != nil {
+	if err := connectorFormMachine.Transition(ctx, tx, req, func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
+		return activateConnectorBinding(ctx, tx, f, now)
+	}); err != nil {
 		return cv1.ConnectorFormState{}, fmt.Errorf("settle credential intake: %w", err)
 	}
 	return cv1.ConnectorFormState{State: "ready"}, nil
@@ -243,7 +256,7 @@ func (s connectorFormOps) acquireConnector(ctx context.Context, r cv1.AcquireCon
 	if err != nil {
 		return cv1.AcquireResp{}, err
 	}
-	ref := "cred://connector/" + f.binding.Request
+	ref := "cred://account/" + f.version.account
 	id, exp := s.leases.issue(ref, actorOf(ctx), s.deps.Now())
 	if err := s.auditConnectorLease(ctx, ref, id); err != nil {
 		s.leases.take(id, actorOf(ctx), now)
@@ -253,6 +266,9 @@ func (s connectorFormOps) acquireConnector(ctx context.Context, r cv1.AcquireCon
 }
 
 func (s connectorFormOps) readConnectorAccess(ctx context.Context, f connectorForm, verify bool) (map[string]string, error) {
+	if f.version.id == "" || len(f.version.material) == 0 {
+		return nil, herrors.New(herrors.CodeForbidden, "err.forbidden")
+	}
 	if len(f.oauthProfile) != 0 {
 		value, err := (connectorOAuthOps{s}).oauthLeaseToken(ctx, f, verify)
 		if err != nil {
@@ -260,7 +276,7 @@ func (s connectorFormOps) readConnectorAccess(ctx context.Context, f connectorFo
 		}
 		return map[string]string{"value": value}, nil
 	}
-	plain, err := s.deps.Sealer.Open(connectorSealPurpose, f.binding.Request, f.sealed)
+	plain, err := s.deps.Sealer.Open(connectorSealPurpose, f.version.sealContext, f.version.material)
 	if err != nil {
 		return nil, fmt.Errorf("open user credential: %w", err)
 	}
