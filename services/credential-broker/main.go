@@ -5,6 +5,7 @@ package main
 
 import (
 	"context"
+	"crypto/ed25519"
 	"fmt"
 	"net/http"
 	"os"
@@ -33,13 +34,13 @@ var hexKeyRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 func main() {
 	l := log.New("credential-broker", os.Stderr)
-	if err := run(context.Background(), l); err != nil {
+	if err := run(context.Background(), l, os.Args[1:]); err != nil {
 		l.Error(context.Background(), "fatal", err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context, l *log.L) error {
+func run(ctx context.Context, l *log.L, args []string) error {
 	cfg, err := config.Env()
 	if err != nil {
 		return fmt.Errorf("config: %w", err)
@@ -94,6 +95,15 @@ func run(ctx context.Context, l *log.L) error {
 		CheckGrant:  checkGrantClient(cfg, tokens),
 		Sources:     sources,
 	}, l)
+	return startBroker(ctx, s, l, key, args)
+}
+
+func startBroker(ctx context.Context, s *svc.Server, l *log.L, key ed25519.PrivateKey, args []string) error {
+	if len(args) != 0 {
+		if err := runRecovery(ctx, s, key, args); err != nil || args[0] != "recovery-serve" {
+			return err
+		}
+	}
 	sctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	go s.SweepConnectorIntake(sctx)

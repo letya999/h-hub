@@ -17,7 +17,7 @@ import (
 func TestRestoreDrillRunsToolHub(t *testing.T) {
 	t.Parallel()
 	script := readBackupScript(t, "restore-drill.sh")
-	if !regexp.MustCompile(`services="[^"]*tool-hub`).MatchString(script) {
+	if !regexp.MustCompile(`recovery_services="[^"]*tool-hub`).MatchString(readBackupScript(t, "keyring.sh")) {
 		t.Fatal("tool-hub missing from the key-volume service list")
 	}
 	for _, want := range []string{
@@ -39,7 +39,7 @@ func TestRestoreDrillRunsToolHub(t *testing.T) {
 func TestRestoreDrillRunsCredentialBroker(t *testing.T) {
 	t.Parallel()
 	script := readBackupScript(t, "restore-drill.sh")
-	if !regexp.MustCompile(`services="[^"]*credential-broker`).MatchString(script) {
+	if !regexp.MustCompile(`recovery_services="[^"]*credential-broker`).MatchString(readBackupScript(t, "keyring.sh")) {
 		t.Fatal("credential-broker missing from the key-volume service list")
 	}
 	for _, want := range []string{
@@ -48,6 +48,7 @@ func TestRestoreDrillRunsCredentialBroker(t *testing.T) {
 		"broker-snapshot.db",
 		"broker-db-key",
 		"broker-connections.txt",
+		"recovery-serve",
 		"secret list",
 	} {
 		if !strings.Contains(script, want) {

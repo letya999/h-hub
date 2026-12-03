@@ -31,6 +31,7 @@ type connectorForm struct {
 	definition               cv1.FormDefinition
 	formKey                  []byte
 	loopback                 bool
+	recovery                 string
 }
 
 type connectorFormOps struct{ *Server }
@@ -55,7 +56,7 @@ func readConnectorForm(ctx context.Context, db connectorFormReader, request stri
 	f := connectorForm{binding: cv1.ConnectorBinding{Request: request}}
 	var plan, definition string
 	err := db.QueryRowContext(ctx, `SELECT f.owner,f.space,f.recipe,f.repository,f.fields,f.telegram_user,f.expires_at,
-		m.state,f.browser_ticket,f.oauth_profile,f.oauth_login,f.binding_plan,f.form_definition,f.form_key,f.form_loopback,
+		m.state,f.browser_ticket,f.oauth_profile,f.oauth_login,f.binding_plan,f.form_definition,f.form_key,f.form_loopback,f.recovery_disposition,
 		coalesce(v.id,''),coalesce(v.account,''),coalesce(v.seal_context,''),v.material,coalesce(a.active_version,''),
 		coalesce(a.source,''),coalesce(v.source_item,''),coalesce(v.source_mode,''),coalesce(version.state,'')
 		FROM connector_forms f JOIN fsm_machines m ON m.kind='connector-form' AND m.id=f.request
@@ -70,7 +71,7 @@ func readConnectorForm(ctx context.Context, db connectorFormReader, request stri
 		WHERE f.request=$1`,
 		request).Scan(&f.binding.Owner, &f.binding.Space, &f.binding.Recipe,
 		&f.binding.Scope, &f.binding.Fields, &f.user, &f.expires, &f.state, &f.ticket, &f.oauthProfile, &f.oauthLogin,
-		&plan, &definition, &f.formKey, &f.loopback, &f.version.id, &f.version.account, &f.version.sealContext, &f.version.material, &f.version.active,
+		&plan, &definition, &f.formKey, &f.loopback, &f.recovery, &f.version.id, &f.version.account, &f.version.sealContext, &f.version.material, &f.version.active,
 		&f.version.source, &f.version.item, &f.version.mode, &f.version.state)
 	if errors.Is(err, sql.ErrNoRows) {
 		return f, herrors.New(herrors.CodeNotFound, "err.not-found")
@@ -233,6 +234,12 @@ func (s connectorFormOps) acquireConnector(ctx context.Context, r cv1.AcquireCon
 	now := s.deps.Now()
 	state := f.status(now).State
 	if r.Verify && state != "pending" || !r.Verify && state != "ready" {
+		if f.recovery == "relink" {
+			return cv1.AcquireResp{}, herrors.New(herrors.CodeForbidden, "err.credential-recovery-relink")
+		}
+		if f.recovery == "reauthorize" {
+			return cv1.AcquireResp{}, oauthSignInAgain()
+		}
 		if !r.Verify && state == "rejected" && len(f.oauthProfile) != 0 {
 			return cv1.AcquireResp{}, oauthSignInAgain()
 		}

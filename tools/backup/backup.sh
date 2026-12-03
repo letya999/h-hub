@@ -1,13 +1,28 @@
 #!/bin/sh
-set -eu
-if [ "${HHUB_PROJECT:-hhub}" != hhub ]; then
-  echo "backup requires the default hhub installation" >&2
-  exit 2
-fi
+set -euo pipefail
 umask 077
+. /src/tools/backup/keyring.sh
+test -s /run/hhub-recovery/recipient
 
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
-dest="/backup/.$stamp"
+scratch=$(recovery_tmpfs)
+dest="$scratch/data"
+pending=
+paused=
+resume_writers() {
+  failed=
+  for service in $paused; do
+    if ! docker unpause "$service" >/dev/null; then failed="$service $failed"; fi
+  done
+  paused=$failed
+  test -z "$failed"
+}
+cleanup_backup() {
+  resume_writers || echo 'backup could not resume all source services' >&2
+  if test -n "$pending"; then rm -rf "$pending"; fi
+  rm -rf "$scratch"
+}
+trap cleanup_backup EXIT
 mkdir "$dest"
 mkdir "$dest/db" "$dest/conf" "$dest/sessions"
 . /src/tools/backup/sessions.sh
@@ -17,14 +32,14 @@ mkdir "$dest/db" "$dest/conf" "$dest/sessions"
 . /src/tools/backup/memory-files.sh
 storage=$(go run ./tools/descriptor storage)
 workspace_pair=${storage#* }
-workspace_volume=${workspace_pair%%:*}
+workspace_volume=$(source_volume "${workspace_pair%%:*}")
 projection_pair=$(go run ./tools/descriptor skill-projections)
-projection_volume=${projection_pair%%:*}
+projection_volume=$(source_volume "${projection_pair%%:*}")
 memory_pair=$(go run ./tools/descriptor memory-vault)
-memory_volume=${memory_pair%%:*}
+memory_volume=$(source_volume "${memory_pair%%:*}")
 
 source_hubctl() {
-  docker run --rm -i --network hhub -v hhub-conf:/etc/hhub:ro hhub-hubctl:local "$@"
+  docker run --rm -i --network "$project" -v "$project-conf:/etc/hhub:ro" hhub-hubctl:local "$@"
 }
 
 seed_session_probe() {
@@ -41,7 +56,7 @@ seed_session_probe() {
     answer=$(source_hubctl chat "$probe" "remember marker $marker")
     case "$answer" in *"answer: remember marker $marker"*) ;; *) echo 'backup probe turn failed' >&2; exit 1 ;; esac
   done
-  runtime=$(workspace_probe_container hhub-space "$2")
+  runtime=$(workspace_probe_container "$project-space" "$2")
   docker exec "$runtime" sh -ec 'test ! -e "$1"; test ! -L "$1"; printf "%s" "$2" > "$1"' \
     sh "$workspace_probe_file" "$probe"
   seed_skill_probe "$probe" "$2" > "$dest/skill-probe"
@@ -59,24 +74,36 @@ esac
 cp /run/hhub-secrets/seal-kek "$dest/seal-kek"
 cp /run/hhub-secrets/credential_broker-db-key "$dest/broker-db-key"
 cp -a /etc/hhub/. "$dest/conf/"
-docker exec postgres pg_dumpall -U postgres --globals-only > "$dest/globals.sql"
-docker exec postgres psql -U postgres -Atq -c \
+docker exec "$source_pg" pg_dumpall -U postgres --globals-only > "$dest/globals.sql"
+docker exec "$source_pg" psql -U postgres -Atq -c \
   'SELECT datname FROM pg_database WHERE datistemplate = false ORDER BY datname' > "$dest/databases"
 
 while IFS= read -r db; do
   case "$db" in
     ''|*[!a-zA-Z0-9_]* ) echo "invalid database name: $db" >&2; exit 1 ;;
   esac
-  if test "$db" != tool_hub && test "$db" != memory_hub; then
-    docker exec postgres pg_dump -U postgres -Fc "$db" > "$dest/db/$db.dump"
+  if test "$db" != tool_hub && test "$db" != memory_hub && test "$db" != spawn_controller; then
+    docker exec "$source_pg" pg_dump -U postgres -Fc "$db" > "$dest/db/$db.dump"
   fi
 done < "$dest/databases"
 
+record_images > "$dest/images"
+# Keep new connector, intake and grant writes out of the shared restore point.
+for service in ingress-gateway channel-hub egress-gateway tool-hub spawn-controller; do
+  name=$(source_name "$service")
+  docker pause "$name" >/dev/null
+  paused="$name $paused"
+done
+date -u +%s > "$dest/restore-point"
+capture_skill_files "$dest" "$projection_volume"
+docker exec "$source_pg" pg_dump -U postgres -Fc spawn_controller > "$dest/db/spawn_controller.dump"
+catalog_pins "$source_pg" > "$dest/catalog.json"
 source_hubctl secret snapshot
-docker cp credential-broker:/data/broker-snapshot.db "$dest/broker-snapshot.db"
+docker cp "$source_broker:/data/broker-snapshot.db" "$dest/broker-snapshot.db"
 source_hubctl secret list > "$dest/broker-connections.txt"
+resume_writers
 
-network=hhub-space
+network="$project-space"
 volumes=$(docker volume ls --format '{{.Name}}')
 for volume in $volumes; do
   case "$volume" in "$network"-session-*-main) ;; *) continue ;; esac
@@ -87,8 +114,7 @@ for volume in $volumes; do
   printf '%s\n' "$space"
 done > "$dest/session-volumes"
 workspace_archive user-capture "$workspace_volume" > "$dest/workspace.tar.gz"
-capture_skill_files "$dest" "$projection_volume"
-capture_memory_files "$dest" "$memory_volume"
+capture_memory_files "$dest" "$memory_volume" "$source_pg"
 printf '3\n' > "$dest/workspace-format"
 if test -s "$dest/session-probe"; then
   read -r probe space < "$dest/session-probe"
@@ -100,11 +126,15 @@ fi
 (
   cd "$dest"
   sha256sum db/*.dump databases seal-kek broker-db-key globals.sql broker-snapshot.db broker-connections.txt \
-    session-volumes session-probe workspace-format workspace.tar.gz skill-revisions.tar.gz skill-probe memory-vault.tar.gz
+    session-volumes session-probe workspace-format workspace.tar.gz skill-revisions.tar.gz skill-probe memory-vault.tar.gz \
+    images restore-point catalog.json
   while IFS= read -r space; do sha256sum "sessions/$space.tar.gz"; done < session-volumes
 ) > "$dest/SHA256SUMS"
 published="/backup/$stamp"
 test ! -e "$published"
-mv "$dest" "$published"
+pending=$(mktemp -d "/backup/.$stamp.XXXXXXXX")
+recovery_tool seal "$dest" "$pending" /run/hhub-recovery/recipient /etc/hhub/keys/operator.key
+mv "$pending" "$published"
+pending=
 printf 'backup: %s (%s databases, %s session volumes)\n' \
-  "$published" "$(wc -l < "$published/databases")" "$(wc -l < "$published/session-volumes")"
+  "$published" "$(wc -l < "$dest/databases")" "$(wc -l < "$dest/session-volumes")"

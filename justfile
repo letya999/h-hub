@@ -8,6 +8,8 @@ export HERMES_BASE := trim(read("deploy/hermes-image.ref"))
 img := env_var_or_default("HHUB_DEV_IMAGE", "hhub-dev@" + trim(read("deploy/dev-image.ref")))
 src := justfile_directory()
 data := src + "/../" + HHUB_PROJECT + "-data"
+recovery := env_var_or_default("HHUB_RECOVERY_DIR", data + "/recovery")
+recovery_tmpfs := "--tmpfs /recovery:rw,noexec,nosuid,nodev,size=" + env_var_or_default("HHUB_RECOVERY_TMPFS_SIZE", "1g")
 export HHUB_DATA_DIR := data
 gocache := env_var_or_default("HHUB_GO_CACHE", HHUB_PROJECT + "-gocache")
 rootcache := env_var_or_default("HHUB_ROOT_CACHE", HHUB_PROJECT + "-cache")
@@ -64,18 +66,26 @@ dev svc:
 
 # capture all databases, installation config and host KEK outside git
 backup mode="plain":
-    docker run --rm --network {{ HHUB_PROJECT }} -e HHUB_PROJECT -v /var/run/docker.sock:/var/run/docker.sock \
+    docker run --rm --network {{ HHUB_PROJECT }} -e HHUB_PROJECT {{ recovery_tmpfs }} -v /var/run/docker.sock:/var/run/docker.sock \
       -v {{ src }}:/src:ro -v {{ data }}/backups:/backup \
       -v {{ data }}/secrets:/run/hhub-secrets:ro -v {{ confvol }}:/etc/hhub:ro \
+      --mount "type=bind,source={{ recovery }}/recipient,target=/run/hhub-recovery/recipient,readonly" \
       -v {{ gocache }}:/go -v {{ rootcache }}:/root/.cache \
       {{ img }} sh /src/tools/backup/backup.sh {{ mode }}
 
+# Run after fencing writes on the source installation.
+recovery-evidence point="latest":
+    {{ run }}--network none {{ recovery_tmpfs }} -e HHUB_PROJECT -v /var/run/docker.sock:/var/run/docker.sock \
+      -v {{ data }}/backups:/backup:ro -v "{{ recovery }}:/run/hhub-recovery" \
+      {{ img }} sh /src/tools/backup/recovery-evidence.sh {{ point }}
+
 # restore the latest backup into fresh, isolated Docker resources
-restore-drill:
-    docker run --rm --network none -e HHUB_PROJECT -v /var/run/docker.sock:/var/run/docker.sock \
+restore-drill point="latest":
+    docker run --rm --network none -e HHUB_PROJECT -e HHUB_RESTORE_SUBNET {{ recovery_tmpfs }} -v /var/run/docker.sock:/var/run/docker.sock \
       -v {{ src }}:/src:ro -v {{ data }}/backups:/backup:ro \
+      -v "{{ recovery }}:/run/hhub-recovery:ro" \
       -v {{ gocache }}:/go -v {{ rootcache }}:/root/.cache \
-      {{ img }} sh /src/tools/backup/restore-drill.sh
+      {{ img }} sh /src/tools/backup/restore-drill.sh {{ point }}
 
 # Move the workspace while its runtime, worker and service writers are stopped.
 workspace-transfer mode:

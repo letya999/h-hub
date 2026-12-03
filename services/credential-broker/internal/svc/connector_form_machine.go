@@ -66,10 +66,14 @@ func clearConnectorIntake(ctx context.Context, tx *sql.Tx, change fsm.Change) er
 }
 
 func closeConnectorForm(ctx context.Context, tx *sql.Tx, f connectorForm, now time.Time) error {
+	return closeConnectorFormAs(ctx, tx, f, now, actorOf(ctx))
+}
+
+func closeConnectorFormAs(ctx context.Context, tx *sql.Tx, f connectorForm, now time.Time, actor string) error {
 	if f.state == "rejected" || f.state == "expired" {
 		return nil
 	}
-	req := fsm.Request{ID: f.binding.Request, Event: "close", Actor: actorOf(ctx), At: now}
+	req := fsm.Request{ID: f.binding.Request, Event: "close", Actor: actor, At: now}
 	if err := connectorFormMachine.Transition(ctx, tx, req, clearConnectorIntake); err != nil {
 		return fmt.Errorf("close credential intake: %w", err)
 	}

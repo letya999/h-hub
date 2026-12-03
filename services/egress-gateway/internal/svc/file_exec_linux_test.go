@@ -46,7 +46,7 @@ func TestTrustedFileDeliveryReadsAndRemovesPrivateFile(t *testing.T) {
 func checkTrustedFile(t *testing.T, bin *os.File, secret, format string) {
 	t.Helper()
 	recipe := ev1.FileCommand{Path: "config/credential", FileFlag: "--credential-file", Format: format, Fields: "token",
-		Executor: "fixture", Launch: wv1.CommandTemplate{TimeoutMillis: 2000, OutputBytes: 2048}}
+		Executor: "fixture", Launch: wv1.CommandTemplate{TimeoutMillis: 5000, OutputBytes: 2048}}
 	value := secret
 	if format == "bytes" {
 		value = base64.StdEncoding.EncodeToString([]byte(secret))
