@@ -86,7 +86,7 @@ func remoteCredentialClient(t *testing.T, server *mcp.Server, endpoint string, h
 func TestRemoteMCPDiscoversOAuthWithoutSendingAnyCredential(t *testing.T) {
 	t.Parallel()
 	client := oauthFixtureClient(t, `Bearer resource_metadata="`+fixtureOAuthMeta+`", scope="data:read"`, fixtureOAuthEndpoint, fixtureOAuthOrigin)
-	resp, err := useRemoteMCP(t.Context(), ev1.RemoteReq{URL: fixtureOAuthEndpoint, DiscoverOAuth: true}, client, "")
+	resp, err := useRemoteHeaders(t.Context(), ev1.RemoteReq{URL: fixtureOAuthEndpoint, DiscoverOAuth: true}, client, nil)
 	want := &ev1.RemoteOAuth{Resource: fixtureOAuthEndpoint, Issuer: fixtureOAuthOrigin,
 		Authorization: fixtureOAuthOrigin + "/authorize", Token: fixtureOAuthOrigin + "/token",
 		Registration: fixtureOAuthOrigin + "/register", Scopes: []string{"data:read"}, IssuerInCallback: true}
@@ -105,7 +105,7 @@ func TestRemoteMCPRejectsUnboundOAuthMetadata(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			client := oauthFixtureClient(t, tc.challenge, tc.resource, tc.issuer)
-			resp, err := useRemoteMCP(t.Context(), ev1.RemoteReq{URL: fixtureOAuthEndpoint, DiscoverOAuth: true}, client, "")
+			resp, err := useRemoteHeaders(t.Context(), ev1.RemoteReq{URL: fixtureOAuthEndpoint, DiscoverOAuth: true}, client, nil)
 			if resp.OAuth != nil || err == nil {
 				t.Fatalf("unbound OAuth discovery returned %+v, %v", resp.OAuth, err)
 			}

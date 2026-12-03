@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -50,7 +51,7 @@ func readReviewedAccess(ctx context.Context, client *http.Client, access ev1.Con
 }
 
 func connectorCredentialHeaders(access ev1.ConnectorAccess, fields map[string]string) (http.Header, []string, error) {
-	headers := make(http.Header, len(access.Headers)+1)
+	headers := make(http.Header, len(access.Headers)+len(access.FixedHeaders)+1)
 	values := make([]string, 0, len(fields))
 	for header, name := range access.Headers {
 		value := fields[name]
@@ -71,6 +72,9 @@ func connectorCredentialHeaders(access ev1.ConnectorAccess, fields map[string]st
 		encoded := base64.StdEncoding.EncodeToString([]byte(username + ":" + password))
 		headers.Set("Authorization", "Basic "+encoded)
 		values = append(values, username, password, encoded)
+	}
+	for header, value := range access.FixedHeaders {
+		headers.Set(header, strconv.FormatBool(value))
 	}
 	return headers, values, nil
 }

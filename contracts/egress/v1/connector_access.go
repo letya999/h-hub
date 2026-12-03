@@ -25,6 +25,7 @@ type ConnectorAccess struct {
 	Paths          []string          `json:"paths"`
 	QueryKeys      []string          `json:"query_keys,omitempty" yaml:"query_keys,omitempty"`
 	Headers        map[string]string `json:"headers"`
+	FixedHeaders   map[string]bool   `json:"fixed_headers,omitempty" yaml:"fixed_headers,omitempty"`
 	Basic          *ConnectorBasic   `json:"basic,omitempty" yaml:"basic,omitempty"`
 	RemoteEndpoint string            `json:"remote_endpoint,omitempty" yaml:"remote_endpoint,omitempty"`
 	PeerURLEnv     string            `json:"peer_url_env,omitempty" yaml:"peer_url_env,omitempty"`
@@ -51,10 +52,35 @@ func (a ConnectorAccess) Valid() bool {
 	}
 	if a.RemoteEndpoint != "" {
 		return a.Origin+a.Probe+a.Prefix+a.PeerURLEnv+a.PeerFileEnv+a.PeerJSONKey == "" &&
-			len(a.Paths)+len(a.QueryKeys) == 0 && validCredentialEndpoint(a.RemoteEndpoint)
+			len(a.Paths)+len(a.QueryKeys) == 0 && validCredentialEndpoint(a.RemoteEndpoint) && a.validFixedHeaders()
 	}
 	return ConnectorOrigin(a.Origin) && ConnectorRoute(a.Probe) && a.validPaths() && a.validQueryKeys() &&
-		a.validLocalPeer()
+		a.validLocalPeer() && len(a.FixedHeaders) == 0
+}
+
+func (a ConnectorAccess) validFixedHeaders() bool {
+	if len(a.FixedHeaders) > 8 {
+		return false
+	}
+	for name := range a.FixedHeaders {
+		if name == "Authorization" || name == "Cookie" || !validConnectorHeader(name) || a.Headers[name] != "" {
+			return false
+		}
+	}
+	return true
+}
+
+func (a ConnectorAccess) AcceptsRemoteAuth(kind string) bool {
+	switch kind {
+	case "":
+		return true
+	case "basic":
+		return a.Basic != nil
+	case "bearer":
+		return a.Headers["Authorization"] != ""
+	default:
+		return false
+	}
 }
 
 func (a ConnectorAccess) validLocalPeer() bool {

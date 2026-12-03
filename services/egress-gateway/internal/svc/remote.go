@@ -2,7 +2,6 @@ package svc
 
 import (
 	"context"
-	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,7 +15,6 @@ import (
 	mcptools "github.com/letya999/h-hub/contracts/worker/mcp"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"gopkg.in/yaml.v3"
 )
 
 func remoteURL(raw string) (string, error) {
@@ -70,12 +68,7 @@ func (c Credentials) remoteMCP(ctx context.Context, r ev1.RemoteReq) (ev1.Remote
 	if r.Authorization != nil {
 		return c.remoteAuthorized(ctx, r, client)
 	}
-	if provider := remoteProfile(r.URL).Credential; provider != "" {
-		return withCredential(ctx, c, provider, func(value string) (ev1.RemoteResp, error) {
-			return useRemoteMCP(ctx, r, client, value)
-		})
-	}
-	return useRemoteMCP(ctx, r, client, "")
+	return useRemoteHeaders(ctx, r, client, nil)
 }
 
 func (c Credentials) remoteClient(endpoint string) (*http.Client, error) {
@@ -95,36 +88,6 @@ func (c Credentials) remoteClient(endpoint string) (*http.Client, error) {
 		client.Transport = &http.Transport{DialContext: c.Private.dial, DisableKeepAlives: true}
 	}
 	return client, nil
-}
-
-//go:embed reviewed-remote.yaml
-var reviewedRemoteData []byte
-
-type remoteAccess struct {
-	Credential string
-	Headers    map[string]string
-}
-
-var reviewedRemote = loadRemoteAccess()
-
-func loadRemoteAccess() map[string]remoteAccess {
-	var out map[string]remoteAccess
-	if err := yaml.Unmarshal(reviewedRemoteData, &out); err != nil {
-		panic(err)
-	}
-	return out
-}
-
-func remoteProfile(endpoint string) remoteAccess {
-	return reviewedRemote[strings.TrimSuffix(endpoint, "/")]
-}
-
-func useRemoteMCP(ctx context.Context, r ev1.RemoteReq, client *http.Client, credential string) (ev1.RemoteResp, error) {
-	var headers http.Header
-	if credential != "" {
-		headers = http.Header{"Authorization": {"Bearer " + credential}}
-	}
-	return useRemoteHeaders(ctx, r, client, headers)
 }
 
 func useRemoteHeaders(ctx context.Context, r ev1.RemoteReq, client *http.Client, headers http.Header) (ev1.RemoteResp, error) {
@@ -186,9 +149,6 @@ func (t mcpPeer) RoundTrip(r *http.Request) (*http.Response, error) {
 		r = r.Clone(r.Context())
 		for header, value := range t.headers {
 			r.Header[header] = slices.Clone(value)
-		}
-		for header, value := range remoteProfile(t.endpoint).Headers {
-			r.Header.Set(header, value)
 		}
 	}
 	resp, err := t.RoundTripper.RoundTrip(r)

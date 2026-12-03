@@ -16,12 +16,19 @@ type catalogAccess ev1.DeclaredAccess
 type CatalogRecipes struct {
 	Sources    ev1.CatalogSources
 	references map[string]catalogAccess
+	remotes    map[string]ev1.ConnectorAccess
 }
 
 func catalogWithReview(sources ev1.CatalogSources, declared []ev1.DeclaredAccess) (CatalogRecipes, error) {
-	out := CatalogRecipes{Sources: sources, references: make(map[string]catalogAccess)}
+	out := CatalogRecipes{Sources: sources, references: make(map[string]catalogAccess), remotes: make(map[string]ev1.ConnectorAccess)}
 	for i, access := range declared {
 		p := catalogAccess(access)
+		if p.Access.RemoteEndpoint != "" {
+			if err := out.addRemote(p); err != nil {
+				return out, fmt.Errorf("remote access recipe %d: %w", i+1, err)
+			}
+			continue
+		}
 		_, source, err := catalogEntry(p.Source)
 		if err != nil || !p.valid() {
 			return out, fmt.Errorf("invalid connector access recipe %d", i+1)
@@ -32,6 +39,30 @@ func catalogWithReview(sources ev1.CatalogSources, declared []ev1.DeclaredAccess
 		}
 	}
 	return out, nil
+}
+
+func (c CatalogRecipes) addRemote(p catalogAccess) error {
+	if !ev1.DeclaredAccess(p).ValidRemote() {
+		return fmt.Errorf("invalid remote access declaration")
+	}
+	if _, exists := c.remotes[p.Source]; exists {
+		return fmt.Errorf("duplicate remote access declaration")
+	}
+	c.remotes[p.Source] = p.Access
+	return nil
+}
+
+func (c CatalogRecipes) applyRemoteAccess(r ev1.CatalogReq, record ev1.CatalogRecord) (ev1.CatalogRecord, error) {
+	declared, ok := c.remotes[record.RemoteURL]
+	if !ok {
+		return record, nil
+	}
+	if !declared.AcceptsRemoteAuth(r.Auth) {
+		return ev1.CatalogRecord{}, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+	}
+	record.Access = &declared
+	record.Version = record.Version[:min(50, len(record.Version))] + "+access." + declared.Scope()[:16]
+	return record, nil
 }
 
 func (c CatalogRecipes) add(p catalogAccess) error {

@@ -2,16 +2,19 @@
 package config
 
 import (
+	_ "embed"
 	"fmt"
 	"os"
 	"path"
 
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
+	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 	"github.com/letya999/h-hub/shared/endpoints"
 	"github.com/letya999/h-hub/shared/store"
-
-	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 )
+
+//go:embed remote-access.yaml
+var remoteAccess []byte
 
 type C struct {
 	Sub, DSN, Keys, IdentityURL, SpawnURL, ChannelURL, TaskURL, MemoryURL string
@@ -26,10 +29,8 @@ type C struct {
 
 func Env() (C, error) {
 	c := C{Sub: os.Getenv("HHUB_SUB"), DSN: os.Getenv("HHUB_DSN"), Keys: os.Getenv("HHUB_KEYS")}
-	for _, v := range []string{c.Sub, c.DSN, c.Keys} {
-		if v == "" {
-			return c, fmt.Errorf("tool config: HHUB_SUB, HHUB_DSN and HHUB_KEYS required")
-		}
+	if c.Sub == "" || c.DSN == "" || c.Keys == "" {
+		return c, fmt.Errorf("tool config: HHUB_SUB, HHUB_DSN and HHUB_KEYS required")
 	}
 	c.WorkspaceDir = os.Getenv("HHUB_WORKSPACE_DIR")
 	if err := checkWorkspaceMount(c.WorkspaceDir); err != nil {
@@ -48,16 +49,15 @@ func Env() (C, error) {
 	c.ChannelURL, c.TaskURL = t["channel-hub"], t["task-engine"]
 	c.MemoryURL, c.ModelURL = t["memory-hub"], t["model-gateway"]
 	c.EgressURL, c.BrokerURL = t["egress-gateway"], t["credential-broker"]
-	workers, err := readWorkerPolicy()
+	c.Workers, err = readWorkerPolicy()
 	if err != nil {
 		return c, err
 	}
-	c.Workers = workers
 	raw, err := store.ReadOptionalBoundedFile("/run/hhub-connector-config", "access.yaml", 64<<10)
 	if err != nil {
 		return c, fmt.Errorf("read connector declarations: %w", err)
 	}
-	c.ReviewedAccess, err = ev1.ParseDeclaredAccess(raw)
+	c.ReviewedAccess, err = ev1.MergeDeclaredAccess(remoteAccess, raw)
 	if err != nil {
 		return c, fmt.Errorf("decode connector declarations: %w", err)
 	}

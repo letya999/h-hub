@@ -71,6 +71,36 @@ func TestCatalogGatewayRefusesUnboundReviewedAccess(t *testing.T) {
 	}
 }
 
+func TestDeclaredRemoteAccessRequiresTheExactEndpoint(t *testing.T) {
+	t.Parallel()
+	testkit.Req(t, "adr.connector-recipe-source.reviewed-pin")
+	const endpoint = "https://example.com/team/mcp"
+	access := ev1.ConnectorAccess{RemoteEndpoint: endpoint, Headers: map[string]string{"Authorization": "api_key"},
+		FixedHeaders: map[string]bool{"X-Mcp-Readonly": true}}
+	catalog, err := catalogWithReview(ev1.CatalogSources{}, []ev1.DeclaredAccess{{Source: endpoint, Access: access}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := remoteCatalogRecord(endpoint)
+	approved, err := catalog.applyRemoteAccess(ev1.CatalogReq{URL: endpoint}, base)
+	if err != nil || approved.Access == nil || approved.Version == base.Version || approved.Access.Scope() != access.Scope() {
+		t.Fatalf("remote access lost its exact declaration: %+v, %v", approved.Access, err)
+	}
+	headers, _, err := connectorCredentialHeaders(*approved.Access, map[string]string{"api_key": "synthetic-proof"})
+	if err != nil || headers.Get("X-Mcp-Readonly") != "true" || headers.Get("Authorization") != "Bearer synthetic-proof" {
+		t.Fatalf("credential delivery omitted the declared header: %v", err)
+	}
+	wrong := remoteCatalogRecord(endpoint + "/alternate")
+	undeclared, err := catalog.applyRemoteAccess(ev1.CatalogReq{URL: wrong.RemoteURL}, wrong)
+	testkit.Deny(t, "adr.connector-recipe-source.reviewed-pin", err == nil && undeclared.Access == nil)
+	_, err = catalog.applyRemoteAccess(ev1.CatalogReq{URL: endpoint, Auth: "basic"}, base)
+	testkit.Deny(t, "adr.connector-recipe-source.reviewed-pin", herrors.CodeOf(err) == herrors.CodeInvalid)
+	access.FixedHeaders["Authorization"] = true
+	if access.Valid() {
+		t.Fatal("fixed header can replace the credential")
+	}
+}
+
 func TestReviewedCatalogAccessIsSelectedByImage(t *testing.T) {
 	t.Parallel()
 	testkit.Req(t, "adr.connector-recipe-source.reviewed-pin")

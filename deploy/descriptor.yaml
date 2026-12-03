@@ -343,7 +343,6 @@ services:
         credential_refs:
           - cred://builtin/platform/egress-github
           - cred://builtin/platform/egress-gitlab
-          - cred://builtin/platform/egress-gitlab-mcp
           - cred://builtin/platform/egress-ssh
   - name: model-gateway
     endpoint: http://model-gateway:9000

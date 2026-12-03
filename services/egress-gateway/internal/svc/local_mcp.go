@@ -58,7 +58,11 @@ func (c Credentials) readCatalog(ctx context.Context, r ev1.CatalogReq) (ev1.Cat
 		if err != nil {
 			return ev1.CatalogRecord{}, herrors.Wrap(herrors.CodeInvalid, "err.connector-launch-config", err)
 		}
-		return catalog.readCatalog(ctx, r)
+		record, err := catalog.readCatalog(ctx, r)
+		if err != nil {
+			return record, err
+		}
+		return catalog.applyRemoteAccess(r, record)
 	}
 	if c.Local[r.URL] == "" || r.Source+r.Endpoint != "" {
 		return ev1.CatalogRecord{}, herrors.New(herrors.CodeForbidden, "err.tool-denied")

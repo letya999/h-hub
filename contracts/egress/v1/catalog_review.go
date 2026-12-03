@@ -25,6 +25,11 @@ type DeclaredAccess struct {
 	Revision             uint
 }
 
+func (d DeclaredAccess) ValidRemote() bool {
+	return d.Source != "" && d.Source == d.Access.RemoteEndpoint && d.Access.Valid() && d.Image == "" && d.Pin == "" &&
+		d.PeerEnv == "" && len(d.Tools)+len(d.Aliases)+len(d.Args) == 0 && d.Revision == 0
+}
+
 func ParseDeclaredAccess(raw []byte) ([]DeclaredAccess, error) {
 	if len(bytes.TrimSpace(raw)) == 0 {
 		return nil, nil
@@ -39,6 +44,21 @@ func ParseDeclaredAccess(raw []byte) ([]DeclaredAccess, error) {
 		return nil, fmt.Errorf("connector access file must have a single document")
 	}
 	return declared, nil
+}
+
+func MergeDeclaredAccess(files ...[]byte) ([]DeclaredAccess, error) {
+	var merged []DeclaredAccess
+	for _, raw := range files {
+		entries, err := ParseDeclaredAccess(raw)
+		if err != nil {
+			return nil, err
+		}
+		merged = append(merged, entries...)
+	}
+	if len(merged) > 64 {
+		return nil, fmt.Errorf("too many declared connector access entries")
+	}
+	return merged, nil
 }
 
 func (r CatalogReq) reviewBytes() ([]byte, error) {

@@ -1,6 +1,0 @@
-https://api.githubcopilot.com/mcp:
-  credential: github
-  headers:
-    X-MCP-Readonly: "true"
-https://gitlab.com/api/v4/mcp:
-  credential: gitlab-mcp

@@ -14,11 +14,11 @@ comma-separated reviewed names and recreate the gateway. Connect through
 `https://<name>.mcp.hhub.invalid/mcp` in the chat. The name is resolved within
 the gateway and uses the existing connection and tool confirmation flow.
 
-The installer stores credentials through `hubctl secret set`. The built-in
-references end in `egress-github`, `egress-gitlab`, `egress-gitlab-mcp` and
-`egress-ssh`. GitLab MCP uses a provisioned OAuth access token with the MCP
-scope. The GitLab Git command uses a repository-read token. The SSH credential
-is a JSON value with `host`, `user` and `privateKey`, bound to one peer.
+GitHub and GitLab remote MCP recipes request a user credential through the
+connector form. Older connections that depended on an installation token need
+to be connected again with the declared access. The older Git and SSH commands
+still use separately provisioned credentials. The SSH credential is a JSON
+value with `host`, `user` and `privateKey`, bound to one peer.
 
 For an approved command, `hubctl recipe import @reviewed.json` accepts
 `{"ref":"command:repo@1","command":{"operation":"CLITransport","provider":"github","repo":"owner/repo"}}`.
