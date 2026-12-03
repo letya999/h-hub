@@ -409,9 +409,7 @@ type ManagedVolume struct {
 	Space string
 }
 
-// ManagedVolumes lists volumes carrying the managed label. Volumes without
-// a space attribution are invisible here: the janitor only reaps what it
-// can blame on a concrete space.
+// ManagedVolumes lists this installation's labelled session volumes.
 func ManagedVolumes(ctx context.Context, d *Docker) ([]ManagedVolume, error) {
 	var out struct {
 		Volumes []struct {
@@ -425,7 +423,7 @@ func ManagedVolumes(ctx context.Context, d *Docker) ([]ManagedVolume, error) {
 	}
 	var res []ManagedVolume
 	for _, v := range out.Volumes {
-		if space := v.Labels["hhub.space"]; space != "" {
+		if space := v.Labels["hhub.space"]; d.network != "" && space != "" && v.Name == sessionVolume(d.network, space) {
 			res = append(res, ManagedVolume{v.Name, space})
 		}
 	}

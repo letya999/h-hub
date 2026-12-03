@@ -9,7 +9,32 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/letya999/h-hub/shared/testkit"
 )
+
+func TestManagedVolumesStayInTheInstallation(t *testing.T) {
+	t.Parallel()
+	const invariant = "adr.orphan-janitor.installation-scope"
+	testkit.Req(t, invariant)
+	d := &Docker{network: "restore", hc: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path != "/volumes" {
+			t.Errorf("unexpected Docker path %s", r.URL.Path)
+		}
+		const raw = `{"Volumes":[
+			{"Name":"primary-session-space-a-main","Labels":{"hhub.space":"space-a"}},
+			{"Name":"restore-session-space-a-main","Labels":{"hhub.space":"space-a"}},
+			{"Name":"restore-session-other-main","Labels":{"hhub.space":"space-a"}},
+			{"Name":"restore-session-space-b-main","Labels":{}}
+		]}`
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(raw))}, nil
+	})}}
+	got, err := ManagedVolumes(t.Context(), d)
+	if err != nil || !slices.Contains(got, ManagedVolume{"restore-session-space-a-main", "space-a"}) {
+		t.Fatalf("restore volume was not discovered: %v (%v)", got, err)
+	}
+	testkit.Deny(t, invariant, len(got) == 1)
+}
 
 func TestContainerSpecsSeparateWorkspaceFromRender(t *testing.T) {
 	t.Parallel()
