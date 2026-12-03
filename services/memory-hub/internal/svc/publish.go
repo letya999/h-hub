@@ -79,14 +79,21 @@ func checkNewPublication(p proposal, req mv1.PublishReq, head string, now time.T
 }
 
 func lockVault(ctx context.Context, tx *sql.Tx, scope mv1.Scope) (string, error) {
-	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, vaultName(scope)); err != nil {
-		return "", fmt.Errorf("serialize memory vault writers: %w", err)
+	if err := lockVaultWrites(ctx, tx, scope); err != nil {
+		return "", err
 	}
 	var head string
 	if err := tx.QueryRowContext(ctx, `SELECT revision FROM vault_heads WHERE owner=$1 AND space=$2 FOR UPDATE`, scope.Owner, scope.Space).Scan(&head); err != nil {
 		return "", fmt.Errorf("lock vault head: %w", err)
 	}
 	return head, nil
+}
+
+func lockVaultWrites(ctx context.Context, tx *sql.Tx, scope mv1.Scope) error {
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, vaultName(scope)); err != nil {
+		return fmt.Errorf("serialize memory vault writers: %w", err)
+	}
+	return nil
 }
 
 func (s *Server) beginPublication(ctx context.Context, tx *sql.Tx, p proposal, approval string) error {
@@ -134,6 +141,39 @@ func (s *Server) apply(ctx context.Context, id string) (mv1.PublishResp, error) 
 	return result(p), nil
 }
 
+func recoverPublications(ctx context.Context, s *Server) error {
+	ids, err := pendingPublications(ctx, s.db)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if _, err := s.apply(ctx, id); err != nil && !errors.Is(err, staleWrite) {
+			return err
+		}
+	}
+	return nil
+}
+
+func pendingPublications(ctx context.Context, db *sql.DB) ([]string, error) {
+	rows, err := db.QueryContext(ctx, `SELECT id FROM fsm.machines WHERE kind=$1 AND state='publishing' ORDER BY id`, proposalKind)
+	if err != nil {
+		return nil, fmt.Errorf("list pending memory receipts: %w", err)
+	}
+	defer rows.Close() //nolint:errcheck // row errors reported at end of iteration
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("scan pending memory receipt: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read pending memory receipts: %w", err)
+	}
+	return ids, nil
+}
+
 func (s *Server) install(ctx context.Context, tx *sql.Tx, id string) (proposal, error) {
 	p, err := loadProposal(ctx, tx, id)
 	if err != nil {
@@ -172,6 +212,12 @@ func (s *Server) installEvent(ctx context.Context, tx *sql.Tx, p proposal, head 
 	if head != p.Base {
 		return "", "stale", nil
 	}
+	if p.Kind == mv1.Forget {
+		recovered, err := s.vault.recoverErasure(p)
+		if err != nil || recovered.Commit != "" {
+			return recovered.Commit, "apply", err
+		}
+	}
 	if !s.clock.Now().Before(p.ApplyBy.Time) {
 		current, err := s.vault.currentVaultHead(p.Scope)
 		if err != nil {
@@ -185,11 +231,15 @@ func (s *Server) installEvent(ctx context.Context, tx *sql.Tx, p proposal, head 
 	if err != nil {
 		return "", "", err
 	}
-	commit, err := s.vault.writeVaultRevision(p, p.ApplyBy.Time.Add(-mv1.PublicationWindow), before)
+	at := p.ApplyBy.Time.Add(-mv1.PublicationWindow)
+	commit, err := s.vault.writeVaultRevision(p, at, before)
 	if err != nil {
 		return "", "", err
 	}
-	return commit.Commit, "apply", nil
+	if p.Kind == mv1.Forget {
+		commit, err = s.vault.eraseHistory(p, commit, at)
+	}
+	return commit.Commit, "apply", err
 }
 
 func previousFact(ctx context.Context, tx *sql.Tx, p proposal) (string, error) {
@@ -206,6 +256,11 @@ func previousFact(ctx context.Context, tx *sql.Tx, p proposal) (string, error) {
 func result(p proposal) mv1.PublishResp { return mv1.PublishResp{Entry: p.Entry, Revision: p.ID} }
 
 func commitRevision(ctx context.Context, tx *sql.Tx, p proposal, commit string) error {
+	if p.Kind == mv1.Forget {
+		if err := recordErasure(ctx, tx, p, commit); err != nil {
+			return err
+		}
+	}
 	terms, length := tokenize(p.Text)
 	if _, err := tx.ExecContext(ctx, `INSERT INTO memory_revisions(id,owner,space,entry,hash,job,run,kind,length,vault_commit,file_path)
 		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, p.ID, p.Owner, p.Space, p.Entry, digest(p.Text), p.Job, p.Run, p.Kind, length, commit, p.Path); err != nil {
@@ -217,10 +272,7 @@ func commitRevision(ctx context.Context, tx *sql.Tx, p proposal, commit string) 
 	if _, err := tx.ExecContext(ctx, `UPDATE vault_heads SET revision=$1 WHERE owner=$2 AND space=$3`, p.ID, p.Owner, p.Space); err != nil {
 		return fmt.Errorf("advance vault head: %w", err)
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE memory_proposals SET body='' WHERE id=$1`, p.ID); err != nil {
-		return fmt.Errorf("retire staged memory body: %w", err)
-	}
-	return nil
+	return clearMemoryBody(ctx, tx, fsm.Change{ID: p.ID})
 }
 
 func (v *vaultStorage) readImport(id, hash string) (string, error) {

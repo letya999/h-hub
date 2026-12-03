@@ -126,6 +126,9 @@ func (s *Server) readEvidence(scope mv1.Scope, rows *sql.Rows) (mv1.RecallResp, 
 
 // Rebuild verifies all published records before replacing derived search terms.
 func (s *Server) Rebuild(ctx context.Context) error {
+	if err := recoverPublications(ctx, s); err != nil {
+		return err
+	}
 	_, err := store.Transaction(ctx, s.db, func(tx *sql.Tx) (int, error) {
 		if _, err := tx.ExecContext(ctx, `LOCK TABLE memory_revisions IN SHARE ROW EXCLUSIVE MODE`); err != nil {
 			return 0, fmt.Errorf("lock revisions for rebuild: %w", err)

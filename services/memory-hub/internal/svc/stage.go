@@ -33,6 +33,12 @@ func (s *Server) stage(ctx context.Context, req mv1.StageReq, key string) (mv1.P
 	}
 	id := digest(req.Owner + "\x00" + req.Space + "\x00" + req.Job + "\x00" + key)
 	p, err := store.Transaction(ctx, s.db, func(tx *sql.Tx) (proposal, error) {
+		if err := lockVaultWrites(ctx, tx, req.Scope); err != nil {
+			return proposal{}, err
+		}
+		if err := refuseErasedSource(ctx, tx, req); err != nil {
+			return proposal{}, err
+		}
 		existing, err := loadProposal(ctx, tx, id)
 		if err == nil {
 			return matchStage(existing, req)

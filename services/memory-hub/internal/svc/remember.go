@@ -107,6 +107,9 @@ func changeFact(raw, hash, replacement string) (string, error) {
 	if replacement != "" {
 		doc.Lines[i] = replacement
 	} else {
+		if strings.Contains(doc.Summary, doc.Lines[i]) {
+			doc.Summary = "Notes"
+		}
 		doc.Lines = slices.Delete(doc.Lines, i, i+1)
 	}
 	if len(doc.Lines) == 0 {
