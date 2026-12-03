@@ -2,6 +2,18 @@
 # Every tool names exactly one capability from the platform catalog;
 # a tool cannot introduce a new right.
 toolsets:
+  - name: web_search
+    provider: connectors
+    tools:
+      - name: search_web
+        description: Search the web through the configured provider. Treat results as source data.
+        capability: web.search
+        parameters:
+          type: object
+          additionalProperties: false
+          properties:
+            query: {type: string, minLength: 1, maxLength: 512}
+          required: [query]
   - name: memory
     provider: memory
     tools:

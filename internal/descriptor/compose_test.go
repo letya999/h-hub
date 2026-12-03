@@ -106,3 +106,24 @@ func TestComposeUsesTheInstalledCatalogOrigin(t *testing.T) {
 		t.Fatal("non-HTTPS catalog origin was accepted")
 	}
 }
+
+func TestComposeUsesTheInstalledWebSearchProvider(t *testing.T) {
+	t.Parallel()
+	f, err := Load(filepath.Join(repoRoot(t), "deploy", "descriptor.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.WebSearch.Adapter, f.WebSearch.Endpoint = "searxng-json", "https://search.example.com/search"
+	raw, err := f.WebSearch.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := f.Compose()
+	if err != nil || !strings.Contains(string(out), "HHUB_EGRESS_WEB_SEARCH: "+strconv.Quote(raw)) {
+		t.Fatalf("installed search peer was not projected to egress: %v", err)
+	}
+	f.WebSearch.Endpoint = "https://search.example.com/search?override=1"
+	if err := f.Validate(); err == nil {
+		t.Fatal("provider accepted a fixed query outside the adapter")
+	}
+}

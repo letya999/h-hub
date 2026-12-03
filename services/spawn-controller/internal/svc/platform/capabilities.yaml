@@ -42,8 +42,11 @@ capabilities:
     summary: Approve new external connector recipes as the designated installer.
     why: An owner-scoped binding grant cannot approve new executable content.
   - name: ssh.exec
-    summary: Read UTC time through a reviewed SSH peer.
+    summary: Run a reviewed command on a pinned SSH peer.
     why: SSH starts only for an explicitly granted fixed command and pinned peer.
+  - name: web.search
+    summary: Search the web through the configured provider.
+    why: The provider receives query text and requires a distinct grant.
   - name: gitlab.read
     summary: Read the local GitLab target with the approved CLI identity.
     why: A call uses an installation credential bound to the reviewed worker profile.

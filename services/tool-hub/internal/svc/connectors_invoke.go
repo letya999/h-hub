@@ -37,6 +37,12 @@ func invokeConnectorTool(ctx context.Context, s *Server, c toolCall) (json.RawMe
 	case "connectors_search":
 		items, err := searchConnectorRecipes(ctx, s, a.Query)
 		return marshalJSON(map[string]any{"results": items}, err)
+	case "search_web":
+		client, err := connectorEgress(ctx, s)
+		if err != nil {
+			return nil, err
+		}
+		return marshalJSON(client.WebSearch(ctx, ev1.WebSearchReq{Query: a.Query}, c.key))
 	case "connectors_list":
 		items, err := connectorList(ctx, s, c.claims.Owner, c.claims.Space, false)
 		return marshalJSON(items, err)
@@ -80,13 +86,7 @@ func connectorRecipeGuidance(ctx context.Context, s *Server, p thv1.ProjectionRe
 		if err != nil {
 			return err
 		}
-		var refs []string
-		for _, recipe := range recipes {
-			if recipe.Compatible() {
-				refs = append(refs, recipe.Ref())
-			}
-		}
-		slices.Sort(refs)
+		refs := regwire.LaunchableRefs(recipes)
 		tools[i].CatalogReferences = refs[:min(len(refs), 32)]
 	}
 	return nil

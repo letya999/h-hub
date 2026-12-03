@@ -364,11 +364,10 @@ func (s Service) envValue(e, endpointTable string, f *File) (string, error) {
 		return endpointTable, nil
 	}
 	if e == "HHUB_CATALOG_SOURCES" {
-		value, err := f.CatalogSources.Encode()
-		if err != nil {
-			return "", fmt.Errorf("descriptor catalog sources: %w", err)
-		}
-		return strconv.Quote(value), nil
+		return providerEnv(f.CatalogSources.Encode())
+	}
+	if e == "HHUB_EGRESS_WEB_SEARCH" {
+		return providerEnv(f.WebSearch.Encode())
 	}
 	if e == "HHUB_STORAGE" {
 		value, err := f.Storage()
@@ -401,6 +400,13 @@ func (s Service) envValue(e, endpointTable string, f *File) (string, error) {
 		return v, nil
 	}
 	return "", fmt.Errorf("descriptor: %s: no compose value for env %q", s.Name, e)
+}
+
+func providerEnv(raw string, err error) (string, error) {
+	if err != nil {
+		return "", fmt.Errorf("descriptor provider data: %w", err)
+	}
+	return strconv.Quote(raw), nil
 }
 
 func composeStorage(value string) string {

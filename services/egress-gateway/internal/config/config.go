@@ -13,6 +13,7 @@ import (
 type C struct {
 	Sub, Keys, Identity, Broker, PrivateMCP, LocalMCP string
 	CatalogSources                                    ev1.CatalogSources
+	WebSearch                                         ev1.WebSearchProvider
 	PrivateSSH                                        []string
 }
 
@@ -29,9 +30,19 @@ func Env() (C, error) {
 	cfg.PrivateMCP = os.Getenv("HHUB_EGRESS_PRIVATE_MCP")
 	cfg.LocalMCP = os.Getenv("HHUB_EGRESS_LOCAL_MCP")
 	cfg.PrivateSSH = strings.Fields(os.Getenv("HHUB_EGRESS_PRIVATE_SSH"))
+	err = loadProviders(&cfg)
+	return cfg, err
+}
+
+func loadProviders(cfg *C) error {
+	var err error
 	cfg.CatalogSources, err = ev1.ParseCatalogSources(os.Getenv("HHUB_CATALOG_SOURCES"))
 	if err != nil {
-		return cfg, fmt.Errorf("configure catalog sources: %w", err)
+		return fmt.Errorf("configure catalog sources: %w", err)
 	}
-	return cfg, nil
+	cfg.WebSearch, err = ev1.ParseWebSearchProvider(os.Getenv("HHUB_EGRESS_WEB_SEARCH"))
+	if err != nil {
+		return fmt.Errorf("configure web search: %w", err)
+	}
+	return nil
 }

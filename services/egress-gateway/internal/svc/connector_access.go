@@ -35,7 +35,8 @@ func (c Credentials) connectorReadClient(origin string) *http.Client {
 		return publicClient()
 	}
 	if socket := c.Local[endpoint]; socket != "" {
-		return &http.Client{Timeout: 10 * time.Second, Transport: localTransport(socket)}
+		return &http.Client{Timeout: 10 * time.Second, Transport: localTransport(socket),
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	}
 	return nil
 }

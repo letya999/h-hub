@@ -227,7 +227,7 @@ services:
       - to: model-gateway
         ops: [Complete]
       - to: egress-gateway
-        ops: [ReadCatalog, ResolveImage, RemoteMCP, SSHExec, ConnectorRead]
+        ops: [ReadCatalog, ResolveImage, RemoteMCP, SSHExec, ConnectorRead, WebSearch]
       - to: credential-broker
         ops: [ConnectorFormState, SettleConnectorForm, ForgetConnectorCredential]
   - name: memory-hub
@@ -331,7 +331,7 @@ services:
     mem: 64m
     cpu: 0.25
     pids: 128
-    env: [HHUB_SUB, HHUB_KEYS, HHUB_ENDPOINTS, HHUB_CATALOG_SOURCES, HHUB_EGRESS_PRIVATE_MCP, HHUB_EGRESS_LOCAL_MCP, HHUB_EGRESS_PRIVATE_SSH]
+    env: [HHUB_SUB, HHUB_KEYS, HHUB_ENDPOINTS, HHUB_CATALOG_SOURCES, HHUB_EGRESS_PRIVATE_MCP, HHUB_EGRESS_LOCAL_MCP, HHUB_EGRESS_PRIVATE_SSH, HHUB_EGRESS_WEB_SEARCH]
     volumes:
       - name: keys-egress-gateway
         path: /etc/hhub
@@ -339,7 +339,9 @@ services:
         path: /run/hhub-local-mcp
     edges:
       - to: credential-broker
-        ops: [Revoke, AcquireConnector]
+        ops: [Acquire, Revoke, AcquireConnector]
+        credential_refs:
+          - cred://builtin/platform/web-search
   - name: model-gateway
     endpoint: http://model-gateway:9000
     zone: egress

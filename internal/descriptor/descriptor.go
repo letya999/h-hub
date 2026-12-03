@@ -18,13 +18,14 @@ import (
 )
 
 type File struct {
-	CatalogSources ev1.CatalogSources `yaml:"catalog_sources"`
-	Version        int                `yaml:"version"`
-	Postgres       Postgres           `yaml:"postgres"`
-	Volumes        []Volume           `yaml:"volumes"`
-	Infrastructure []Infra            `yaml:"infrastructure"`
-	Services       []Service          `yaml:"services"`
-	Clients        []Client           `yaml:"clients"`
+	CatalogSources ev1.CatalogSources    `yaml:"catalog_sources"`
+	WebSearch      ev1.WebSearchProvider `yaml:"web_search"`
+	Version        int                   `yaml:"version"`
+	Postgres       Postgres              `yaml:"postgres"`
+	Volumes        []Volume              `yaml:"volumes"`
+	Infrastructure []Infra               `yaml:"infrastructure"`
+	Services       []Service             `yaml:"services"`
+	Clients        []Client              `yaml:"clients"`
 }
 
 type Postgres struct {
@@ -132,6 +133,9 @@ func Load(path string) (*File, error) {
 func (f *File) Validate() error {
 	if f.Version != 1 {
 		return fmt.Errorf("descriptor: version must be 1, got %d", f.Version)
+	}
+	if err := f.WebSearch.Validate(); err != nil {
+		return fmt.Errorf("descriptor web search: %w", err)
 	}
 	if !imageRe.MatchString(f.Postgres.Image) {
 		return fmt.Errorf("descriptor: postgres image must be digest-pinned")

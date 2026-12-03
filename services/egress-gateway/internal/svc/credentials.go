@@ -22,9 +22,17 @@ type Credentials struct {
 	Catalog    ev1.CatalogSources
 	Reviewer   ed25519.PublicKey
 	PrivateSSH map[string]bool
+	WebSearch  ev1.WebSearchProvider
 }
 
 func withConnectorLease[T any](ctx context.Context, c Credentials, ask cv1.AcquireConnectorReq,
+	use func(map[string]string) (T, error)) (T, error) {
+	return withBrokerLease(ctx, c, func(broker cv1.Client) (cv1.AcquireResp, error) {
+		return broker.AcquireConnector(ctx, ask)
+	}, use)
+}
+
+func withBrokerLease[T any](ctx context.Context, c Credentials, acquire func(cv1.Client) (cv1.AcquireResp, error),
 	use func(map[string]string) (T, error)) (T, error) {
 	var zero T
 	token, err := c.Tokens.Token(ctx, "credential-broker")
@@ -32,7 +40,7 @@ func withConnectorLease[T any](ctx context.Context, c Credentials, ask cv1.Acqui
 		return zero, fmt.Errorf("connector broker token: %w", err)
 	}
 	broker := cv1.Client{T: cv1.HTTP{C: httpapi.NewClientTimeout(c.Broker, token, 10*time.Second)}}
-	lease, err := broker.AcquireConnector(ctx, ask)
+	lease, err := acquire(broker)
 	if err != nil {
 		return zero, fmt.Errorf("connector credential lease: %w", err)
 	}

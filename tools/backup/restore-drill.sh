@@ -73,6 +73,7 @@ restore_probe_space=
 services="identity-hub task-engine channel-hub spawn-controller model-gateway tool-hub memory-hub egress-gateway ingress-gateway credential-broker"
 endpoint_table=$(go run ./tools/descriptor endpoints)
 catalog_sources=$(go run ./tools/descriptor catalog-sources)
+web_search=$(go run ./tools/descriptor web-search)
 storage=$(go run ./tools/descriptor storage)
 render_pair=${storage%% *}
 workspace_pair=${storage#* }
@@ -291,6 +292,7 @@ docker run -d --rm --name "$memoryhub" --network "$net" --network-alias "$(endpo
   -v "hhub-restore-keys-memory-hub-$id:/etc/hhub:ro" -v "$vault:$memory_path" hhub-memory-hub:local >/dev/null
 docker run -d --rm --name "$egress" --network "$net" --network-alias "$(endpoint_host egress-gateway)" \
   -e HHUB_SUB=egress-gateway -e HHUB_KEYS=/etc/hhub -e "HHUB_ENDPOINTS=$endpoint_table" -e "HHUB_CATALOG_SOURCES=$catalog_sources" \
+  -e "HHUB_EGRESS_WEB_SEARCH=$web_search" \
   -v "hhub-restore-keys-egress-gateway-$id:/etc/hhub:ro" hhub-egress-gateway:local >/dev/null
 docker run -d --rm --name "$ingress" --network "$net" --network-alias "$(endpoint_host ingress-gateway)" \
   -e HHUB_SUB=ingress-gateway -e HHUB_KEYS=/etc/hhub -e "HHUB_ENDPOINTS=$endpoint_table" -e HHUB_FORM_ORIGIN= \

@@ -7,7 +7,7 @@ full=$(go test -tags hhube2e -list '^Test' ./test/e2e/...)
     printf '%s\n' "$full" | grep '^Test'
     go test -tags hhube2e -list '^TestCellinitBootInDocker$' ./services/spawn-controller/internal/backend | grep '^Test'
 } | sort > "$work/all"
-for group in control hermes-channel-a hermes-channel-b hermes-core terminal worker-start connectors public-catalog package-lock remote-mcp ssh cli disrupt; do
+for group in control hermes-channel-a hermes-channel-b hermes-core terminal worker-start connectors public-catalog package-lock remote-mcp ssh cli web-search disrupt; do
     sh tools/ci/e2e.sh "$group" --list >> "$work/groups"
 done
 sort "$work/groups" > "$work/selected"

@@ -23,7 +23,7 @@ func stderr(a ...any) {
 	fmt.Fprintln(os.Stderr, a...)
 }
 
-const usage = "usage: descriptor generate|check|endpoints|storage|skill-projections|memory-vault|catalog-sources"
+const usage = "usage: descriptor generate|check|endpoints|storage|skill-projections|memory-vault|catalog-sources|web-search"
 
 func run(args []string) int {
 	if len(args) != 2 {
@@ -32,7 +32,7 @@ func run(args []string) int {
 	}
 	switch args[1] {
 	case "generate", "check":
-	case "endpoints", "storage", "skill-projections", "memory-vault", "catalog-sources":
+	case "endpoints", "storage", "skill-projections", "memory-vault", "catalog-sources", "web-search":
 		return topologyValue(args[1])
 	default:
 		stderr(usage)
@@ -72,6 +72,9 @@ func topologyValue(kind string) int {
 	}
 	if kind == "catalog-sources" {
 		value = f.CatalogSources.Encode
+	}
+	if kind == "web-search" {
+		value = f.WebSearch.Encode
 	}
 	raw, err := value()
 	if err != nil {

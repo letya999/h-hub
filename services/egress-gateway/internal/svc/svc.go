@@ -19,6 +19,7 @@ func Mux(verify httpapi.Verifier, creds Credentials) *http.ServeMux {
 	m.Handle("POST /v1/"+ev1.RemoteMCPOp, reviewedOperation(verify, creds.Reviewer, creds.remoteMCP))
 	m.Handle("POST /v1/"+ev1.OAuthProviderOp, operation(verify, creds.remoteOAuthProvider, nil))
 	m.Handle("POST /v1/"+ev1.ConnectorReadOp, reviewedOperation(verify, creds.Reviewer, creds.connectorRead))
+	m.Handle("POST /v1/"+ev1.WebSearchOp, reviewedOperation(verify, creds.Reviewer, creds.webSearch))
 	m.Handle("POST /v1/"+ev1.FetchPackageOp, operation(verify, fetchPackage, nil))
 	m.Handle("POST /v1/"+ev1.SSHExecOp, reviewedOperation(verify, creds.Reviewer, creds.sshExec))
 	m.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {

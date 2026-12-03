@@ -29,6 +29,12 @@ private key through the connector form. Egress checks the pinned host key and
 returns bounded command output. Activate `ssh.exec` for the intended space.
 Private SSH peers require an exact `host:port` in `HHUB_EGRESS_PRIVATE_SSH`.
 
+To enable web search, declare `web_search` in the installation descriptor
+with adapter `searxng-json` and an exact HTTPS search endpoint. Enable JSON
+at the provider and grant `web.search` with the `web_search` toolset. A
+provider that requires authentication also declares a `credential_ref` from
+the egress credential allowlist and a `header`.
+
 Package imports use a `package:name@version` reference and a `package` object
 with `lock`, `module` and `tools`. The lock contains `url`, `sha256` and
 `base`. Supply a pinned Python base with any required dependencies.

@@ -259,7 +259,7 @@ Egress zone · stateless service.
 | built | volume | `keys-egress-gateway`, `local-mcp-sockets` |
 | built | operation | `egress.ReadCatalog`, `egress.ResolveImage`, `egress.RemoteMCP`, `egress.FetchPackage` |
 | built | operation | `egress.SSHExec`, `egress.ConnectorRead` |
-| built | operation | `egress.OAuthProvider` |
+| built | operation | `egress.OAuthProvider`, `egress.WebSearch` |
 
 ## ingress-gateway
 

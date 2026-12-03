@@ -109,6 +109,17 @@ func Matches(r thv1.Recipe, query string) bool {
 	return strings.Contains(strings.ToLower(r.Registry+" "+r.Name+" "+r.Description), query)
 }
 
+func LaunchableRefs(recipes []thv1.Recipe) []string {
+	refs := make([]string, 0, len(recipes))
+	for _, recipe := range recipes {
+		if recipe.Compatible() {
+			refs = append(refs, recipe.Ref())
+		}
+	}
+	slices.Sort(refs)
+	return refs
+}
+
 func reviewedRecipeTools(bundle fs.FS, ref thv1.RecipeRef) (map[string]string, error) {
 	data, err := fs.ReadFile(bundle, "platform/registry-tools.yaml")
 	if err != nil {
