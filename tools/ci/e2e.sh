@@ -14,6 +14,7 @@ cli='^TestReviewedCLI(BindsOnlyDeclaredWorkerArguments|ReadsGitThroughApprovedPe
 web_search='^TestWebSearchUsesTheInstalledProvider$'
 recipe_evidence='^TestConnectorReviewRejectsMissingOrChangedEvidence$'
 keyring_accounts='^TestConnectorAccountsSurviveIndependentRevocation$'
+keyring_intake='^TestMockForm(ApprovalToCredentialedCall|BasicAuthCredentialedCall)$'
 memory='^Test(Memory|PinnedHermesIgnoresNativeMemory)'
 owned="$control|$terminal|$connectors|$cold_worker|$public_catalog|$package_lock|$remote_mcp|$ssh|$cli|$web_search|$recipe_evidence|$keyring_accounts"
 channel_first='^Test(WarmHermesChannel|MockChannelThreeUsers|HermesConversationAfterRespawn|HermesOverlappingSessionsAndOwners|WorkspaceFileAccess|GatewayAccountsSpend|SkillExecutionCredentials)$'
@@ -46,6 +47,7 @@ case "$group" in
     web-search) include=$web_search; set -- "$@" "$channel" ;;
     recipe-evidence) include=$recipe_evidence; set -- "$@" "$channel" ;;
     keyring-accounts) include=$keyring_accounts; set -- "$@" "$channel" ;;
+    keyring-intake) include=$keyring_intake; set -- "$@" "$channel" ;;
     keyring-sources) exec sh tools/ci/keyring-sources.sh "$mode" ;;
     memory) include=$memory; set -- "$@" "$channel" ./test/e2e/disrupt ;;
     disrupt) exclude=$frozen; set -- "$@" ./test/e2e/disrupt ;;

@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -35,6 +36,7 @@ func TestMockFormApprovalToCredentialedCall(t *testing.T) {
 
 func TestMockFormBasicAuthCredentialedCall(t *testing.T) {
 	t.Parallel()
+	testkit.Req(t, "adr.credential-intake.paired-schema")
 	username, password := "fixture-user", rand.Text()
 	header := "Basic " + base64.StdEncoding.EncodeToString([]byte(username+":"+password))
 	checkMockFormConnector(t, formPeer{"mock-form-basic", "basic", "with a username and password?", header,
@@ -83,10 +85,44 @@ func checkMockFormConnector(t *testing.T, peer formPeer) {
 		t.Fatalf("adding a connector replaced Hermes: %s -> %s", runtime, got)
 	}
 	f.script("form-verified-call-"+peer.auth, []workspaceCheck{{tool, "{}", "credential-verified-in-mock"}})
+	assertFormCanary(t, f, peer.fields)
 	deleteConnectorAndVerifyZero(t, f, active.Digest, target, tool)
 	checkReferenceHermesTools(t, f, "after-form-delete", tool, false)
 	if got := f.container(); got != runtime {
 		t.Fatalf("removing a connector replaced Hermes: %s -> %s", runtime, got)
+	}
+}
+
+func assertFormCanary(t *testing.T, f *workspaceProof, fields map[string]string) {
+	t.Helper()
+	var canaries []string
+	for _, value := range fields {
+		if value != "fixture-user" {
+			canaries = append(canaries, value)
+		}
+	}
+	input := f.load("check-form-model-"+f.scope.Owner, []workspaceStep{{ToolHistoryLacks: canaries, Respond: "credential history checked"}})
+	f.chat("check-form-model", input, "credential history checked")
+	out, err := MockClient(t, f.scope.Owner, "ReadOutbox").ReadOutbox(t.Context(), cv1.ReadOutboxReq{External: f.scope.Owner})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, message := range out.Messages {
+		assertCanariesAbsent(t, "chat history", []byte(message.Body), canaries)
+	}
+	for _, service := range []string{"channel-hub", "ingress-gateway", "credential-broker", "tool-hub", "egress-gateway",
+		"model-gateway", "task-engine", "spawn-controller", "identity-hub", "memory-hub"} {
+		assertCanariesAbsent(t, service+" logs", DockerOutput(t, "logs", StackContainer(service)), canaries)
+	}
+	assertCanariesAbsent(t, "runtime environment", DockerOutput(t, "inspect", f.container()), canaries)
+}
+
+func assertCanariesAbsent(t *testing.T, surface string, data []byte, canaries []string) {
+	t.Helper()
+	for _, value := range canaries {
+		if bytes.Contains(data, []byte(value)) {
+			t.Fatalf("synthetic credential appeared in %s", surface)
+		}
 	}
 }
 
@@ -115,10 +151,31 @@ func awaitMockForm(t *testing.T, f *workspaceProof) *url.URL {
 
 func submitMockForm(t *testing.T, link *url.URL, origin string, fields map[string]string, want int) {
 	t.Helper()
-	res := postMockForm(t, link, origin, credv1.SubmitConnectorFormReq{BrowserTicket: link.Fragment, Fields: fields})
+	proof := credv1.SubmitConnectorFormReq{BrowserTicket: link.Fragment}
+	viewURL := *link
+	viewURL.Path += "/view"
+	view := postMockForm(t, &viewURL, origin, proof)
+	if want == http.StatusForbidden {
+		checkFormStatus(t, view, want)
+		return
+	}
+	defer view.Body.Close()
+	var shape credv1.ConnectorFormView
+	if view.StatusCode != http.StatusOK || json.NewDecoder(view.Body).Decode(&shape) != nil {
+		t.Fatalf("paired form schema was unavailable, status %d", view.StatusCode)
+	}
+	proof.Ciphertext = testkit.SealForm(t, shape.PublicKey, shape.Context, credv1.FormKeyContext, fields)
+	checkFormStatus(t, postMockForm(t, link, origin, proof), want)
+}
+
+func checkFormStatus(t *testing.T, res *http.Response, want int) {
+	t.Helper()
 	defer res.Body.Close()
 	if res.StatusCode != want {
 		t.Fatalf("form submission returned %d, want %d", res.StatusCode, want)
+	}
+	if _, err := io.Copy(io.Discard, res.Body); err != nil {
+		t.Fatal(err)
 	}
 }
 

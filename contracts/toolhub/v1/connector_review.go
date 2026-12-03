@@ -19,6 +19,7 @@ type ConnectorReview struct {
 	Source                  string
 	Recipe                  Recipe
 	Installed               bool
+	FormGroups              [][]string `json:",omitempty"`
 }
 
 func (r ConnectorReview) Scope() string {

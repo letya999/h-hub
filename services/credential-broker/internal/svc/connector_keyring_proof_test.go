@@ -36,7 +36,7 @@ func TestSecretServiceSourceIsolationAndReplay(t *testing.T) {
 	proof := newKeyringProof(t)
 	input := openAccountForm(t, proof.s, proof.req.Binding, proof.plan)
 	secret := rand.Text()
-	input.Fields = map[string]string{"api_key": secret}
+	sealBrokerForm(t, proof.s, &input, map[string]string{"api_key": secret})
 	res, err := proof.s.submitConnectorForm(t.Context(), input)
 	if err != nil || res.State != "pending" {
 		t.Fatalf("stage managed write: %s %v", res.State, err)

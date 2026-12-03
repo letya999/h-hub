@@ -51,8 +51,8 @@ func (s connectorOAuthOps) claimOAuthStart(ctx context.Context, req cv1.StartCon
 			return f, err
 		}
 		now := s.deps.Now()
-		proof := cv1.SubmitConnectorFormReq{Request: req.Request, InitData: req.InitData, BrowserTicket: req.BrowserTicket}
-		if !f.acceptsOAuth(now) || !s.verifyFormProof(proof, f, now, telegramPublicKey()) {
+		proof := cv1.SubmitConnectorFormReq{Request: req.Request, BrowserTicket: req.BrowserTicket, Loopback: req.Loopback}
+		if !f.acceptsOAuth(now) || !s.verifyFormProof(proof, f) {
 			return f, herrors.New(herrors.CodeForbidden, "err.forbidden")
 		}
 		if len(f.oauthLogin) != 0 {

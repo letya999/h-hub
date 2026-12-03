@@ -59,7 +59,7 @@ func connectorIssueFixture(t *testing.T) (connectorFormOps, cv1.AcquireConnector
 	b.Pin = p.Pin()
 	input := openAccountForm(t, s, b, p)
 	secret := rand.Text()
-	input.Fields = map[string]string{"api_key": secret}
+	sealBrokerForm(t, s, &input, map[string]string{"api_key": secret})
 	activateAccountForm(t, s, b, input)
 	return s, cv1.AcquireConnectorReq{Binding: b, Destination: p.Destination, Operation: p.Operation, Route: "read"}, secret
 }

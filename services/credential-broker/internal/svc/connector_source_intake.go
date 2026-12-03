@@ -13,8 +13,8 @@ import (
 	"github.com/letya999/h-hub/shared/store"
 )
 
-func submitSourcedConnectorCredential(s connectorFormOps, ctx context.Context, f connectorForm, req cv1.SubmitConnectorFormReq) (cv1.ConnectorFormState, error) {
-	v, err := sourcedConnectorSubmission(s, ctx, f, req)
+func submitSourcedConnectorCredential(s connectorFormOps, ctx context.Context, f connectorForm, external string, fields map[string]string) (cv1.ConnectorFormState, error) {
+	v, err := sourcedConnectorSubmission(s, ctx, f, external, fields)
 	if err != nil {
 		return cv1.ConnectorFormState{}, err
 	}
@@ -29,15 +29,15 @@ func submitSourcedConnectorCredential(s connectorFormOps, ctx context.Context, f
 	return s.connectorFormState(ctx, f.binding)
 }
 
-func sourcedConnectorSubmission(s connectorFormOps, ctx context.Context, f connectorForm, req cv1.SubmitConnectorFormReq) (connectorVersion, error) {
-	if req.ExternalRef != "" {
-		if req.Value != "" || len(req.Fields) != 0 || !f.plan.Valid() {
+func sourcedConnectorSubmission(s connectorFormOps, ctx context.Context, f connectorForm, external string, fields map[string]string) (connectorVersion, error) {
+	if external != "" {
+		if len(fields) != 0 || !f.plan.Valid() {
 			return connectorVersion{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 		}
-		i, err := s.deps.Sources.externalItem(f, req.ExternalRef)
+		i, err := s.deps.Sources.externalItem(f, external)
 		return connectorVersion{source: i.Source, item: i.Item, mode: externalManaged}, err
 	}
-	data, err := encodeConnectorInput(f.binding, req)
+	data, err := encodeConnectorInput(f, fields)
 	if err != nil {
 		return connectorVersion{}, err
 	}

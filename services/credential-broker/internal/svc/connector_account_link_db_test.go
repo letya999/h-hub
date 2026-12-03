@@ -23,7 +23,7 @@ func TestReusedConnectorAccountSurvivesOtherBindingRevocation(t *testing.T) {
 		Operation: "mcp", Consumer: "egress-gateway"}
 	secret := rand.Text()
 	form := openAccountForm(t, s, first, plan)
-	form.Fields = map[string]string{"api_key": secret}
+	sealBrokerForm(t, s, &form, map[string]string{"api_key": secret})
 	activateAccountForm(t, s, first, form)
 	ready, err := s.loadConnectorForm(ctx, first.Request)
 	if err != nil || ready.version.account == "" {
@@ -89,11 +89,13 @@ func openAccountForm(t *testing.T, s connectorFormOps, b cv1.ConnectorBinding, p
 	t.Helper()
 	form, err := s.openConnectorForm(t.Context(), cv1.OpenConnectorFormReq{
 		Binding: b, Plan: plan, Loopback: true, ExpiresAt: s.deps.Now().Add(time.Minute).Unix(),
+		Definition: cv1.FormDefinition{Fields: []cv1.FormField{{ID: "api_key", Kind: "text", Max: 2048,
+			Required: true, Sensitive: true, LabelKey: "form.credential.field"}}},
 	})
 	if err != nil || form.BrowserTicket == "" {
 		t.Fatalf("open account intake: %v", err)
 	}
-	return cv1.SubmitConnectorFormReq{Request: b.Request, BrowserTicket: form.BrowserTicket}
+	return cv1.SubmitConnectorFormReq{Request: b.Request, BrowserTicket: form.BrowserTicket, Loopback: true}
 }
 
 func activateAccountForm(t *testing.T, s connectorFormOps, b cv1.ConnectorBinding, submit cv1.SubmitConnectorFormReq) {

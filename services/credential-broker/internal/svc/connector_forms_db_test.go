@@ -4,11 +4,8 @@ package svc
 
 import (
 	"context"
-	"crypto/ed25519"
 	"crypto/rand"
-	"encoding/base64"
-	"fmt"
-	"net/url"
+	"crypto/sha256"
 	"path/filepath"
 	"testing"
 	"time"
@@ -25,31 +22,24 @@ func TestConnectorCredentialFormScopeAndReplay(t *testing.T) {
 	testkit.Req(t, "adr.verified-secret-form.single-use-binding")
 	ctx := t.Context()
 	s := connectorFormTestBroker(t)
-	key, signer, err := ed25519.GenerateKey(rand.Reader)
+	now := s.deps.Now()
+	b := cv1.ConnectorBinding{Request: "req-connector-demo", Owner: "alice", Space: "space-a", Recipe: "recipe", Scope: "example/private"}
+	form, err := s.openConnectorForm(ctx, cv1.OpenConnectorFormReq{Binding: b, UserID: 42, ExpiresAt: now.Add(time.Minute).Unix()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	now := s.deps.Now()
-	b := cv1.ConnectorBinding{Request: "req-connector-demo", Owner: "alice", Space: "space-a", Recipe: "recipe", Scope: "example/private"}
-	if _, err := s.openConnectorForm(ctx, cv1.OpenConnectorFormReq{Binding: b,
-		UserID: 42, BotID: 73, ExpiresAt: now.Add(time.Minute).Unix()}); err != nil {
-		t.Fatal(err)
-	}
 	token := "fixture_" + rand.Text()
-	for _, wrong := range []string{
-		telegramFormTestData(signer, 17, 73, now),
-		telegramFormTestData(signer, 42, 18, now),
-		telegramFormTestData(signer, 42, 73, now.Add(-6*time.Minute)),
-	} {
-		_, err := s.submitTelegramForm(ctx, cv1.SubmitConnectorFormReq{Request: b.Request, InitData: wrong, Value: token}, key)
+	for _, wrong := range []string{"", rand.Text()} {
+		_, err := s.submitConnectorForm(ctx, cv1.SubmitConnectorFormReq{Request: b.Request, BrowserTicket: wrong})
 		testkit.Deny(t, "adr.verified-secret-form.single-use-binding", herrors.CodeOf(err) == herrors.CodeForbidden)
 	}
-	submit := cv1.SubmitConnectorFormReq{Request: b.Request, InitData: telegramFormTestData(signer, 42, 73, now), Value: token}
-	if res, err := s.submitTelegramForm(ctx, submit, key); err != nil || res.State != "pending" {
+	submit := cv1.SubmitConnectorFormReq{Request: b.Request, BrowserTicket: form.BrowserTicket}
+	sealBrokerForm(t, s, &submit, map[string]string{"value": token})
+	if res, err := s.submitConnectorForm(ctx, submit); err != nil || res.State != "pending" {
 		t.Fatalf("form state %s: %v", res.State, err)
 	}
-	submit.Value = "replacement_" + rand.Text()
-	if res, err := s.submitTelegramForm(ctx, submit, key); err != nil || res.State != "pending" {
+	submit.Ciphertext = []byte("replacement_" + rand.Text())
+	if res, err := s.submitConnectorForm(ctx, submit); err != nil || res.State != "pending" {
 		t.Fatalf("replay state %s: %v", res.State, err)
 	}
 	res, err := s.acquireConnector(ctx, cv1.AcquireConnectorReq{Binding: b, Verify: true})
@@ -63,7 +53,7 @@ func TestLoopbackConnectorFormRequiresApprovalTicket(t *testing.T) {
 	t.Parallel()
 	s := connectorFormTestBroker(t)
 	b := cv1.ConnectorBinding{Request: "req-loopback-demo", Owner: "alice", Space: "space-a", Recipe: "recipe", Scope: "example/private"}
-	open := cv1.OpenConnectorFormReq{Binding: b, UserID: 42, BotID: 73, Loopback: true,
+	open := cv1.OpenConnectorFormReq{Binding: b, UserID: 42, Loopback: true,
 		ExpiresAt: s.deps.Now().Add(time.Minute).Unix()}
 	form, err := s.openConnectorForm(t.Context(), open)
 	if err != nil || form.BrowserTicket == "" {
@@ -73,11 +63,12 @@ func TestLoopbackConnectorFormRequiresApprovalTicket(t *testing.T) {
 	if err != nil || replay.BrowserTicket != form.BrowserTicket {
 		t.Fatalf("repeat loopback delivery changed the ticket: %v", err)
 	}
-	in := cv1.SubmitConnectorFormReq{Request: b.Request, Value: "fixture_" + rand.Text()}
+	in := cv1.SubmitConnectorFormReq{Request: b.Request, Loopback: true}
 	if _, err := s.submitConnectorForm(t.Context(), in); herrors.CodeOf(err) != herrors.CodeForbidden {
 		t.Fatal("form identifier authorized a submission without the browser ticket")
 	}
 	in.BrowserTicket = form.BrowserTicket
+	sealBrokerForm(t, s, &in, map[string]string{"value": rand.Text()})
 	if res, err := s.submitConnectorForm(t.Context(), in); err != nil || res.State != "pending" {
 		t.Fatalf("submit loopback form: %s %v", res.State, err)
 	}
@@ -91,7 +82,7 @@ func TestConnectorDeletionClosesUndeliveredForm(t *testing.T) {
 	if _, err := s.forgetConnectorCredential(ctx, b); err != nil {
 		t.Fatal(err)
 	}
-	open := cv1.OpenConnectorFormReq{Binding: b, UserID: 42, BotID: 73, Loopback: true,
+	open := cv1.OpenConnectorFormReq{Binding: b, UserID: 42, Loopback: true,
 		ExpiresAt: s.deps.Now().Add(time.Minute).Unix()}
 	if form, err := s.openConnectorForm(ctx, open); herrors.CodeOf(err) != herrors.CodeConflict || form.BrowserTicket != "" {
 		t.Fatalf("late form delivery opened a deleted request: %v", err)
@@ -111,11 +102,12 @@ func TestPrivateMockFormRequiresBoundBrowserTicket(t *testing.T) {
 	if err != nil || form.BrowserTicket == "" {
 		t.Fatalf("mock did not receive an approval-bound ticket: %v", err)
 	}
-	input := cv1.SubmitConnectorFormReq{Request: b.Request, BrowserTicket: "wrong-ticket", Fields: map[string]string{"api_key": "fixture_" + rand.Text()}}
+	input := cv1.SubmitConnectorFormReq{Request: b.Request, BrowserTicket: "wrong-ticket", Loopback: true}
 	if _, err := s.submitConnectorForm(t.Context(), input); herrors.CodeOf(err) != herrors.CodeForbidden {
 		t.Fatalf("wrong mock ticket was accepted: %v", err)
 	}
 	input.BrowserTicket = form.BrowserTicket
+	sealBrokerForm(t, s, &input, map[string]string{"api_key": rand.Text()})
 	if result, err := s.submitConnectorForm(t.Context(), input); err != nil || result.State != "pending" {
 		t.Fatalf("the approved mock ticket did not stage the credential: %s %v", result.State, err)
 	}
@@ -126,24 +118,61 @@ func TestConnectorFormUsesDeclaredFields(t *testing.T) {
 	s := connectorFormTestBroker(t)
 	ctx := t.Context()
 	b := cv1.ConnectorBinding{Request: "req-two-field-form", Owner: "alice", Space: "space-a", Recipe: "recipe", Fields: "client_id,key"}
-	form, err := s.openConnectorForm(ctx, cv1.OpenConnectorFormReq{Binding: b, UserID: 42, BotID: 73, Loopback: true,
+	form, err := s.openConnectorForm(ctx, cv1.OpenConnectorFormReq{Binding: b, UserID: 42, Loopback: true,
 		ExpiresAt: s.deps.Now().Add(time.Minute).Unix()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	in := cv1.SubmitConnectorFormReq{Request: b.Request, BrowserTicket: form.BrowserTicket,
-		Fields: map[string]string{"injected": "extra", "key": "fixture-key"}}
+	in := cv1.SubmitConnectorFormReq{Request: b.Request, BrowserTicket: form.BrowserTicket, Loopback: true}
+	sealBrokerForm(t, s, &in, map[string]string{"injected": "extra", "key": "fixture-key"})
 	if _, err := s.submitConnectorForm(ctx, in); herrors.CodeOf(err) != herrors.CodeInvalid {
 		t.Fatalf("undeclared field was accepted: %v", err)
 	}
-	in.Fields = map[string]string{"client_id": "fixture-id", "key": "fixture-key"}
+	sealBrokerForm(t, s, &in, map[string]string{"client_id": "fixture-id", "key": "fixture-key"})
 	if state, err := s.submitConnectorForm(ctx, in); err != nil || state.State != "pending" {
 		t.Fatalf("declared fields were refused: %v", err)
 	}
 	res, err := s.acquireConnector(ctx, cv1.AcquireConnectorReq{Binding: b, Verify: true})
-	if err != nil || res.Fields["client_id"] != in.Fields["client_id"] || res.Fields["key"] != in.Fields["key"] {
+	if err != nil || res.Fields["client_id"] != "fixture-id" || res.Fields["key"] != "fixture-key" {
 		t.Fatalf("probe did not receive the declared fields: %v", err)
 	}
+}
+
+func TestCredentialEnvelopeBindsPairingSchemaAndDeadline(t *testing.T) {
+	t.Parallel()
+	testkit.Req(t, "adr.credential-intake.paired-schema", "adr.ingress-ownership.paired-form")
+	s := connectorFormTestBroker(t)
+	now := s.deps.Now()
+	s.deps.Now = func() time.Time { return now }
+	const request = "req-public-envelope"
+	b := cv1.ConnectorBinding{Request: request, Owner: "alice", Space: "a", Recipe: "source", Fields: "api_key"}
+	open := cv1.OpenConnectorFormReq{Binding: b, UserID: 42, ExpiresAt: now.Add(time.Minute).Unix()}
+	form, err := s.openConnectorForm(t.Context(), open)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := cv1.SubmitConnectorFormReq{Request: request, BrowserTicket: form.BrowserTicket}
+	view, err := s.connectorFormView(t.Context(), in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.Loopback = true
+	_, err = s.connectorFormView(t.Context(), in)
+	testkit.Deny(t, "adr.ingress-ownership.paired-form", herrors.CodeOf(err) == herrors.CodeForbidden)
+	in.Loopback = false
+	bad := sha256.Sum256([]byte("substituted schema"))
+	values := map[string]string{"api_key": rand.Text()}
+	in.Ciphertext = testkit.SealForm(t, view.PublicKey, bad[:], cv1.FormKeyContext, values)
+	_, err = s.submitConnectorForm(t.Context(), in)
+	testkit.Deny(t, "adr.credential-intake.paired-schema", herrors.CodeOf(err) == herrors.CodeForbidden)
+	state, err := s.connectorFormState(t.Context(), b)
+	if err != nil || state.State != "open" {
+		t.Fatalf("invalid envelope consumed the request: %s %v", state.State, err)
+	}
+	in.Ciphertext = testkit.SealForm(t, view.PublicKey, view.Context, cv1.FormKeyContext, values)
+	now = now.Add(time.Minute)
+	_, err = s.submitConnectorForm(t.Context(), in)
+	testkit.Deny(t, "adr.credential-intake.paired-schema", herrors.CodeOf(err) == herrors.CodeForbidden)
 }
 
 func assertActivatedCredentialScope(t *testing.T, s connectorFormOps, b cv1.ConnectorBinding, token string) {
@@ -196,10 +225,13 @@ func allowTestConnectorGrant(context.Context, sv1.CheckGrantReq) (sv1.CheckGrant
 	return sv1.CheckGrantResp{Passport: "fixture-passport"}, nil
 }
 
-func telegramFormTestData(signer ed25519.PrivateKey, user, bot int64, now time.Time) string {
-	date := fmt.Sprint(now.Unix())
-	identity := fmt.Sprintf(`{"id":%d}`, user)
-	data := []byte(fmt.Sprintf("%d:WebAppData\nauth_date=%s\nuser=%s", bot, date, identity))
-	signature := base64.RawURLEncoding.EncodeToString(ed25519.Sign(signer, data))
-	return url.Values{"auth_date": {date}, "user": {identity}, "signature": {signature}}.Encode()
+func sealBrokerForm(t *testing.T, s connectorFormOps, in *cv1.SubmitConnectorFormReq, fields map[string]string) {
+	t.Helper()
+	proof := *in
+	proof.Ciphertext = nil
+	view, err := s.connectorFormView(t.Context(), proof)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in.Ciphertext = testkit.SealForm(t, view.PublicKey, view.Context, cv1.FormKeyContext, fields)
 }

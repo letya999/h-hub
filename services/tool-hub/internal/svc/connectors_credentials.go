@@ -37,8 +37,8 @@ func beginReviewedConnector(ctx context.Context, s *Server, c toolCall, review t
 		return out, err
 	}
 	if !review.Installed {
-		if err := verifyRecipeDraft(ctx, c.claims.Run, review.Recipe); err != nil {
-			return out, err
+		if err := thv1.ComposeConnectorDraft(ctx, c.claims.Run, review.Recipe, completeConnectorModel); err != nil {
+			return out, fmt.Errorf("compose reviewed connector draft: %w", err)
 		}
 	}
 	return requestExternalReview(ctx, s, c, review)
@@ -76,7 +76,7 @@ func awaitConnectorCredential(ctx context.Context, s *Server, a ownerreq.Approve
 		}
 	}
 	if state.State == "open" && s.deps.Now().Before(a.AcceptedAt.Add(credentialFormTTL)) {
-		if err := sendConnectorForm(ctx, s, a, conn, review.Recipe); err != nil {
+		if err := sendConnectorForm(ctx, s, a, conn, review); err != nil {
 			return err
 		}
 		return ownerreq.ErrAwaitingExternalInput
@@ -127,12 +127,13 @@ func verifyConnectorCredential(ctx context.Context, s *Server, broker cv1.Client
 	return state, nil
 }
 
-func sendConnectorForm(ctx context.Context, s *Server, a ownerreq.ApprovedAction, conn connectorRow, recipe thv1.Recipe) error {
+func sendConnectorForm(ctx context.Context, s *Server, a ownerreq.ApprovedAction, conn connectorRow, review thv1.ConnectorReview) error {
 	channel, err := requestChannel(s, ctx)
 	if err != nil {
 		return err
 	}
 	key := "channel.credential-form"
+	recipe := review.Recipe
 	if recipe.OAuth() != nil {
 		key = "channel.connector-oauth-form"
 	}
@@ -141,6 +142,7 @@ func sendConnectorForm(ctx context.Context, s *Server, a ownerreq.ApprovedAction
 		Request: channelv1.CredentialFormPrefix + b.Request, Owner: a.Owner, Kind: channelv1.CredentialFormKind,
 		Prompt: locale.T(locale.FromCode(a.Language), key), Deadline: a.AcceptedAt.Add(credentialFormTTL).Unix(),
 		Conversation: a.Conversation, Form: &b, OAuth: recipe.OAuth(), FormPlan: thv1.CredentialPlan(recipe, conn.id),
+		FormDefinition: thv1.CredentialFormDefinition(recipe, review.FormGroups),
 	})
 	if err != nil {
 		return fmt.Errorf("deliver connector credential form: %w", err)

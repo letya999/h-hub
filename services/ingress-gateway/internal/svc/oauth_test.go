@@ -48,7 +48,7 @@ func TestOAuthFormAcceptsProofWithoutATokenField(t *testing.T) {
 	post.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	startOAuthForm(w, post, origin, func(_ context.Context, in cv1.StartConnectorOAuthReq) (cv1.StartConnectorOAuthResp, error) {
-		want := cv1.StartConnectorOAuthReq{Request: "req-fixture-login", BrowserTicket: "fixture"}
+		want := cv1.StartConnectorOAuthReq{Request: "req-fixture-login", BrowserTicket: "fixture", Loopback: true}
 		if in != want {
 			t.Error("OAuth start forwarded the wrong form proof")
 		}

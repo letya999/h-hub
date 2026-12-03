@@ -3,11 +3,11 @@ package svc
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -23,11 +23,14 @@ const connectorSealPurpose = "connector-user-credential"
 type connectorForm struct {
 	binding                  cv1.ConnectorBinding
 	plan                     cv1.ConnectorBindingPlan
-	user, bot, expires       int64
+	user, expires            int64
 	state                    string
 	ticket                   []byte
 	version                  connectorVersion
 	oauthProfile, oauthLogin []byte
+	definition               cv1.FormDefinition
+	formKey                  []byte
+	loopback                 bool
 }
 
 type connectorFormOps struct{ *Server }
@@ -50,9 +53,9 @@ func (s connectorFormOps) loadConnectorForm(ctx context.Context, request string)
 
 func readConnectorForm(ctx context.Context, db connectorFormReader, request string) (connectorForm, error) {
 	f := connectorForm{binding: cv1.ConnectorBinding{Request: request}}
-	var plan string
-	err := db.QueryRowContext(ctx, `SELECT f.owner,f.space,f.recipe,f.repository,f.fields,f.telegram_user,f.telegram_bot,f.expires_at,
-		m.state,f.browser_ticket,f.oauth_profile,f.oauth_login,f.binding_plan,
+	var plan, definition string
+	err := db.QueryRowContext(ctx, `SELECT f.owner,f.space,f.recipe,f.repository,f.fields,f.telegram_user,f.expires_at,
+		m.state,f.browser_ticket,f.oauth_profile,f.oauth_login,f.binding_plan,f.form_definition,f.form_key,f.form_loopback,
 		coalesce(v.id,''),coalesce(v.account,''),coalesce(v.seal_context,''),v.material,coalesce(a.active_version,''),
 		coalesce(a.source,''),coalesce(v.source_item,''),coalesce(v.source_mode,''),coalesce(version.state,'')
 		FROM connector_forms f JOIN fsm_machines m ON m.kind='connector-form' AND m.id=f.request
@@ -66,8 +69,8 @@ func readConnectorForm(ctx context.Context, db connectorFormReader, request stri
 			AND (version.state IN ('writing','staged') AND m.state='pending' OR version.state='published' AND v.id=a.active_version)
 		WHERE f.request=$1`,
 		request).Scan(&f.binding.Owner, &f.binding.Space, &f.binding.Recipe,
-		&f.binding.Scope, &f.binding.Fields, &f.user, &f.bot, &f.expires, &f.state, &f.ticket, &f.oauthProfile, &f.oauthLogin,
-		&plan, &f.version.id, &f.version.account, &f.version.sealContext, &f.version.material, &f.version.active,
+		&f.binding.Scope, &f.binding.Fields, &f.user, &f.expires, &f.state, &f.ticket, &f.oauthProfile, &f.oauthLogin,
+		&plan, &definition, &f.formKey, &f.loopback, &f.version.id, &f.version.account, &f.version.sealContext, &f.version.material, &f.version.active,
 		&f.version.source, &f.version.item, &f.version.mode, &f.version.state)
 	if errors.Is(err, sql.ErrNoRows) {
 		return f, herrors.New(herrors.CodeNotFound, "err.not-found")
@@ -77,6 +80,9 @@ func readConnectorForm(ctx context.Context, db connectorFormReader, request stri
 	}
 	if err := decodeBindingPlan(plan, &f.plan); err != nil {
 		return f, err
+	}
+	if definition != "" && json.Unmarshal([]byte(definition), &f.definition) != nil {
+		return f, herrors.New(herrors.CodeConflict, "err.stale")
 	}
 	return f, nil
 }
@@ -92,16 +98,13 @@ func (s connectorFormOps) openConnectorForm(ctx context.Context, r cv1.OpenConne
 			return out, err
 		}
 	}
-	ticket, err := s.newBrowserTicket(r)
-	if err != nil {
-		return out, err
-	}
+	r.Definition = normalizedFormDefinition(r)
 	profile, err := encodeOAuthForm(r)
 	if err != nil {
 		return out, err
 	}
 	b := r.Binding
-	if err := s.recordConnectorForm(ctx, r, ticket, profile); err != nil {
+	if err := s.recordConnectorForm(ctx, r, profile); err != nil {
 		return out, err
 	}
 	f, err := s.loadConnectorForm(ctx, b.Request)
@@ -111,19 +114,21 @@ func (s connectorFormOps) openConnectorForm(ctx context.Context, r cv1.OpenConne
 	if !f.matchesOpen(r, profile) {
 		return out, herrors.New(herrors.CodeConflict, "err.stale")
 	}
-	return s.openedBrowserForm(r, f, now)
+	return s.openedBrowserForm(f, now)
 }
 
 func validConnectorFormOpening(r cv1.OpenConnectorFormReq, now time.Time) bool {
-	telegram := r.UserID > 0 && r.BotID > 0
-	privateBrowser := r.Loopback && r.UserID == 0 && r.BotID == 0
+	telegram := r.UserID > 0
+	privateBrowser := r.Loopback && r.UserID == 0
 	return r.Binding.Valid() && (telegram || privateBrowser) &&
+		normalizedFormDefinition(r).Valid(r.Binding, r.OAuth != nil) &&
 		(r.Plan == (cv1.ConnectorBindingPlan{}) || r.Plan.Valid()) &&
 		r.ExpiresAt > now.Unix() && r.ExpiresAt <= now.Add(10*time.Minute).Unix()
 }
 
 func (f connectorForm) matchesOpen(r cv1.OpenConnectorFormReq, profile []byte) bool {
-	return f.binding.EqualIntake(r.Binding) && f.plan == r.Plan && f.user == r.UserID && f.bot == r.BotID && f.expires == r.ExpiresAt && bytes.Equal(f.oauthProfile, profile)
+	return f.binding.EqualIntake(r.Binding) && f.plan == r.Plan && f.user == r.UserID && f.expires == r.ExpiresAt && f.loopback == r.Loopback &&
+		bytes.Equal(f.oauthProfile, profile) && slices.Equal(f.definition.Fields, r.Definition.Fields)
 }
 
 func (f connectorForm) status(now time.Time) cv1.ConnectorFormState {
@@ -154,12 +159,8 @@ func (s connectorFormOps) connectorFormState(ctx context.Context, b cv1.Connecto
 }
 
 func (s connectorFormOps) submitConnectorForm(ctx context.Context, r cv1.SubmitConnectorFormReq) (cv1.ConnectorFormState, error) {
-	return s.submitTelegramForm(ctx, r, telegramPublicKey())
-}
-
-func (s connectorFormOps) submitTelegramForm(ctx context.Context, r cv1.SubmitConnectorFormReq, key ed25519.PublicKey) (cv1.ConnectorFormState, error) {
 	var out cv1.ConnectorFormState
-	f, err := s.pairedConnectorForm(ctx, r, key)
+	f, err := s.pairedConnectorForm(ctx, r)
 	if err != nil {
 		return out, err
 	}
@@ -172,30 +173,16 @@ func (s connectorFormOps) submitTelegramForm(ctx context.Context, r cv1.SubmitCo
 	if r.AccountRef != "" {
 		return s.submitLinkedConnectorAccount(ctx, f, r)
 	}
-	return submitSourcedConnectorCredential(s, ctx, f, r)
-}
-
-func encodeConnectorInput(b cv1.ConnectorBinding, r cv1.SubmitConnectorFormReq) ([]byte, error) {
-	fields := cv1.ConnectorFields(b.Fields)
-	values := r.Fields
-	if r.Value != "" && (b.Fields != "" || len(values) != 0) {
-		return nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
-	}
-	if b.Fields == "" && r.Value != "" && len(values) == 0 {
-		values = map[string]string{"value": r.Value}
-	}
-	if len(values) != len(fields) {
-		return nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
-	}
-	for _, field := range fields {
-		if !validConnectorValue(values[field]) {
-			return nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+	var values map[string]string
+	if r.ExternalRef == "" {
+		values, err = s.openFormFields(f, r.Ciphertext)
+		if err != nil {
+			return out, err
 		}
+	} else if len(r.Ciphertext) != 0 {
+		return out, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
-	if b.Fields == "" {
-		return []byte(values["value"]), nil
-	}
-	return json.Marshal(values) //nolint:wrapcheck // a bounded map of strings has no marshal failure
+	return submitSourcedConnectorCredential(s, ctx, f, r.ExternalRef, values)
 }
 
 func validConnectorValue(value string) bool {

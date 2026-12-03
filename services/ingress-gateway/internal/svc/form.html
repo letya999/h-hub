@@ -5,60 +5,33 @@
 <title>{{.Title}}</title>
 <style nonce="{{.Nonce}}">
   body { font: 1rem system-ui, sans-serif; margin: 1.5rem auto; max-width: 30rem; padding: 0 1rem; color-scheme: light dark; }
-  input, button { display: block; margin-top: .75rem; font: inherit; padding: .625rem; }
-  input { box-sizing: border-box; width: 100%; }
+  input, select, textarea, button { display: block; margin: .5rem 0 .75rem; font: inherit; padding: .625rem; }
+  input, select, textarea { box-sizing: border-box; width: 100%; }
+  dd { margin: 0 0 .5rem; overflow-wrap: anywhere; }
 </style>
-<form>
-  <h1>{{.Title}}</h1>
-  {{range .Fields}}
-  <label for="secret-{{.}}">{{if eq . "value"}}{{$.TokenLabel}}{{else}}{{.}}{{end}}</label>
-  <input id="secret-{{.}}" name="{{.}}" type="password" autocomplete="off" required maxlength="2048">
-  {{end}}
-  <button type="submit" disabled>{{.Submit}}</button>
-  <p role="status"></p>
+<h1>{{.Title}}</h1>
+{{if not .Loopback}}
+<form id="pair">
+  <label for="pair-code">{{.PairLabel}}</label>
+  <input id="pair-code" type="password" autocomplete="off" required maxlength="64">
+  <button type="submit">{{.Open}}</button>
 </form>
-{{if not .Loopback}}<script src="https://telegram.org/js/telegram-web-app.js"></script>{{end}}
+{{end}}
+<form id="credential" hidden>
+  <dl>
+    <dt>{{.Recipient}}</dt><dd id="destination"></dd>
+    <dt>{{.Operation}}</dt><dd id="operation"></dd>
+  </dl>
+  <div id="accounts" hidden>
+    <label for="account">{{.NewAccount}}</label>
+    <select id="account"><option value="">{{.NewAccount}}</option></select>
+  </div>
+  <div id="fields"></div>
+  <button id="submit" type="submit">{{.Submit}}</button>
+</form>
+<p role="status"></p>
 <script nonce="{{.Nonce}}">
-  const app = window.Telegram?.WebApp;
-  const oauth = {{.OAuth}};
-  let authorize = "";
-  const ticket = {{.Loopback}} ? location.hash.slice(1) : "";
-  if (ticket) history.replaceState(null, "", location.pathname + location.search);
-  const fields = Array.from(document.querySelectorAll("input[type=password]"));
-  const button = document.querySelector("button");
-  const statusText = document.querySelector("[role=status]");
-  button.disabled = !app?.initData && !ticket;
-  if (button.disabled) statusText.textContent = {{.OpenTelegram}};
-  app?.ready();
-  document.querySelector("form").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    if (!app?.initData && !ticket) return;
-    if (authorize) {
-      if (app?.initData && app.openLink) app.openLink(authorize);
-      else location.assign(authorize);
-      return;
-    }
-    button.disabled = true;
-    try {
-      const response = await fetch(location.pathname + (oauth ? "?flow=oauth" : ""), {
-        method: "POST",
-        headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({InitData: app?.initData || "", BrowserTicket: ticket,
-          Fields: Object.fromEntries(fields.map(field => [field.name, field.value]))})
-      });
-      fields.forEach(field => { field.value = ""; });
-      if (oauth && response.ok) {
-        authorize = (await response.json()).AuthorizationURL;
-        button.textContent = {{.OpenBrowser}};
-        button.disabled = false;
-        return;
-      }
-      statusText.textContent = response.ok ? {{.Success}} : {{.Refused}};
-      if (response.ok) return;
-    } catch {
-      statusText.textContent = {{.Refused}};
-    }
-    button.disabled = false;
-  });
+  const config = {loopback: {{.Loopback}}, language: {{.Language}}, oauth: {{.OAuth}}, success: {{.Success}}, refused: {{.Refused}}};
+  {{template "form-script"}}
 </script>
 </html>

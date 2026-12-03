@@ -13,6 +13,20 @@ import (
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 )
 
+func CredentialFormDefinition(r Recipe, groups [][]string) cv1.FormDefinition {
+	out := cv1.FormDefinition{Groups: groups}
+	for _, requirement := range r.Requirements {
+		for _, field := range requirement.Fields {
+			out.Fields = append(out.Fields, cv1.FormField{ID: field.ID, Kind: field.Kind, LabelKey: field.LabelKey,
+				Required: field.Required, Sensitive: field.Sensitive, Max: field.Max})
+		}
+	}
+	if !out.ValidGroups() {
+		out.Groups = nil
+	}
+	return out
+}
+
 // CredentialPlan binds the form to the approved use. Compatibility excludes launch and transport.
 func CredentialPlan(r Recipe, connector string) cv1.ConnectorBindingPlan {
 	if len(r.Requirements) != 1 {

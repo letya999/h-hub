@@ -18,21 +18,7 @@ import (
 const brokerFormTimeout = 22 * time.Second
 const oauthFinished = "/connector-oauth/finished"
 
-type formView struct {
-	OAuth                               bool
-	Title, Submit, Refused, OpenBrowser string
-}
-
 func oauthFormRequested(r *http.Request) bool { return r.URL.Query().Get("flow") == "oauth" }
-
-func formLabels(lang locale.Lang, oauth bool) formView {
-	if oauth {
-		return formView{OAuth: true, Title: locale.T(lang, "form.oauth-start"), Submit: locale.T(lang, "form.oauth-start"),
-			Refused: locale.T(lang, "form.oauth-refused"), OpenBrowser: locale.T(lang, "form.oauth-browser")}
-	}
-	return formView{Title: locale.T(lang, "channel.credential-form-button"), Submit: locale.T(lang, "form.submit"),
-		Refused: locale.T(lang, "form.refused")}
-}
 
 func forwardOAuthStart(ctx context.Context, tokens *iv1.ServiceTokens, broker string, in cv1.StartConnectorOAuthReq) (cv1.StartConnectorOAuthResp, error) {
 	wire, err := connectBroker(ctx, tokens, broker)
@@ -49,11 +35,11 @@ func startOAuthForm(w http.ResponseWriter, r *http.Request, loopback string, sta
 		w.WriteHeader(status)
 		return
 	}
-	if req.Value != "" || len(req.Fields) != 0 {
+	if len(req.Ciphertext) != 0 || req.AccountRef != "" || req.ExternalRef != "" {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	res, err := start(r.Context(), cv1.StartConnectorOAuthReq{Request: req.Request, InitData: req.InitData, BrowserTicket: req.BrowserTicket})
+	res, err := start(r.Context(), cv1.StartConnectorOAuthReq{Request: req.Request, BrowserTicket: req.BrowserTicket, Loopback: req.Loopback})
 	if err != nil {
 		w.WriteHeader(formSubmissionStatus(err))
 		return
@@ -70,7 +56,7 @@ func validAuthorizationURL(u *url.URL, loopback string) bool {
 	if u.Hostname() == "" || u.User != nil || u.Fragment != "" {
 		return false
 	}
-	return u.Scheme == "https" || loopback != "" && cv1.LocalOAuthOrigin(u)
+	return u.Scheme == "https" || strings.HasPrefix(loopback, "http://") && cv1.LocalOAuthOrigin(u)
 }
 
 func mountOAuthReturn(mux *http.ServeMux, tokens *iv1.ServiceTokens, broker, host string) {

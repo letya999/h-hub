@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/url"
 	"strconv"
-	"strings"
 
 	cv1 "github.com/letya999/h-hub/contracts/channel/v1"
 	credv1 "github.com/letya999/h-hub/contracts/cred/v1"
@@ -36,7 +35,8 @@ func (o *requestOps) prepareCredentialForm(ctx context.Context, t reqTarget, r *
 	if err != nil {
 		return herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
-	open := credv1.OpenConnectorFormReq{Binding: *r.Form, Plan: r.FormPlan, ExpiresAt: r.Deadline, Loopback: origin.Scheme == "http", OAuth: r.OAuth}
+	open := credv1.OpenConnectorFormReq{Binding: *r.Form, Plan: r.FormPlan, Definition: r.FormDefinition,
+		ExpiresAt: r.Deadline, Loopback: origin.Scheme == "http", OAuth: r.OAuth}
 	if t.channel != "telegram" && (t.channel != "mock" || t.external == "" || !open.Loopback) {
 		return herrors.New(herrors.CodeForbidden, "err.request-addressee")
 	}
@@ -49,10 +49,6 @@ func (o *requestOps) prepareCredentialForm(ctx context.Context, t reqTarget, r *
 		if err != nil {
 			return err
 		}
-		open.BotID, err = credentialFormBot(ctx, broker)
-		if err != nil {
-			return err
-		}
 	}
 	if r.OAuth != nil {
 		open.Callback = origin.JoinPath(credv1.ConnectorOAuthCallback).String()
@@ -61,9 +57,16 @@ func (o *requestOps) prepareCredentialForm(ctx context.Context, t reqTarget, r *
 	if err != nil {
 		return fmt.Errorf("open credential form: %w", err)
 	}
-	lang := locale.FromText(r.Prompt, locale.EN)
-	r.Options = credentialFormOptions(origin, lang, *r, form.BrowserTicket)
+	describeCredentialForm(origin, r, form.BrowserTicket)
 	return nil
+}
+
+func describeCredentialForm(origin *url.URL, r *cv1.DeliverRequestReq, ticket string) {
+	lang := locale.FromText(r.Prompt, locale.EN)
+	r.Options = credentialFormOptions(origin, lang, *r, ticket)
+	if origin.Scheme == "https" && ticket != "" {
+		r.Prompt += "\n\n" + locale.T(lang, "form.pair-code", "code", ticket)
+	}
 }
 
 func telegramFormUser(t reqTarget, enabled bool) (int64, error) {
@@ -76,35 +79,16 @@ func telegramFormUser(t reqTarget, enabled bool) (int64, error) {
 
 func credentialFormOptions(origin *url.URL, lang locale.Lang, r cv1.DeliverRequestReq, ticket string) []string {
 	link := origin.JoinPath("connector-form", r.Form.Request)
-	link.Fragment = ticket
-	query := url.Values{"lang": {string(lang)}}
-	if r.Form.Fields != "" {
-		query.Set("fields", r.Form.Fields)
+	if origin.Scheme == "http" {
+		link.Fragment = ticket
 	}
+	query := url.Values{"lang": {string(lang)}}
 	button := "channel.credential-form-button"
 	if r.OAuth != nil {
-		query.Set("flow", "oauth")
 		button = "channel.connector-oauth-button"
 	}
 	link.RawQuery = query.Encode()
 	return []string{locale.T(lang, button), link.String()}
-}
-
-func credentialFormBot(ctx context.Context, broker *credv1.Client) (int64, error) {
-	lease, err := broker.Acquire(ctx, credv1.AcquireReq{Ref: telegramTokenRef})
-	if err != nil {
-		return 0, fmt.Errorf("identify credential form bot: %w", err)
-	}
-	botText, _, _ := strings.Cut(lease.Fields["value"], ":")
-	bot, parseErr := strconv.ParseInt(botText, 10, 64)
-	_, err = broker.Revoke(context.WithoutCancel(ctx), credv1.RevokeReq{Lease: lease.Lease})
-	if err != nil {
-		return 0, fmt.Errorf("revoke form bot lease: %w", err)
-	}
-	if parseErr != nil || bot <= 0 {
-		return 0, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
-	}
-	return bot, nil
 }
 
 func existingFormDelivery(ctx context.Context, tx *sql.Tx, request string) (string, error) {

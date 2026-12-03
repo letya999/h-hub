@@ -1,7 +1,9 @@
 package svc
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -10,63 +12,69 @@ import (
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 )
 
-func TestTelegramCredentialFormDoesNotReflectSubmission(t *testing.T) {
+func TestCredentialFormUsesSiteCodeAndServerSchema(t *testing.T) {
 	t.Parallel()
-	const request = "req-connector-test"
-	const token = "fixture-repository-credential"
-	mux := Mux(nil, "", "")
+	const origin = "https://forms.example"
+	mux := Mux(nil, "", origin)
 	page := httptest.NewRecorder()
-	mux.ServeHTTP(page, httptest.NewRequest(http.MethodGet, "/connector-form/"+request+"?lang=ru", nil))
-	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), `type="password"`) ||
-		!strings.Contains(page.Body.String(), `lang="ru"`) || page.Header().Get("Cache-Control") != "no-store" {
-		t.Fatal("form lost its input, locale or cache policy")
-	}
-	r := httptest.NewRequest(http.MethodPost, "/connector-form/"+request, strings.NewReader(`{"InitData":"telegram-fixture","Value":"`+token+`"}`))
-	r.SetPathValue("request", request)
-	r.Header.Set("Content-Type", "application/json")
-	w := httptest.NewRecorder()
-	submitForm(w, r, "", func(_ context.Context, received cv1.SubmitConnectorFormReq) error {
-		if received.Request != request || received.InitData != "telegram-fixture" || received.Value != token {
-			t.Error("forwarded an incorrect form submission")
-		}
-		return nil
-	})
-	if w.Code != http.StatusNoContent || w.Body.Len() != 0 || w.Header().Get("Cache-Control") != "no-store" {
-		t.Fatal("submission did not return a body-free acknowledgement")
+	mux.ServeHTTP(page, httptest.NewRequest(http.MethodGet, origin+"/connector-form/req-connector-test?lang=ru&fields=injected", nil))
+	html, csp := page.Body.String(), page.Header().Get("Content-Security-Policy")
+	if page.Code != http.StatusOK || !strings.Contains(html, `id="pair-code"`) || !strings.Contains(html, `lang="ru"`) ||
+		strings.Contains(html, "injected") || strings.Contains(html+csp, "telegram.org") ||
+		!strings.Contains(csp, "frame-ancestors 'none'") || page.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("form lost its pairing, origin policy or server-owned schema")
 	}
 }
 
-func TestLoopbackTicketRequiresConfiguredBrowserOrigin(t *testing.T) {
+func TestFormForwardsOnlyCiphertextAndRequiresSameOrigin(t *testing.T) {
 	t.Parallel()
-	const origin = "http://127.0.0.1:18719"
-	for _, site := range []string{origin, "https://other.example", ""} {
-		req := httptest.NewRequest(http.MethodPost, origin+"/connector-form/req-connector-test",
-			strings.NewReader(`{"BrowserTicket":"fixture","Value":"fixture-repository-credential"}`))
-		req.SetPathValue("request", "req-connector-test")
-		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("Origin", site)
-		res := httptest.NewRecorder()
-		submitForm(res, req, origin, func(_ context.Context, received cv1.SubmitConnectorFormReq) error {
-			if site != origin || received.BrowserTicket != "fixture" {
-				t.Error("forwarded a foreign browser ticket")
+	for _, origin := range []string{"http://localhost:18719", "https://forms.example"} {
+		for _, tc := range []struct {
+			site, body string
+			want       int
+		}{
+			{origin, `{"BrowserTicket":"fixture","Ciphertext":"AAEC"}`, http.StatusNoContent},
+			{origin, `{"BrowserTicket":"fixture","Fields":{"token":"plaintext"}}`, http.StatusBadRequest},
+			{origin, `{"Ciphertext":"AAEC"}`, http.StatusForbidden},
+			{"https://other.example", `{"BrowserTicket":"fixture","Ciphertext":"AAEC"}`, http.StatusForbidden},
+		} {
+			r := httptest.NewRequest(http.MethodPost, origin+"/connector-form/req-connector-test", strings.NewReader(tc.body))
+			r.SetPathValue("request", "req-connector-test")
+			r.Header.Set("Content-Type", "application/json")
+			r.Header.Set("Origin", tc.site)
+			w := httptest.NewRecorder()
+			submitForm(w, r, origin, func(_ context.Context, in cv1.SubmitConnectorFormReq) error {
+				if tc.want != http.StatusNoContent || in.Request != r.PathValue("request") || !bytes.Equal(in.Ciphertext, []byte{0, 1, 2}) ||
+					in.Loopback != strings.HasPrefix(origin, "http://") {
+					t.Error("forwarded unexpected input")
+				}
+				return nil
+			})
+			if w.Code != tc.want || w.Body.Len() != 0 {
+				t.Errorf("origin %q and site %q returned %d, want %d", origin, tc.site, w.Code, tc.want)
 			}
-			return nil
-		})
-		if (res.Code == http.StatusNoContent) != (site == origin) {
-			t.Errorf("site %q returned %d", site, res.Code)
 		}
 	}
 }
 
-func TestCredentialFormRendersDeclaredFields(t *testing.T) {
+func TestPairedFormLoadsSchemaFromBroker(t *testing.T) {
 	t.Parallel()
-	mux := Mux(nil, "", "")
-	req := httptest.NewRequest(http.MethodGet, "/connector-form/req-multiple-fields?lang=ru&fields=client_id,key", nil)
-	page := httptest.NewRecorder()
-	mux.ServeHTTP(page, req)
-	html := page.Body.String()
-	if page.Code != http.StatusOK || !strings.Contains(html, `name="client_id"`) || !strings.Contains(html, `name="key"`) ||
-		strings.Contains(html, `name="value"`) {
-		t.Fatal("credential form did not display the declared schema")
+	const origin = "https://forms.example"
+	req := httptest.NewRequest(http.MethodPost, origin+"/connector-form/req-connector-test/view?fields=injected", strings.NewReader(`{"BrowserTicket":"fixture"}`))
+	req.SetPathValue("request", "req-connector-test")
+	req.Header.Set("Origin", origin)
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	viewForm(w, req, origin, func(_ context.Context, in cv1.SubmitConnectorFormReq) (cv1.ConnectorFormView, error) {
+		if in.Request != "req-connector-test" || in.BrowserTicket != "fixture" || in.Loopback {
+			t.Error("broker view did not receive the paired request")
+		}
+		return cv1.ConnectorFormView{FormDefinition: cv1.FormDefinition{Fields: []cv1.FormField{
+			{ID: "reviewed", LabelKey: "form.credential.field", Kind: "text", Required: true, Sensitive: true, Max: 2048},
+		}}}, nil
+	})
+	var out cv1.ConnectorFormView
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &out) != nil || len(out.Fields) != 1 || out.Fields[0].ID != "reviewed" {
+		t.Fatal("form did not load the approved schema")
 	}
 }

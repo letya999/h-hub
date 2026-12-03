@@ -27,7 +27,10 @@ func (p OAuthProfile) Scope() string {
 	return fmt.Sprintf("%x", sha256.Sum256(raw))
 }
 
-type StartConnectorOAuthReq struct{ Request, InitData, BrowserTicket string }
+type StartConnectorOAuthReq struct {
+	Request, BrowserTicket string
+	Loopback               bool
+}
 type StartConnectorOAuthResp struct{ AuthorizationURL string }
 type CompleteConnectorOAuthReq struct{ State, Code, Issuer string }
 

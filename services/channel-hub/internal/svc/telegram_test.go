@@ -30,7 +30,7 @@ func TestTelegramOAuthLinkBindsTheReviewedProfile(t *testing.T) {
 	opts := credentialFormOptions(origin, locale.RU, r, "paired-browser-ticket")
 	link, err := url.Parse(opts[1])
 	if err != nil || opts[0] != "Войти" || link.Host != origin.Host || link.Path != "/connector-form/"+binding.Request ||
-		link.Fragment != "paired-browser-ticket" || link.Query().Get("flow") != "oauth" || link.Query().Has("fields") {
+		link.Fragment != "paired-browser-ticket" || link.RawQuery != "lang=ru" {
 		t.Fatalf("invalid paired OAuth button: %v", err)
 	}
 	profile.Resource += "/other"
@@ -54,7 +54,7 @@ func TestTelegramAlreadyAppliedEdit(t *testing.T) {
 	}
 }
 
-func TestTelegramCredentialFormUsesWebAppButton(t *testing.T) {
+func TestTelegramCredentialFormOpensFirstPartyPage(t *testing.T) {
 	t.Parallel()
 	const form = "https://forms.example/connector-form/req-connector-test"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -63,16 +63,16 @@ func TestTelegramCredentialFormUsesWebAppButton(t *testing.T) {
 			Markup struct {
 				Rows [][]struct {
 					Text     string
-					WebApp   struct{ URL string } `json:"web_app"`
-					Callback string               `json:"callback_data"`
+					URL      string
+					Callback string `json:"callback_data"`
 				} `json:"inline_keyboard"`
 			} `json:"reply_markup"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Error(err)
 		} else if body.Chat != 42 || len(body.Markup.Rows) != 1 || len(body.Markup.Rows[0]) != 1 ||
-			body.Markup.Rows[0][0].WebApp.URL != form || body.Markup.Rows[0][0].Callback != "" {
-			t.Error("credential link was not sent as one private Web App button")
+			body.Markup.Rows[0][0].URL != form || body.Markup.Rows[0][0].Callback != "" {
+			t.Error("credential link was not sent as one private browser button")
 		}
 		if _, err := io.WriteString(w, `{"ok":true,"result":{"message_id":1}}`); err != nil {
 			t.Error(err)

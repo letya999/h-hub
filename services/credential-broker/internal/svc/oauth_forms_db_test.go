@@ -140,18 +140,18 @@ func openPairedOAuthFixture(t *testing.T, s connectorOAuthOps) (cv1.ConnectorBin
 	p := cv1.OAuthProfile{Resource: origin + "/mcp", Issuer: origin, Authorization: origin + "/authorize",
 		Token: origin + "/token", Registration: origin + "/register", IssuerInCallback: true}
 	b := cv1.ConnectorBinding{Request: "req-oauth-sqlcipher", Owner: "alice", Space: "a", Recipe: "remote:fixture@1", Scope: p.Scope()}
-	open := cv1.OpenConnectorFormReq{Binding: b, UserID: 42, BotID: 73, Loopback: true,
+	open := cv1.OpenConnectorFormReq{Binding: b, UserID: 42, Loopback: true,
 		ExpiresAt: s.deps.Now().Add(time.Minute).Unix(), OAuth: &p, Callback: "http://127.0.0.1:18719" + ev1.OAuthCallbackRoute}
 	form, err := s.openConnectorForm(t.Context(), open)
 	if err != nil {
 		t.Fatal(err)
 	}
-	start := cv1.StartConnectorOAuthReq{Request: b.Request}
+	start := cv1.StartConnectorOAuthReq{Request: b.Request, Loopback: true}
 	if _, err := s.startConnectorOAuth(t.Context(), start); herrors.CodeOf(err) != herrors.CodeForbidden {
 		t.Fatalf("OAuth form started without proof: %v", err)
 	}
 	start.BrowserTicket = form.BrowserTicket
-	plain := cv1.SubmitConnectorFormReq{Request: b.Request, BrowserTicket: form.BrowserTicket, Value: "unapproved-key"}
+	plain := cv1.SubmitConnectorFormReq{Request: b.Request, BrowserTicket: form.BrowserTicket, Loopback: true, Ciphertext: []byte("unapproved-key")}
 	if _, err := s.submitConnectorForm(t.Context(), plain); herrors.CodeOf(err) != herrors.CodeForbidden {
 		t.Fatalf("plain input bypassed OAuth: %v", err)
 	}

@@ -36,7 +36,7 @@ func decodeBindingPlan(raw string, out *cv1.ConnectorBindingPlan) error {
 
 func (s connectorFormOps) submitLinkedConnectorAccount(ctx context.Context, f connectorForm, r cv1.SubmitConnectorFormReq) (cv1.ConnectorFormState, error) {
 	account := cv1.ConnectorAccountID(r.AccountRef)
-	if account == "" || !f.plan.Valid() || r.Value != "" || len(r.Fields) != 0 || len(f.oauthProfile) != 0 || r.ExternalRef != "" {
+	if account == "" || !f.plan.Valid() || len(r.Ciphertext) != 0 || len(f.oauthProfile) != 0 || r.ExternalRef != "" {
 		return cv1.ConnectorFormState{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	err := store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error {

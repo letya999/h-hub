@@ -1,6 +1,7 @@
 package v1
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -70,6 +71,19 @@ func RecipeModelRequest(r Recipe) (json.RawMessage, error) {
 
 func VerifyRecipeModelResponse(r Recipe, res mv1.CompleteResp) error {
 	return checkFactSelection(recipeFacts(r), res.Response)
+}
+
+func ComposeConnectorDraft(ctx context.Context, run string, recipe Recipe,
+	complete func(context.Context, mv1.CompleteReq) (mv1.CompleteResp, error)) error {
+	raw, err := RecipeModelRequest(recipe)
+	if err != nil {
+		return fmt.Errorf("compose connector facts: %w", err)
+	}
+	selected, err := complete(ctx, mv1.CompleteReq{Run: run, Request: raw})
+	if err != nil {
+		return fmt.Errorf("compose connector draft: %w", err)
+	}
+	return VerifyRecipeModelResponse(recipe, selected)
 }
 
 func recipeFactsRequest(facts []RecipeFact) (json.RawMessage, error) {

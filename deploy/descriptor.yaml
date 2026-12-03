@@ -298,7 +298,7 @@ services:
         path: /etc/hhub
     edges:
       - to: credential-broker
-        ops: [SubmitConnectorForm, ConnectorFormAccounts, StartConnectorOAuth, CompleteConnectorOAuth]
+        ops: [ConnectorFormView, SubmitConnectorForm, ConnectorFormAccounts, StartConnectorOAuth, CompleteConnectorOAuth]
   - name: credential-broker
     endpoint: http://credential-broker:9000
     zone: secret

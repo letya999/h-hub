@@ -37,7 +37,7 @@ func TestMockDeliversAnOwnerBoundLoopbackForm(t *testing.T) {
 	broker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var got credv1.OpenConnectorFormReq
 		if r.URL.Path != "/v1/OpenConnectorForm" || json.NewDecoder(r.Body).Decode(&got) != nil ||
-			!got.Loopback || got.UserID != 0 || got.BotID != 0 || got.Binding != bind {
+			!got.Loopback || got.UserID != 0 || got.Binding != bind {
 			t.Error("mock requested the wrong form or tried to acquire a Telegram token")
 			w.WriteHeader(http.StatusBadRequest)
 			return
@@ -111,6 +111,45 @@ func TestTelegramClosesOneLocalizedApprovalKeyboard(t *testing.T) {
 	if err := s.db.QueryRowContext(ctx, `SELECT options::text FROM request_links WHERE request_id=$1`, req.Request).Scan(&labels); err != nil ||
 		labels != `["Да", "Нет"]` {
 		t.Fatalf("approval labels = %q, err=%v", labels, err)
+	}
+}
+
+func TestPublicCredentialCodeIsSentOnlyToLinkedTelegramUser(t *testing.T) {
+	t.Parallel()
+	testkit.Req(t, "adr.ingress-ownership.paired-form")
+	const code = "one-time-fixture-code"
+	broker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var opened credv1.OpenConnectorFormReq
+		if r.URL.Path != "/v1/OpenConnectorForm" || json.NewDecoder(r.Body).Decode(&opened) != nil ||
+			opened.Loopback || opened.UserID != 480637186 || opened.Binding.Space != "space-t1" {
+			t.Error("public pairing was issued to the wrong audience")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		httpapi.WriteJSON(w, credv1.OpenConnectorFormResp{State: "open", BrowserTicket: code})
+	}))
+	t.Cleanup(broker.Close)
+	s := telegramReplyServer(t, make(chan telegramReplyCall, 1))
+	s.deps.BrokerURL, s.deps.FormOrigin = broker.URL, "https://forms.example"
+	b := credv1.ConnectorBinding{Request: "req-public-telegram", Owner: "tguser1", Space: "space-t1",
+		Recipe: "remote:fixture@1", Scope: "fixture-scope", Fields: "api_key"}
+	req := cv1.DeliverRequestReq{Request: "form-" + b.Request, Owner: b.Owner, Form: &b,
+		Kind: cv1.CredentialFormKind, Prompt: "Enter credentials.", Deadline: s.now().Add(time.Minute).Unix(),
+		Channel: "telegram", Chat: "480637186", Topic: "17"}
+	ops := &requestOps{s}
+	_, err := ops.deliverRequest(t.Context(), req)
+	testkit.Deny(t, "adr.ingress-ownership.paired-form", herrors.CodeOf(err) == herrors.CodeForbidden)
+	req.Topic = ""
+	out, err := ops.deliverRequest(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body, options string
+	err = s.db.QueryRowContext(t.Context(), `SELECT d.body,l.options::text FROM deliveries d
+		JOIN request_links l ON l.delivery_id=d.id WHERE d.id=$1`, out.Delivery).Scan(&body, &options)
+	if err != nil || !strings.Contains(body, code) || strings.Contains(options, code) ||
+		!strings.Contains(options, "https://forms.example/connector-form/"+b.Request) {
+		t.Fatalf("public form URL and private pairing were not delivered separately: %v", err)
 	}
 }
 

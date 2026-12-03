@@ -44,7 +44,13 @@ func submitConnectorIntake(ctx context.Context, tx *sql.Tx, f connectorForm, now
 		return herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
 	req := fsm.Request{ID: f.binding.Request, Event: "submit", Actor: actorOf(ctx), At: now, DeadlineLimit: time.Unix(f.expires, 0)}
-	if err := connectorFormMachine.Transition(ctx, tx, req, apply); err != nil {
+	if err := connectorFormMachine.Transition(ctx, tx, req, func(ctx context.Context, tx *sql.Tx, change fsm.Change) error {
+		res, err := tx.ExecContext(ctx, "UPDATE connector_forms SET form_key=NULL WHERE request=?1", change.ID)
+		if err := connectorFormWrite(res, err); err != nil {
+			return err
+		}
+		return apply(ctx, tx, change)
+	}); err != nil {
 		return fmt.Errorf("submit credential intake: %w", err)
 	}
 	return nil
@@ -52,7 +58,7 @@ func submitConnectorIntake(ctx context.Context, tx *sql.Tx, f connectorForm, now
 
 func clearConnectorIntake(ctx context.Context, tx *sql.Tx, change fsm.Change) error {
 	res, err := tx.ExecContext(ctx, `UPDATE connector_forms SET browser_ticket=NULL,
-		oauth_login=NULL,oauth_state_hash=NULL WHERE request=?1`, change.ID)
+		oauth_login=NULL,oauth_state_hash=NULL,form_key=NULL WHERE request=?1`, change.ID)
 	if err := connectorFormWrite(res, err); err != nil {
 		return err
 	}

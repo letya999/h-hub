@@ -61,6 +61,7 @@ func beginExternalConnector(ctx context.Context, s *Server, c toolCall, args thv
 
 func requestExternalReview(ctx context.Context, s *Server, c toolCall, review thv1.ConnectorReview) (thv1.BeginConnectorResult, error) {
 	var out thv1.BeginConnectorResult
+	review.FormGroups = thv1.ComposeCredentialFormLayout(ctx, c.claims.Run, thv1.CredentialFormDefinition(review.Recipe, nil), completeConnectorModel)
 	p, err := externalProposal(locale.FromCode(c.language), review)
 	if err != nil {
 		return out, err
@@ -71,6 +72,18 @@ func requestExternalReview(ctx context.Context, s *Server, c toolCall, review th
 	}
 	return thv1.BeginConnectorResult{State: approval.State, Request: approval.Request, Deadline: approval.Deadline,
 		Source: review.Source, Durable: true}, nil
+}
+
+func completeConnectorModel(ctx context.Context, req mv1.CompleteReq) (mv1.CompleteResp, error) {
+	model, ok := mv1.ForwardedRun(ctx)
+	if !ok {
+		return mv1.CompleteResp{}, herrors.New(herrors.CodeForbidden, "err.tool-denied")
+	}
+	out, err := model.Complete(ctx, req)
+	if err != nil {
+		return out, fmt.Errorf("complete connector metadata: %w", err)
+	}
+	return out, nil
 }
 
 func externalProposal(lang locale.Lang, in thv1.ConnectorReview) (ownerreq.ActionProposal, error) {
@@ -284,23 +297,4 @@ func callEgressConnector(ctx context.Context, s *Server, receipt terminalCall, c
 		}
 		return res.Result, nil
 	})
-}
-
-func verifyRecipeDraft(ctx context.Context, run string, recipe thv1.Recipe) error {
-	model, ok := mv1.ForwardedRun(ctx)
-	if !ok {
-		return herrors.New(herrors.CodeForbidden, "err.tool-denied")
-	}
-	raw, err := thv1.RecipeModelRequest(recipe)
-	if err != nil {
-		return fmt.Errorf("compose connector facts: %w", err)
-	}
-	selected, err := model.Complete(ctx, mv1.CompleteReq{Run: run, Request: raw})
-	if err != nil {
-		return fmt.Errorf("compose connector draft: %w", err)
-	}
-	if err := thv1.VerifyRecipeModelResponse(recipe, selected); err != nil {
-		return fmt.Errorf("review connector recipe facts: %w", err)
-	}
-	return nil
 }

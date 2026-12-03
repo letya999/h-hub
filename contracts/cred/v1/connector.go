@@ -48,21 +48,23 @@ func ConnectorFields(raw string) []string {
 }
 
 type OpenConnectorFormReq struct {
-	Binding       ConnectorBinding
-	Plan          ConnectorBindingPlan `json:",omitzero"`
-	UserID, BotID int64
-	ExpiresAt     int64
-	Loopback      bool
-	OAuth         *OAuthProfile `json:",omitempty"`
-	Callback      string        `json:",omitempty"`
+	Binding    ConnectorBinding
+	Plan       ConnectorBindingPlan `json:",omitzero"`
+	UserID     int64
+	ExpiresAt  int64
+	Loopback   bool
+	OAuth      *OAuthProfile  `json:",omitempty"`
+	Callback   string         `json:",omitempty"`
+	Definition FormDefinition `json:",omitzero"`
 }
 
 type SubmitConnectorFormReq struct {
-	Request, InitData, Value string
-	BrowserTicket            string
-	AccountRef               string `json:",omitempty"`
-	ExternalRef              string `json:",omitempty"`
-	Fields                   map[string]string
+	Request       string `json:",omitempty"`
+	BrowserTicket string
+	Loopback      bool   `json:",omitempty"`
+	AccountRef    string `json:",omitempty"`
+	ExternalRef   string `json:",omitempty"`
+	Ciphertext    []byte `json:",omitempty"`
 }
 
 type OpenConnectorFormResp struct {
@@ -94,9 +96,10 @@ type ConnectorFormHandlers struct {
 	Acquire  func(context.Context, AcquireConnectorReq) (AcquireResp, error)
 }
 
-func ConnectorFormOps(h ConnectorFormHandlers) map[string]httpapi.Handler {
+func ConnectorFormOps(h ConnectorFormHandlers, view func(context.Context, SubmitConnectorFormReq) (ConnectorFormView, error)) map[string]httpapi.Handler {
 	return map[string]httpapi.Handler{
 		"OpenConnectorForm":         op(h.Open),
+		"ConnectorFormView":         op(view),
 		"ConnectorFormAccounts":     op(h.Accounts),
 		"SubmitConnectorForm":       op(h.Submit),
 		"ConnectorFormState":        op(h.State),
