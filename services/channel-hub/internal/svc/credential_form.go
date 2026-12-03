@@ -36,7 +36,7 @@ func (o *requestOps) prepareCredentialForm(ctx context.Context, t reqTarget, r *
 	if err != nil {
 		return herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
-	open := credv1.OpenConnectorFormReq{Binding: *r.Form, ExpiresAt: r.Deadline, Loopback: origin.Scheme == "http", OAuth: r.OAuth}
+	open := credv1.OpenConnectorFormReq{Binding: *r.Form, Plan: r.FormPlan, ExpiresAt: r.Deadline, Loopback: origin.Scheme == "http", OAuth: r.OAuth}
 	if t.channel != "telegram" && (t.channel != "mock" || t.external == "" || !open.Loopback) {
 		return herrors.New(herrors.CodeForbidden, "err.request-addressee")
 	}

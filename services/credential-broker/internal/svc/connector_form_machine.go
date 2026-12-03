@@ -34,13 +34,17 @@ func newConnectorFormMachine() *fsm.Machine {
 }
 
 func submitConnectorFormTx(ctx context.Context, tx *sql.Tx, f connectorForm, sealed []byte, now time.Time) error {
+	return submitConnectorIntake(ctx, tx, f, now, func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
+		return recordConnectorAccount(ctx, tx, f, sealed)
+	})
+}
+
+func submitConnectorIntake(ctx context.Context, tx *sql.Tx, f connectorForm, now time.Time, apply fsm.Hook) error {
 	if f.expires <= now.Unix() {
 		return herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
 	req := fsm.Request{ID: f.binding.Request, Event: "submit", Actor: actorOf(ctx), At: now, DeadlineLimit: time.Unix(f.expires, 0)}
-	if err := connectorFormMachine.Transition(ctx, tx, req, func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
-		return recordConnectorAccount(ctx, tx, f, sealed)
-	}); err != nil {
+	if err := connectorFormMachine.Transition(ctx, tx, req, apply); err != nil {
 		return fmt.Errorf("submit credential intake: %w", err)
 	}
 	return nil

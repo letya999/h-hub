@@ -1,6 +1,7 @@
 package svc
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"database/sql"
@@ -47,26 +48,30 @@ func mustConnectorMachine(spec fsm.Spec) *fsm.Machine {
 }
 
 type connectorVersion struct {
-	id, account, sealContext string
-	material                 []byte
+	id, account, sealContext, active string
+	material                         []byte
 }
 
 func recordConnectorAccount(ctx context.Context, tx *sql.Tx, f connectorForm, material []byte) error {
 	b := f.binding
 	v := connectorVersion{id: "version-" + rand.Text(), account: "account-" + rand.Text(), sealContext: b.Request, material: material}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO connector_accounts (id,owner,space,provider,purpose,source)
-		VALUES (?1,?2,?3,?4,?5,'sqlcipher')`, v.account, b.Owner, b.Space, b.Recipe, b.Scope); err != nil {
+		VALUES (?1,?2,?3,?4,?5,'sqlcipher')`, v.account, b.Owner, b.Space, cmp.Or(f.plan.Provider, b.Recipe), cmp.Or(f.plan.Purpose, b.Scope)); err != nil {
 		return fmt.Errorf("create connector credential account: %w", err)
 	}
 	deadline := time.Unix(f.expires, 0)
 	if err := recordConnectorVersion(ctx, tx, v, deadline); err != nil {
 		return err
 	}
+	return stageConnectorBinding(ctx, tx, f, v)
+}
+
+func stageConnectorBinding(ctx context.Context, tx *sql.Tx, f connectorForm, v connectorVersion) error {
 	if _, err := tx.ExecContext(ctx, `INSERT INTO connector_bindings(request,account,candidate_version) VALUES (?1,?2,?3)`,
-		b.Request, v.account, v.id); err != nil {
+		f.binding.Request, v.account, v.id); err != nil {
 		return fmt.Errorf("bind credential account: %w", err)
 	}
-	req := fsm.CreateReq{ID: b.Request, Initial: "pending", Actor: actorOf(ctx), Deadline: deadline}
+	req := fsm.CreateReq{ID: f.binding.Request, Initial: "pending", Actor: actorOf(ctx), Deadline: time.Unix(f.expires, 0)}
 	if err := credentialBindingMachine.Create(ctx, tx, clock.System(), req); err != nil {
 		return fmt.Errorf("record credential binding pending verification: %w", err)
 	}
@@ -89,8 +94,10 @@ func activateConnectorBinding(ctx context.Context, tx *sql.Tx, f connectorForm, 
 	if f.version.id == "" || len(f.version.material) == 0 {
 		return herrors.New(herrors.CodeConflict, "err.stale")
 	}
-	if err := publishConnectorVersion(ctx, tx, f.version, "", at); err != nil {
-		return err
+	if f.version.id != f.version.active {
+		if err := publishConnectorVersion(ctx, tx, f.version, "", at); err != nil {
+			return err
+		}
 	}
 	req := fsm.Request{ID: f.binding.Request, Event: "activate", Actor: actorOf(ctx), At: at}
 	if err := credentialBindingMachine.Transition(ctx, tx, req, nil); err != nil {

@@ -115,7 +115,16 @@ func awaitMockForm(t *testing.T, f *workspaceProof) *url.URL {
 
 func submitMockForm(t *testing.T, link *url.URL, origin string, fields map[string]string, want int) {
 	t.Helper()
-	raw, err := json.Marshal(credv1.SubmitConnectorFormReq{BrowserTicket: link.Fragment, Fields: fields})
+	res := postMockForm(t, link, origin, credv1.SubmitConnectorFormReq{BrowserTicket: link.Fragment, Fields: fields})
+	defer res.Body.Close()
+	if res.StatusCode != want {
+		t.Fatalf("form submission returned %d, want %d", res.StatusCode, want)
+	}
+}
+
+func postMockForm(t *testing.T, link *url.URL, origin string, payload credv1.SubmitConnectorFormReq) *http.Response {
+	t.Helper()
+	raw, err := json.Marshal(payload)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,10 +139,7 @@ func submitMockForm(t *testing.T, link *url.URL, origin string, fields map[strin
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer res.Body.Close()
-	if res.StatusCode != want {
-		t.Fatalf("form submission returned %d, want %d", res.StatusCode, want)
-	}
+	return res
 }
 
 func awaitMockFormTool(t *testing.T, f *workspaceProof, digest, tool string) {

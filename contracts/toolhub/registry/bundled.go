@@ -70,7 +70,7 @@ func draftCommandImport(ref thv1.RecipeRef, in thv1.RecipeImportReq) (thv1.Recip
 	if err != nil {
 		return recipe, fmt.Errorf("review command recipe: %w", err)
 	}
-	recipe.Digest = Digest(recipe)
+	recipe.Digest = recipe.ContentDigest()
 	return recipe, nil
 }
 
@@ -150,7 +150,7 @@ func ReadOperatorCatalog(bundle fs.FS) ([]thv1.Recipe, error) {
 		return nil, fmt.Errorf("operator recipe catalog parse: %w", err)
 	}
 	for i := range doc.Recipes {
-		doc.Recipes[i].Digest = Digest(doc.Recipes[i])
+		doc.Recipes[i].Digest = doc.Recipes[i].ContentDigest()
 	}
 	return doc.Recipes, nil
 }

@@ -45,7 +45,7 @@ func importPackageRecipe(ctx context.Context, s *Server, ref thv1.RecipeRef, p t
 			return thv1.RecipeImportResp{}, fmt.Errorf("build recipe package: %w", err)
 		}
 		draft.Packaging.Image = pin.Image
-		draft.Digest = recipeDigest(draft)
+		draft.Digest = draft.ContentDigest()
 		err = putRecipe(ctx, tx, &draft)
 		return thv1.RecipeImportResp{Recipe: draft}, err
 	})

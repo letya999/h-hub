@@ -191,7 +191,7 @@ func activateReviewedConnector(ctx context.Context, s *Server, a ownerreq.Approv
 	}
 	recipe := review.Recipe
 	recipe.Inventory.Digest = probe.Inventory
-	recipe.Digest = recipeDigest(recipe)
+	recipe.Digest = recipe.ContentDigest()
 	if !review.Installed {
 		probe.Recipe = &recipe
 	}

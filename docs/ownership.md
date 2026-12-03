@@ -152,7 +152,7 @@ Secret zone · SQLCipher. Hold secrets and issue short-lived leases.
 | built | contract | `cred` |
 | built | operation | `cred.Acquire`, `cred.AcquireSkill`, `cred.BindSkill`, `cred.ListConnections`, `cred.Revoke`, `cred.SetSecret` |
 | built | operation | `cred.SetSkillCredential`, `cred.Snapshot` |
-| built | operation | `cred.OpenConnectorForm`, `cred.SubmitConnectorForm`, `cred.ConnectorFormState`, `cred.SettleConnectorForm`, `cred.AcquireConnector`, `cred.ForgetConnectorCredential` |
+| built | operation | `cred.OpenConnectorForm`, `cred.ConnectorFormAccounts`, `cred.SubmitConnectorForm`, `cred.ConnectorFormState`, `cred.SettleConnectorForm`, `cred.AcquireConnector`, `cred.ForgetConnectorCredential` |
 | built | operation | `cred.StartConnectorOAuth`, `cred.CompleteConnectorOAuth` |
 
 ## harness-runtime

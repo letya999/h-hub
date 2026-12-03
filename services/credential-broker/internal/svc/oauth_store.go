@@ -41,12 +41,16 @@ func encodeOAuthForm(r cv1.OpenConnectorFormReq) ([]byte, error) {
 }
 
 func (s connectorFormOps) recordConnectorForm(ctx context.Context, r cv1.OpenConnectorFormReq, ticket, profile []byte) error {
+	plan, err := encodeBindingPlan(r.Plan)
+	if err != nil {
+		return err
+	}
 	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error { //nolint:wrapcheck // retain form and machine errors
 		b := r.Binding
 		res, err := tx.ExecContext(ctx, `INSERT INTO connector_forms
-			(request,owner,space,recipe,repository,telegram_user,telegram_bot,expires_at,browser_ticket,fields,oauth_profile)
-		VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11) ON CONFLICT(request) DO NOTHING`,
-			b.Request, b.Owner, b.Space, b.Recipe, b.Scope, r.UserID, r.BotID, r.ExpiresAt, ticket, b.Fields, profile)
+			(request,owner,space,recipe,repository,telegram_user,telegram_bot,expires_at,browser_ticket,fields,oauth_profile,binding_plan)
+		VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12) ON CONFLICT(request) DO NOTHING`,
+			b.Request, b.Owner, b.Space, b.Recipe, b.Scope, r.UserID, r.BotID, r.ExpiresAt, ticket, b.Fields, profile, plan)
 		if err != nil {
 			return fmt.Errorf("open credential form: %w", err)
 		}

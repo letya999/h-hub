@@ -19,7 +19,7 @@ func TestConnectorProjectionGuidesWithInstalledLocalRecipeReferences(t *testing.
 	remote := local
 	remote.Name, remote.Launch.Hosts = "remote-clock", []string{"example.com"}
 	for _, recipe := range []thv1.Recipe{remote, local} {
-		recipe.Digest = recipeDigest(recipe)
+		recipe.Digest = recipe.ContentDigest()
 		if err := putRecipe(ctx, db, &recipe); err != nil {
 			t.Fatal(err)
 		}
@@ -53,7 +53,7 @@ func TestRecipeVersionRetainsApprovedDigest(t *testing.T) {
 	ctx, db := toolDB(t)
 	approved := thv1.Recipe{Registry: "reviewed", Name: "clock", Version: "1",
 		Inventory: thv1.RecipeInventory{Tools: map[string]string{"now": "tools.use"}}}
-	approved.Digest = recipeDigest(approved)
+	approved.Digest = approved.ContentDigest()
 	for range 2 {
 		if err := putRecipe(ctx, db, &approved); err != nil {
 			t.Fatalf("idempotent import: %v", err)
@@ -61,7 +61,7 @@ func TestRecipeVersionRetainsApprovedDigest(t *testing.T) {
 	}
 	changed := approved
 	changed.Inventory.Tools = map[string]string{"now": "workspace.write"}
-	changed.Digest = recipeDigest(changed)
+	changed.Digest = changed.ContentDigest()
 	if err := putRecipe(ctx, db, &changed); herrors.CodeOf(err) != herrors.CodeConflict {
 		t.Fatalf("changed version: %v", err)
 	}
@@ -87,9 +87,9 @@ func TestLegacyCatalogRewriteKeepsTheApprovedDigest(t *testing.T) {
 	}
 	reimport := thv1.Recipe{Registry: "operator", Name: "fixture", Version: "1", Transport: "stdio",
 		Packaging: thv1.RecipePackaging{Kind: "oci", Image: "repo/fixture@sha256:old"},
-		Launch: thv1.RecipeLaunch{Argv: []string{"/fixture"}},
+		Launch:    thv1.RecipeLaunch{Argv: []string{"/fixture"}},
 		Inventory: thv1.RecipeInventory{Digest: "reviewed-tools", Tools: map[string]string{"read": "tools.use"}}}
-	reimport.Digest = recipeDigest(reimport)
+	reimport.Digest = reimport.ContentDigest()
 	if err := putRecipe(ctx, db, &reimport); err != nil || reimport.Digest != approvedDigest {
 		t.Fatalf("import changed the stored approval: %v", err)
 	}

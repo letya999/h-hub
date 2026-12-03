@@ -47,6 +47,7 @@ func ConnectorFields(raw string) []string {
 
 type OpenConnectorFormReq struct {
 	Binding       ConnectorBinding
+	Plan          ConnectorBindingPlan `json:",omitzero"`
 	UserID, BotID int64
 	ExpiresAt     int64
 	Loopback      bool
@@ -57,6 +58,7 @@ type OpenConnectorFormReq struct {
 type SubmitConnectorFormReq struct {
 	Request, InitData, Value string
 	BrowserTicket            string
+	AccountRef               string `json:",omitempty"`
 	Fields                   map[string]string
 }
 
@@ -79,17 +81,19 @@ type AcquireConnectorReq struct {
 }
 
 type ConnectorFormHandlers struct {
-	Open    func(context.Context, OpenConnectorFormReq) (OpenConnectorFormResp, error)
-	Submit  func(context.Context, SubmitConnectorFormReq) (ConnectorFormState, error)
-	State   func(context.Context, ConnectorBinding) (ConnectorFormState, error)
-	Settle  func(context.Context, SettleConnectorFormReq) (ConnectorFormState, error)
-	Forget  func(context.Context, ConnectorBinding) (ConnectorFormState, error)
-	Acquire func(context.Context, AcquireConnectorReq) (AcquireResp, error)
+	Open     func(context.Context, OpenConnectorFormReq) (OpenConnectorFormResp, error)
+	Accounts func(context.Context, SubmitConnectorFormReq) (ConnectorFormAccounts, error)
+	Submit   func(context.Context, SubmitConnectorFormReq) (ConnectorFormState, error)
+	State    func(context.Context, ConnectorBinding) (ConnectorFormState, error)
+	Settle   func(context.Context, SettleConnectorFormReq) (ConnectorFormState, error)
+	Forget   func(context.Context, ConnectorBinding) (ConnectorFormState, error)
+	Acquire  func(context.Context, AcquireConnectorReq) (AcquireResp, error)
 }
 
 func ConnectorFormOps(h ConnectorFormHandlers) map[string]httpapi.Handler {
 	return map[string]httpapi.Handler{
 		"OpenConnectorForm":         op(h.Open),
+		"ConnectorFormAccounts":     op(h.Accounts),
 		"SubmitConnectorForm":       op(h.Submit),
 		"ConnectorFormState":        op(h.State),
 		"SettleConnectorForm":       op(h.Settle),

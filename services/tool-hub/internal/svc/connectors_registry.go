@@ -13,8 +13,6 @@ import (
 	"github.com/letya999/h-hub/shared/store"
 )
 
-func recipeDigest(recipe thv1.Recipe) string { return regwire.Digest(recipe) }
-
 // SeedOperatorRecipes installs the bundled approved recipes in the catalog.
 func SeedOperatorRecipes(ctx context.Context, db *sql.DB) error {
 	recipes, err := regwire.ReadOperatorCatalog(platformFS)
@@ -47,7 +45,7 @@ func putRecipe(ctx context.Context, db recipeWriter, r *thv1.Recipe) error {
 	if err != nil {
 		return err
 	}
-	if recipeDigest(current) != recipeDigest(*r) {
+	if current.ContentDigest() != r.ContentDigest() {
 		return herrors.New(herrors.CodeConflict, "err.stale")
 	}
 	r.Digest = current.Digest

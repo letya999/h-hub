@@ -2,8 +2,6 @@
 package registry
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"path"
@@ -88,7 +86,7 @@ func Draft(source string, server Server, tools map[string]string) (thv1.Recipe, 
 	if fields := thv1.RecipeFields(recipeSecretFields(selected)); len(fields) > 0 {
 		out.Requirements = []thv1.RecipeRequirement{{ID: "catalog", Fields: fields}}
 	}
-	out.Digest = Digest(out)
+	out.Digest = out.ContentDigest()
 	return out, nil
 }
 
@@ -169,15 +167,4 @@ func outboundHosts(m map[string]any) []string {
 		}
 	}
 	return out
-}
-
-func Digest(r thv1.Recipe) string {
-	copy := r
-	copy.Digest = ""
-	raw, err := json.Marshal(copy)
-	if err != nil {
-		panic("recipe digest: " + err.Error())
-	}
-	sum := sha256.Sum256(raw)
-	return hex.EncodeToString(sum[:])
 }

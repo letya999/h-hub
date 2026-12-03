@@ -76,7 +76,7 @@ func awaitConnectorCredential(ctx context.Context, s *Server, a ownerreq.Approve
 		}
 	}
 	if state.State == "open" && s.deps.Now().Before(a.AcceptedAt.Add(credentialFormTTL)) {
-		if err := sendConnectorForm(ctx, s, a, binding, review.Recipe.OAuth()); err != nil {
+		if err := sendConnectorForm(ctx, s, a, conn, review.Recipe); err != nil {
 			return err
 		}
 		return ownerreq.ErrAwaitingExternalInput
@@ -127,19 +127,20 @@ func verifyConnectorCredential(ctx context.Context, s *Server, broker cv1.Client
 	return state, nil
 }
 
-func sendConnectorForm(ctx context.Context, s *Server, a ownerreq.ApprovedAction, b cv1.ConnectorBinding, oauth *cv1.OAuthProfile) error {
+func sendConnectorForm(ctx context.Context, s *Server, a ownerreq.ApprovedAction, conn connectorRow, recipe thv1.Recipe) error {
 	channel, err := requestChannel(s, ctx)
 	if err != nil {
 		return err
 	}
 	key := "channel.credential-form"
-	if oauth != nil {
+	if recipe.OAuth() != nil {
 		key = "channel.connector-oauth-form"
 	}
+	b := connectorBinding(conn)
 	_, err = channel.DeliverRequest(ctx, channelv1.DeliverRequestReq{
 		Request: channelv1.CredentialFormPrefix + b.Request, Owner: a.Owner, Kind: channelv1.CredentialFormKind,
 		Prompt: locale.T(locale.FromCode(a.Language), key), Deadline: a.AcceptedAt.Add(credentialFormTTL).Unix(),
-		Conversation: a.Conversation, Form: &b, OAuth: oauth,
+		Conversation: a.Conversation, Form: &b, OAuth: recipe.OAuth(), FormPlan: thv1.CredentialPlan(recipe, conn.id),
 	})
 	if err != nil {
 		return fmt.Errorf("deliver connector credential form: %w", err)

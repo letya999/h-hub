@@ -22,6 +22,7 @@ const connectorSealPurpose = "connector-user-credential"
 
 type connectorForm struct {
 	binding                  cv1.ConnectorBinding
+	plan                     cv1.ConnectorBindingPlan
 	user, bot, expires       int64
 	state                    string
 	ticket                   []byte
@@ -32,7 +33,7 @@ type connectorForm struct {
 type connectorFormOps struct{ *Server }
 
 func (s connectorFormOps) connectorForms() cv1.ConnectorFormHandlers {
-	return cv1.ConnectorFormHandlers{Open: s.openConnectorForm, Submit: s.submitConnectorForm,
+	return cv1.ConnectorFormHandlers{Open: s.openConnectorForm, Accounts: s.connectorFormAccounts, Submit: s.submitConnectorForm,
 		State: s.connectorFormState, Settle: s.settleConnectorForm, Forget: s.forgetConnectorCredential, Acquire: s.acquireConnector}
 }
 
@@ -46,8 +47,10 @@ func (s connectorFormOps) loadConnectorForm(ctx context.Context, request string)
 
 func readConnectorForm(ctx context.Context, db connectorFormReader, request string) (connectorForm, error) {
 	f := connectorForm{binding: cv1.ConnectorBinding{Request: request}}
+	var plan string
 	err := db.QueryRowContext(ctx, `SELECT f.owner,f.space,f.recipe,f.repository,f.fields,f.telegram_user,f.telegram_bot,f.expires_at,
-		m.state,f.browser_ticket,f.oauth_profile,f.oauth_login,coalesce(v.id,''),coalesce(v.account,''),coalesce(v.seal_context,''),v.material
+		m.state,f.browser_ticket,f.oauth_profile,f.oauth_login,f.binding_plan,
+		coalesce(v.id,''),coalesce(v.account,''),coalesce(v.seal_context,''),v.material,coalesce(a.active_version,'')
 		FROM connector_forms f JOIN fsm_machines m ON m.kind='connector-form' AND m.id=f.request
 		LEFT JOIN connector_bindings b ON b.request=f.request
 		LEFT JOIN connector_accounts a ON a.id=b.account AND a.owner=f.owner AND a.space=f.space
@@ -56,16 +59,19 @@ func readConnectorForm(ctx context.Context, db connectorFormReader, request stri
 			CASE WHEN m.state='pending' AND binding.state='pending' THEN b.candidate_version
 			     WHEN m.state='ready' AND binding.state='active' THEN a.active_version END
 			AND EXISTS (SELECT 1 FROM fsm_machines version WHERE version.kind='credential-version' AND version.id=v.id
-				AND version.state=CASE WHEN m.state='pending' THEN 'staged' ELSE 'published' END)
+				AND (version.state='staged' AND m.state='pending' OR version.state='published' AND v.id=a.active_version))
 		WHERE f.request=$1`,
 		request).Scan(&f.binding.Owner, &f.binding.Space, &f.binding.Recipe,
 		&f.binding.Scope, &f.binding.Fields, &f.user, &f.bot, &f.expires, &f.state, &f.ticket, &f.oauthProfile, &f.oauthLogin,
-		&f.version.id, &f.version.account, &f.version.sealContext, &f.version.material)
+		&plan, &f.version.id, &f.version.account, &f.version.sealContext, &f.version.material, &f.version.active)
 	if errors.Is(err, sql.ErrNoRows) {
 		return f, herrors.New(herrors.CodeNotFound, "err.not-found")
 	}
 	if err != nil {
 		return f, fmt.Errorf("load credential form: %w", err)
+	}
+	if err := decodeBindingPlan(plan, &f.plan); err != nil {
+		return f, err
 	}
 	return f, nil
 }
@@ -102,11 +108,12 @@ func validConnectorFormOpening(r cv1.OpenConnectorFormReq, now time.Time) bool {
 	telegram := r.UserID > 0 && r.BotID > 0
 	privateBrowser := r.Loopback && r.UserID == 0 && r.BotID == 0
 	return r.Binding.Valid() && (telegram || privateBrowser) &&
+		(r.Plan == (cv1.ConnectorBindingPlan{}) || r.Plan.Valid()) &&
 		r.ExpiresAt > now.Unix() && r.ExpiresAt <= now.Add(10*time.Minute).Unix()
 }
 
 func (f connectorForm) matchesOpen(r cv1.OpenConnectorFormReq, profile []byte) bool {
-	return f.binding == r.Binding && f.user == r.UserID && f.bot == r.BotID && f.expires == r.ExpiresAt && bytes.Equal(f.oauthProfile, profile)
+	return f.binding == r.Binding && f.plan == r.Plan && f.user == r.UserID && f.bot == r.BotID && f.expires == r.ExpiresAt && bytes.Equal(f.oauthProfile, profile)
 }
 
 func (f connectorForm) status(now time.Time) cv1.ConnectorFormState {
@@ -142,22 +149,18 @@ func (s connectorFormOps) submitConnectorForm(ctx context.Context, r cv1.SubmitC
 
 func (s connectorFormOps) submitTelegramForm(ctx context.Context, r cv1.SubmitConnectorFormReq, key ed25519.PublicKey) (cv1.ConnectorFormState, error) {
 	var out cv1.ConnectorFormState
-	if !cv1.ValidConnectorRequest(r.Request) {
-		return out, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
-	}
-	f, err := s.loadConnectorForm(ctx, r.Request)
-	now := s.deps.Now()
-	if herrors.CodeOf(err) == herrors.CodeNotFound {
-		return out, herrors.New(herrors.CodeForbidden, "err.forbidden")
-	}
+	f, err := s.pairedConnectorForm(ctx, r, key)
 	if err != nil {
 		return out, err
 	}
-	if len(f.oauthProfile) != 0 || f.expires <= now.Unix() || !s.verifyFormProof(r, f, now, key) {
+	if len(f.oauthProfile) != 0 {
 		return out, herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
 	if f.state != "open" {
-		return f.status(now), nil
+		return f.status(s.deps.Now()), nil
+	}
+	if r.AccountRef != "" {
+		return s.submitLinkedConnectorAccount(ctx, f, r)
 	}
 	data, err := encodeConnectorInput(f.binding, r)
 	if err != nil {
@@ -256,7 +259,7 @@ func (s connectorFormOps) acquireConnector(ctx context.Context, r cv1.AcquireCon
 	if err != nil {
 		return cv1.AcquireResp{}, err
 	}
-	ref := "cred://account/" + f.version.account
+	ref := cv1.CredentialAccountPrefix + f.version.account
 	id, exp := s.leases.issue(ref, actorOf(ctx), s.deps.Now())
 	if err := s.auditConnectorLease(ctx, ref, id); err != nil {
 		s.leases.take(id, actorOf(ctx), now)

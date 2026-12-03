@@ -53,19 +53,20 @@ const CredentialFormKind = "credential-form"
 const CredentialFormPrefix = "form-"
 
 type DeliverRequestReq struct {
-	Request      string                `json:"request"`
-	Owner        string                `json:"owner"`
-	Kind         string                `json:"kind"`
-	Prompt       string                `json:"prompt"`
-	Options      []string              `json:"options,omitempty"`
-	Deadline     int64                 `json:"deadline"`
-	Conversation string                `json:"conversation,omitempty"`
-	Channel      string                `json:"channel,omitempty"`
-	External     string                `json:"external,omitempty"`
-	Chat         string                `json:"chat,omitempty"`
-	Topic        string                `json:"topic,omitempty"`
-	Form         *cv1.ConnectorBinding `json:"form,omitempty"`
-	OAuth        *cv1.OAuthProfile     `json:"oauth,omitempty"`
+	Request      string                   `json:"request"`
+	Owner        string                   `json:"owner"`
+	Kind         string                   `json:"kind"`
+	Prompt       string                   `json:"prompt"`
+	Options      []string                 `json:"options,omitempty"`
+	Deadline     int64                    `json:"deadline"`
+	Conversation string                   `json:"conversation,omitempty"`
+	Channel      string                   `json:"channel,omitempty"`
+	External     string                   `json:"external,omitempty"`
+	Chat         string                   `json:"chat,omitempty"`
+	Topic        string                   `json:"topic,omitempty"`
+	Form         *cv1.ConnectorBinding    `json:"form,omitempty"`
+	FormPlan     cv1.ConnectorBindingPlan `json:"form_plan,omitzero"`
+	OAuth        *cv1.OAuthProfile        `json:"oauth,omitempty"`
 }
 type DeliverRequestResp struct {
 	Delivery string `json:"delivery"`

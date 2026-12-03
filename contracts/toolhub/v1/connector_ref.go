@@ -1,9 +1,13 @@
 package v1
 
 import (
-	herrors "github.com/letya999/h-hub/shared/errors"
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
 	"regexp"
 	"strings"
+
+	herrors "github.com/letya999/h-hub/shared/errors"
 )
 
 type RecipeRef struct {
@@ -25,4 +29,13 @@ func ParseRecipeRef(raw string) (RecipeRef, error) {
 
 func (r Recipe) Ref() string {
 	return r.Registry + ":" + r.Name + "@" + r.Version
+}
+
+func (r Recipe) ContentDigest() string {
+	r.Digest = ""
+	raw, err := json.Marshal(r)
+	if err != nil {
+		panic("recipe digest: " + err.Error())
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(raw))
 }

@@ -1,6 +1,7 @@
 package svc
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/subtle"
@@ -46,4 +47,22 @@ func (s connectorFormOps) verifyFormProof(r cv1.SubmitConnectorFormReq, f connec
 	}
 	ticket, err := s.deps.Sealer.Open(connectorTicketPurpose, f.binding.Request, f.ticket)
 	return err == nil && r.InitData == "" && subtle.ConstantTimeCompare([]byte(r.BrowserTicket), ticket) == 1
+}
+
+func (s connectorFormOps) pairedConnectorForm(ctx context.Context, r cv1.SubmitConnectorFormReq, key ed25519.PublicKey) (connectorForm, error) {
+	if !cv1.ValidConnectorRequest(r.Request) {
+		return connectorForm{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+	}
+	f, err := s.loadConnectorForm(ctx, r.Request)
+	if herrors.CodeOf(err) == herrors.CodeNotFound {
+		return f, herrors.New(herrors.CodeForbidden, "err.forbidden")
+	}
+	if err != nil {
+		return f, err
+	}
+	now := s.deps.Now()
+	if f.expires <= now.Unix() || !s.verifyFormProof(r, f, now, key) {
+		return f, herrors.New(herrors.CodeForbidden, "err.forbidden")
+	}
+	return f, nil
 }

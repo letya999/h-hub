@@ -36,6 +36,15 @@ func Mux(tokens *iv1.ServiceTokens, broker, origin string) *http.ServeMux {
 	mux.HandleFunc("GET /connector-form/{request}", func(w http.ResponseWriter, r *http.Request) {
 		renderForm(w, r, loopback != "")
 	})
+	mux.HandleFunc("POST /connector-form/{request}/accounts", func(w http.ResponseWriter, r *http.Request) {
+		formAccounts(w, r, loopback, func(ctx context.Context, req cv1.SubmitConnectorFormReq) (cv1.ConnectorFormAccounts, error) {
+			wire, err := connectBroker(ctx, tokens, broker)
+			if err != nil {
+				return cv1.ConnectorFormAccounts{}, err
+			}
+			return (cv1.Client{T: wire}).ConnectorFormAccounts(ctx, req)
+		})
+	})
 	mux.HandleFunc("POST /connector-form/{request}", func(w http.ResponseWriter, r *http.Request) {
 		if oauthFormRequested(r) {
 			startOAuthForm(w, r, loopback, func(ctx context.Context, req cv1.StartConnectorOAuthReq) (cv1.StartConnectorOAuthResp, error) {
@@ -109,6 +118,22 @@ func submitForm(w http.ResponseWriter, r *http.Request, loopback string, submit 
 		return
 	}
 	w.WriteHeader(formSubmissionStatus(submit(r.Context(), req)))
+}
+
+func formAccounts(w http.ResponseWriter, r *http.Request, loopback string,
+	list func(context.Context, cv1.SubmitConnectorFormReq) (cv1.ConnectorFormAccounts, error)) {
+	w.Header().Set("Cache-Control", "no-store")
+	req, status := readFormSubmission(w, r, loopback)
+	if status != 0 {
+		w.WriteHeader(status)
+		return
+	}
+	out, err := list(r.Context(), req)
+	if err != nil {
+		w.WriteHeader(formSubmissionStatus(err))
+		return
+	}
+	httpapi.WriteJSON(w, out)
 }
 
 func readFormSubmission(w http.ResponseWriter, r *http.Request, loopback string) (cv1.SubmitConnectorFormReq, int) {
