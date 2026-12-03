@@ -40,7 +40,7 @@ func (o *requestOps) prepareCredentialForm(ctx context.Context, t reqTarget, r *
 	if t.channel != "telegram" && (t.channel != "mock" || t.external == "" || !open.Loopback) {
 		return herrors.New(herrors.CodeForbidden, "err.request-addressee")
 	}
-	broker, err := o.brokerClient(ctx)
+	broker, err := o.brokerClient(ctx, o.deps.BrokerPeer)
 	if err != nil {
 		return err
 	}

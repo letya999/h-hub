@@ -53,7 +53,7 @@ func (r inputRow) telegramLanguage() locale.Lang {
 // tgToken fetches the live bot token for a provider call — same
 // lease path the poller uses.
 func (ad *tgAdapter) tgToken(ctx context.Context) (string, error) {
-	c, err := ad.s.brokerClient(ctx)
+	c, err := ad.s.brokerClient(ctx, nil)
 	if err != nil {
 		return "", err
 	}

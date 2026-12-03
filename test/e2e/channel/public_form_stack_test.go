@@ -4,6 +4,7 @@ package channel
 
 import (
 	"bytes"
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -29,6 +30,7 @@ import (
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	"github.com/letya999/h-hub/shared/endpoints"
 	"github.com/letya999/h-hub/shared/httpapi"
+	"github.com/letya999/h-hub/shared/peertls"
 	"github.com/letya999/h-hub/shared/testkit"
 	. "github.com/letya999/h-hub/test/e2e/harness"
 )
@@ -52,11 +54,12 @@ func startPublicFormStack(t *testing.T) *publicFormStack {
 	s.origin = "https://" + net.JoinHostPort(host.String(), fixturePort(t, page))
 	bot := serveFixture(t, &s.bot, &certificate)
 	proxy := serveFixture(t, telegramTunnel(bot.Listener.Addr().String()), nil)
-	broker := serveFixture(t, telegramBroker(t), nil)
+	broker := serveFixture(t, http.HandlerFunc(telegramBroker), nil)
 	proofEndpoints, err := endpoints.Parse(EndpointEnv())
 	if err != nil {
 		t.Fatal(err)
 	}
+	relayCredentialTLS(t, proofEndpoints["credential-broker"])
 	proofEndpoints["credential-broker"] = "http://" + net.JoinHostPort(host.String(), fixturePort(t, broker))
 	startPublicIngress(t, formIngress, s.origin)
 	s.startTelegram(t, proofEndpoints.String(), net.JoinHostPort(host.String(), fixturePort(t, proxy)))
@@ -163,19 +166,54 @@ func publicIngress(t *testing.T, name string, capture chan<- []byte) http.Handle
 	})
 }
 
-func telegramBroker(t *testing.T) http.Handler {
-	peer, err := endpoints.Parse(EndpointEnv())
+func telegramBroker(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodPost && r.URL.Path == "/v1/Acquire" {
+		httpapi.WriteJSON(w, cv1.AcquireResp{Fields: map[string]string{"value": formBotToken}})
+		return
+	}
+	http.NotFound(w, r)
+}
+
+// The separate bot-token fixture handles HTTP. A blind relay preserves the application's TLS peers for form opening.
+func relayCredentialTLS(t *testing.T, address string) {
+	t.Helper()
+	peer, err := url.Parse(address)
+	if err != nil || peer.Hostname() == "" {
+		t.Fatal("public form fixture needs a broker endpoint")
+	}
+	target := net.JoinHostPort(peer.Hostname(), peertls.Port)
+	ctx := t.Context()
+	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", "0.0.0.0:"+peertls.Port)
 	if err != nil {
 		t.Fatal(err)
 	}
-	proxy := fixtureProxy(t, peer["credential-broker"])
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost && r.URL.Path == "/v1/Acquire" {
-			httpapi.WriteJSON(w, cv1.AcquireResp{Fields: map[string]string{"value": formBotToken}})
-			return
+	t.Cleanup(func() {
+		if err := listener.Close(); err != nil {
+			t.Error(err)
 		}
-		proxy.ServeHTTP(w, r)
 	})
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			go relayBrokerConn(ctx, conn, target)
+		}
+	}()
+}
+
+func relayBrokerConn(ctx context.Context, conn net.Conn, target string) {
+	defer conn.Close() //nolint:errcheck // test relay, always close on exit
+	upstream, err := (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "tcp", target)
+	if err != nil {
+		return
+	}
+	defer upstream.Close() //nolint:errcheck // test relay, always close on exit
+	stop := context.AfterFunc(ctx, func() { _ = upstream.Close() })
+	defer stop()
+	go func() { _, _ = io.Copy(upstream, conn) }()
+	_, _ = io.Copy(conn, upstream)
 }
 
 func telegramTunnel(bot string) http.Handler {

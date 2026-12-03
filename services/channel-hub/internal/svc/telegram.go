@@ -12,7 +12,9 @@ import (
 	credv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
+	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/log"
+	"github.com/letya999/h-hub/shared/peertls"
 )
 
 // telegramTokenRef is the broker object the owner installs with
@@ -63,7 +65,7 @@ func (ad *tgAdapter) lease(ctx context.Context) (string, error) {
 	if ad.token != "" && ad.s.now().Sub(ad.tokenAt) < tgLeaseRefresh {
 		return ad.token, nil
 	}
-	c, err := ad.s.brokerClient(ctx)
+	c, err := ad.s.brokerClient(ctx, nil)
 	if err != nil {
 		return "", err
 	}
@@ -300,10 +302,14 @@ func setTGOffsetTx(ctx context.Context, tx *sql.Tx, off int64) error {
 
 // brokerClient builds a broker client with a fresh service token for
 // the credential-broker audience.
-func (s *Server) brokerClient(ctx context.Context) (*credv1.Client, error) {
+func (s *Server) brokerClient(ctx context.Context, peer *peertls.Identity) (*credv1.Client, error) {
 	token, err := serviceToken(ctx, s, "credential-broker")
 	if err != nil {
 		return nil, err
 	}
-	return &credv1.Client{T: credv1.HTTP{C: s.deps.BrokerPeer.Client(s.deps.BrokerURL, "credential-broker", token, 10*time.Second)}}, nil
+	wire := httpapi.NewClient(s.deps.BrokerURL, token)
+	if peer != nil {
+		wire = peer.Client(s.deps.BrokerURL, "credential-broker", token, 10*time.Second)
+	}
+	return &credv1.Client{T: credv1.HTTP{C: wire}}, nil
 }
