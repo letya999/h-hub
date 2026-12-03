@@ -241,6 +241,10 @@ services:
     edges:
       - to: model-gateway
         ops: [Complete]
+      - to: spawn-controller
+        ops: [ResolveSpec]
+      - to: tool-hub
+        ops: [CreateRequest]
   - name: channel-hub
     endpoint: http://channel-hub:9000
     zone: edge
@@ -374,5 +378,7 @@ clients:
         ops: [Inject, ReadOutbox]
       - to: model-gateway
         ops: [Usage, Routes]
+      - to: memory-hub
+        ops: [Tidy]
       - to: credential-broker
         ops: [SetSecret, ListConnections, Snapshot, SetSkillCredential, BindSkill]

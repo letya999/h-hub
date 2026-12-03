@@ -24,6 +24,10 @@ func recordErasure(ctx context.Context, tx *sql.Tx, p proposal, commit string) e
 		WHERE owner=$1 AND space=$2 AND entry=$3`, p.Owner, p.Space, p.Entry); err != nil {
 		return fmt.Errorf("erase memory proposal content: %w", err)
 	}
+	return repointFacts(ctx, tx, p, commit)
+}
+
+func repointFacts(ctx context.Context, tx *sql.Tx, p proposal, commit string) error {
 	if _, err := tx.ExecContext(ctx, `WITH current AS (
 		SELECT DISTINCT ON (entry) id,kind FROM memory_facts WHERE owner=$1 AND space=$2
 		AND entry<>$3 ORDER BY entry,sequence DESC

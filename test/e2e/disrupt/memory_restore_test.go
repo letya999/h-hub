@@ -13,6 +13,7 @@ import (
 
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
 	mv1 "github.com/letya999/h-hub/contracts/memory/v1"
+	"github.com/letya999/h-hub/internal/descriptor"
 	"github.com/letya999/h-hub/shared/auth"
 	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/testkit"
@@ -88,9 +89,13 @@ func restoreMemorySnapshot(t *testing.T, suffix string, afterSnapshot func()) mv
 	restoreMemoryFiles(t, postgres, database, volume, afterSnapshot)
 	dsn := "postgres://postgres@postgres:5432/" + database + "?sslmode=disable"
 	image := strings.TrimSpace(string(DockerOutput(t, "inspect", "--format", "{{.Image}}", StackContainer("memory-hub"))))
+	desc, err := descriptor.Load("/src/deploy/descriptor.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
 	DockerOutput(t, "run", "-d", "--name", container, "--network", StackName(),
 		"-e", "HHUB_SUB=memory-hub", "-e", "HHUB_DSN="+dsn, "-e", "HHUB_KEYS=/etc/hhub", "-e", "HHUB_MEMORY_VAULT=/memory-vault",
-		"-e", "HHUB_ENDPOINTS=model-gateway=http://model-gateway:9000",
+		"-e", "HHUB_ENDPOINTS="+desc.Endpoints().String(),
 		"-v", StackVolume("keys-memory-hub")+":/etc/hhub:ro", "-v", volume+":/memory-vault", image)
 	url := "http://" + container + ":9000"
 	client := &http.Client{Timeout: 3 * time.Second}

@@ -29,6 +29,9 @@ var catalogs = map[Lang]map[string]string{
 		"err.skill-scan":           "The skill was refused by the content scanner.",
 		"tool.skills.catalog":      "Available skills",
 
+		"tool.memory.tidy":          "Review the remaining memory candidates. Which facts should be kept?",
+		"tool.memory.tidy-overflow": "Additional candidates waiting for review: {count}.",
+
 		"tool.skills.already-loaded":      "This skill resource is included once in the current context.",
 		"tool.skills.content-unavailable": "This skill revision is unavailable. Search and activate the current revision.",
 		"tool.skills.approve":             "Publish executable skill {name} at revision {revision}?",
@@ -184,6 +187,9 @@ var catalogs = map[Lang]map[string]string{
 		"err.skill-duplicate":      "Навык {file} уже есть в родительском слое.",
 		"err.skill-scan":           "Проверка содержимого отклонила навык.",
 		"tool.skills.catalog":      "Доступные навыки",
+
+		"tool.memory.tidy":          "Какие из этих кандидатов стоит сохранить в памяти?",
+		"tool.memory.tidy-overflow": "Осталось кандидатов для проверки: {count}.",
 
 		"tool.skills.already-loaded":      "Ресурс навыка включён в текущий контекст один раз.",
 		"tool.skills.content-unavailable": "Ревизия навыка недоступна. Найдите и активируйте действующую ревизию.",

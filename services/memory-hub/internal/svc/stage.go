@@ -134,7 +134,7 @@ func (v *vaultStorage) prepareProposal(ctx context.Context, tx *sql.Tx, p *propo
 			return err
 		}
 	}
-	if p.Kind == mv1.Forget {
+	if p.Kind == mv1.Forget || p.Kind == mv1.Compact {
 		return nil
 	}
 	previous, err := previousFact(ctx, tx, *p)
@@ -205,7 +205,8 @@ func loadProposal(ctx context.Context, tx *sql.Tx, id string) (proposal, error) 
 }
 
 func (s *Server) preview(ctx context.Context, p proposal) (mv1.Proposal, error) {
-	out := mv1.Proposal{ID: p.ID, Hash: p.Hash, After: p.Text, Deadline: p.Deadline.Unix(), Path: p.Path, To: p.To, Summary: p.Summary}
+	out := mv1.Proposal{ID: p.ID, Hash: p.Hash, After: p.Text, Deadline: p.Deadline.Unix(),
+		Path: p.Path, To: p.To, Summary: p.Summary, BaseRevision: p.Before}
 	if p.Before == "" {
 		return out, nil
 	}

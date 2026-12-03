@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
 	"github.com/letya999/h-hub/services/memory-hub/internal/config"
 	"github.com/letya999/h-hub/services/memory-hub/internal/svc"
 	"github.com/letya999/h-hub/shared/auth"
@@ -54,32 +56,45 @@ func run(ctx context.Context, l *log.L) error {
 	if err := s.Rebuild(ctx); err != nil {
 		return fmt.Errorf("verify and rebuild memory index: %w", err)
 	}
-	verify, err := verifier(cfg)
+	peers, err := loadPeers(cfg)
 	if err != nil {
 		return err
 	}
 	g := lifecycle.NewGroup(ctx)
 	defer g.Stop()
 	g.Go(func(loop context.Context) { s.Loops(loop, l) })
-	server := &http.Server{Addr: ":9000", Handler: s.Mux(verify), ReadHeaderTimeout: 5 * time.Second}
+	mux := s.Mux(peers.service)
+	mux.Handle("/v1/Tidy", svc.TidyHandler(s, svc.TidyPeer{Verify: peers.operator, Tokens: peers.tokens, SpawnURL: cfg.SpawnURL, ToolURL: cfg.ToolURL}))
+	server := &http.Server{Addr: ":9000", Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	if err := lifecycle.Serve(ctx, server, 5*time.Second); err != nil {
 		return fmt.Errorf("serve memory: %w", err)
 	}
 	return nil
 }
 
-func verifier(cfg config.C) (httpapi.Verifier, error) {
-	pub, err := auth.LoadPublicKey(filepath.Join(cfg.Keys, "pubs", "identity-hub.pub"))
-	if err != nil {
-		return nil, fmt.Errorf("memory issuer: %w", err)
+type memoryPeers struct {
+	service, operator httpapi.Verifier
+	tokens            *idv1.ServiceTokens
+}
+
+func loadPeers(cfg config.C) (memoryPeers, error) {
+	var out memoryPeers
+	pub, issuerErr := auth.LoadPublicKey(filepath.Join(cfg.Keys, "pubs", "identity-hub.pub"))
+	operator, operatorErr := auth.LoadPublicKey(filepath.Join(cfg.Keys, "pubs", "operator.pub"))
+	key, keyErr := auth.LoadPrivateKey(filepath.Join(cfg.Keys, "service.key"))
+	if err := errors.Join(issuerErr, operatorErr, keyErr); err != nil {
+		return out, fmt.Errorf("memory service keys: %w", err)
 	}
 	raw, err := os.ReadFile(filepath.Join(cfg.Keys, "edges"))
 	if err != nil {
-		return nil, fmt.Errorf("read memory edge table: %w", err)
+		return out, fmt.Errorf("read memory edge table: %w", err)
 	}
 	tab, err := edges.Parse(string(raw))
 	if err != nil {
-		return nil, fmt.Errorf("parse memory edge table: %w", err)
+		return out, fmt.Errorf("parse memory edge table: %w", err)
 	}
-	return httpapi.ServiceVerifier(pub, cfg.Sub, tab.For(cfg.Sub), time.Now), nil
+	out.service = httpapi.ServiceVerifier(pub, cfg.Sub, tab.For(cfg.Sub), time.Now)
+	out.operator = httpapi.EdgeVerifier(operator, "operator", cfg.Sub, tab.For(cfg.Sub), time.Now)
+	out.tokens = idv1.NewServiceTokens(cfg.IdentityURL, cfg.Sub, key, time.Now)
+	return out, nil
 }

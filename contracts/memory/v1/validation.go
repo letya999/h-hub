@@ -48,6 +48,8 @@ func (r Change) valid() bool {
 		return r.Entry == "" && hasText && (r.Kind != Remember || r.Path != "")
 	case Replace, Forget, Move:
 		return ValidRevision(r.Entry) && r.validExistingEdit(hasText)
+	case Compact:
+		return r == (Change{Kind: Compact})
 	default:
 		return false
 	}

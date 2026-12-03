@@ -212,7 +212,7 @@ func (s *Server) installEvent(ctx context.Context, tx *sql.Tx, p proposal, head 
 	if head != p.Base {
 		return "", "stale", nil
 	}
-	if p.Kind == mv1.Forget {
+	if requiresVaultSwap(p.Kind) {
 		s.vault.snapshots.retire(p.Scope)
 		recovered, err := s.vault.recoverErasure(p)
 		if err != nil || recovered.Commit != "" {
@@ -228,6 +228,9 @@ func (s *Server) installEvent(ctx context.Context, tx *sql.Tx, p proposal, head 
 			return "", "stale", nil
 		}
 	}
+	if p.Kind == mv1.Compact {
+		return compactEvent(s, p)
+	}
 	before, err := previousFact(ctx, tx, p)
 	if err != nil {
 		return "", "", err
@@ -241,6 +244,17 @@ func (s *Server) installEvent(ctx context.Context, tx *sql.Tx, p proposal, head 
 		commit, err = s.vault.eraseHistory(p, commit, at)
 	}
 	return commit.Commit, "apply", err
+}
+
+func requiresVaultSwap(kind string) bool { return kind == mv1.Forget || kind == mv1.Compact }
+
+func compactEvent(s *Server, p proposal) (string, string, error) {
+	current, err := s.vault.currentVaultHead(p.Scope)
+	if err != nil {
+		return "", "", err
+	}
+	compacted, err := s.vault.eraseHistory(p, current, s.clock.Now())
+	return compacted.Commit, "apply", err
 }
 
 func previousFact(ctx context.Context, tx *sql.Tx, p proposal) (string, error) {
@@ -264,8 +278,14 @@ func commitRevision(ctx context.Context, tx *sql.Tx, p proposal, commit string) 
 			return err
 		}
 	}
-	if err := insertMemoryFact(ctx, tx, p, commit); err != nil {
-		return err
+	if p.Kind == mv1.Compact {
+		if err := repointFacts(ctx, tx, p, commit); err != nil {
+			return err
+		}
+	} else {
+		if err := insertMemoryFact(ctx, tx, p, commit); err != nil {
+			return err
+		}
 	}
 	if err := recordCandidate(ctx, tx, p); err != nil {
 		return err

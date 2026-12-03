@@ -142,7 +142,7 @@ func writeWorkerPolicy(dst, name string, f *descriptor.File) error {
 }
 
 func distributePrivateKey(conf, dst, name string) error {
-	if name == "identity-hub" || name == "memory-hub" {
+	if name == "identity-hub" {
 		err := os.Remove(filepath.Join(dst, "service.key"))
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
@@ -169,7 +169,7 @@ func distributePublicKeys(conf, pubs string, f *descriptor.File) error {
 }
 
 var operatorPubRecipients = map[string]bool{
-	"identity-hub": true, "channel-hub": true, "credential-broker": true, "tool-hub": true,
+	"identity-hub": true, "channel-hub": true, "credential-broker": true, "tool-hub": true, "memory-hub": true,
 }
 
 // renderEdges flattens all declared pairs to the canonical env form.

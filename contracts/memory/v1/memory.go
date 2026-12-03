@@ -18,6 +18,7 @@ const (
 	Forget   = "forget"
 	Remember = "remember"
 	Move     = "move"
+	Compact  = "compact"
 	// This bound keeps one result within the recall budget after JSON escaping.
 	MaxText           = 480
 	MaxResults        = 5
@@ -98,14 +99,15 @@ type StageReq struct {
 }
 
 type Proposal struct {
-	ID       string `json:"id"`
-	Hash     string `json:"hash"`
-	Before   string `json:"before,omitempty"`
-	After    string `json:"after,omitempty"`
-	Deadline int64  `json:"deadline"`
-	Path     string `json:"path,omitempty"`
-	To       string `json:"to,omitempty"`
-	Summary  string `json:"summary,omitempty"`
+	ID           string `json:"id"`
+	Hash         string `json:"hash"`
+	Before       string `json:"before,omitempty"`
+	After        string `json:"after,omitempty"`
+	Deadline     int64  `json:"deadline"`
+	Path         string `json:"path,omitempty"`
+	To           string `json:"to,omitempty"`
+	Summary      string `json:"summary,omitempty"`
+	BaseRevision string `json:"base_revision,omitempty"`
 }
 
 type PublishReq struct {

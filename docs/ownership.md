@@ -244,7 +244,7 @@ Agent zone · Postgres service.
 | retired | table | `vault_heads`, `memory_proposals`, `memory_revisions`, `memory_terms` |
 | built | volume | `memory-vault`, `keys-memory-hub` |
 | built | contract | `memory` |
-| built | operation | `memory.Stage`, `memory.Publish`, `memory.Recall`, `memory.Remember`, `memory.Extract` |
+| built | operation | `memory.Stage`, `memory.Publish`, `memory.Recall`, `memory.Remember`, `memory.Extract`, `memory.Tidy` |
 
 ## egress-gateway
 
