@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"io/fs"
 	"syscall"
 	"time"
 
@@ -16,6 +15,7 @@ import (
 )
 
 var uncertainWrite = herrors.New(herrors.CodeUncertain, "err.memory-uncertain")
+var staleWrite = herrors.New(herrors.CodeConflict, "err.memory-stale")
 
 func (s *Server) publish(ctx context.Context, req mv1.PublishReq, key string) (mv1.PublishResp, error) {
 	if !req.Valid(key) {
@@ -50,7 +50,7 @@ func (s *Server) reserve(ctx context.Context, tx *sql.Tx, req mv1.PublishReq) (p
 		if p.State == "publishing" || p.State == "published" {
 			return p, nil
 		}
-		return p, uncertainWrite
+		return p, staleWrite
 	}
 	if err := checkNewPublication(p, req, head, s.clock.Now()); err != nil {
 		return p, err
@@ -79,6 +79,9 @@ func checkNewPublication(p proposal, req mv1.PublishReq, head string, now time.T
 }
 
 func lockVault(ctx context.Context, tx *sql.Tx, scope mv1.Scope) (string, error) {
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, vaultName(scope)); err != nil {
+		return "", fmt.Errorf("serialize memory vault writers: %w", err)
+	}
 	var head string
 	if err := tx.QueryRowContext(ctx, `SELECT revision FROM vault_heads WHERE owner=$1 AND space=$2 FOR UPDATE`, scope.Owner, scope.Space).Scan(&head); err != nil {
 		return "", fmt.Errorf("lock vault head: %w", err)
@@ -89,11 +92,8 @@ func lockVault(ctx context.Context, tx *sql.Tx, scope mv1.Scope) (string, error)
 func (s *Server) beginPublication(ctx context.Context, tx *sql.Tx, p proposal, approval string) error {
 	var active string
 	err := tx.QueryRowContext(ctx, `SELECT m.state FROM memory_proposals p JOIN fsm.machines m
-		ON m.kind='memory_proposal' AND m.id=p.id WHERE p.owner=$1 AND p.space=$2 AND m.state IN ('publishing','uncertain') LIMIT 1`, p.Owner, p.Space).Scan(&active)
+		ON m.kind='memory_proposal' AND m.id=p.id WHERE p.owner=$1 AND p.space=$2 AND m.state='publishing' LIMIT 1`, p.Owner, p.Space).Scan(&active)
 	if err == nil {
-		if active == "uncertain" {
-			return uncertainWrite
-		}
 		return herrors.New(herrors.CodeUnavailable, "err.unavailable")
 	}
 	if !errors.Is(err, sql.ErrNoRows) {
@@ -117,7 +117,7 @@ func (s *Server) applyEffect(ctx context.Context, e fsm.OutEffect) error {
 		return fmt.Errorf("unknown memory effect %q", e.Topic)
 	}
 	_, err := s.apply(ctx, e.MachineID)
-	if errors.Is(err, uncertainWrite) {
+	if errors.Is(err, staleWrite) {
 		return nil
 	}
 	return err
@@ -129,7 +129,7 @@ func (s *Server) apply(ctx context.Context, id string) (mv1.PublishResp, error) 
 		return mv1.PublishResp{}, fmt.Errorf("publish memory: %w", err)
 	}
 	if p.State != "published" {
-		return mv1.PublishResp{}, uncertainWrite
+		return mv1.PublishResp{}, staleWrite
 	}
 	return result(p), nil
 }
@@ -139,6 +139,8 @@ func (s *Server) install(ctx context.Context, tx *sql.Tx, id string) (proposal, 
 	if err != nil {
 		return p, err
 	}
+	unlock := s.vault.lockWriter(p.Scope)
+	defer unlock()
 	head, err := lockVault(ctx, tx, p.Scope)
 	if err != nil {
 		return p, err
@@ -147,13 +149,13 @@ func (s *Server) install(ctx context.Context, tx *sql.Tx, id string) (proposal, 
 	if err != nil || p.State != "publishing" {
 		return p, err
 	}
-	event, err := s.installEvent(p, head)
+	commit, event, err := s.installEvent(p, head)
 	if err != nil {
 		return p, err
 	}
-	var hook fsm.Hook
+	hook := fsm.Hook(clearMemoryBody)
 	if event == "apply" {
-		hook = func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error { return commitRevision(ctx, tx, p) }
+		hook = func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error { return commitRevision(ctx, tx, p, commit) }
 	}
 	if err := s.m.Transition(ctx, tx, fsm.Request{ID: id, Event: event, Actor: "memory-hub", At: s.clock.Now()}, hook); err != nil {
 		return p, fmt.Errorf("finish memory publication: %w", err)
@@ -161,33 +163,37 @@ func (s *Server) install(ctx context.Context, tx *sql.Tx, id string) (proposal, 
 	if event == "apply" {
 		p.State = "published"
 	} else {
-		p.State = "uncertain"
+		p.State = "stale"
 	}
 	return p, nil
 }
 
-func (s *Server) installEvent(p proposal, head string) (string, error) {
-	if head != p.Base || !s.clock.Now().Before(p.ApplyBy.Time) {
-		return "uncertain", nil
-	}
-	if err := s.installFile(p); err != nil {
-		if errors.Is(err, uncertainWrite) {
-			return "uncertain", nil
-		}
-		return "", err
+func (s *Server) installEvent(p proposal, head string) (string, string, error) {
+	if head != p.Base {
+		return "", "stale", nil
 	}
 	if !s.clock.Now().Before(p.ApplyBy.Time) {
-		return "uncertain", nil
+		current, err := s.vault.currentVaultHead(p.Scope)
+		if err != nil {
+			return "", "", err
+		}
+		if current.Operation != p.ID {
+			return "", "stale", nil
+		}
 	}
-	return "apply", nil
+	commit, err := s.installFile(p)
+	if err != nil {
+		return "", "", err
+	}
+	return commit.Commit, "apply", nil
 }
 
 func result(p proposal) mv1.PublishResp { return mv1.PublishResp{Entry: p.Entry, Revision: p.ID} }
 
-func commitRevision(ctx context.Context, tx *sql.Tx, p proposal) error {
+func commitRevision(ctx context.Context, tx *sql.Tx, p proposal, commit string) error {
 	terms, length := tokenize(p.Text)
-	if _, err := tx.ExecContext(ctx, `INSERT INTO memory_revisions(id,owner,space,entry,hash,job,run,kind,length)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, p.ID, p.Owner, p.Space, p.Entry, digest(p.Text), p.Job, p.Run, p.Kind, length); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO memory_revisions(id,owner,space,entry,hash,job,run,kind,length,vault_commit)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, p.ID, p.Owner, p.Space, p.Entry, digest(p.Text), p.Job, p.Run, p.Kind, length, commit); err != nil {
 		return fmt.Errorf("record memory revision: %w", err)
 	}
 	if err := indexTerms(ctx, tx, p.ID, terms); err != nil {
@@ -202,20 +208,15 @@ func commitRevision(ctx context.Context, tx *sql.Tx, p proposal) error {
 	return nil
 }
 
-func (s *Server) installFile(p proposal) error {
-	if _, err := s.readRevision(p.ID, digest(p.Text)); err == nil {
-		return store.SyncDirectory(s.vault, ".") //nolint:wrapcheck // store identifies directory durability failures
-	} else if !errors.Is(err, fs.ErrNotExist) {
-		return err
-	}
-	return store.WriteAtomicFile(s.vault, p.ID+".md", []byte(p.Text), 0600) //nolint:wrapcheck // store identifies the publication boundary that failed
+func (s *Server) installFile(p proposal) (vaultHead, error) {
+	return s.vault.writeVaultRevision(p, p.ApplyBy.Time.Add(-mv1.PublicationWindow))
 }
 
-func (s *Server) readRevision(id, hash string) (string, error) {
+func (v *vaultStorage) readImport(id, hash string) (string, error) {
 	if !mv1.ValidRevision(id) {
 		return "", uncertainWrite
 	}
-	data, err := store.ReadBoundedFile(s.vault, id+".md", mv1.MaxText, true)
+	data, err := store.ReadBoundedFile(v.root, id+".md", mv1.MaxText, true)
 	if errors.Is(err, store.ErrFileKind) || errors.Is(err, store.ErrFileSize) || errors.Is(err, syscall.ELOOP) {
 		return "", uncertainWrite
 	}

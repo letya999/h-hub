@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"strings"
 	"unicode"
 
@@ -14,7 +16,7 @@ import (
 )
 
 const visibleRevisions = `WITH latest AS (
-	SELECT DISTINCT ON (entry) id, entry, hash, job, run, kind, length
+	SELECT DISTINCT ON (entry) id, entry, hash, job, run, kind, length, vault_commit
 	FROM memory_revisions WHERE owner=$1 AND space=$2 ORDER BY entry, sequence DESC
 ), visible AS (SELECT * FROM latest WHERE kind<>'forget') `
 
@@ -29,10 +31,10 @@ const searchRevisions = visibleRevisions + `, corpus AS (
 	       (m.tf+1.2*(0.25+0.75*m.length/c.avg_length))) AS score
 	FROM matches m CROSS JOIN corpus c GROUP BY m.id
 )
-SELECT v.id,v.entry,v.hash,v.job,v.run,v.kind FROM visible v JOIN ranks r ON r.id=v.id
+SELECT v.id,v.entry,v.hash,v.job,v.run,v.kind,v.vault_commit FROM visible v JOIN ranks r ON r.id=v.id
 ORDER BY r.score DESC,v.id LIMIT $4`
 
-const resolveRevisions = visibleRevisions + `SELECT id,entry,hash,job,run,kind FROM visible
+const resolveRevisions = visibleRevisions + `SELECT id,entry,hash,job,run,kind,vault_commit FROM visible
 WHERE id=ANY($3::text[]) ORDER BY array_position($3::text[],id) LIMIT $4`
 
 func tokenize(text string) (map[string]int, int) {
@@ -72,7 +74,7 @@ func (s *Server) recall(ctx context.Context, req mv1.RecallReq) (mv1.RecallResp,
 		return out, fmt.Errorf("query memory evidence: %w", err)
 	}
 	defer rows.Close() //nolint:errcheck // row iteration reports errors
-	return s.readEvidence(rows)
+	return s.readEvidence(req.Scope, rows)
 }
 
 func recallQuery(req mv1.RecallReq) (string, []string, error) {
@@ -92,20 +94,20 @@ func recallQuery(req mv1.RecallReq) (string, []string, error) {
 	return searchRevisions, keys, nil
 }
 
-func (s *Server) readEvidence(rows *sql.Rows) (mv1.RecallResp, error) {
+func (s *Server) readEvidence(scope mv1.Scope, rows *sql.Rows) (mv1.RecallResp, error) {
 	out := mv1.RecallResp{Results: []mv1.Evidence{}}
 	size := len(`{"results":[]}`)
 	for rows.Next() {
 		var e mv1.Evidence
-		var hash string
-		if err := rows.Scan(&e.Revision, &e.Entry, &hash, &e.Job, &e.Run, &e.Kind); err != nil {
+		r := revisionFile{Scope: scope}
+		if err := rows.Scan(&r.id, &r.entry, &r.hash, &e.Job, &e.Run, &e.Kind, &r.commit); err != nil {
 			return out, fmt.Errorf("scan memory evidence: %w", err)
 		}
-		text, err := s.readRevision(e.Revision, hash)
+		text, err := s.vault.readVaultRevision(r)
 		if err != nil {
 			return out, err
 		}
-		e.Text = text
+		e.Revision, e.Entry, e.Text = r.id, r.entry, text
 		encoded, err := json.Marshal(e)
 		if err != nil {
 			return out, fmt.Errorf("encode memory evidence: %w", err)
@@ -131,12 +133,15 @@ func (s *Server) Rebuild(ctx context.Context) error {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM memory_terms`); err != nil {
 			return 0, fmt.Errorf("reset memory index: %w", err)
 		}
-		return 0, s.rebuildTerms(ctx, tx)
+		return 0, s.vault.rebuildTerms(ctx, tx)
 	})
-	return err //nolint:wrapcheck // preserve the file-integrity or transaction error
+	if err != nil {
+		return fmt.Errorf("rebuild memory search: %w", err)
+	}
+	return s.vault.removeImportedFiles()
 }
 
-func (s *Server) rebuildTerms(ctx context.Context, tx *sql.Tx) error {
+func (v *vaultStorage) rebuildTerms(ctx context.Context, tx *sql.Tx) error {
 	last := ""
 	for {
 		page, err := revisionPage(ctx, tx, last)
@@ -144,7 +149,7 @@ func (s *Server) rebuildTerms(ctx context.Context, tx *sql.Tx) error {
 			return err
 		}
 		for _, r := range page {
-			text, err := s.readRevision(r.id, r.hash)
+			text, err := v.rebuildRevision(ctx, tx, r)
 			if err != nil {
 				return err
 			}
@@ -157,18 +162,19 @@ func (s *Server) rebuildTerms(ctx context.Context, tx *sql.Tx) error {
 	}
 }
 
-type fileRecord struct{ id, hash string }
-
-func revisionPage(ctx context.Context, tx *sql.Tx, last string) ([]fileRecord, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT id,hash FROM memory_revisions WHERE id>$1 ORDER BY id LIMIT 128`, last)
+func revisionPage(ctx context.Context, tx *sql.Tx, last string) ([]revisionFile, error) {
+	rows, err := tx.QueryContext(ctx, `WITH current AS (
+		SELECT DISTINCT ON (owner,space,entry) id,owner,space,entry,hash,vault_commit,kind
+		FROM memory_revisions ORDER BY owner,space,entry,sequence DESC
+	) SELECT id,owner,space,entry,hash,vault_commit FROM current WHERE id>$1 AND kind<>'forget' ORDER BY id LIMIT 128`, last)
 	if err != nil {
 		return nil, fmt.Errorf("get published revisions: %w", err)
 	}
 	defer rows.Close() //nolint:errcheck // row iteration reports errors
-	var page []fileRecord
+	var page []revisionFile
 	for rows.Next() {
-		var r fileRecord
-		if err := rows.Scan(&r.id, &r.hash); err != nil {
+		var r revisionFile
+		if err := rows.Scan(&r.id, &r.Owner, &r.Space, &r.entry, &r.hash, &r.commit); err != nil {
 			return nil, fmt.Errorf("scan published revision: %w", err)
 		}
 		page = append(page, r)
@@ -177,4 +183,43 @@ func revisionPage(ctx context.Context, tx *sql.Tx, last string) ([]fileRecord, e
 		return nil, fmt.Errorf("iterate published revisions: %w", err)
 	}
 	return page, nil
+}
+
+func (v *vaultStorage) rebuildRevision(ctx context.Context, tx *sql.Tx, r revisionFile) (string, error) {
+	if r.commit != "" {
+		return v.readVaultRevision(r)
+	}
+	text, err := v.readImport(r.id, r.hash)
+	if err != nil {
+		return "", err
+	}
+	p := proposal{ID: r.id, StageReq: mv1.StageReq{Scope: r.Scope, Change: mv1.Change{Entry: r.entry, Text: text}}}
+	head, err := v.writeVaultRevision(p, v.clock.Now())
+	if err != nil {
+		return "", err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE memory_revisions SET vault_commit=$1 WHERE id=$2`, head.Commit, r.id); err != nil {
+		return "", fmt.Errorf("record migrated vault commit: %w", err)
+	}
+	return text, nil
+}
+
+func (v *vaultStorage) removeImportedFiles() error {
+	files, err := fs.ReadDir(v.root.FS(), ".")
+	if err != nil {
+		return fmt.Errorf("list imported memory files: %w", err)
+	}
+	for _, file := range files {
+		id, ok := strings.CutSuffix(file.Name(), ".md")
+		if !ok || !mv1.ValidRevision(id) || !file.Type().IsRegular() {
+			continue
+		}
+		if err := v.root.Remove(file.Name()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("retire imported memory file: %w", err)
+		}
+	}
+	if err := store.SyncDirectory(v.root, "."); err != nil {
+		return fmt.Errorf("sync imported memory cleanup: %w", err)
+	}
+	return nil
 }

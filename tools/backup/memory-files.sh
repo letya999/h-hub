@@ -17,11 +17,11 @@ capture_memory_files() (
   dest=$1
   volume=$2
   postgres=${3:-postgres}
-  # Capture the database before enumerating files. Published files are immutable.
+  # Capture the database before archiving the immutable objects it references.
   docker exec "$postgres" pg_dump -U postgres -Fc memory_hub > "$dest/db/memory_hub.dump"
   manifest="$dest/.memory-records"
   docker exec "$postgres" psql -X -U postgres -d memory_hub -Atq -v ON_ERROR_STOP=1 \
-    -c 'SELECT id FROM memory_revisions ORDER BY id' > "$manifest"
+    -c "SELECT id FROM (SELECT DISTINCT ON (owner,space,entry) id,kind,vault_commit FROM memory_revisions ORDER BY owner,space,entry,sequence DESC) current WHERE kind<>'forget' AND vault_commit='' ORDER BY id" > "$manifest"
   memory_archive capture "$volume" < "$manifest" > "$dest/memory-vault.tar.gz"
   rm "$manifest"
 )

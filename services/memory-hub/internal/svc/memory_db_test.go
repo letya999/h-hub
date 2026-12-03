@@ -86,7 +86,7 @@ func TestMemoryRejectsSensitiveIntake(t *testing.T) {
 	if staged != 0 || events != 0 {
 		t.Fatalf("refusal wrote %d drafts, %d events", staged, events)
 	}
-	files, err := os.ReadDir(f.s.vault.Name())
+	files, err := os.ReadDir(f.s.vault.root.Name())
 	if err != nil || len(files) != 0 {
 		t.Fatalf("vault after refusal: %v %v", files, err)
 	}
@@ -96,16 +96,18 @@ func TestMemoryPublicationRecoversAfterFileInstall(t *testing.T) {
 	t.Parallel()
 	t.Run("same bytes", func(t *testing.T) {
 		t.Parallel()
+		testkit.Req(t, "adr.memory-authority.replay-publication")
 		f := openMemory(t)
 		req := f.stage("save", mv1.Change{Kind: mv1.Capture, Text: "Встречи вечером"})
 		p := reserveDraft(f, req)
-		if err := f.s.installFile(p); err != nil {
+		committed, err := f.s.installFile(p)
+		if err != nil {
 			t.Fatal(err)
 		}
 		if got := f.search("Встречи"); len(got) != 0 {
 			t.Fatalf("uncommitted file appeared: %+v", got)
 		}
-		restarted, err := Open(t.Context(), f.s.db, f.s.vault, f.s.clock)
+		restarted, err := Open(t.Context(), f.s.db, f.s.vault.root, f.s.clock)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -114,32 +116,32 @@ func TestMemoryPublicationRecoversAfterFileInstall(t *testing.T) {
 		if second := f.publish(req); second != first {
 			t.Fatalf("duplicate receipt: %+v then %+v", first, second)
 		}
+		head, err := f.s.vault.currentVaultHead(f.scope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		testkit.Deny(t, "adr.memory-authority.replay-publication", head == committed)
 		got := f.search("встречи")
 		if len(got) != 1 || got[0].Revision != first.Revision || got[0].Text != p.Text {
 			t.Fatalf("recovered recall %+v", got)
 		}
 	})
-	t.Run("different bytes", func(t *testing.T) {
+	t.Run("deadline with no commit", func(t *testing.T) {
 		t.Parallel()
 		f := openMemory(t)
 		req := f.stage("save", mv1.Change{Kind: mv1.Capture, Text: "confirmed candidate"})
 		p := reserveDraft(f, req)
-		if err := f.s.vault.WriteFile(p.ID+".md", []byte("different bytes"), 0600); err != nil {
-			t.Fatal(err)
-		}
+		f.s.clock.(*clock.Fake).Advance(mv1.PublicationWindow)
 		for range 2 {
-			if _, err := f.s.publish(t.Context(), req, req.Approval); !errors.Is(err, uncertainWrite) {
-				t.Fatalf("ambiguous write: %v", err)
+			if _, err := f.s.publish(t.Context(), req, req.Approval); !errors.Is(err, staleWrite) {
+				t.Fatalf("expired write: %v", err)
 			}
 		}
 		state, err := f.s.m.State(t.Context(), f.s.db, p.ID)
-		if err != nil || state != "uncertain" || len(f.search("candidate")) != 0 {
+		if err != nil || state != "stale" || len(f.search("candidate")) != 0 {
 			t.Fatalf("unexpected state %q %v", state, err)
 		}
-		data, err := f.s.vault.ReadFile(p.ID + ".md")
-		if err != nil || string(data) != "different bytes" {
-			t.Fatalf("ambiguity rewrote the vault: %q %v", data, err)
-		}
+		f.publish(f.stage("next", mv1.Change{Kind: mv1.Add, Text: "new topic evidence"}))
 	})
 }
 
@@ -171,7 +173,7 @@ func TestMemoryIndexRebuildPreservesRanking(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertMemoryRank(f, top, last)
-	if err := f.s.vault.Remove(last.Revision + ".md"); err != nil {
+	if err := f.s.vault.root.Rename(vaultName(f.scope), "removed-scope"); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.s.Rebuild(t.Context()); !errors.Is(err, os.ErrNotExist) {
@@ -202,15 +204,15 @@ func TestMemoryCannotPublishAfterApprovalWindow(t *testing.T) {
 	}
 	interrupted := f.stage("interrupted", mv1.Change{Kind: mv1.Capture, Text: "interrupted approval fixture"})
 	p := reserveDraft(f, interrupted)
-	if err := f.s.installFile(p); err != nil {
+	if _, err := f.s.installFile(p); err != nil {
 		t.Fatal(err)
 	}
 	clk.Advance(mv1.PublicationWindow)
-	if _, err := f.s.publish(t.Context(), interrupted, interrupted.Approval); !errors.Is(err, uncertainWrite) {
-		t.Fatalf("expired effect finished as confirmed: %v", err)
+	if got := f.publish(interrupted); got.Revision != p.ID {
+		t.Fatalf("committed effect did not recover after its deadline: %+v", got)
 	}
-	if got := f.search("fixture"); len(got) != 0 {
-		t.Fatalf("late changes were published: %+v", got)
+	if got := f.search("fixture"); len(got) != 1 || got[0].Revision != p.ID {
+		t.Fatalf("only the committed effect should be visible: %+v", got)
 	}
 }
 

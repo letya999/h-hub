@@ -137,11 +137,11 @@ func (s *Server) preview(ctx context.Context, p proposal) (mv1.Proposal, error) 
 	if p.Before == "" {
 		return out, nil
 	}
-	var hash string
-	if err := s.db.QueryRowContext(ctx, `SELECT hash FROM memory_revisions WHERE id=$1`, p.Before).Scan(&hash); err != nil {
+	r := revisionFile{Scope: p.Scope, id: p.Before, entry: p.Entry}
+	if err := s.db.QueryRowContext(ctx, `SELECT hash,vault_commit FROM memory_revisions WHERE id=$1`, p.Before).Scan(&r.hash, &r.commit); err != nil {
 		return out, fmt.Errorf("load preview hash: %w", err)
 	}
 	var err error
-	out.Before, err = s.readRevision(p.Before, hash)
+	out.Before, err = s.vault.readVaultRevision(r)
 	return out, err
 }

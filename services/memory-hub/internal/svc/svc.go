@@ -29,7 +29,7 @@ const approvalTTL = 30 * time.Minute
 
 type Server struct {
 	db    *sql.DB
-	vault *os.Root
+	vault vaultStorage
 	clock clock.Clock
 	m     *fsm.Machine
 }
@@ -41,21 +41,21 @@ func Open(ctx context.Context, db *sql.DB, vault *os.Root, clk clock.Clock) (*Se
 	if err := fsm.EnsureSchema(ctx, db, "fsm"); err != nil {
 		return nil, fmt.Errorf("memory fsm: %w", err)
 	}
-	m, err := fsm.New(fsm.Spec{Kind: proposalKind, Final: []string{"published", "expired", "uncertain"},
+	m, err := fsm.New(fsm.Spec{Kind: proposalKind, Final: []string{"published", "expired", "stale", "uncertain"},
 		Edges: []fsm.Edge{
 			{From: "staged", Event: "approve", To: "publishing"},
 			{From: "staged", Event: "expire", To: "expired"},
 			{From: "publishing", Event: "apply", To: "published"},
-			{From: "publishing", Event: "uncertain", To: "uncertain"},
+			{From: "publishing", Event: "stale", To: "stale"},
 		}, Deadlines: map[string]fsm.Deadline{
 			"staged":     {Event: "expire", Actor: "memory-hub", TTL: approvalTTL},
-			"publishing": {Event: "uncertain", Actor: "memory-hub", TTL: mv1.PublicationWindow},
+			"publishing": {Event: "stale", Actor: "memory-hub", TTL: mv1.PublicationWindow},
 		},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("memory proposal machine: %w", err)
 	}
-	return &Server{db: db, vault: vault, clock: clk, m: m}, nil
+	return &Server{db: db, vault: vaultStorage{root: vault, clock: clk}, clock: clk, m: m}, nil
 }
 
 func (s *Server) Mux(verify httpapi.Verifier) *http.ServeMux {
@@ -102,17 +102,34 @@ func (s *Server) Loops(ctx context.Context, l *log.L) {
 			return
 		case <-ticker.C:
 			fsm.DispatchOutbox(ctx, s.db, fsm.OutboxPass{Now: s.clock.Now, Kind: proposalKind, Limit: 16, Retry: time.Second}, fsm.ApplyEffect(s.applyEffect), l)
-			if _, err := s.m.Sweep(ctx, s.db, s.clock.Now(), 16, clearExpired); err != nil && ctx.Err() == nil {
+			if err := s.sweep(ctx); err != nil && ctx.Err() == nil {
 				l.Error(ctx, "sweep memory proposals", err)
 			}
 		}
 	}
 }
 
-func clearExpired(ctx context.Context, tx *sql.Tx, change fsm.Change) error {
-	if change.To != "expired" {
-		return nil
+func (s *Server) sweep(ctx context.Context) error {
+	now := s.clock.Now()
+	rows, err := s.m.DueRows(ctx, s.db, now, 16)
+	if err != nil {
+		return fmt.Errorf("list due memory operations: %w", err)
 	}
+	for _, row := range rows {
+		if row.State == "publishing" {
+			if _, err := s.apply(ctx, row.ID); err != nil && herrors.CodeOf(err) != herrors.CodeConflict {
+				return err
+			}
+			continue
+		}
+		if _, err := s.m.SweepRow(ctx, s.db, row.ID, now, clearMemoryBody); err != nil {
+			return fmt.Errorf("expire staged memory draft: %w", err)
+		}
+	}
+	return nil
+}
+
+func clearMemoryBody(ctx context.Context, tx *sql.Tx, change fsm.Change) error {
 	_, err := tx.ExecContext(ctx, `UPDATE memory_proposals SET body='' WHERE id=$1`, change.ID)
 	if err != nil {
 		return fmt.Errorf("clear expired proposal: %w", err)
@@ -123,4 +140,11 @@ func clearExpired(ctx context.Context, tx *sql.Tx, change fsm.Change) error {
 func digest(s string) string {
 	hash := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(hash[:])
+}
+
+func (v *vaultStorage) lockWriter(scope mv1.Scope) func() {
+	h := sha256.Sum256([]byte(vaultName(scope)))
+	writer := &v.writers[h[0]%byte(len(v.writers))]
+	writer.Lock()
+	return writer.Unlock
 }
