@@ -20,8 +20,8 @@ import (
 	. "github.com/letya999/h-hub/test/e2e/harness"
 )
 
+// The restore cases checkpoint the same installation, so their writes run in sequence.
 func TestMemoryRestoreRebuildsApprovedRecall(t *testing.T) {
-	t.Parallel()
 	testkit.Req(t, "adr.memory-erase.no-resurrection")
 	suffix := strings.ToLower(rand.Text())
 	scope := mv1.Scope{Owner: "restore-owner-" + suffix, Space: "restore-space-" + suffix}
@@ -43,7 +43,6 @@ func TestMemoryRestoreRebuildsApprovedRecall(t *testing.T) {
 }
 
 func TestMemoryRestoreHonorsConversationPurge(t *testing.T) {
-	t.Parallel()
 	testkit.Req(t, "adr.memory-erase.no-resurrection")
 	suffix := strings.ToLower(rand.Text())
 	scope := mv1.Scope{Owner: "purge-owner-" + suffix, Space: "purge-space-" + suffix}

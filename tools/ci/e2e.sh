@@ -11,7 +11,7 @@ package_lock='^Test(PackageBuildRequiresReviewedLock|GitPackageBuildsAndRunsTheP
 remote_mcp='^TestRemoteMCP(ChecksCurrentReview|OAuthReviewsLoginInSameConversation|SmitheryConnectsInSameConversation|RequestsDeclaredCredentials)$'
 connector_transports='^Test(LegacySSEConnectorUsesReviewedTransport|MCPBBuildsAndRunsReviewedBundle)$'
 ssh='^TestReviewedSSHUsesUserKeyAtPinnedPeer$'
-cli='^TestReviewedCLI(BindsOnlyDeclaredWorkerArguments|ReadsGitThroughApprovedPeer)$'
+cli='^Test(ReviewedCLI(BindsOnlyDeclaredWorkerArguments|ReadsGitThroughApprovedPeer)|TrustedCLIUsesApprovedCredentialFile)$'
 web_search='^TestWebSearchUsesTheInstalledProvider$'
 recipe_evidence='^TestConnectorReviewRejectsMissingOrChangedEvidence$'
 keyring_accounts='^TestConnectorAccountsSurviveIndependentRevocation$'
@@ -71,9 +71,9 @@ fi
 limit=6m
 if [ "$group" = hermes ]; then limit=10m; fi
 set -- -tags hhube2e -count=1 -parallel 2 -timeout "$limit" -run "$include" -skip "$exclude" "$@"
-if [ "$group" = terminal ]; then
-    set -- -p 1 "$@"
-fi
+case "$group" in
+    terminal|memory) set -- -p 1 "$@" ;;
+esac
 if [ "$group" = terminal ] && [ -z "${HHUB_TEST_REPORT:-}" ]; then
     sh tools/ci/test.sh "$@"
     exec sh tools/ci/e2e.sh worker-start
