@@ -2,9 +2,7 @@
 package config
 
 import (
-	"errors"
 	"fmt"
-	"io"
 	"os"
 
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
@@ -13,7 +11,6 @@ import (
 
 type C struct {
 	Sub, Keys, Identity, Broker, PrivateMCP, LocalMCP string
-	ConnectorRecipes                                  []byte
 	CatalogSources                                    ev1.CatalogSources
 }
 
@@ -33,26 +30,5 @@ func Env() (C, error) {
 	if err != nil {
 		return cfg, fmt.Errorf("configure catalog sources: %w", err)
 	}
-	cfg.ConnectorRecipes, err = readConnectorRecipes("/run/hhub-connector-config/access.yaml")
-	return cfg, err
-}
-
-func readConnectorRecipes(path string) ([]byte, error) {
-	file, err := os.Open(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("open connector access configuration: %w", err)
-	}
-	defer file.Close() //nolint:errcheck // read-only configuration
-	const limit = 64 << 10
-	raw, err := io.ReadAll(io.LimitReader(file, limit+1))
-	if err != nil {
-		return nil, fmt.Errorf("read connector access configuration: %w", err)
-	}
-	if len(raw) > limit {
-		return nil, fmt.Errorf("connector access configuration exceeds %d bytes", limit)
-	}
-	return raw, nil
+	return cfg, nil
 }

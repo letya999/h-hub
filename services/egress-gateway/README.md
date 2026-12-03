@@ -33,7 +33,7 @@ with `lock`, `module` and `tools`. The lock contains `url`, `sha256` and
 
 For a catalog image with incomplete access metadata, put reviewed launch
 and access recipes in `connector-recipes/access.yaml` under the installation data directory.
-The gateway reads the file at startup. Each entry names a catalog source,
+Tool-hub reads the file at startup and signs the declarations with each catalog request. Each entry names a catalog source,
 image, digest, launch arguments, tools, placeholder environment variable
 and approved HTTPS read routes. Keep credential values in the broker.
 See the [test fixture](internal/svc/testdata/github-access.yaml) for the format.

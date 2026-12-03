@@ -18,8 +18,8 @@ import (
 const connectorEditAction = "edit-connector/"
 const connectorRetireAccess = "connector-retire-access"
 
-func proposeConnectorEdit(ctx context.Context, s *Server, c toolCall, in connectorArgs) (connectorBeginResult, error) {
-	var out connectorBeginResult
+func proposeConnectorEdit(ctx context.Context, s *Server, c toolCall, in thv1.ConnectorArgs) (thv1.BeginConnectorResult, error) {
+	var out thv1.BeginConnectorResult
 	conn, err := connectorSlot(ctx, s.db, c.claims.Owner, c.claims.Space, thv1.ConnectorTarget(in.Target))
 	if err != nil {
 		return out, err
@@ -37,7 +37,7 @@ func proposeConnectorEdit(ctx context.Context, s *Server, c toolCall, in connect
 	if err != nil {
 		return out, fmt.Errorf("approve connector edit: %w", err)
 	}
-	return connectorBeginResult{ID: conn.id, State: approval.State, Request: approval.Request, Deadline: approval.Deadline, Durable: true}, nil
+	return thv1.BeginConnectorResult{ID: conn.id, State: approval.State, Request: approval.Request, Deadline: approval.Deadline, Durable: true}, nil
 }
 
 func editAllowed(c connectorRow, action string) bool {

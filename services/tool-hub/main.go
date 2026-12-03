@@ -138,6 +138,7 @@ func openServer(ctx context.Context, cfg config.C, db *sql.DB, l *log.L) (*svc.S
 		MemoryURL:           cfg.MemoryURL,
 		ModelURL:            cfg.ModelURL,
 		EgressURL:           cfg.EgressURL,
+		ReviewedAccess:      cfg.ReviewedAccess,
 		BrokerURL:           cfg.BrokerURL,
 		WorkspaceDir:        cfg.WorkspaceDir,
 		SkillProjectionsDir: cfg.SkillProjectionsDir,

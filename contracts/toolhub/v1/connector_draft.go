@@ -69,6 +69,34 @@ type CatalogDraft struct {
 	Endpoints []string
 }
 
+type ConnectorArgs struct {
+	Query    string `json:"query"`
+	Action   string `json:"action"`
+	Auth     string `json:"auth"`
+	Recipe   string `json:"recipe"`
+	Source   string `json:"source"`
+	Target   string `json:"target"`
+	Endpoint string `json:"endpoint"`
+}
+
+type BeginConnectorResult struct {
+	ID        string   `json:"id,omitempty"`
+	State     string   `json:"state"`
+	Inventory string   `json:"inventory,omitempty"`
+	Source    string   `json:"source,omitempty"`
+	Endpoints []string `json:"endpoints,omitempty"`
+	Request   string   `json:"request_id,omitempty"`
+	Deadline  int64    `json:"deadline,omitempty"`
+	Durable   bool     `json:"durable,omitempty"`
+}
+
+func ConnectorReadyMessage(selection Selection, target string) string {
+	if !selection.SelectsConnector(target) {
+		return "channel.connector-unselected"
+	}
+	return "channel.connector-ready"
+}
+
 // ReadCatalogDraft resolves the published metadata and Linux image pin together.
 func ReadCatalogDraft(ctx context.Context, client ev1.Client, req ev1.CatalogReq) (CatalogDraft, error) {
 	source, err := client.ReadCatalog(ctx, req)

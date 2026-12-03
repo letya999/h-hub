@@ -1,26 +1,16 @@
 package svc
 
 import (
-	"bytes"
 	"context"
-	"errors"
 	"fmt"
-	"io"
 	"strings"
 
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
-	"gopkg.in/yaml.v3"
 )
 
-type catalogAccess struct {
-	Source, Image, Pin   string
-	Tools, Args, Aliases []string
-	PeerEnv              string `json:"peer_env" yaml:"peer_env"`
-	Access               ev1.ConnectorAccess
-	Revision             uint
-}
+type catalogAccess ev1.DeclaredAccess
 
 // CatalogRecipes holds the installation's reviewed, secret-free OCI access data.
 type CatalogRecipes struct {
@@ -28,16 +18,10 @@ type CatalogRecipes struct {
 	references map[string]catalogAccess
 }
 
-func LoadCatalogRecipes(raw []byte) (CatalogRecipes, error) {
-	out := CatalogRecipes{references: make(map[string]catalogAccess)}
-	if len(bytes.TrimSpace(raw)) == 0 {
-		return out, nil
-	}
-	profiles, err := decodeAccessRecipes(raw)
-	if err != nil {
-		return out, err
-	}
-	for i, p := range profiles {
+func catalogWithReview(sources ev1.CatalogSources, declared []ev1.DeclaredAccess) (CatalogRecipes, error) {
+	out := CatalogRecipes{Sources: sources, references: make(map[string]catalogAccess)}
+	for i, access := range declared {
+		p := catalogAccess(access)
 		_, source, err := catalogEntry(p.Source)
 		if err != nil || !p.valid() {
 			return out, fmt.Errorf("invalid connector access recipe %d", i+1)
@@ -48,19 +32,6 @@ func LoadCatalogRecipes(raw []byte) (CatalogRecipes, error) {
 		}
 	}
 	return out, nil
-}
-
-func decodeAccessRecipes(raw []byte) ([]catalogAccess, error) {
-	var profiles []catalogAccess
-	decoder := yaml.NewDecoder(bytes.NewReader(raw))
-	decoder.KnownFields(true)
-	if err := decoder.Decode(&profiles); err != nil || len(profiles) > 64 {
-		return nil, fmt.Errorf("invalid connector access file")
-	}
-	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("connector access file must have a single document")
-	}
-	return profiles, nil
 }
 
 func (c CatalogRecipes) add(p catalogAccess) error {

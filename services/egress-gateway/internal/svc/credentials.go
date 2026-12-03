@@ -2,22 +2,25 @@ package svc
 
 import (
 	"context"
+	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"time"
 
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
+	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
 )
 
 type Credentials struct {
-	Tokens  *idv1.ServiceTokens
-	Broker  string
-	Private PrivateMCP
-	Local   LocalMCP
-	Catalog CatalogRecipes
+	Tokens   *idv1.ServiceTokens
+	Broker   string
+	Private  PrivateMCP
+	Local    LocalMCP
+	Catalog  ev1.CatalogSources
+	Reviewer ed25519.PublicKey
 }
 
 func withCredential[T any](ctx context.Context, creds Credentials, name string, run func(string) (T, error)) (T, error) {

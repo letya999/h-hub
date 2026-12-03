@@ -1,12 +1,14 @@
 package svc
 
 import (
+	"crypto/ed25519"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
@@ -18,17 +20,55 @@ type fixtureTransport func(*http.Request) (*http.Response, error)
 
 func (f fixtureTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
+func loadCatalogRecipes(raw []byte) (CatalogRecipes, error) {
+	declared, err := ev1.ParseDeclaredAccess(raw)
+	if err != nil {
+		return CatalogRecipes{}, fmt.Errorf("decode access fixture: %w", err)
+	}
+	return catalogWithReview(publishedCatalogFixture, declared)
+}
+
 func githubAccessFixture(t *testing.T) (CatalogRecipes, catalogAccess) {
 	t.Helper()
 	raw, err := os.ReadFile("testdata/github-access.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	set, err := LoadCatalogRecipes(raw)
+	set, err := loadCatalogRecipes(raw)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return set, set.references["ghcr.io/github/github-mcp-server:v2.3.0"]
+}
+
+func TestCatalogGatewayRefusesUnboundReviewedAccess(t *testing.T) {
+	t.Parallel()
+	testkit.Req(t, "adr.connector-recipe-source.reviewed-pin")
+	pub, signer, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, profile := githubAccessFixture(t)
+	base := ev1.CatalogReq{URL: "https://example.com/mcp", Reviewed: []ev1.DeclaredAccess{ev1.DeclaredAccess(profile)}}
+	signed, expired := base, base
+	if err := signed.SignReview(signer, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := expired.SignReview(signer, time.Now().Add(-time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	creds := Credentials{Reviewer: pub}
+	if out, err := creds.readCatalog(t.Context(), signed); err != nil || out.RemoteURL != base.URL {
+		t.Fatalf("reviewed declaration failed: %v", err)
+	}
+	changedURL, changedPin := signed, signed
+	changedURL.URL = "https://other.example.com/mcp"
+	changedPin.Reviewed = []ev1.DeclaredAccess{ev1.DeclaredAccess(profile)}
+	changedPin.Reviewed[0].Pin = "changed"
+	for _, req := range []ev1.CatalogReq{base, expired, changedURL, changedPin} {
+		_, err := creds.readCatalog(t.Context(), req)
+		testkit.Deny(t, "adr.connector-recipe-source.reviewed-pin", herrors.CodeOf(err) == herrors.CodeForbidden)
+	}
 }
 
 func TestReviewedCatalogAccessIsSelectedByImage(t *testing.T) {
@@ -62,7 +102,7 @@ func TestInstalledCatalogAccessRejectsConflictingAliasesAndUnknownFields(t *test
 	}
 	for _, bad := range []string{string(raw) + "\n" + string(raw), string(raw) + "\n  unexpected: true",
 		strings.ReplaceAll(string(raw), "aliases: [", "aliases: [ghcr.io/other/image:1, ")} {
-		if _, err := LoadCatalogRecipes([]byte(bad)); err == nil {
+		if _, err := loadCatalogRecipes([]byte(bad)); err == nil {
 			t.Fatal("invalid site access recipe was loaded")
 		}
 	}

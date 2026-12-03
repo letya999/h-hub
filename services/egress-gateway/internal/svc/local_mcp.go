@@ -50,8 +50,15 @@ func localMCPAddress(raw string) bool {
 }
 
 func (c Credentials) readCatalog(ctx context.Context, r ev1.CatalogReq) (ev1.CatalogRecord, error) {
+	if err := r.VerifyReview(c.Reviewer, time.Now()); err != nil {
+		return ev1.CatalogRecord{}, fmt.Errorf("verify catalog review: %w", err)
+	}
 	if !localMCPAddress(r.URL) {
-		return c.Catalog.readCatalog(ctx, r)
+		catalog, err := catalogWithReview(c.Catalog, r.Reviewed)
+		if err != nil {
+			return ev1.CatalogRecord{}, herrors.Wrap(herrors.CodeInvalid, "err.connector-launch-config", err)
+		}
+		return catalog.readCatalog(ctx, r)
 	}
 	if c.Local[r.URL] == "" || r.Source+r.Endpoint != "" {
 		return ev1.CatalogRecord{}, herrors.New(herrors.CodeForbidden, "err.tool-denied")

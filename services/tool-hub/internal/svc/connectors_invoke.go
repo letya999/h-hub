@@ -26,18 +26,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-type connectorArgs struct {
-	Query    string `json:"query"`
-	Action   string `json:"action"`
-	Auth     string `json:"auth"`
-	Recipe   string `json:"recipe"`
-	Source   string `json:"source"`
-	Target   string `json:"target"`
-	Endpoint string `json:"endpoint"`
-}
-
 func invokeConnectorTool(ctx context.Context, s *Server, c toolCall) (json.RawMessage, error) {
-	var a connectorArgs
+	var a thv1.ConnectorArgs
 	if len(c.args) != 0 {
 		if err := json.Unmarshal(c.args, &a); err != nil {
 			return nil, herrors.Wrap(herrors.CodeInvalid, "err.invalid-arg", err)
@@ -102,19 +92,8 @@ func connectorRecipeGuidance(ctx context.Context, s *Server, p thv1.ProjectionRe
 	return nil
 }
 
-type connectorBeginResult struct {
-	ID        string   `json:"id,omitempty"`
-	State     string   `json:"state"`
-	Inventory string   `json:"inventory,omitempty"`
-	Source    string   `json:"source,omitempty"`
-	Endpoints []string `json:"endpoints,omitempty"`
-	Request   string   `json:"request_id,omitempty"`
-	Deadline  int64    `json:"deadline,omitempty"`
-	Durable   bool     `json:"durable,omitempty"`
-}
-
-func beginConnector(ctx context.Context, s *Server, c toolCall, a connectorArgs) (connectorBeginResult, error) {
-	var out connectorBeginResult
+func beginConnector(ctx context.Context, s *Server, c toolCall, a thv1.ConnectorArgs) (thv1.BeginConnectorResult, error) {
+	var out thv1.BeginConnectorResult
 	key, target := a.Recipe, thv1.ConnectorTarget(a.Target)
 	if target == "" || key == "" || (a.Auth != "" || a.Endpoint != "") && !strings.HasPrefix(key, "https://") {
 		return out, herrors.New(herrors.CodeInvalid, "err.invalid-arg")

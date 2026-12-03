@@ -16,6 +16,7 @@ import (
 	"time"
 
 	cv1 "github.com/letya999/h-hub/contracts/channel/v1"
+	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
 	mv1 "github.com/letya999/h-hub/contracts/memory/v1"
 	modv1 "github.com/letya999/h-hub/contracts/model/v1"
@@ -45,6 +46,7 @@ type Deps struct {
 	MemoryURL           string
 	ModelURL            string
 	EgressURL           string
+	ReviewedAccess      []ev1.DeclaredAccess
 	BrokerURL           string
 	WorkspaceDir        string
 	SkillProjectionsDir string

@@ -15,10 +15,12 @@ import (
 )
 
 type CatalogReq struct {
-	URL      string `json:"url"`
-	Source   string `json:"source,omitempty"`
-	Auth     string `json:"auth,omitempty"`
-	Endpoint string `json:"endpoint,omitempty"`
+	URL        string           `json:"url"`
+	Source     string           `json:"source,omitempty"`
+	Auth       string           `json:"auth,omitempty"`
+	Endpoint   string           `json:"endpoint,omitempty"`
+	Reviewed   []DeclaredAccess `json:"reviewed,omitempty"`
+	ReviewSeal string           `json:"review_seal,omitempty"`
 }
 
 func CatalogOCIAddress(raw string) bool {
@@ -84,8 +86,11 @@ type Client struct{ HTTP *httpapi.Client }
 
 func (c Client) ReadCatalog(ctx context.Context, r CatalogReq) (CatalogRecord, error) {
 	var out CatalogRecord
-	key := fmt.Sprintf("%x", sha256.Sum256([]byte(r.URL+"\x00"+r.Source+"\x00"+r.Auth+"\x00"+r.Endpoint)))
-	err := c.call(ctx, "ReadCatalog", r, &out, key)
+	body, err := r.reviewBytes()
+	if err != nil {
+		return out, err
+	}
+	err = c.call(ctx, "ReadCatalog", r, &out, fmt.Sprintf("%x", sha256.Sum256(body)))
 	return out, err
 }
 

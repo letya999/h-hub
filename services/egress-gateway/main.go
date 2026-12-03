@@ -74,11 +74,10 @@ func configureCredentials(cfg config.C, key ed25519.PrivateKey) (svc.Credentials
 	if err != nil {
 		return svc.Credentials{}, fmt.Errorf("local MCP routes: %w", err)
 	}
-	catalog, err := svc.LoadCatalogRecipes(cfg.ConnectorRecipes)
+	reviewer, err := auth.LoadPublicKey(filepath.Join(cfg.Keys, "pubs", "tool-hub.pub"))
 	if err != nil {
-		return svc.Credentials{}, fmt.Errorf("connector access configuration: %w", err)
+		return svc.Credentials{}, fmt.Errorf("load catalog review key: %w", err)
 	}
-	catalog.Sources = cfg.CatalogSources
 	return svc.Credentials{Tokens: idv1.NewServiceTokens(cfg.Identity, cfg.Sub, key, time.Now), Broker: cfg.Broker,
-		Private: private, Local: local, Catalog: catalog}, nil
+		Private: private, Local: local, Catalog: cfg.CatalogSources, Reviewer: reviewer}, nil
 }

@@ -21,15 +21,15 @@ const credentialFormTTL = 4 * time.Minute
 
 var errCredentialRefused = errors.New("connector credential was refused or expired")
 
-func beginReviewedConnector(ctx context.Context, s *Server, c toolCall, review thv1.ConnectorReview) (connectorBeginResult, error) {
-	var out connectorBeginResult
+func beginReviewedConnector(ctx context.Context, s *Server, c toolCall, review thv1.ConnectorReview) (thv1.BeginConnectorResult, error) {
+	var out thv1.BeginConnectorResult
 	if _, err := reviewRights(ctx, s, c.claims.Owner, c.claims.Space, review); err != nil {
 		return out, err
 	}
 	current, err := connectorSlot(ctx, s.db, c.claims.Owner, c.claims.Space, review.Target)
 	if err == nil {
 		if current.key == review.Recipe.Ref() && current.repository == review.Scope() && current.state == "live" {
-			return connectorBeginResult{ID: current.id, State: "live", Inventory: current.inventory}, nil
+			return thv1.BeginConnectorResult{ID: current.id, State: "live", Inventory: current.inventory}, nil
 		}
 		return out, herrors.New(herrors.CodeConflict, "err.machine-state")
 	}

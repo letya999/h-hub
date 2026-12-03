@@ -13,7 +13,7 @@ import (
 	herrors "github.com/letya999/h-hub/shared/errors"
 )
 
-//go:embed testdata/postman-access.yaml
+//go:embed testdata/access.yaml
 var postmanAccessFixture []byte
 
 func TestLiveDockerCatalogPinsThePublishedImage(t *testing.T) {
@@ -38,12 +38,11 @@ func TestLiveDockerCatalogPinsThePublishedImage(t *testing.T) {
 
 func TestLiveReviewedDockerPostmanUsesItsPinnedAccessRecipe(t *testing.T) {
 	t.Parallel()
-	catalog, err := LoadCatalogRecipes(postmanAccessFixture)
+	catalog, err := loadCatalogRecipes(postmanAccessFixture)
 	if err != nil {
 		t.Fatal(err)
 	}
 	const source = dockerCatalogRoot + "postman/overview"
-	catalog.Sources = publishedCatalogFixture
 	record, err := catalog.readCatalog(t.Context(), ev1.CatalogReq{URL: source})
 	profile := catalog.references["docker.io/mcp/postman:latest"]
 	if err != nil || !reflect.DeepEqual(record, profile.record(profile.Pin, source)) {

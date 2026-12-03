@@ -15,7 +15,6 @@ func TestLiveGitHubCatalogAndOCIResolveSamePin(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Second)
 	defer cancel()
 	set, profile := githubAccessFixture(t)
-	set.Sources = publishedCatalogFixture
 	var reviewed string
 	inputs := append([]string{profile.Source, toolhiveRaw + "github/server.json",
 		toolhiveWeb + "tree/main/registries/official/servers/github", profile.Image}, profile.Aliases...)

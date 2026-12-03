@@ -29,34 +29,37 @@ func connectorEgress(ctx context.Context, s *Server) (ev1.Client, error) {
 	return ev1.Client{HTTP: httpapi.NewClientTimeout(s.deps.EgressURL, token, 16*time.Second)}, nil
 }
 
-func beginExternalConnector(ctx context.Context, s *Server, c toolCall, args connectorArgs, target string) (connectorBeginResult, error) {
-	var out connectorBeginResult
+func beginExternalConnector(ctx context.Context, s *Server, c toolCall, args thv1.ConnectorArgs, target string) (thv1.BeginConnectorResult, error) {
 	client, err := connectorEgress(ctx, s)
 	if err != nil {
-		return out, err
+		return thv1.BeginConnectorResult{}, err
 	}
-	draft, err := thv1.ReadCatalogDraft(ctx, client, ev1.CatalogReq{URL: args.Recipe, Source: args.Source, Auth: args.Auth, Endpoint: args.Endpoint})
+	req := ev1.CatalogReq{URL: args.Recipe, Source: args.Source, Auth: args.Auth, Endpoint: args.Endpoint, Reviewed: s.deps.ReviewedAccess}
+	if err := req.SignReview(s.deps.SelfKey, s.deps.Now()); err != nil {
+		return thv1.BeginConnectorResult{}, fmt.Errorf("prepare signed catalog request: %w", err)
+	}
+	draft, err := thv1.ReadCatalogDraft(ctx, client, req)
 	if err != nil {
-		return out, fmt.Errorf("prepare catalog draft: %w", err)
+		return thv1.BeginConnectorResult{}, fmt.Errorf("prepare catalog draft: %w", err)
 	}
 	if len(draft.Endpoints) > 0 {
-		return connectorBeginResult{State: "choose_endpoint", Source: draft.Source, Endpoints: draft.Endpoints}, nil
+		return thv1.BeginConnectorResult{State: "choose_endpoint", Source: draft.Source, Endpoints: draft.Endpoints}, nil
 	}
 	review := thv1.ConnectorReview{Target: target, Passport: c.specDigest, Source: draft.Source, Recipe: draft.Recipe}
 	installed, err := loadRecipe(ctx, s.db, draft.Recipe.Ref())
 	if err == nil {
 		if !installed.MatchesCatalogLaunch(draft.Recipe) {
-			return out, herrors.ErrStale
+			return thv1.BeginConnectorResult{}, herrors.ErrStale
 		}
 		review.Recipe, review.Installed = installed, true
 	} else if herrors.CodeOf(err) != herrors.CodeNotFound {
-		return out, err
+		return thv1.BeginConnectorResult{}, err
 	}
 	return beginReviewedConnector(ctx, s, c, review)
 }
 
-func requestExternalReview(ctx context.Context, s *Server, c toolCall, review thv1.ConnectorReview) (connectorBeginResult, error) {
-	var out connectorBeginResult
+func requestExternalReview(ctx context.Context, s *Server, c toolCall, review thv1.ConnectorReview) (thv1.BeginConnectorResult, error) {
+	var out thv1.BeginConnectorResult
 	p, err := externalProposal(locale.FromCode(c.language), review)
 	if err != nil {
 		return out, err
@@ -65,7 +68,7 @@ func requestExternalReview(ctx context.Context, s *Server, c toolCall, review th
 	if err != nil {
 		return out, fmt.Errorf("request connector review: %w", err)
 	}
-	return connectorBeginResult{State: approval.State, Request: approval.Request, Deadline: approval.Deadline,
+	return thv1.BeginConnectorResult{State: approval.State, Request: approval.Request, Deadline: approval.Deadline,
 		Source: review.Source, Durable: true}, nil
 }
 
@@ -145,7 +148,7 @@ func connectReviewedImage(ctx context.Context, s *Server, a ownerreq.ApprovedAct
 		return "", err
 	}
 	if conn.state == "live" {
-		return connectorReadyMessage(spec.Tools, conn.target), awaitConnectorCatalog(ctx, s.db, conn.id)
+		return thv1.ConnectorReadyMessage(spec.Tools, conn.target), awaitConnectorCatalog(ctx, s.db, conn.id)
 	}
 	if review.Recipe.Packaging.Endpoint != "" && review.Recipe.OAuth() == nil && !review.Installed {
 		draft, err := thv1.DecodeRecipe(conn.draft)
@@ -195,14 +198,7 @@ func activateReviewedConnector(ctx context.Context, s *Server, a ownerreq.Approv
 	if err := persistConnectorActivation(ctx, s, probe); err != nil {
 		return "", err
 	}
-	return connectorReadyMessage(spec.Tools, conn.target), awaitConnectorCatalog(ctx, s.db, conn.id)
-}
-
-func connectorReadyMessage(tools thv1.Selection, target string) string {
-	if !tools.SelectsConnector(target) {
-		return "channel.connector-unselected"
-	}
-	return "channel.connector-ready"
+	return thv1.ConnectorReadyMessage(spec.Tools, conn.target), awaitConnectorCatalog(ctx, s.db, conn.id)
 }
 
 func reviewedSlot(ctx context.Context, s *Server, a ownerreq.ApprovedAction, review thv1.ConnectorReview) (connectorRow, error) {

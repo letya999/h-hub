@@ -2,11 +2,14 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path"
 
+	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	"github.com/letya999/h-hub/shared/endpoints"
+	"github.com/letya999/h-hub/shared/store"
 
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 )
@@ -19,6 +22,7 @@ type C struct {
 	ModelURL                                                              string
 	SkillProjectionsDir                                                   string
 	Workers                                                               wv1.Policy
+	ReviewedAccess                                                        []ev1.DeclaredAccess
 }
 
 func Env() (C, error) {
@@ -50,7 +54,24 @@ func Env() (C, error) {
 		return c, err
 	}
 	c.Workers = workers
-	return c, nil
+	c.ReviewedAccess, err = loadDeclaredAccess()
+	return c, err
+}
+
+func loadDeclaredAccess() ([]ev1.DeclaredAccess, error) {
+	root, err := os.OpenRoot("/run/hhub-connector-config")
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("open connector declarations: %w", err)
+	}
+	defer root.Close() //nolint:errcheck // read-only directory handle
+	raw, err := store.ReadBoundedFile(root, "access.yaml", 64<<10, false)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("read connector declarations: %w", err)
+	}
+	return ev1.ParseDeclaredAccess(raw) //nolint:wrapcheck // decoder identifies invalid declarations
 }
 
 func checkWorkspaceMount(dir string) error {
