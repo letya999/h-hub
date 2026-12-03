@@ -42,8 +42,11 @@ func RecipeSourceAnchor(source string) string {
 
 func recipeFacts(r Recipe) []RecipeFact {
 	launch := "oci-config"
-	if r.Packaging.Kind == "remote" {
+	switch r.Packaging.Kind {
+	case "remote":
 		launch = "endpoint-record"
+	case "mcpb":
+		launch = "mcpb-manifest"
 	}
 	facts := []RecipeFact{
 		{ID: "source", Part: "source", Provenance: "catalog-record", Anchor: RecipeSourceAnchor(r.Source)},

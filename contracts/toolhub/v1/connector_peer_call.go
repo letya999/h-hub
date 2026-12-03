@@ -46,7 +46,7 @@ func CallConnectorPeer(ctx context.Context, client ev1.Client, call ConnectorPee
 	if file := call.Recipe.Launch.File; file != nil {
 		return encodeCommandResult(client.FileExec(ctx, ev1.FileExecReq{Command: *file, Binding: binding, Arguments: call.Args}, key))
 	}
-	res, err := client.RemoteMCP(ctx, ev1.RemoteReq{URL: call.Recipe.Packaging.Endpoint, Inventory: call.Inventory,
+	res, err := client.RemoteMCP(ctx, ev1.RemoteReq{URL: call.Recipe.Packaging.Endpoint, SSE: call.Recipe.Launch.SSE, Inventory: call.Inventory,
 		Authorization: call.Recipe.RemoteAuthorization(binding, false), Tool: call.Tool, Arguments: call.Args}, key)
 	if err != nil {
 		return nil, fmt.Errorf("call reviewed MCP endpoint: %w", err)

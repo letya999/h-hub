@@ -24,7 +24,7 @@ for group in control hermes terminal connectors disrupt; do
     elif [[ "$group" == terminal ]]; then
         groups+=(terminal worker-start)
     elif [[ "$group" == connectors ]]; then
-        groups+=(connectors public-catalog package-lock remote-mcp)
+        groups+=(connectors public-catalog package-lock remote-mcp connector-transports)
     else
         groups+=("$group")
     fi

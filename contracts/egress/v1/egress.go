@@ -31,7 +31,8 @@ type CatalogRecord struct {
 	Source, Name, Version string
 	Image                 string
 	RemoteURL             string
-	Endpoints             []string `json:",omitempty"`
+	SSE                   *SSEMessages `json:",omitempty"`
+	Endpoints             []string     `json:",omitempty"`
 	Tools                 []string
 	Provenance            string
 	ApprovedPin           string
@@ -56,6 +57,7 @@ type RemoteReq struct {
 	DiscoverOAuth        bool                 `json:",omitempty"`
 	Authorization        *RemoteAuthorization `json:",omitempty"`
 	DispatchProof        string               `json:"dispatch_proof,omitempty"`
+	SSE                  *SSEMessages         `json:"sse,omitempty"`
 }
 
 type RemoteAuthorization struct {
@@ -104,7 +106,7 @@ type Package struct {
 }
 
 func (p Package) BuildBytes(lock wv1.PackageLock) []byte {
-	if lock.Git != nil {
+	if lock.Git != nil || lock.MCPB != nil {
 		return p.Archive
 	}
 	return p.Wheel
@@ -112,6 +114,14 @@ func (p Package) BuildBytes(lock wv1.PackageLock) []byte {
 
 func (c Client) FetchPackage(ctx context.Context, lock wv1.PackageLock) (Package, error) {
 	var out Package
+	if lock.MCPB != nil {
+		err := c.HTTP.DoLimit(ctx, httpapi.Call{Method: http.MethodPost, Path: "/v1/" + FetchPackageOp,
+			Req: lock, Resp: &out, Limit: 2 * wv1.MaxBundleArchive, Key: lock.Key()})
+		if err != nil {
+			return out, fmt.Errorf("fetch reviewed MCPB: %w", err)
+		}
+		return out, nil
+	}
 	err := c.call(ctx, "FetchPackage", lock, &out, lock.Key())
 	return out, err
 }

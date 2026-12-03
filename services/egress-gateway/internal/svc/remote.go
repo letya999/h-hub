@@ -61,6 +61,9 @@ func remoteCatalogRecord(endpoint string) ev1.CatalogRecord {
 }
 
 func (c Credentials) remoteMCP(ctx context.Context, r ev1.RemoteReq) (ev1.RemoteResp, error) {
+	if r.SSE != nil && (!r.SSE.Valid(r.URL) || r.DiscoverOAuth) {
+		return ev1.RemoteResp{}, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+	}
 	client, err := c.remoteClient(r.URL)
 	if err != nil {
 		return ev1.RemoteResp{}, err
@@ -93,12 +96,9 @@ func (c Credentials) remoteClient(endpoint string) (*http.Client, error) {
 func useRemoteHeaders(ctx context.Context, r ev1.RemoteReq, client *http.Client, headers http.Header) (ev1.RemoteResp, error) {
 	var out ev1.RemoteResp
 	metadataClient := *client
-	client.Transport = mcpPeer{RoundTripper: client.Transport, endpoint: r.URL, headers: headers, authorized: r.Authorization != nil}
-	transport := &mcp.StreamableClientTransport{Endpoint: r.URL, HTTPClient: client, DisableStandaloneSSE: true, MaxRetries: -1}
+	client.Transport = mcpPeer{RoundTripper: client.Transport, endpoint: r.URL, sse: r.SSE, headers: headers, authorized: r.Authorization != nil}
+	transport := reviewedMCPTransport(r, client, &metadataClient, headers)
 	if r.Tool == "" {
-		if r.DiscoverOAuth && len(headers) == 0 {
-			transport.OAuthHandler = &remoteOAuthProbe{client: &metadataClient}
-		}
 		return probeRemote(ctx, transport)
 	}
 	res, err := mcptools.Call(ctx, transport, r.Inventory, &mcp.CallToolParams{Name: r.Tool, Arguments: r.Arguments})
@@ -113,6 +113,17 @@ func useRemoteHeaders(ctx context.Context, r ev1.RemoteReq, client *http.Client,
 		return ev1.RemoteResp{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	return out, nil
+}
+
+func reviewedMCPTransport(r ev1.RemoteReq, client, metadata *http.Client, headers http.Header) mcp.Transport {
+	if r.SSE != nil {
+		return &mcp.SSEClientTransport{Endpoint: r.URL, HTTPClient: client}
+	}
+	transport := &mcp.StreamableClientTransport{Endpoint: r.URL, HTTPClient: client, DisableStandaloneSSE: true, MaxRetries: -1}
+	if r.Tool == "" && r.DiscoverOAuth && len(headers) == 0 {
+		transport.OAuthHandler = &remoteOAuthProbe{client: metadata}
+	}
+	return transport
 }
 
 func probeRemote(ctx context.Context, transport mcp.Transport) (ev1.RemoteResp, error) {
@@ -137,13 +148,14 @@ func probeRemote(ctx context.Context, transport mcp.Transport) (ev1.RemoteResp, 
 type mcpPeer struct {
 	http.RoundTripper
 	endpoint   string
+	sse        *ev1.SSEMessages
 	headers    http.Header
 	authorized bool
 }
 
 func (t mcpPeer) RoundTrip(r *http.Request) (*http.Response, error) {
-	if r.URL.String() != t.endpoint {
-		return nil, fmt.Errorf("MCP changed its reviewed endpoint")
+	if !t.allows(r) {
+		return nil, fmt.Errorf("MCP changed its reviewed endpoint: %w", herrors.New(herrors.CodeForbidden, "err.tool-denied"))
 	}
 	if len(t.headers) != 0 {
 		r = r.Clone(r.Context())
@@ -160,6 +172,14 @@ func (t mcpPeer) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 	resp.Body = limitedMCPBody{io.LimitReader(resp.Body, maxResponse), resp.Body}
 	return resp, nil
+}
+
+func (t mcpPeer) allows(r *http.Request) bool {
+	if t.sse == nil || r.Method == http.MethodGet {
+		return r.URL.String() == t.endpoint
+	}
+	stream, err := url.Parse(t.endpoint)
+	return err == nil && r.Method == http.MethodPost && t.sse.AllowsPost(stream, r.URL)
 }
 
 type limitedMCPBody struct {

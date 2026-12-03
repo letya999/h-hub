@@ -13,6 +13,9 @@ import (
 )
 
 func BuildPackage(ctx context.Context, d *Docker, lock wv1.PackageLock, body []byte) (string, error) {
+	if lock.MCPB != nil {
+		return buildMCPB(ctx, d, lock, body)
+	}
 	if git, ok := lock.GitArchive(); ok {
 		return BuildGitArchive(ctx, d, git, body)
 	}

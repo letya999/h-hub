@@ -4,8 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"maps"
-	"slices"
 	"time"
 
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
@@ -27,7 +25,8 @@ func importPackageRecipe(ctx context.Context, s *Server, ref thv1.RecipeRef, p t
 		}
 		current, err := loadRecipe(ctx, s.db, key)
 		if err == nil {
-			if current.Packaging.Lock != draft.Packaging.Lock || !slices.Equal(current.Launch.Argv, draft.Launch.Argv) || !maps.Equal(current.Inventory.Tools, draft.Inventory.Tools) {
+			draft.Packaging.Image = current.Packaging.Image
+			if current.ContentDigest() != draft.ContentDigest() {
 				return thv1.RecipeImportResp{}, herrors.ErrStale
 			}
 			return thv1.RecipeImportResp{Recipe: current}, nil

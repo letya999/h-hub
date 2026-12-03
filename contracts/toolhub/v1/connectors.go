@@ -2,7 +2,10 @@ package v1
 
 import (
 	"context"
+	"maps"
 	"regexp"
+	"slices"
+	"strings"
 
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
@@ -40,6 +43,7 @@ type RecipeImportReq struct {
 	CLI     *CLIRecipe       `json:"cli,omitempty"`
 	SSH     *ev1.SSHCommand  `json:"ssh,omitempty"`
 	File    *ev1.FileCommand `json:"file,omitempty"`
+	SSE     *SSERecipe       `json:"sse,omitempty"`
 }
 
 type CLIRecipe struct {
@@ -77,33 +81,35 @@ func SSHRecipe(name, version string, command ev1.SSHCommand) (Recipe, error) {
 }
 
 type PackageRecipe struct {
-	Lock   wv1.PackageLock `json:"lock"`
-	Module string          `json:"module,omitempty"`
-	Argv   []string        `json:"argv,omitempty"`
-	Tools  []string        `json:"tools"`
+	Lock    wv1.PackageLock      `json:"lock"`
+	Module  string               `json:"module,omitempty"`
+	Argv    []string             `json:"argv,omitempty"`
+	Tools   []string             `json:"tools"`
+	Access  *ev1.ConnectorAccess `json:"access,omitempty"`
+	PeerEnv string               `json:"peer_env,omitempty"`
 }
 
 var pythonModule = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*(\.[a-zA-Z_][a-zA-Z0-9_]*)*$`)
 
 func (p PackageRecipe) Draft(name, version string) (Recipe, error) {
 	var out Recipe
-	if len(p.Tools) == 0 || len(p.Tools) > 32 {
-		return out, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
-	}
 	if err := p.Lock.Validate(); err != nil {
 		return out, herrors.Wrap(herrors.CodeInvalid, "err.invalid-arg", err)
 	}
-	tools := make(map[string]string, len(p.Tools))
-	for _, name := range p.Tools {
-		if !ValidToolName(name) || tools[name] != "" {
-			return out, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
-		}
-		tools[name] = "connectors.manage"
+	tools, err := reviewedConnectorTools(p.Tools)
+	if err != nil {
+		return out, err
 	}
 	out = Recipe{Registry: "package", Name: name, Version: version, Transport: "stdio",
 		Packaging: RecipePackaging{Kind: "package", Lock: p.Lock.Key()},
 		Launch:    RecipeLaunch{Argv: []string{"/usr/bin/env", "PYTHONPATH=/hhub-package", "python3", "-m", p.Module}},
 		Inventory: RecipeInventory{Tools: tools}}
+	if p.Lock.MCPB != nil {
+		return draftBundleLaunch(out, p)
+	}
+	if p.Access != nil || p.PeerEnv != "" {
+		return Recipe{}, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+	}
 	if p.Lock.Git != nil {
 		return draftGitLaunch(out, p)
 	}
@@ -111,6 +117,56 @@ func (p PackageRecipe) Draft(name, version string) (Recipe, error) {
 		return Recipe{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	return out, nil
+}
+
+func reviewedConnectorTools(names []string) (map[string]string, error) {
+	if len(names) == 0 || len(names) > 32 {
+		return nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+	}
+	tools := make(map[string]string, len(names))
+	for _, name := range names {
+		if !ValidToolName(name) || tools[name] != "" {
+			return nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+		}
+		tools[name] = "connectors.manage"
+	}
+	return tools, nil
+}
+
+func draftBundleLaunch(r Recipe, p PackageRecipe) (Recipe, error) {
+	if p.Module != "" || len(p.Argv) != 0 || p.Access == nil && p.PeerEnv != "" {
+		return Recipe{}, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+	}
+	r.Source, r.Packaging.Kind = p.Lock.URL, "mcpb"
+	r.Launch = RecipeLaunch{Argv: p.Lock.MCPB.Program(), WorkDir: wv1.BundleDir}
+	if p.Lock.MCPB.PythonLib {
+		r.Launch.Argv = append([]string{"/usr/bin/env", "PYTHONPATH=" + wv1.BundleDir + "/server/lib"}, r.Launch.Argv...)
+	}
+	if !bundleAccessMatches(p) {
+		return Recipe{}, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+	}
+	if p.Access != nil {
+		if !p.Access.Valid() || p.Access.RemoteEndpoint != "" {
+			return Recipe{}, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+		}
+		r.Requirements = []RecipeRequirement{HTTPRequirement(p.Access, p.PeerEnv)}
+		if !r.compatibleAccess("mcp", p.Access) {
+			return Recipe{}, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+		}
+	}
+	return r, nil
+}
+
+func bundleAccessMatches(p PackageRecipe) bool {
+	mapping := p.Lock.MCPB.SecretEnv
+	if len(mapping) == 0 {
+		return true
+	}
+	if p.Access == nil || p.Access.PeerURLEnv == "" || p.PeerEnv != strings.Join(slices.Sorted(maps.Keys(mapping)), ",") {
+		return false
+	}
+	required := slices.Compact(slices.Sorted(maps.Values(mapping)))
+	return slices.Equal(required, strings.Split(p.Access.Fields(), ","))
 }
 
 func draftGitLaunch(r Recipe, p PackageRecipe) (Recipe, error) {

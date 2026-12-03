@@ -15,6 +15,7 @@ type PackageLock struct {
 	SHA256 string         `json:"sha256"`
 	Base   string         `json:"base"`
 	Git    *GitBuildInput `json:"git,omitempty"`
+	MCPB   *MCPBInput     `json:"mcpb,omitempty"`
 }
 
 type GitBuildInput struct {
@@ -30,6 +31,9 @@ func (l PackageLock) GitArchive() (GitArchiveLock, bool) {
 }
 
 func (l PackageLock) Validate() error {
+	if l.MCPB != nil {
+		return l.validateBundle()
+	}
 	if git, ok := l.GitArchive(); ok {
 		return git.Validate()
 	}
@@ -55,6 +59,9 @@ func wheelURL(u *url.URL) bool {
 		u.RawQuery == "" && u.Fragment == "" && wheelPath.MatchString(u.Path) && path.Clean(u.Path) == u.Path
 }
 func (l PackageLock) Key() string {
+	if l.MCPB != nil {
+		return l.bundleKey()
+	}
 	if git, ok := l.GitArchive(); ok {
 		key, err := git.Key()
 		if err != nil {

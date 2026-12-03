@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -28,15 +29,7 @@ func DraftCatalogRecipe(source ev1.CatalogRecord, pin ev1.Image) (Recipe, error)
 	recipe := Recipe{Registry: source.Source, Name: source.Name, Version: source.Version, Source: cmp.Or(source.Provenance, source.RemoteURL),
 		Transport: "stdio", Packaging: RecipePackaging{Kind: "oci"}}
 	if source.RemoteURL != "" {
-		recipe.Transport = "streamable-http"
-		recipe.Packaging = RecipePackaging{Kind: "remote", Endpoint: source.RemoteURL}
-		if source.Access != nil {
-			if !source.Access.Valid() || source.Access.RemoteEndpoint != source.RemoteURL {
-				return recipe, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
-			}
-			recipe.Requirements = []RecipeRequirement{HTTPRequirement(source.Access, "")}
-		}
-		return recipe, nil
+		return draftRemoteCatalog(recipe, source)
 	}
 	recipe.Packaging.Image = pin.Reference
 	recipe.Launch = RecipeLaunch{Argv: pin.Argv, WorkDir: pin.WorkDir}
@@ -53,6 +46,21 @@ func DraftCatalogRecipe(source ev1.CatalogRecord, pin ev1.Image) (Recipe, error)
 			return recipe, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 		}
 		recipe.Inventory.Tools[name] = "connectors.manage"
+	}
+	return recipe, nil
+}
+
+func draftRemoteCatalog(recipe Recipe, source ev1.CatalogRecord) (Recipe, error) {
+	recipe.Transport = "streamable-http"
+	recipe.Packaging = RecipePackaging{Kind: "remote", Endpoint: source.RemoteURL}
+	if source.SSE != nil {
+		recipe.Transport, recipe.Launch.SSE = "sse", source.SSE
+	}
+	if source.Access != nil {
+		if !source.Access.Valid() || source.Access.RemoteEndpoint != source.RemoteURL {
+			return recipe, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+		}
+		recipe.Requirements = []RecipeRequirement{HTTPRequirement(source.Access, "")}
 	}
 	return recipe, nil
 }
@@ -129,6 +137,7 @@ func ReadCatalogDraft(ctx context.Context, client ev1.Client, req ev1.CatalogReq
 // leaves the inventory already discovered and approved by the owner in place.
 func (r Recipe) MatchesCatalogLaunch(candidate Recipe) bool {
 	return r.Packaging == candidate.Packaging && r.Transport == candidate.Transport && slices.Equal(r.Launch.Argv, candidate.Launch.Argv) &&
+		reflect.DeepEqual(r.Launch.SSE, candidate.Launch.SSE) &&
 		(r.Launch.WorkDir == "" || r.Launch.WorkDir == candidate.Launch.WorkDir) &&
 		r.delivery().Environment == candidate.delivery().Environment && r.Access().Scope() == candidate.Access().Scope() &&
 		(len(candidate.Inventory.Tools) == 0 || maps.Equal(r.Inventory.Tools, candidate.Inventory.Tools))
@@ -160,7 +169,7 @@ func (r Recipe) VerifyCredential(ctx context.Context, client ev1.Client, binding
 		return verifiedConnectorPeer(err)
 	}
 	if auth := r.RemoteAuthorization(binding, true); auth != nil {
-		_, err := client.RemoteMCP(ctx, ev1.RemoteReq{URL: r.Packaging.Endpoint, Authorization: auth}, key)
+		_, err := client.RemoteMCP(ctx, ev1.RemoteReq{URL: r.Packaging.Endpoint, SSE: r.Launch.SSE, Authorization: auth}, key)
 		return verifiedConnectorPeer(err)
 	}
 	access := r.Access()
@@ -186,11 +195,17 @@ func verifiedConnectorPeer(err error) (bool, error) {
 
 func ProbeRemoteRecipe(ctx context.Context, r Recipe, client ev1.Client, binding cv1.ConnectorBinding, key string) (ev1.RemoteResp, error) {
 	auth := r.RemoteAuthorization(binding, false)
-	res, err := client.RemoteMCP(ctx, ev1.RemoteReq{URL: r.Packaging.Endpoint, DiscoverOAuth: auth == nil, Authorization: auth}, key)
+	res, err := client.RemoteMCP(ctx, ev1.RemoteReq{URL: r.Packaging.Endpoint, SSE: r.Launch.SSE,
+		DiscoverOAuth: auth == nil && r.Launch.SSE == nil, Authorization: auth}, key)
 	if err != nil {
 		return res, fmt.Errorf("probe remote connector: %w", err)
 	}
 	if res.OAuth == nil && r.Inventory.Digest != "" && r.Inventory.Digest != res.Inventory {
+		return res, herrors.ErrStale
+	}
+	if r.Launch.SSE != nil && slices.ContainsFunc(slices.Collect(maps.Keys(r.Inventory.Tools)), func(tool string) bool {
+		return len(res.Schemas[tool]) == 0
+	}) {
 		return res, herrors.ErrStale
 	}
 	return res, nil

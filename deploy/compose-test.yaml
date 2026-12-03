@@ -10,7 +10,7 @@ services:
       - ../services/egress-gateway/internal/svc/testdata:/run/hhub-connector-config:ro
   egress-gateway:
     environment:
-      HHUB_EGRESS_LOCAL_MCP: mock-form-proof,mock-form-basic,git-http-proof,web-search-proof,recipe-evidence-proof${HHUB_EGRESS_LOCAL_MCP:+,${HHUB_EGRESS_LOCAL_MCP}}
+      HHUB_EGRESS_LOCAL_MCP: mock-form-proof,mock-form-basic,git-http-proof,web-search-proof,recipe-evidence-proof,sse-proof,mcpb-proof${HHUB_EGRESS_LOCAL_MCP:+,${HHUB_EGRESS_LOCAL_MCP}}
       HHUB_EGRESS_PRIVATE_SSH: ssh-proof:2222
       HHUB_EGRESS_WEB_SEARCH: '{"adapter":"searxng-json","endpoint":"https://web-search-proof.mcp.hhub.invalid/search","credential_ref":"cred://builtin/platform/web-search","header":"Authorization"}'
   keydist:

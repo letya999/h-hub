@@ -55,6 +55,7 @@ func catalogCredential(record ev1.CatalogRecord, auth string) (ev1.CatalogRecord
 	}
 	result, err := directRemote(record.RemoteURL, auth)
 	result.Provenance = record.Provenance
+	result.SSE = record.SSE
 	return result, err
 }
 

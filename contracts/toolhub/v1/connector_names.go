@@ -62,6 +62,12 @@ func (r Recipe) Compatible() bool {
 }
 
 func (r Recipe) validLaunch(executor string) bool {
+	if r.Transport == "sse" {
+		return validSSELaunch(r, executor)
+	}
+	if r.Launch.SSE != nil {
+		return false
+	}
 	if command := r.Launch.File; command != nil {
 		return validTrustedFileLaunch(r, command, executor)
 	}
@@ -84,6 +90,11 @@ func (r Recipe) validLaunch(executor string) bool {
 	}
 }
 
+func validSSELaunch(r Recipe, executor string) bool {
+	return r.Launch.CLI == nil && r.Launch.SSH == nil && r.Launch.File == nil &&
+		r.Launch.SSE != nil && r.Launch.SSE.Valid(r.Packaging.Endpoint) && executor == "remote-mcp"
+}
+
 func validTrustedFileLaunch(r Recipe, command *ev1.FileCommand, executor string) bool {
 	return executor == "command" && r.Transport == "adapter:trusted-cli" && command.Valid() &&
 		r.Launch.SSH == nil && r.Launch.CLI == nil && r.Packaging.Lock == command.Digest &&
@@ -99,6 +110,9 @@ func validSSH(r Recipe) bool {
 func validImageLaunch(r Recipe) bool {
 	if r.Packaging.Kind == "git" {
 		return validGitLaunch(r)
+	}
+	if r.Packaging.Kind == "mcpb" {
+		return wv1.BuiltPackage(r.Packaging.Image) && r.Packaging.Lock != "" && len(r.Launch.Argv) != 0 && r.Launch.WorkDir == wv1.BundleDir
 	}
 	return r.Packaging.Image != "" && len(r.Launch.Argv) != 0 && (r.Packaging.Kind != "package" || r.Packaging.Lock != "")
 }

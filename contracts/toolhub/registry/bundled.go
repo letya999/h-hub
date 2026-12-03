@@ -43,6 +43,9 @@ func FindBundled(bundle fs.FS, source, name, version string) (Server, error) {
 // DraftImport interprets a reviewed command or a bundled catalog entry.
 func DraftImport(bundle fs.FS, ref thv1.RecipeRef, in thv1.RecipeImportReq) (thv1.Recipe, error) {
 	var out thv1.Recipe
+	if in.SSE != nil {
+		return draftSSEImport(ref, in)
+	}
 	if ref.Registry == "command" && in.Package == nil {
 		return draftCommandImport(ref, in)
 	}
@@ -54,6 +57,17 @@ func DraftImport(bundle fs.FS, ref thv1.RecipeRef, in thv1.RecipeImportReq) (thv
 		return out, fmt.Errorf("find bundled recipe: %w", err)
 	}
 	return DraftBundled(bundle, ref.Registry, record)
+}
+
+func draftSSEImport(ref thv1.RecipeRef, in thv1.RecipeImportReq) (thv1.Recipe, error) {
+	if ref.Registry != "remote" || in.Package != nil || countCommandSources(in) != 0 {
+		return thv1.Recipe{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+	}
+	recipe, err := in.SSE.Draft(ref.Name, ref.Version)
+	if err != nil {
+		return recipe, fmt.Errorf("review SSE recipe: %w", err)
+	}
+	return recipe, nil
 }
 
 func draftCommandImport(ref thv1.RecipeRef, in thv1.RecipeImportReq) (thv1.Recipe, error) {

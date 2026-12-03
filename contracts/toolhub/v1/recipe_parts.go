@@ -25,6 +25,7 @@ type RecipeLaunch struct {
 	CLI     *wv1.CommandTemplate `json:"cli,omitempty"`
 	SSH     *ev1.SSHCommand      `json:"ssh,omitempty"`
 	File    *ev1.FileCommand     `json:"file,omitempty"`
+	SSE     *ev1.SSEMessages     `json:"sse,omitempty"`
 }
 
 type RecipeInventory struct {
@@ -68,19 +69,26 @@ type RecipeDelivery struct {
 	Builtin     string `json:"builtin,omitempty"`
 }
 
+type transportAdapter struct {
+	executor  string
+	packaging []string
+}
+
+var transportAdapters = map[string]transportAdapter{
+	"stdio":               {"mcp", []string{"oci", "package", "git", "mcpb"}},
+	"streamable-http":     {"remote-mcp", []string{"remote"}},
+	"sse":                 {"remote-mcp", []string{"remote"}},
+	"adapter:cli":         {"cli", []string{"oci"}},
+	"adapter:ssh":         {"command", []string{"remote"}},
+	"adapter:trusted-cli": {"command", []string{"package"}},
+}
+
 func (r Recipe) Executor() string {
-	switch r.Packaging.Kind + " " + r.Transport {
-	case "oci stdio", "package stdio", "git stdio":
-		return "mcp"
-	case "remote streamable-http":
-		return "remote-mcp"
-	case "oci adapter:cli":
-		return "cli"
-	case "remote adapter:ssh", "package adapter:trusted-cli":
-		return "command"
-	default:
+	adapter := transportAdapters[r.Transport]
+	if !slices.Contains(adapter.packaging, r.Packaging.Kind) {
 		return ""
 	}
+	return adapter.executor
 }
 
 func (r Recipe) Access() *ev1.ConnectorAccess { return r.auth().HTTP }

@@ -25,7 +25,7 @@ func TestCatalogRemoteOffersOnlyPublishedUsableEndpoints(t *testing.T) {
 	t.Parallel()
 	base, entries := remoteCatalogFixture()
 	want := base
-	want.Endpoints = []string{catalogFull, catalogMinimal}
+	want.Endpoints = []string{catalogFull, catalogMinimal, "https://example.com/old"}
 	for _, choice := range []string{"", "https://example.com/unpublished", catalogLocal} {
 		record, err := catalogRemote(base, entries, choice)
 		if err != nil || !reflect.DeepEqual(record, want) {
