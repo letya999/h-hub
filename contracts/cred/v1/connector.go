@@ -61,6 +61,7 @@ type SubmitConnectorFormReq struct {
 	Request, InitData, Value string
 	BrowserTicket            string
 	AccountRef               string `json:",omitempty"`
+	ExternalRef              string `json:",omitempty"`
 	Fields                   map[string]string
 }
 

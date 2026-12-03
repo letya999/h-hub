@@ -53,7 +53,7 @@ _test-stack:
     docker run --rm --entrypoint sh -v {{ gocache }}:/go hhub-hubctl:local -ec 'mkdir -p /go/bin; cp /usr/local/bin/hubctl /go/bin/hubctl'
 
 e2e group: _test-stack
-    {{ e2erun }}{{ img }} sh tools/ci/e2e.sh {{ group }}
+    {{ e2erun }}{{ if group == "keyring-sources" { "-v " + HHUB_PROJECT + "_keyring-proof:/run/hhub-keyring " } else { "" } }}{{ img }} sh tools/ci/e2e.sh {{ group }}
 
 load: (e2e "load")
 

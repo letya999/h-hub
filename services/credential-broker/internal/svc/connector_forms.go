@@ -53,20 +53,22 @@ func readConnectorForm(ctx context.Context, db connectorFormReader, request stri
 	var plan string
 	err := db.QueryRowContext(ctx, `SELECT f.owner,f.space,f.recipe,f.repository,f.fields,f.telegram_user,f.telegram_bot,f.expires_at,
 		m.state,f.browser_ticket,f.oauth_profile,f.oauth_login,f.binding_plan,
-		coalesce(v.id,''),coalesce(v.account,''),coalesce(v.seal_context,''),v.material,coalesce(a.active_version,'')
+		coalesce(v.id,''),coalesce(v.account,''),coalesce(v.seal_context,''),v.material,coalesce(a.active_version,''),
+		coalesce(a.source,''),coalesce(v.source_item,''),coalesce(v.source_mode,''),coalesce(version.state,'')
 		FROM connector_forms f JOIN fsm_machines m ON m.kind='connector-form' AND m.id=f.request
 		LEFT JOIN connector_bindings b ON b.request=f.request
 		LEFT JOIN connector_accounts a ON a.id=b.account AND a.owner=f.owner AND a.space=f.space
 		LEFT JOIN fsm_machines binding ON binding.kind='credential-binding' AND binding.id=b.request
-		LEFT JOIN connector_versions v ON v.account=a.id AND v.id=
+		LEFT JOIN fsm_machines version ON version.kind='credential-version' AND version.id=
 			CASE WHEN m.state='pending' AND binding.state='pending' THEN b.candidate_version
 			     WHEN m.state='ready' AND binding.state='active' THEN a.active_version END
-			AND EXISTS (SELECT 1 FROM fsm_machines version WHERE version.kind='credential-version' AND version.id=v.id
-				AND (version.state='staged' AND m.state='pending' OR version.state='published' AND v.id=a.active_version))
+		LEFT JOIN connector_versions v ON v.account=a.id AND v.id=version.id
+			AND (version.state IN ('writing','staged') AND m.state='pending' OR version.state='published' AND v.id=a.active_version)
 		WHERE f.request=$1`,
 		request).Scan(&f.binding.Owner, &f.binding.Space, &f.binding.Recipe,
 		&f.binding.Scope, &f.binding.Fields, &f.user, &f.bot, &f.expires, &f.state, &f.ticket, &f.oauthProfile, &f.oauthLogin,
-		&plan, &f.version.id, &f.version.account, &f.version.sealContext, &f.version.material, &f.version.active)
+		&plan, &f.version.id, &f.version.account, &f.version.sealContext, &f.version.material, &f.version.active,
+		&f.version.source, &f.version.item, &f.version.mode, &f.version.state)
 	if errors.Is(err, sql.ErrNoRows) {
 		return f, herrors.New(herrors.CodeNotFound, "err.not-found")
 	}
@@ -84,6 +86,11 @@ func (s connectorFormOps) openConnectorForm(ctx context.Context, r cv1.OpenConne
 	now := s.deps.Now()
 	if !validConnectorFormOpening(r, now) {
 		return out, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+	}
+	if r.OAuth == nil {
+		if err := checkConnectorSource(ctx, s.deps.Sources, s.deps.Sources.managedName()); err != nil {
+			return out, err
+		}
 	}
 	ticket, err := s.newBrowserTicket(r)
 	if err != nil {
@@ -165,21 +172,7 @@ func (s connectorFormOps) submitTelegramForm(ctx context.Context, r cv1.SubmitCo
 	if r.AccountRef != "" {
 		return s.submitLinkedConnectorAccount(ctx, f, r)
 	}
-	data, err := encodeConnectorInput(f.binding, r)
-	if err != nil {
-		return out, err
-	}
-	blob, err := s.deps.Sealer.Seal(connectorSealPurpose, f.binding.Request, data)
-	if err != nil {
-		return out, fmt.Errorf("seal user credential: %w", err)
-	}
-	err = store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error {
-		return submitConnectorFormTx(ctx, tx, f, blob, s.deps.Now())
-	})
-	if err != nil && herrors.CodeOf(err) != herrors.CodeConflict {
-		return out, fmt.Errorf("consume credential pairing: %w", err)
-	}
-	return s.connectorFormState(ctx, f.binding)
+	return submitSourcedConnectorCredential(s, ctx, f, r)
 }
 
 func encodeConnectorInput(b cv1.ConnectorBinding, r cv1.SubmitConnectorFormReq) ([]byte, error) {
@@ -262,20 +255,14 @@ func (s connectorFormOps) acquireConnector(ctx context.Context, r cv1.AcquireCon
 }
 
 func (s connectorFormOps) readConnectorAccess(ctx context.Context, f connectorForm, verify bool) (connectorLeaseMaterial, error) {
-	if f.version.id == "" || len(f.version.material) == 0 {
+	if f.version.id == "" {
 		return connectorLeaseMaterial{}, herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
 	if len(f.oauthProfile) != 0 {
 		access, err := (connectorOAuthOps{s}).oauthLeaseToken(ctx, f, verify)
 		return connectorLeaseMaterial{version: access.version, fields: map[string]string{"value": access.value}}, err
 	}
-	plain, err := s.deps.Sealer.Open(connectorSealPurpose, f.version.sealContext, f.version.material)
-	if err != nil {
-		return connectorLeaseMaterial{}, fmt.Errorf("open user credential: %w", err)
-	}
-	defer clear(plain)
-	fields, err := connectorLeaseFields(f, plain)
-	return connectorLeaseMaterial{version: f.version.id, fields: fields}, err
+	return readSourcedConnectorAccess(s, ctx, f)
 }
 
 func (s connectorFormOps) forgetConnectorCredential(ctx context.Context, binding cv1.ConnectorBinding) (cv1.ConnectorFormState, error) {

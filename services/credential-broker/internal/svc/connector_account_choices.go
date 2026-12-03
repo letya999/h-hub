@@ -11,7 +11,7 @@ import (
 
 func (s connectorFormOps) connectorFormAccounts(ctx context.Context, r cv1.SubmitConnectorFormReq) (cv1.ConnectorFormAccounts, error) {
 	out := cv1.ConnectorFormAccounts{Accounts: []cv1.CredentialAccountChoice{}}
-	if r.Value != "" || len(r.Fields) != 0 || r.AccountRef != "" {
+	if r.Value != "" || len(r.Fields) != 0 || r.AccountRef != "" || r.ExternalRef != "" {
 		return out, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	f, err := s.pairedConnectorForm(ctx, r, telegramPublicKey())

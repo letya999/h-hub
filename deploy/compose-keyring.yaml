@@ -1,0 +1,23 @@
+services:
+  keyring:
+    image: hhub-keyring:local
+    build:
+      context: ..
+      dockerfile: deploy/keyring.Dockerfile
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp
+    volumes:
+      - keyring-data:/keyring
+      - keyring-bus:/run/hhub-keyring
+      - ${HHUB_KEYRING_UNLOCK_FILE:?set the keyring unlock file}:/run/keyring-unlock:ro
+  credential-broker:
+    volumes:
+      - keyring-bus:/run/hhub-keyring:ro
+      - ${HHUB_KEYRING_SOURCES_FILE:?set the connector source registry}:/etc/hhub/connector-sources.json:ro
+volumes:
+  keyring-data: {}
+  keyring-bus: {}

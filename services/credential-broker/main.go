@@ -73,9 +73,9 @@ func run(ctx context.Context, l *log.L) error {
 	if err != nil {
 		return fmt.Errorf("operator key: %w", err)
 	}
-	refs, err := config.AcquireRefs(cfg.Keys)
+	refs, sources, err := credentialConfiguration(cfg.Keys)
 	if err != nil {
-		return fmt.Errorf("credential policy: %w", err)
+		return err
 	}
 	key, err := auth.LoadPrivateKey(filepath.Join(cfg.Keys, "service.key"))
 	if err != nil {
@@ -92,11 +92,28 @@ func run(ctx context.Context, l *log.L) error {
 		Now:         time.Now,
 		OAuthClient: oauthClient(cfg, tokens),
 		CheckGrant:  checkGrantClient(cfg, tokens),
+		Sources:     sources,
 	}, l)
 	sctx, stop := signal.NotifyContext(ctx, syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	go s.SweepConnectorIntake(sctx)
 	return serve(sctx, l, s.Mux())
+}
+
+func credentialConfiguration(keys string) (map[string]map[string]bool, *svc.ConnectorSources, error) {
+	refs, err := config.AcquireRefs(keys)
+	if err != nil {
+		return nil, nil, fmt.Errorf("credential policy: %w", err)
+	}
+	cfg, err := config.ConnectorSources(keys)
+	if err != nil {
+		return nil, nil, fmt.Errorf("configure connector sources: %w", err)
+	}
+	sources, err := svc.NewConnectorSources(cfg)
+	if err != nil {
+		return nil, nil, fmt.Errorf("register credential sources: %w", err)
+	}
+	return refs, sources, nil
 }
 
 func oauthClient(cfg config.Cfg, tokens *iv1.ServiceTokens) func(context.Context) (ev1.Client, error) {

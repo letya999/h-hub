@@ -34,6 +34,7 @@ type Deps struct {
 	Now         func() time.Time
 	OAuthClient func(context.Context) (ev1.Client, error)
 	CheckGrant  func(context.Context, sv1.CheckGrantReq) (sv1.CheckGrantResp, error)
+	Sources     *ConnectorSources
 }
 
 // Server owns the operation table.

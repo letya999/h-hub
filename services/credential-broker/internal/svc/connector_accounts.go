@@ -19,13 +19,16 @@ var candidateDeadline = fsm.Deadline{Event: "expire", Actor: "broker", TTL: 10 *
 var credentialVersionMachine = mustConnectorMachine(fsm.Spec{
 	Kind: "credential-version", SQLite: true, LongLived: []string{"published", "uncertain"}, Final: []string{"discarded", "superseded"},
 	Edges: []fsm.Edge{
+		{From: "writing", Event: "written", To: "staged"},
+		{From: "writing", Event: "discard", To: "discarded"},
+		{From: "writing", Event: "expire", To: "discarded"},
 		{From: "staged", Event: "publish", To: "published"},
 		{From: "staged", Event: "discard", To: "discarded"},
 		{From: "staged", Event: "expire", To: "discarded"},
 		{From: "published", Event: "replace", To: "superseded"},
 		{From: "published", Event: "lose-outcome", To: "uncertain"},
 	},
-	Deadlines: map[string]fsm.Deadline{"staged": candidateDeadline},
+	Deadlines: map[string]fsm.Deadline{"staged": candidateDeadline, "writing": candidateDeadline},
 })
 
 var credentialBindingMachine = mustConnectorMachine(fsm.Spec{
@@ -49,14 +52,19 @@ func mustConnectorMachine(spec fsm.Spec) *fsm.Machine {
 
 type connectorVersion struct {
 	id, account, sealContext, active string
+	source, item, mode, state        string
 	material                         []byte
 }
 
 func recordConnectorAccount(ctx context.Context, tx *sql.Tx, f connectorForm, material []byte) error {
+	return recordSourcedConnectorAccount(ctx, tx, f, connectorVersion{source: sqlCipher, material: material})
+}
+
+func recordSourcedConnectorAccount(ctx context.Context, tx *sql.Tx, f connectorForm, v connectorVersion) error {
 	b := f.binding
-	v := connectorVersion{id: "version-" + rand.Text(), account: "account-" + rand.Text(), sealContext: b.Request, material: material}
+	v.id, v.account, v.sealContext = "version-"+rand.Text(), "account-"+rand.Text(), b.Request
 	if _, err := tx.ExecContext(ctx, `INSERT INTO connector_accounts (id,owner,space,provider,purpose,source)
-		VALUES (?1,?2,?3,?4,?5,'sqlcipher')`, v.account, b.Owner, b.Space, cmp.Or(f.plan.Provider, b.Recipe), cmp.Or(f.plan.Purpose, b.Scope)); err != nil {
+		VALUES (?1,?2,?3,?4,?5,?6)`, v.account, b.Owner, b.Space, cmp.Or(f.plan.Provider, b.Recipe), cmp.Or(f.plan.Purpose, b.Scope), v.source); err != nil {
 		return fmt.Errorf("create connector credential account: %w", err)
 	}
 	deadline := time.Unix(f.expires, 0)
@@ -79,11 +87,11 @@ func stageConnectorBinding(ctx context.Context, tx *sql.Tx, f connectorForm, v c
 }
 
 func recordConnectorVersion(ctx context.Context, tx *sql.Tx, v connectorVersion, deadline time.Time) error {
-	if _, err := tx.ExecContext(ctx, `INSERT INTO connector_versions(id,account,source_item,seal_context,material)
-		VALUES (?1,?2,?1,?3,?4)`, v.id, v.account, v.sealContext, v.material); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO connector_versions(id,account,source_item,seal_context,material,source_mode)
+		VALUES (?1,?2,?3,?4,?5,?6)`, v.id, v.account, cmp.Or(v.item, v.id), v.sealContext, v.material, cmp.Or(v.mode, "managed")); err != nil {
 		return fmt.Errorf("record connector credential version: %w", err)
 	}
-	req := fsm.CreateReq{ID: v.id, Initial: "staged", Actor: actorOf(ctx), Deadline: deadline}
+	req := fsm.CreateReq{ID: v.id, Initial: cmp.Or(v.state, "staged"), Actor: actorOf(ctx), Deadline: deadline}
 	if err := credentialVersionMachine.Create(ctx, tx, clock.System(), req); err != nil {
 		return fmt.Errorf("stage credential version: %w", err)
 	}
@@ -91,7 +99,8 @@ func recordConnectorVersion(ctx context.Context, tx *sql.Tx, v connectorVersion,
 }
 
 func activateConnectorBinding(ctx context.Context, tx *sql.Tx, f connectorForm, at time.Time) error {
-	if f.version.id == "" || len(f.version.material) == 0 {
+	if f.version.id == "" || f.version.state == "writing" ||
+		f.version.source == sqlCipher && len(f.version.material) == 0 {
 		return herrors.New(herrors.CodeConflict, "err.stale")
 	}
 	if f.version.id != f.version.active {
@@ -155,7 +164,7 @@ func revokeConnectorBinding(ctx context.Context, tx *sql.Tx, change fsm.Change) 
 	if err := credentialBindingMachine.Transition(ctx, tx, req, nil); err != nil {
 		return fmt.Errorf("revoke connector credential binding: %w", err)
 	}
-	if versionState != "staged" {
+	if versionState != "staged" && versionState != "writing" {
 		return nil
 	}
 	return discardConnectorVersion(ctx, tx, candidate, req)

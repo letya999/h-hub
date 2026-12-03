@@ -46,6 +46,7 @@ case "$group" in
     web-search) include=$web_search; set -- "$@" "$channel" ;;
     recipe-evidence) include=$recipe_evidence; set -- "$@" "$channel" ;;
     keyring-accounts) include=$keyring_accounts; set -- "$@" "$channel" ;;
+    keyring-sources) exec sh tools/ci/keyring-sources.sh "$mode" ;;
     memory) include=$memory; set -- "$@" "$channel" ./test/e2e/disrupt ;;
     disrupt) exclude=$frozen; set -- "$@" ./test/e2e/disrupt ;;
     load) exec sh tools/ci/test.sh -tags hhube2e,hhubload -count=1 -parallel 2 -timeout 10m -run '^TestThreeUserLoad$' "$channel" ;;

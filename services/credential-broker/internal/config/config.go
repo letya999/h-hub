@@ -2,11 +2,15 @@
 package config
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 
+	"github.com/letya999/h-hub/services/credential-broker/internal/keyring"
 	"github.com/letya999/h-hub/shared/endpoints"
 )
 
@@ -31,6 +35,23 @@ func AcquireRefs(keys string) (map[string]map[string]bool, error) {
 	}
 	if len(out) == 0 {
 		return nil, fmt.Errorf("credential reference policy is empty")
+	}
+	return out, nil
+}
+
+func ConnectorSources(keys string) (keyring.Configuration, error) {
+	var out keyring.Configuration
+	raw, err := os.ReadFile(filepath.Join(keys, "connector-sources.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return out, nil
+	}
+	if err != nil {
+		return out, fmt.Errorf("read connector source registry: %w", err)
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&out); err != nil || decoder.Decode(new(any)) != io.EOF {
+		return out, fmt.Errorf("invalid connector source registry")
 	}
 	return out, nil
 }
