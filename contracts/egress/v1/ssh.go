@@ -19,6 +19,7 @@ import (
 )
 
 const SSHPrivateKeyField = "private_key"
+const SSHExecOp = "SSHExec"
 
 type SSHCommand struct {
 	Host    string              `json:"host"`
@@ -29,7 +30,11 @@ type SSHCommand struct {
 	Launch  wv1.CommandTemplate `json:"launch"`
 }
 
-var sshTool = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,47}$`)
+var (
+	hostname = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}$`)
+	sshUser  = regexp.MustCompile(`^[a-z_][a-z0-9_-]{0,31}$`)
+	sshTool  = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,47}$`)
+)
 
 func (c SSHCommand) Address() string { return net.JoinHostPort(c.Host, strconv.Itoa(c.Port)) }
 

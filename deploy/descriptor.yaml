@@ -227,7 +227,7 @@ services:
       - to: model-gateway
         ops: [Complete]
       - to: egress-gateway
-        ops: [ReadCatalog, ResolveImage, RemoteMCP, CLITransport, SSHExec, ConnectorRead]
+        ops: [ReadCatalog, ResolveImage, RemoteMCP, SSHExec, ConnectorRead]
       - to: credential-broker
         ops: [ConnectorFormState, SettleConnectorForm, ForgetConnectorCredential]
   - name: memory-hub
@@ -339,10 +339,7 @@ services:
         path: /run/hhub-local-mcp
     edges:
       - to: credential-broker
-        ops: [Acquire, Revoke, AcquireConnector]
-        credential_refs:
-          - cred://builtin/platform/egress-github
-          - cred://builtin/platform/egress-gitlab
+        ops: [Revoke, AcquireConnector]
   - name: model-gateway
     endpoint: http://model-gateway:9000
     zone: egress

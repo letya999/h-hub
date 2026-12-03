@@ -21,6 +21,11 @@ type CommandTemplate struct {
 	OutputBytes   int             `json:"output_bytes"`
 }
 
+type CLIProgram struct {
+	Command CommandTemplate `json:"command"`
+	Peer    PeerBinding     `json:"peer,omitzero"`
+}
+
 var argumentSlot = regexp.MustCompile(`^\{([a-z][a-z0-9_]{0,31})\}$`)
 
 // MarshalJSON stabilizes the schema when a stored JSON object is reordered.

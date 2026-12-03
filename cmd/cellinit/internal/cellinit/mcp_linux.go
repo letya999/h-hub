@@ -29,6 +29,8 @@ func WorkerCommand(args []string) bool {
 	switch args[0] {
 	case "mcp", "cli":
 		return len(args) >= 2
+	case "cli-reviewed":
+		return len(args) == 2
 	case "mcp-peer":
 		return len(args) >= 3 && validPeerCommand(args[1], wv1.PeerBinding{Credential: args[1]})
 	case "mcp-peer-url":
@@ -51,6 +53,8 @@ func WorkerHandler(token string, args []string, cancel context.CancelCauseFunc) 
 	switch args[0] {
 	case "cli":
 		return CLIHandler(token, args[1:])
+	case "cli-reviewed":
+		return reviewedCLIHandler(token, args[1], cancel)
 	case "mcp-peer":
 		return MCPHandler(token, args[2:], wv1.PeerBinding{Credential: args[1]})
 	case "mcp-peer-url":

@@ -37,19 +37,31 @@ type RecipeCandidate struct {
 type RecipeImportReq struct {
 	Ref     string          `json:"ref"`
 	Package *PackageRecipe  `json:"package,omitempty"`
-	Command *ev1.Command    `json:"command,omitempty"`
+	CLI     *CLIRecipe      `json:"cli,omitempty"`
 	SSH     *ev1.SSHCommand `json:"ssh,omitempty"`
 }
 
-func CommandRecipe(name, version string, command ev1.Command) (Recipe, error) {
-	recipe := Recipe{Registry: "command", Name: name, Version: version, Packaging: RecipePackaging{Kind: "remote"},
-		Launch: RecipeLaunch{Command: &command}}
-	if !command.ValidCLI() {
-		return Recipe{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+type CLIRecipe struct {
+	Image       string               `json:"image"`
+	Tool        string               `json:"tool"`
+	WorkDir     string               `json:"workdir,omitempty"`
+	Launch      wv1.CommandTemplate  `json:"launch"`
+	Access      *ev1.ConnectorAccess `json:"access,omitempty"`
+	Environment string               `json:"environment,omitempty"`
+}
+
+func (c CLIRecipe) Draft(name, version string) (Recipe, error) {
+	r := Recipe{Registry: "command", Name: name, Version: version, Transport: "adapter:cli",
+		Packaging: RecipePackaging{Kind: "oci", Image: c.Image},
+		Launch:    RecipeLaunch{CLI: &c.Launch, WorkDir: c.WorkDir},
+		Inventory: RecipeInventory{Tools: map[string]string{c.Tool: "connectors.manage"}}}
+	if c.Access != nil {
+		r.Requirements = []RecipeRequirement{HTTPRequirement(c.Access, c.Environment)}
 	}
-	recipe.Transport = "adapter:cli"
-	recipe.Inventory.Tools = map[string]string{"git_head": "connectors.manage"}
-	return recipe, nil
+	if (c.Access == nil && c.Environment != "") || !r.Compatible() {
+		return Recipe{}, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+	}
+	return r, nil
 }
 
 func SSHRecipe(name, version string, command ev1.SSHCommand) (Recipe, error) {

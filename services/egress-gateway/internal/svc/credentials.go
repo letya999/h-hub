@@ -11,7 +11,6 @@ import (
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
-	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
 )
 
@@ -54,30 +53,4 @@ func ReviewedPrivateSSH(addresses []string) (map[string]bool, error) {
 		peers[address] = true
 	}
 	return peers, nil
-}
-
-func withCredential[T any](ctx context.Context, creds Credentials, name string, run func(string) (T, error)) (T, error) {
-	var zero T
-	token, err := creds.Tokens.Token(ctx, "credential-broker")
-	if err != nil {
-		return zero, fmt.Errorf("broker service token: %w", err)
-	}
-	peer := cv1.Client{T: cv1.HTTP{C: httpapi.NewClient(creds.Broker, token)}}
-	lease, err := peer.Acquire(ctx, cv1.AcquireReq{Ref: "cred://builtin/platform/egress-" + name})
-	if err != nil {
-		return zero, fmt.Errorf("acquire approved tool credential: %w", err)
-	}
-	result, callErr := useCredential(lease.Fields["value"], run)
-	settle, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
-	defer cancel()
-	_, revokeErr := peer.Revoke(settle, cv1.RevokeReq{Lease: lease.Lease})
-	return result, errors.Join(callErr, revokeErr)
-}
-
-func useCredential[T any](value string, run func(string) (T, error)) (T, error) {
-	if value == "" {
-		var zero T
-		return zero, herrors.New(herrors.CodeForbidden, "err.forbidden")
-	}
-	return run(value)
 }

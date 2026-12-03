@@ -20,7 +20,7 @@ type legacyRecipe struct {
 	Access       *ev1.ConnectorAccess `json:"access"`
 	PeerEnv      string               `json:"peer_env"`
 	PackageKey   string               `json:"package_key"`
-	Command      *ev1.Command         `json:"command"`
+	Command      json.RawMessage      `json:"command"`
 	Executor     string               `json:"executor"`
 	Argv         []string             `json:"argv"`
 	WorkDir      string               `json:"work_dir"`
@@ -41,11 +41,21 @@ func (r *Recipe) UnmarshalJSON(raw []byte) error {
 	decoder.DisallowUnknownFields()
 	if shape.Packaging != nil {
 		type wire Recipe
-		var parsed wire
+		var parsed struct {
+			wire
+			Launch struct {
+				RecipeLaunch
+				Retired json.RawMessage `json:"command"`
+			} `json:"launch"`
+		}
 		if err := decoder.Decode(&parsed); err != nil {
 			return fmt.Errorf("decode structured recipe: %w", err)
 		}
-		*r = Recipe(parsed)
+		*r = Recipe(parsed.wire)
+		r.Launch = parsed.Launch.RecipeLaunch
+		if len(parsed.Launch.Retired) != 0 {
+			r.Transport = "retired:command"
+		}
 		return nil
 	}
 	var old legacyRecipe
@@ -59,7 +69,7 @@ func (r *Recipe) UnmarshalJSON(raw []byte) error {
 func (old legacyRecipe) structured() Recipe {
 	pack, transport := old.launch()
 	return Recipe{Registry: old.Registry, Name: old.Name, Version: old.Version, Description: old.Description,
-		Packaging: pack, Transport: transport, Launch: RecipeLaunch{Argv: old.Argv, WorkDir: old.WorkDir, Hosts: old.Hosts, Command: old.Command},
+		Packaging: pack, Transport: transport, Launch: RecipeLaunch{Argv: old.Argv, WorkDir: old.WorkDir, Hosts: old.Hosts},
 		Inventory: RecipeInventory{Digest: old.Inventory, Tools: old.Tools}, Requirements: old.requirements(), Digest: old.Digest}
 }
 
@@ -79,11 +89,7 @@ func (old legacyRecipe) launch() (RecipePackaging, string) {
 		pack.Kind = "oci"
 		return pack, "adapter:cli"
 	case "command":
-		pack.Kind = "remote"
-		if old.Command != nil && old.Command.Operation == ev1.SSHExecOp {
-			return pack, "adapter:ssh"
-		}
-		return pack, "adapter:cli"
+		return pack, "retired:command"
 	default:
 		return pack, ""
 	}

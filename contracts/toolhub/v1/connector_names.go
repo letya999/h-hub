@@ -63,17 +63,17 @@ func (r Recipe) Compatible() bool {
 
 func (r Recipe) validLaunch(executor string) bool {
 	if executor == "command" {
-		return r.validCommand()
+		return validSSH(r)
 	}
-	if r.Launch.Command != nil || r.Launch.SSH != nil {
+	if r.Launch.SSH != nil {
 		return false
+	}
+	if r.Launch.CLI != nil {
+		return executor == "cli" && r.Packaging.Endpoint == "" && r.WorkerProfile().Validate() == nil
 	}
 	switch executor {
 	case "mcp", "cli":
-		if r.Packaging.Kind == "git" {
-			return validGitLaunch(r)
-		}
-		return r.Packaging.Image != "" && len(r.Launch.Argv) != 0 && (r.Packaging.Kind != "package" || r.Packaging.Lock != "")
+		return validImageLaunch(r)
 	case "remote-mcp":
 		return r.Packaging.Endpoint != ""
 	default:
@@ -81,26 +81,29 @@ func (r Recipe) validLaunch(executor string) bool {
 	}
 }
 
+func validSSH(r Recipe) bool {
+	ssh := r.Launch.SSH
+	return r.Launch.CLI == nil && ssh != nil && ssh.Valid() && r.Packaging.Endpoint == "ssh://"+ssh.Address() &&
+		len(r.Inventory.Tools) == 1 && r.Inventory.Tools[ssh.Tool] == "ssh.exec"
+}
+
+func validImageLaunch(r Recipe) bool {
+	if r.Packaging.Kind == "git" {
+		return validGitLaunch(r)
+	}
+	return r.Packaging.Image != "" && len(r.Launch.Argv) != 0 && (r.Packaging.Kind != "package" || r.Packaging.Lock != "")
+}
+
 func validGitLaunch(r Recipe) bool {
 	return wv1.BuiltPackage(r.Packaging.Image) && r.Packaging.Lock != "" && wv1.ValidGitCommit(r.Packaging.Commit) &&
 		wv1.ValidGitProgram(r.Launch.Argv)
-}
-
-func (r Recipe) validCommand() bool {
-	command := r.Launch.Command
-	if r.Transport == "adapter:ssh" {
-		ssh := r.Launch.SSH
-		return command == nil && ssh != nil && ssh.Valid() && r.Packaging.Endpoint == "ssh://"+ssh.Address() &&
-			len(r.Inventory.Tools) == 1 && r.Inventory.Tools[ssh.Tool] == "ssh.exec"
-	}
-	return r.Launch.SSH == nil && command != nil && r.Transport == "adapter:cli" && command.ValidCLI()
 }
 
 func (r Recipe) compatibleAccess(executor string, access *ev1.ConnectorAccess) bool {
 	env := r.delivery().Environment
 	if access.RemoteEndpoint == "" {
 		peer := wv1.PeerBinding{Credential: env, URL: access.PeerURLEnv, FileEnv: access.PeerFileEnv, JSONKey: access.PeerJSONKey}
-		return executor == "mcp" && r.Packaging.Endpoint == "" && (env != "" || peer.FileEnv != "") && peer.Valid()
+		return (executor == "mcp" || r.Launch.CLI != nil) && r.Packaging.Endpoint == "" && peer.UsesProxy() && peer.Valid()
 	}
 	return executor == "remote-mcp" && r.Packaging.Endpoint == access.RemoteEndpoint && env == ""
 }

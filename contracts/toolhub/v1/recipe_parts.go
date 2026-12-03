@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
+	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 )
 
 type RecipePackaging struct {
@@ -17,11 +18,11 @@ type RecipePackaging struct {
 }
 
 type RecipeLaunch struct {
-	Argv    []string        `json:"argv,omitempty"`
-	WorkDir string          `json:"workdir,omitempty"`
-	Hosts   []string        `json:"hosts,omitempty"`
-	Command *ev1.Command    `json:"command,omitempty"`
-	SSH     *ev1.SSHCommand `json:"ssh,omitempty"`
+	Argv    []string             `json:"argv,omitempty"`
+	WorkDir string               `json:"workdir,omitempty"`
+	Hosts   []string             `json:"hosts,omitempty"`
+	CLI     *wv1.CommandTemplate `json:"cli,omitempty"`
+	SSH     *ev1.SSHCommand      `json:"ssh,omitempty"`
 }
 
 type RecipeInventory struct {
@@ -73,7 +74,7 @@ func (r Recipe) Executor() string {
 		return "remote-mcp"
 	case "oci adapter:cli":
 		return "cli"
-	case "remote adapter:cli", "remote adapter:ssh":
+	case "remote adapter:ssh":
 		return "command"
 	default:
 		return ""

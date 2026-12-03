@@ -276,9 +276,6 @@ func callEgressConnector(ctx context.Context, s *Server, receipt terminalCall, c
 		if ssh := call.Recipe.Launch.SSH; ssh != nil {
 			return marshalJSON(client.SSHExec(ctx, ev1.SSHRequest{Command: *ssh, Binding: connectorBinding(call.Connector), Arguments: call.Args}, receipt.id))
 		}
-		if command := call.Recipe.Launch.Command; command != nil {
-			return marshalJSON(client.CLITransport(ctx, *command, receipt.id))
-		}
 		res, err := client.RemoteMCP(ctx, ev1.RemoteReq{URL: call.Recipe.Packaging.Endpoint, Inventory: call.Connector.inventory,
 			Authorization: call.Recipe.RemoteAuthorization(connectorBinding(call.Connector), false),
 			Tool:          call.Tool, Arguments: call.Args}, receipt.id)

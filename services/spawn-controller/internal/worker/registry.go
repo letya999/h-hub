@@ -1,13 +1,13 @@
 package worker
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"reflect"
 	"strings"
 	"time"
 
@@ -157,7 +157,9 @@ func sameWorkerSpec(stored, claimed string) bool {
 	if json.Unmarshal([]byte(stored), &a) != nil || json.Unmarshal([]byte(claimed), &b) != nil {
 		return false
 	}
-	return reflect.DeepEqual(a, b)
+	left, leftErr := json.Marshal(a)
+	right, rightErr := json.Marshal(b)
+	return leftErr == nil && rightErr == nil && bytes.Equal(left, right)
 }
 
 func (w Record) currentAt(now time.Time) bool {

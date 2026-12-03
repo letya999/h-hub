@@ -22,6 +22,7 @@ type OCI struct {
 	PeerURLEnv  string            `yaml:"peer_url_env,omitempty" json:"peer_url_env,omitempty"`
 	PeerFileEnv string            `yaml:"peer_file_env,omitempty" json:"peer_file_env,omitempty"`
 	PeerJSONKey string            `yaml:"peer_json_key,omitempty" json:"peer_json_key,omitempty"`
+	Command     *CommandTemplate  `yaml:"command,omitempty" json:"command,omitempty"`
 }
 
 var toolName = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,64}$`)
@@ -33,8 +34,12 @@ func (r OCI) valid(image string) bool {
 }
 
 func (r OCI) validPeer() bool {
-	return r.PeerEnv+r.PeerURLEnv+r.PeerFileEnv+r.PeerJSONKey == "" || r.Executor == "mcp" &&
-		(PeerBinding{Credential: r.PeerEnv, URL: r.PeerURLEnv, FileEnv: r.PeerFileEnv, JSONKey: r.PeerJSONKey}).Valid()
+	peer := r.PeerBinding()
+	return peer == (PeerBinding{}) || (r.Executor == "mcp" || r.Command != nil) && peer.Valid()
+}
+
+func (r OCI) PeerBinding() PeerBinding {
+	return PeerBinding{Credential: r.PeerEnv, URL: r.PeerURLEnv, FileEnv: r.PeerFileEnv, JSONKey: r.PeerJSONKey}
 }
 
 func (r OCI) validTools() bool {
@@ -50,19 +55,29 @@ func (r OCI) validTools() bool {
 }
 
 func (r OCI) validCommand() bool {
+	if r.Command != nil {
+		return r.validReviewedCLI()
+	}
 	switch r.Executor {
 	case "mcp":
-		if r.Credential != "" || (r.Probe && r.Inventory != "") || (!r.Probe && !digestHex.MatchString(r.Inventory)) {
-			return false
-		}
+		return r.Credential == "" && validMCPInventory(r.Inventory, r.Probe) && fixedProgram(r.Argv)
 	case "cli":
-		if len(r.Tools) != 1 || r.Inventory != "" || !cv1.CLIRef(r.Credential) {
-			return false
-		}
+		return len(r.Tools) == 1 && r.Inventory == "" && cv1.CLIRef(r.Credential) && fixedProgram(r.Argv)
 	default:
 		return false
 	}
-	return fixedProgram(r.Argv)
+}
+
+func validMCPInventory(digest string, probe bool) bool {
+	if probe {
+		return digest == ""
+	}
+	return digestHex.MatchString(digest)
+}
+
+func (r OCI) validReviewedCLI() bool {
+	return r.Executor == "cli" && len(r.Tools) == 1 && len(r.Argv) == 0 && r.Inventory == "" &&
+		r.Credential == "" && !r.Probe && r.Command.Validate() == nil
 }
 
 // ValidOCIWorkDir accepts a fixed directory inside the reviewed image.

@@ -138,7 +138,7 @@ func (r Recipe) WorkerProfile() wv1.Profile {
 	executor := r.Executor()
 	delivery := r.delivery()
 	oci := &wv1.OCI{Executor: executor, Argv: r.Launch.Argv, WorkDir: r.Launch.WorkDir, Tools: r.Inventory.Tools,
-		Credential: delivery.Builtin, Probe: executor == "mcp", PeerEnv: delivery.Environment}
+		Credential: delivery.Builtin, Probe: executor == "mcp", PeerEnv: delivery.Environment, Command: r.Launch.CLI}
 	if access := r.Access(); access != nil {
 		oci.PeerURLEnv, oci.PeerFileEnv, oci.PeerJSONKey = access.PeerURLEnv, access.PeerFileEnv, access.PeerJSONKey
 	}
@@ -193,9 +193,12 @@ func CommandSchemas(r Recipe) map[string]json.RawMessage {
 	if ssh := r.Launch.SSH; ssh != nil {
 		return map[string]json.RawMessage{ssh.Tool: ssh.Launch.Parameters}
 	}
+	if r.Launch.CLI == nil {
+		return nil
+	}
 	schemas := make(map[string]json.RawMessage, len(r.Inventory.Tools))
 	for name := range r.Inventory.Tools {
-		schemas[name] = json.RawMessage(`{"type":"object","additionalProperties":false}`)
+		schemas[name] = r.Launch.CLI.Parameters
 	}
 	return schemas
 }

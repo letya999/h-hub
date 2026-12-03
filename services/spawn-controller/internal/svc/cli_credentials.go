@@ -14,6 +14,9 @@ import (
 )
 
 func deliverCLI(s *Server, ctx context.Context, w worker.Record, recipe *wv1.OCI) (retErr error) {
+	if recipe == nil || recipe.Executor != "cli" || recipe.Credential == "" {
+		return nil
+	}
 	if err := verifyWorkerDigest(s, ctx, w); err != nil {
 		return err
 	}

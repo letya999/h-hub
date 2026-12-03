@@ -1,10 +1,12 @@
 package svc
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/netip"
 	"slices"
@@ -17,6 +19,20 @@ import (
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"golang.org/x/crypto/ssh"
 )
+
+type commandBuffer struct {
+	bytes.Buffer
+	limit    int
+	overflow bool
+}
+
+func (b *commandBuffer) Write(p []byte) (int, error) {
+	if len(p)+b.Len() > b.limit {
+		b.overflow = true
+		return 0, io.ErrShortWrite
+	}
+	return b.Buffer.Write(p) //nolint:wrapcheck // preserve the writer's exact result
+}
 
 func (c Credentials) sshExec(ctx context.Context, r ev1.SSHRequest) (ev1.SSHResult, error) {
 	argv, err := r.ReviewedArgv()

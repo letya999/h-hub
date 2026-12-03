@@ -16,12 +16,14 @@ the gateway and uses the existing connection and tool confirmation flow.
 
 GitHub and GitLab remote MCP recipes request a user credential through the
 connector form. Older connections that depended on an installation token need
-to be connected again with the declared access. The older Git command uses a
-separately provisioned credential.
+to be connected again with the declared access.
 
-For an approved command, `hubctl recipe import @reviewed.json` accepts
-`{"ref":"command:repo@1","command":{"operation":"CLITransport","provider":"github","repo":"owner/repo"}}`.
-The fixed Git command reads HEAD. An SSH import uses `ssh` with `host`, `port`,
+For an approved CLI command, `hubctl recipe import @reviewed.json` accepts a
+`command:name@version` reference and a `cli` object. Supply the OCI image digest,
+tool name, launch argv template and schema, time and output limits, and any
+reviewed HTTP peer access. Reconnect previously admitted Git commands using
+an approved OCI command recipe with an explicit peer declaration.
+An SSH import uses `ssh` with `host`, `port`,
 `user`, `host_key`, `tool` and a `launch` plan. A user submits the base64-encoded
 private key through the connector form. Egress checks the pinned host key and
 returns bounded command output. Activate `ssh.exec` for the intended space.

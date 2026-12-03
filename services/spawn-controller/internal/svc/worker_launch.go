@@ -44,10 +44,8 @@ func startWorker(s *Server, ctx context.Context, w worker.Record) error {
 	if err := s.deps.Docker.InstallHardening(ctx, launch.Ref, hardening); err != nil {
 		return fmt.Errorf("install worker hardening policy: %w", err)
 	}
-	if recipe := launch.Profile.OCI; recipe != nil && recipe.Executor == "cli" {
-		if err := deliverCLI(s, ctx, w, recipe); err != nil {
-			return err
-		}
+	if err := deliverCLI(s, ctx, w, launch.Profile.OCI); err != nil {
+		return err
 	}
 	if len(plan.lease.slots) > 0 {
 		if err := deliverSkillCredentials(s, ctx, w, launch.Ref, plan.lease); err != nil {

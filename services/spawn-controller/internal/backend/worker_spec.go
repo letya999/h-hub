@@ -3,6 +3,7 @@ package backend
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"path"
@@ -50,6 +51,13 @@ func (d *Docker) CreateAndStartWorker(ctx context.Context, l WorkerLaunch) (stri
 		return "", fmt.Errorf("invalid worker launch specification")
 	}
 	spec := workerSpec(d.network, l)
+	if oci := l.Profile.OCI; oci != nil && oci.Command != nil {
+		program, err := json.Marshal(wv1.CLIProgram{Command: *oci.Command, Peer: oci.PeerBinding()})
+		if err != nil {
+			return "", fmt.Errorf("encode reviewed CLI worker command: %w", err)
+		}
+		spec.Entrypoint = []string{l.Profile.Entrypoint, "cli-reviewed", string(program)}
+	}
 	var image struct{ Config struct{ Env []string } }
 	if err := d.req(ctx, http.MethodGet, "/images/"+l.Profile.Image+"/json", nil, &image); err != nil {
 		return "", fmt.Errorf("inspect pinned worker image: %w", err)

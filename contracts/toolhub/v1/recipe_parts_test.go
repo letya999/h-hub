@@ -57,3 +57,12 @@ func TestStructuredRecipeRefusesUnreviewedDelivery(t *testing.T) {
 		})
 	}
 }
+
+func TestStoredProviderCommandRequiresNewReview(t *testing.T) {
+	t.Parallel()
+	var recipe Recipe
+	raw := []byte(`{"registry":"command","name":"old","version":"1","transport":"adapter:cli","packaging":{"kind":"remote"},"launch":{"command":{"operation":"CLITransport","provider":"github","repo":"user/repo"}},"digest":"approved"}`)
+	if err := json.Unmarshal(raw, &recipe); err != nil || recipe.Digest != "approved" || recipe.Compatible() {
+		t.Fatalf("old command must remain readable but ineligible for execution: %+v, %v", recipe, err)
+	}
+}

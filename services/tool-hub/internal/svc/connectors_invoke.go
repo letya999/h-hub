@@ -158,6 +158,10 @@ func (a *connectorActivation) readInventory(ctx context.Context, target string, 
 	if recipe.Executor() == "cli" {
 		sum := sha256.Sum256([]byte("cli\x00" + recipe.Digest))
 		a.Inventory = hex.EncodeToString(sum[:])
+		if recipe.Launch.CLI != nil {
+			a.Schemas = thv1.CommandSchemas(recipe)
+			return nil
+		}
 		return wv1.ProbeCLI(ctx, a.Worker.SocketSlot, a.Worker.Token, key) //nolint:wrapcheck // the worker probe labels failures
 	}
 	found, err := mcpv1.Probe(ctx, mcpv1.Worker{Slot: a.Worker.SocketSlot, Token: a.Worker.Token, Key: key})

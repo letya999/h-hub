@@ -80,7 +80,7 @@ func recipeImport(ctx context.Context, s *Server, r thv1.RecipeImportReq) (thv1.
 	if err != nil {
 		return out, fmt.Errorf("read import reference: %w", err)
 	}
-	if ref.Registry == "package" && r.Package != nil && r.Command == nil && r.SSH == nil {
+	if ref.Registry == "package" && r.Package != nil && r.CLI == nil && r.SSH == nil {
 		return importPackageRecipe(ctx, s, ref, *r.Package)
 	}
 	recipe, err := regwire.DraftImport(platformFS, ref, r)
