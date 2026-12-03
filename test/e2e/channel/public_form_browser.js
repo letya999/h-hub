@@ -1,0 +1,78 @@
+const {spawn} = require("node:child_process");
+const {readFileSync, readdirSync} = require("node:fs");
+const {setTimeout: pause} = require("node:timers/promises");
+
+const {link, pin, code, fields} = JSON.parse(readFileSync(0, "utf8"));
+const installed = readdirSync("/ms-playwright").find(name => name.startsWith("chromium_headless_shell-"));
+const shell = "/ms-playwright/" + installed + "/chrome-headless-shell-linux64/chrome-headless-shell";
+const chrome = spawn(shell, [
+  "--no-sandbox", "--disable-background-networking", "--disable-dev-shm-usage",
+  "--remote-debugging-pipe", "--ignore-certificate-errors-spki-list=" + pin, "about:blank"
+], {stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"]});
+const pending = new Map();
+let buffer = "";
+let next = 1;
+chrome.stdio[4].setEncoding("utf8").on("data", chunk => {
+  const messages = (buffer + chunk).split("\0");
+  buffer = messages.pop();
+  for (const line of messages) {
+    const message = JSON.parse(line);
+    const receiver = pending.get(message.id);
+    if (!receiver) continue;
+    pending.delete(message.id);
+    if (message.error) receiver.reject(new Error("Chromium command failed"));
+    else receiver.resolve(message.result);
+  }
+});
+
+function send(method, params = {}, sessionId) {
+  const id = next++;
+  chrome.stdio[3].write(JSON.stringify({id, method, params, sessionId}) + "\0");
+  return new Promise((resolve, reject) => pending.set(id, {resolve, reject}));
+}
+
+async function waitFor(evaluate, expression, stage) {
+  for (let tries = 0; tries < 100; tries++) {
+    if (await evaluate(expression)) return;
+    await pause(80);
+  }
+  throw new Error(stage);
+}
+
+async function run() {
+  const {targetId} = await send("Target.createTarget", {url: "about:blank"});
+  const {sessionId} = await send("Target.attachToTarget", {targetId, flatten: true});
+  const evaluate = async expression => {
+    const reply = await send("Runtime.evaluate", {expression, returnByValue: true}, sessionId);
+    if (reply.exceptionDetails) throw new Error("browser DOM action raised an exception");
+    return reply.result.value;
+  };
+  await send("Page.navigate", {url: link}, sessionId);
+  await waitFor(evaluate, "window.isSecureContext && !!document.querySelector('#pair-code')", "public HTTPS form did not load");
+  const pair = value => evaluate(`document.querySelector("#pair-code").value = ${JSON.stringify(value)};
+    document.querySelector("#pair button").click()`);
+  await pair("deliberately-wrong-code");
+  await waitFor(evaluate, "document.querySelector('[role=status]').textContent !== '' && !document.querySelector('#pair').hidden",
+    "wrong browser pairing was not refused");
+  await pair(code);
+  await waitFor(evaluate, "!document.querySelector('#credential').hidden", "paired schema did not open");
+  await evaluate(`for (const [name, value] of Object.entries(${JSON.stringify(fields)})) {
+    document.getElementById("credential-" + name).value = value;
+  }
+  document.querySelector("#submit").click()`);
+  await waitFor(evaluate, "document.querySelector('#credential').hidden && document.querySelector('[role=status]').textContent !== ''",
+    "browser credential submission was not accepted");
+}
+
+const guard = setTimeout(() => {
+  console.error("browser proof timed out");
+  chrome.kill();
+  process.exit(1);
+}, 30000);
+run().catch(err => {
+  console.error(err.message);
+  process.exitCode = 1;
+}).finally(() => {
+  clearTimeout(guard);
+  chrome.kill();
+});

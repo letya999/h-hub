@@ -110,11 +110,17 @@ func assertFormCanary(t *testing.T, f *workspaceProof, fields map[string]string)
 	for _, message := range out.Messages {
 		assertCanariesAbsent(t, "chat history", []byte(message.Body), canaries)
 	}
+	assertServiceCanaries(t, canaries)
+	assertCanariesAbsent(t, "runtime environment", DockerOutput(t, "inspect", f.container()), canaries)
+}
+
+func assertServiceCanaries(t *testing.T, canaries []string) {
+	t.Helper()
 	for _, service := range []string{"channel-hub", "ingress-gateway", "credential-broker", "tool-hub", "egress-gateway",
 		"model-gateway", "task-engine", "spawn-controller", "identity-hub", "memory-hub"} {
 		assertCanariesAbsent(t, service+" logs", DockerOutput(t, "logs", StackContainer(service)), canaries)
 	}
-	assertCanariesAbsent(t, "runtime environment", DockerOutput(t, "inspect", f.container()), canaries)
+	assertCanariesAbsent(t, "scripted model logs", DockerOutput(t, "logs", StackName()+"-scripted-model-1"), canaries)
 }
 
 func assertCanariesAbsent(t *testing.T, surface string, data []byte, canaries []string) {

@@ -1,0 +1,251 @@
+//go:build hhube2e
+
+package channel
+
+import (
+	"bytes"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/pem"
+	"fmt"
+	"io"
+	"math/big"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
+	"github.com/letya999/h-hub/shared/endpoints"
+	"github.com/letya999/h-hub/shared/httpapi"
+	"github.com/letya999/h-hub/shared/testkit"
+	. "github.com/letya999/h-hub/test/e2e/harness"
+)
+
+type publicFormStack struct {
+	bot                           publicTelegram
+	origin, pin, channelContainer string
+	ca                            []byte
+	submissions                   chan []byte
+}
+
+func startPublicFormStack(t *testing.T) *publicFormStack {
+	t.Helper()
+	host := dockerTestAddress(t)
+	certificate, ca, pin := publicFormCert(t, host)
+	s := &publicFormStack{ca: ca, pin: pin, submissions: make(chan []byte, 4), channelContainer: "proof-telegram-" + Nonce}
+	s.bot.chat = time.Now().UnixMilli()
+	s.bot.firstID = s.bot.chat * 1000
+	formIngress := "proof-ingress-" + Nonce
+	page := serveFixture(t, publicIngress(t, formIngress, s.submissions), &certificate)
+	s.origin = "https://" + net.JoinHostPort(host.String(), fixturePort(t, page))
+	bot := serveFixture(t, &s.bot, &certificate)
+	proxy := serveFixture(t, telegramTunnel(bot.Listener.Addr().String()), nil)
+	broker := serveFixture(t, telegramBroker(t), nil)
+	proofEndpoints, err := endpoints.Parse(EndpointEnv())
+	if err != nil {
+		t.Fatal(err)
+	}
+	proofEndpoints["credential-broker"] = "http://" + net.JoinHostPort(host.String(), fixturePort(t, broker))
+	startPublicIngress(t, formIngress, s.origin)
+	s.startTelegram(t, proofEndpoints.String(), net.JoinHostPort(host.String(), fixturePort(t, proxy)))
+	return s
+}
+
+func dockerTestAddress(t *testing.T) net.IP {
+	t.Helper()
+	container, err := os.Hostname()
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := fmt.Sprintf("{{(index .NetworkSettings.Networks %q).IPAddress}}", StackName())
+	raw := DockerOutput(t, "inspect", "--format", template, container)
+	ip := net.ParseIP(strings.TrimSpace(string(raw)))
+	if ip == nil {
+		t.Fatal("public form test needs the isolated Docker test network")
+	}
+	return ip
+}
+
+func publicFormCert(t *testing.T, ip net.IP) (tls.Certificate, []byte, string) {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Now().Add(-time.Minute),
+		NotAfter: time.Now().Add(time.Hour), IPAddresses: []net.IP{ip}, DNSNames: []string{"api.telegram.org"},
+		BasicConstraintsValid: true, IsCA: true, KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
+		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+	data, err := x509.CreateCertificate(rand.Reader, cert, cert, key.Public(), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, err := x509.MarshalPKIXPublicKey(key.Public())
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash := sha256.Sum256(der)
+	return tls.Certificate{Certificate: [][]byte{data}, PrivateKey: key},
+		pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: data}), base64.StdEncoding.EncodeToString(hash[:])
+}
+
+func serveFixture(t *testing.T, handler http.Handler, cert *tls.Certificate) *httptest.Server {
+	t.Helper()
+	server := httptest.NewUnstartedServer(handler)
+	if err := server.Listener.Close(); err != nil {
+		t.Fatal(err)
+	}
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "0.0.0.0:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server.Listener = listener
+	if cert == nil {
+		server.Start()
+	} else {
+		server.TLS = &tls.Config{Certificates: []tls.Certificate{*cert}, MinVersion: tls.VersionTLS13}
+		server.StartTLS()
+	}
+	t.Cleanup(server.Close)
+	return server
+}
+
+func fixturePort(t *testing.T, server *httptest.Server) string {
+	t.Helper()
+	_, port, err := net.SplitHostPort(server.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return port
+}
+
+func fixtureProxy(t *testing.T, target string) *httputil.ReverseProxy {
+	t.Helper()
+	address, err := url.Parse(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy := httputil.NewSingleHostReverseProxy(address)
+	proxy.Transport = &http.Transport{ResponseHeaderTimeout: 8 * time.Second, Proxy: nil}
+	return proxy
+}
+
+func publicIngress(t *testing.T, name string, capture chan<- []byte) http.Handler {
+	proxy := fixtureProxy(t, "http://"+name+":9000")
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && strings.Count(r.URL.Path, "/") == 2 {
+			body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, httpapi.MaxBody))
+			if err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			select {
+			case capture <- body:
+			default:
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			r.Body = io.NopCloser(bytes.NewReader(body))
+		}
+		proxy.ServeHTTP(w, r)
+	})
+}
+
+func telegramBroker(t *testing.T) http.Handler {
+	peer, err := endpoints.Parse(EndpointEnv())
+	if err != nil {
+		t.Fatal(err)
+	}
+	proxy := fixtureProxy(t, peer["credential-broker"])
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/v1/Acquire" {
+			httpapi.WriteJSON(w, cv1.AcquireResp{Fields: map[string]string{"value": formBotToken}})
+			return
+		}
+		proxy.ServeHTTP(w, r)
+	})
+}
+
+func telegramTunnel(bot string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodConnect || r.Host != "api.telegram.org:443" {
+			http.NotFound(w, r)
+			return
+		}
+		up, err := (&net.Dialer{Timeout: time.Second}).DialContext(r.Context(), "tcp", bot)
+		if err != nil {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		defer up.Close()
+		conn, wire, err := http.NewResponseController(w).Hijack()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		if _, err := wire.WriteString("HTTP/1.1 200 Connection Established\r\n\r\n"); err != nil || wire.Flush() != nil {
+			return
+		}
+		go func() {
+			_, _ = io.Copy(up, wire)
+			_ = up.Close()
+		}()
+		_, _ = io.Copy(conn, up)
+	})
+}
+
+func startPublicIngress(t *testing.T, name, origin string) {
+	t.Helper()
+	image := strings.TrimSpace(string(DockerOutput(t, "inspect", "--format", "{{.Image}}", StackContainer("ingress-gateway"))))
+	DockerOutput(t, "run", "-d", "--name", name, "--network", StackName(),
+		"-v", StackVolume("keys-ingress-gateway")+":/etc/hhub:ro", "-e", "HHUB_SUB=ingress-gateway",
+		"-e", "HHUB_KEYS=/etc/hhub", "-e", "HHUB_ENDPOINTS="+EndpointEnv(), "-e", "HHUB_FORM_ORIGIN="+origin, image)
+	t.Cleanup(func() { DockerOutput(t, "rm", "-f", name) })
+	waitPublicService(t, name)
+}
+
+func (s *publicFormStack) startTelegram(t *testing.T, endpointTable, proxy string) {
+	t.Helper()
+	stock := StackContainer("channel-hub")
+	image := strings.TrimSpace(string(DockerOutput(t, "inspect", "--format", "{{.Image}}", stock)))
+	DockerOutput(t, "stop", stock)
+	t.Cleanup(func() { DockerOutput(t, "start", stock) })
+	DockerOutput(t, "create", "--name", s.channelContainer, "--network", StackName(), "--network-alias", "channel-hub",
+		"-v", StackVolume("keys-channel-hub")+":/etc/hhub:ro", "-e", "HHUB_SUB=channel-hub", "-e", "HHUB_KEYS=/etc/hhub",
+		"-e", "HHUB_DSN=postgres://channel_hub@postgres:5432/channel_hub?sslmode=disable",
+		"-e", "HHUB_ENDPOINTS="+endpointTable, "-e", "HHUB_FORM_ORIGIN="+s.origin,
+		"-e", "HTTPS_PROXY=http://"+proxy, "-e", "SSL_CERT_FILE=/tmp/telegram-test-ca.pem", image)
+	t.Cleanup(func() { DockerOutput(t, "rm", "-f", s.channelContainer) })
+	cert := filepath.Join(t.TempDir(), "telegram-test-ca.pem")
+	if err := os.WriteFile(cert, s.ca, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	DockerOutput(t, "cp", cert, s.channelContainer+":/tmp/telegram-test-ca.pem")
+	DockerOutput(t, "start", s.channelContainer)
+	waitPublicService(t, s.channelContainer)
+}
+
+func waitPublicService(t *testing.T, name string) {
+	t.Helper()
+	client := &http.Client{Timeout: time.Second}
+	testkit.Poll(t, 20*time.Second, 200*time.Millisecond, func() bool {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+name+":9000/healthz", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := client.Do(req)
+		return err == nil && res.Body.Close() == nil && res.StatusCode == 200
+	})
+}
