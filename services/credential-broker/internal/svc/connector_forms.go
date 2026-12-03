@@ -44,9 +44,6 @@ type connectorFormOps struct{ *Server }
 func (s connectorFormOps) connectorForms() cv1.ConnectorFormHandlers {
 	return cv1.ConnectorFormHandlers{Open: s.openConnectorForm, Accounts: s.connectorFormAccounts, Submit: s.submitConnectorForm,
 		State: s.connectorFormState, Settle: s.settleConnectorForm, Forget: s.forgetConnectorCredential,
-		Retire: func(ctx context.Context, b cv1.ConnectorBinding) (cv1.ConnectorFormState, error) {
-			return endConnectorForm(s, ctx, b, true)
-		},
 		Acquire: func(ctx context.Context, r cv1.AcquireConnectorReq) (cv1.AcquireResp, error) {
 			return egressConnectorLease(s, ctx, r)
 		}}

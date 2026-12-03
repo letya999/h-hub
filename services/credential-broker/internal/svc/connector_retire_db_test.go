@@ -31,7 +31,7 @@ func TestRetiredFormImmediatelyRefusesPairedBrowser(t *testing.T) {
 	cipher := testkit.SealForm(t, view.PublicKey, view.Context, cv1.FormKeyContext, map[string]string{"api_key": rand.Text()})
 	checkFormSubmission(t, s, proof, cipher)
 	for range 2 {
-		if _, err := s.connectorForms().Retire(ctx, b); err != nil {
+		if _, err := endConnectorForm(s, ctx, b, true); err != nil {
 			t.Fatal(err)
 		}
 	}

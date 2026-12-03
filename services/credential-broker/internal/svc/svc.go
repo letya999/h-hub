@@ -69,7 +69,9 @@ func (s *Server) Mux() *http.ServeMux {
 		mux.Handle("/v1/"+name, httpapi.HandleAuth(svcVer, credentialServiceOp(name, ops[name])))
 	}
 	forms := connectorFormOps{s}
-	formOps := credv1.ConnectorFormOps(forms.connectorForms(), forms.connectorFormView)
+	formOps := credv1.ConnectorFormOps(forms.connectorForms(), forms.connectorFormView, func(ctx context.Context, b credv1.ConnectorBinding) (credv1.ConnectorFormState, error) {
+		return endConnectorForm(forms, ctx, b, true)
+	})
 	formOps["ObserveConnectorUse"] = credv1.ConnectorOutcomeOp(s.observeConnectorUse)
 	oauth := connectorOAuthOps{forms}
 	maps.Copy(formOps, credv1.ConnectorOAuthOps(oauth.startConnectorOAuth, oauth.completeConnectorOAuth))

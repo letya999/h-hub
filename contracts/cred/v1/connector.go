@@ -104,11 +104,11 @@ type ConnectorFormHandlers struct {
 	State    func(context.Context, ConnectorBinding) (ConnectorFormState, error)
 	Settle   func(context.Context, SettleConnectorFormReq) (ConnectorFormState, error)
 	Forget   func(context.Context, ConnectorBinding) (ConnectorFormState, error)
-	Retire   func(context.Context, ConnectorBinding) (ConnectorFormState, error)
 	Acquire  func(context.Context, AcquireConnectorReq) (AcquireResp, error)
 }
 
-func ConnectorFormOps(h ConnectorFormHandlers, view func(context.Context, SubmitConnectorFormReq) (ConnectorFormView, error)) map[string]httpapi.Handler {
+func ConnectorFormOps(h ConnectorFormHandlers, view func(context.Context, SubmitConnectorFormReq) (ConnectorFormView, error),
+	retire func(context.Context, ConnectorBinding) (ConnectorFormState, error)) map[string]httpapi.Handler {
 	return map[string]httpapi.Handler{
 		"OpenConnectorForm":         op(h.Open),
 		"ConnectorFormView":         op(view),
@@ -117,7 +117,7 @@ func ConnectorFormOps(h ConnectorFormHandlers, view func(context.Context, Submit
 		"ConnectorFormState":        op(h.State),
 		"SettleConnectorForm":       op(h.Settle),
 		"ForgetConnectorCredential": op(h.Forget),
-		"RetireConnectorForm":       op(h.Retire),
+		"RetireConnectorForm":       op(retire),
 		"AcquireConnector":          op(h.Acquire),
 	}
 }

@@ -6,15 +6,13 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"syscall"
 	"time"
 
 	"github.com/letya999/h-hub/services/channel-hub/internal/config"
 	"github.com/letya999/h-hub/services/channel-hub/internal/svc"
-	"github.com/letya999/h-hub/shared/auth"
-	"github.com/letya999/h-hub/shared/edges"
 	"github.com/letya999/h-hub/shared/fsm"
+	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/lifecycle"
 	"github.com/letya999/h-hub/shared/log"
 	"github.com/letya999/h-hub/shared/peertls"
@@ -63,25 +61,9 @@ func run(ctx context.Context, l *log.L) error {
 }
 
 func loadDeps(cfg config.C) (svc.Deps, error) {
-	key, err := auth.LoadPrivateKey(filepath.Join(cfg.Keys, "service.key"))
+	keys, err := httpapi.LoadServiceMaterial(cfg.Keys, cfg.Sub)
 	if err != nil {
-		return svc.Deps{}, fmt.Errorf("service key: %w", err)
-	}
-	issuer, err := auth.LoadPublicKey(filepath.Join(cfg.Keys, "pubs", "identity-hub.pub"))
-	if err != nil {
-		return svc.Deps{}, fmt.Errorf("issuer: %w", err)
-	}
-	opPub, err := auth.LoadPublicKey(filepath.Join(cfg.Keys, "pubs", "operator.pub"))
-	if err != nil {
-		return svc.Deps{}, fmt.Errorf("operator: %w", err)
-	}
-	edgeData, err := os.ReadFile(filepath.Join(cfg.Keys, "edges"))
-	if err != nil {
-		return svc.Deps{}, fmt.Errorf("edges: %w", err)
-	}
-	tab, err := edges.Parse(string(edgeData))
-	if err != nil {
-		return svc.Deps{}, fmt.Errorf("edge table: %w", err)
+		return svc.Deps{}, fmt.Errorf("load channel service keys: %w", err)
 	}
 	peer, err := peertls.Load(cfg.Keys)
 	if err != nil {
@@ -89,7 +71,7 @@ func loadDeps(cfg config.C) (svc.Deps, error) {
 	}
 	return svc.Deps{IdentityURL: cfg.IdentityURL, TaskURL: cfg.TaskURL,
 		SpawnURL: cfg.SpawnURL, ModelURL: cfg.ModelURL, BrokerURL: cfg.BrokerURL, FormOrigin: cfg.FormOrigin,
-		ToolURL: cfg.ToolURL, Issuer: issuer,
-		OperatorPub: opPub, SelfKey: key, Edges: tab.For(cfg.Sub), BrokerPeer: peer,
+		ToolURL: cfg.ToolURL, Issuer: keys.Issuer,
+		OperatorPub: keys.Operator, SelfKey: keys.Key, Edges: keys.Edges, BrokerPeer: peer,
 		TG: svc.NewTGAPI("https://api.telegram.org"), Now: time.Now}, nil
 }
