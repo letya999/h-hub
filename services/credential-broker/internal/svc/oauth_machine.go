@@ -117,6 +117,9 @@ func (s *Server) SweepConnectorIntake(ctx context.Context) {
 			if err := s.sweepConnectorOutcomes(ctx); err != nil {
 				s.l.Error(ctx, "expire connector outcomes", err)
 			}
+			if err := sweepKeyringDrafts(ctx, s); err != nil {
+				s.l.Error(ctx, "clean discarded keyring drafts", err)
+			}
 		}
 	}
 }

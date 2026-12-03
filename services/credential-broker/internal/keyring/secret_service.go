@@ -107,6 +107,34 @@ func (s SecretService) WriteManaged(ctx context.Context, id string, sealed []byt
 	})
 }
 
+func (s SecretService) DeleteManaged(ctx context.Context, id string) error {
+	if !ValidItemID(id) || !strings.HasPrefix(id, "version-") {
+		return ErrUnavailable
+	}
+	return s.withSession(ctx, func(ctx context.Context, ss session) error {
+		attrs := map[string]string{managedID: id}
+		item, err := ss.find(ctx, attrs)
+		if errors.Is(err, ErrMissing) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		var prompt dbus.ObjectPath
+		err = ss.conn.Object(service, item).CallWithContext(ctx, itemType+".Delete", dbus.FlagNoAutoStart).Store(&prompt)
+		if err != nil && !errors.Is(sourceError(err), ErrMissing) {
+			return sourceError(err)
+		}
+		if err == nil && prompt != "/" {
+			return ErrLocked
+		}
+		if _, err := ss.find(ctx, attrs); errors.Is(err, ErrMissing) {
+			return nil
+		}
+		return ErrUnavailable
+	})
+}
+
 func (s SecretService) withSession(ctx context.Context, use func(context.Context, session) error) error {
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()

@@ -3,7 +3,7 @@ set -eu
 
 target=./services/credential-broker/internal/svc
 tags=hhubdb,libsqlite3,hhubkeyring
-name='^TestSecretServiceSourceIsolationAndReplay$'
+name='^TestSecretService(SourceIsolationAndReplay|DeletesDiscardedDrafts)$'
 if [ "${1:-run}" = list ]; then
     output=$(go test -tags "$tags" -list "$name" "$target")
     printf '%s\n' "$output" | grep -E '^Test'
@@ -32,4 +32,4 @@ timeout 20 sh -ec '
 ' sh "$fixture" "$address"
 printf '%s' '{"api_key":"fixture-external-value"}' |
     docker exec -i -e "DBUS_SESSION_BUS_ADDRESS=$address" "$fixture" secret-tool store --label='External fixture' hhub-external-id proof-external
-HHUB_TEST_KEYRING_CONTAINER="$fixture" sh tools/ci/test.sh -tags "$tags" -count=1 -timeout 2m -run "$name" "$target"
+HHUB_TEST_KEYRING_CONTAINER="$fixture" sh tools/ci/test.sh -tags "$tags" -count=1 -parallel 1 -timeout 2m -run "$name" "$target"

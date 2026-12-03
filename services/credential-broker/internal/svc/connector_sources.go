@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 
 	"github.com/letya999/h-hub/services/credential-broker/internal/keyring"
 	herrors "github.com/letya999/h-hub/shared/errors"
@@ -21,6 +22,7 @@ type connectorSource interface {
 type managedConnectorSource interface {
 	connectorSource
 	WriteManaged(context.Context, string, []byte) error
+	DeleteManaged(context.Context, string) error
 }
 
 type sqlCipherSource struct{}
@@ -45,9 +47,10 @@ func (source secretServiceSource) read(ctx context.Context, version connectorVer
 }
 
 type ConnectorSources struct {
-	managed  string
-	sources  map[string]secretServiceSource
-	external map[string]keyring.ExternalItem
+	keyringWrites sync.Mutex
+	managed       string
+	sources       map[string]secretServiceSource
+	external      map[string]keyring.ExternalItem
 }
 
 func NewConnectorSources(cfg keyring.Configuration) (*ConnectorSources, error) {

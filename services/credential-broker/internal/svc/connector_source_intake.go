@@ -125,10 +125,22 @@ func writeConnectorCandidate(s connectorFormOps, ctx context.Context, f connecto
 	if !ok {
 		return unavailableSource(keyring.ErrUnavailable)
 	}
+	s.deps.Sources.keyringWrites.Lock()
+	defer s.deps.Sources.keyringWrites.Unlock()
+	current, err := s.boundConnectorForm(ctx, f.binding)
+	if err != nil {
+		return err
+	}
+	if current.status(s.deps.Now()).State != "pending" || current.version.id != f.version.id {
+		return herrors.ErrStale
+	}
+	if current.version.state == "staged" {
+		return nil
+	}
 	if err := back.WriteManaged(ctx, f.version.item, f.version.material); err != nil {
 		return unavailableSource(err)
 	}
-	err := store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error {
+	err = store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		return confirmConnectorWrite(ctx, tx, f, s.deps.Now())
 	})
 	if err != nil {
