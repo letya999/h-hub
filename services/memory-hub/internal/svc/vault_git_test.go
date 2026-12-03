@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/letya999/h-hub/shared/testkit"
 )
 
 var testBudget = vaultBudget{File: 1024, Vault: 4096, Pinned: 128}
@@ -78,4 +80,19 @@ func check(t *testing.T, err error) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestScopedVaultRefusesSymlinkInWorktree(t *testing.T) {
+	t.Parallel()
+	testkit.Req(t, "adr.memory-vault.bounded-files")
+	root, err := os.OpenRoot(t.TempDir())
+	check(t, err)
+	t.Cleanup(func() { check(t, root.Close()) })
+	v, err := createVault(root, "scope")
+	check(t, err)
+	check(t, v.Close())
+	foreign := t.TempDir()
+	check(t, root.Symlink(foreign, "scope/pinned"))
+	_, err = openVault(root, "scope")
+	testkit.Deny(t, "adr.memory-vault.bounded-files", errors.Is(err, errVaultDocument))
 }

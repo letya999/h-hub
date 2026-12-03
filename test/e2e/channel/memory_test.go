@@ -89,6 +89,19 @@ func TestMemoryRememberRoutesExternalFactsToInbox(t *testing.T) {
 	testkit.Deny(t, "adr.memory-write.user-authority", safe)
 }
 
+func TestMemoryRemembersWithinPassportLimits(t *testing.T) {
+	t.Parallel()
+	testkit.Req(t, "adr.memory-vault.bounded-files")
+	f := newMemoryFlow(t, "budget")
+	f.digest = f.activate("user", `{"config":{"memory":{"file_bytes":80}}}`).Digest
+	f.script("memory-limit", []workspaceCheck{
+		{"memory_remember", `{"path":"preferences.md","line":"I prefer mornings.","summary":"Profile"}`, `"saved":true`},
+		{"memory_remember", `{"path":"preferences.md","line":"I prefer very long afternoons for meetings."}`, "exceeds the memory vault budget"},
+	})
+	got := f.recall("prefer")
+	testkit.Deny(t, "adr.memory-vault.bounded-files", len(got) == 1 && got[0].Text == "I prefer mornings.")
+}
+
 func TestMemorySavedAndRecalledInSameConversation(t *testing.T) {
 	t.Parallel()
 	f := newMemoryFlow(t, "same")

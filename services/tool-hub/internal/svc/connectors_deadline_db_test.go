@@ -97,8 +97,9 @@ func TestConnectorListShowsCurrentSlot(t *testing.T) {
 	if err := persistConnectorActivation(ctx, s, connectorActivation{ID: second.id, Request: second.request}); err != nil {
 		t.Fatal(err)
 	}
-	call := toolCall{claims: idv1.RunClaims{Owner: in.owner, Space: in.space}, key: "old-call", name: "conn_clock_read",
-		ts: toolset{Tools: []toolDef{{Name: "conn_clock_read", Target: in.target, Actual: "read", ConnectorID: first.id}}}}
+	call := toolCall{key: "old-call", name: "conn_clock_read", admission: admission{
+		claims: idv1.RunClaims{Owner: in.owner, Space: in.space},
+		ts:     toolset{Tools: []toolDef{{Name: "conn_clock_read", Target: in.target, Actual: "read", ConnectorID: first.id}}}}}
 	if _, err := callProjectedConnector(ctx, s, call); herrors.CodeOf(err) != herrors.CodeForbidden {
 		t.Fatalf("stale admission could reach the replacement connector: %v", err)
 	}

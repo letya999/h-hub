@@ -4,6 +4,7 @@ import (
 	"context"
 
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
+	mv1 "github.com/letya999/h-hub/contracts/memory/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
@@ -12,11 +13,12 @@ import (
 // admission is one decided call: the bound run claims, the ledger
 // receipt and the verdict.
 type admission struct {
-	toolset    toolset
+	ts         toolset
 	claims     idv1.RunClaims
 	receipt    thv1.Receipt
 	allowed    bool
 	specDigest string
+	memory     mv1.Limits
 }
 
 // admit decides one call and writes its receipt: the run token binds
@@ -47,7 +49,7 @@ func (s *Server) admit(ctx context.Context, run, digest,
 	if err != nil {
 		return admission{}, err
 	}
-	return admission{toolset: spec.toolsCatalog()[tsName], claims: claims, receipt: receipt, allowed: allowed, specDigest: specDigest}, nil
+	return admission{ts: spec.toolsCatalog()[tsName], claims: claims, receipt: receipt, allowed: allowed, specDigest: specDigest, memory: spec.Config.Memory}, nil
 }
 
 // runClaims binds the run token to the request: the token must name

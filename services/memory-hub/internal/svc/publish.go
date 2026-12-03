@@ -264,8 +264,9 @@ func commitRevision(ctx context.Context, tx *sql.Tx, p proposal, commit string) 
 		}
 	}
 	terms, length := tokenize(p.Text)
-	if _, err := tx.ExecContext(ctx, `INSERT INTO memory_revisions(id,owner,space,entry,hash,job,run,kind,length,vault_commit,file_path)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, p.ID, p.Owner, p.Space, p.Entry, digest(p.Text), p.Job, p.Run, p.Kind, length, commit, p.Path); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO memory_revisions(id,owner,space,entry,hash,job,run,kind,length,vault_commit,file_path,expires_at)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,CASE WHEN $11 LIKE 'inbox/%' AND $12>0 THEN $13::timestamptz+$12*interval '1 day' END)`,
+		p.ID, p.Owner, p.Space, p.Entry, digest(p.Text), p.Job, p.Run, p.Kind, length, commit, p.Path, p.Limits.InboxDays, p.Deadline.Add(-approvalTTL)); err != nil {
 		return fmt.Errorf("record memory revision: %w", err)
 	}
 	if err := indexTerms(ctx, tx, p.ID, terms); err != nil {

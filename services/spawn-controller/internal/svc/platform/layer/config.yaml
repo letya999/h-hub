@@ -2,3 +2,8 @@ sub: harness-runtime
 timeout_ms: 300000
 approvals:
   mode: ask
+memory:
+  file_bytes: 8192
+  vault_bytes: 1048576
+  pinned_bytes: 2048
+  inbox_days: 7

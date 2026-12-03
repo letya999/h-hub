@@ -11,17 +11,16 @@ import (
 	herrors "github.com/letya999/h-hub/shared/errors"
 )
 
-func (v *vaultStorage) prepareAppend(p proposal) error {
+func (v *vaultStorage) prepareFiles(p proposal, before string) error {
 	files, err := v.publishedFiles(p.Scope)
 	if err != nil {
 		return err
 	}
-	body, err := appendFact(files[p.Path], p)
+	edit, err := makeVaultEdit(files, p, before)
 	if err != nil {
 		return herrors.Wrap(herrors.CodeInvalid, "err.invalid-arg", err)
 	}
-	files[p.Path] = body
-	if err := importedBudget.Check(files); err != nil {
+	if err := applyEdits(files, []vaultEdit{edit}, budgetFor(p)); err != nil {
 		return herrors.Wrap(herrors.CodeInvalid, "err.memory-budget", err)
 	}
 	return nil
@@ -57,6 +56,9 @@ func (s *Server) remember(ctx context.Context, req mv1.RememberReq, key string) 
 	if !validVaultPath(req.Path) || !validText(req.Line, 280) || (req.Summary != "" && !validText(req.Summary, 120)) {
 		return mv1.PublishResp{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
+	if !req.Limits.Valid() {
+		return mv1.PublishResp{}, herrors.New(herrors.CodeInvalid, "err.memory-budget")
+	}
 	change := mv1.Change{Kind: mv1.Remember, Text: req.Line, Path: req.Path, Summary: req.Summary}
 	if req.Tainted {
 		change.Path = "inbox/" + s.clock.Now().UTC().Format("2006-01-02") + ".md"
@@ -64,7 +66,7 @@ func (s *Server) remember(ctx context.Context, req mv1.RememberReq, key string) 
 	}
 	unlock := s.vault.lockCapture(req.Scope)
 	defer unlock()
-	draft, err := s.stage(ctx, mv1.StageReq{Scope: req.Scope, Job: req.Job, Run: req.Run, Change: change}, key)
+	draft, err := s.stage(ctx, mv1.StageReq{Scope: req.Scope, Job: req.Job, Run: req.Run, Change: change, Limits: req.Limits}, key)
 	if err != nil {
 		return mv1.PublishResp{}, err
 	}

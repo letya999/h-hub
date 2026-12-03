@@ -18,7 +18,7 @@ func TestForgetRemovesGitObjectsAndDerivedText(t *testing.T) {
 	t.Parallel()
 	f := openMemory(t)
 	req := mv1.RememberReq{Scope: f.scope, Job: "job", Run: "original-run", Path: "preferences.md",
-		Line: "Citrine is forgotten.", Summary: "Preferences", UserTurn: true}
+		Line: "Citrine is forgotten.", Summary: "Preferences", UserTurn: true, Limits: fixtureLimits}
 	first, err := f.s.remember(t.Context(), req, "first")
 	check(t, err)
 	other := req

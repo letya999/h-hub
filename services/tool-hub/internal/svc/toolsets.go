@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
+	mv1 "github.com/letya999/h-hub/contracts/memory/v1"
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
@@ -110,6 +110,7 @@ type toolsView = thv1.Selection
 // owner-request module consumes.
 type configView struct {
 	Approvals approvalsView `json:"approvals"`
+	Memory    mv1.Limits    `json:"memory"`
 }
 
 type approvalsView struct {
@@ -191,14 +192,11 @@ func (c toolCatalog) tool(tsName, name string) (toolDef, bool) {
 }
 
 type toolCall struct {
-	ts         toolset
-	name       string
-	claims     idv1.RunClaims
-	args       json.RawMessage
-	receipt    thv1.Receipt
-	specDigest string
-	key        string
-	language   string
+	admission
+	name     string
+	args     json.RawMessage
+	key      string
+	language string
 }
 
 // toolhubExec is the toolhub executor's provider dispatch: builtin

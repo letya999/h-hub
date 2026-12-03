@@ -62,7 +62,7 @@ func matchStage(p proposal, req mv1.StageReq) (proposal, error) {
 		req.Entry = p.ID
 	}
 	req.Path = p.Path
-	if p.Scope != req.Scope || p.Job != req.Job || p.Change != req.Change || p.State != "staged" {
+	if p.StageReq != req || p.State != "staged" {
 		return proposal{}, herrors.New(herrors.CodeConflict, "err.request-closed")
 	}
 	return p, nil
@@ -78,10 +78,14 @@ func (s *Server) stageNew(ctx context.Context, tx *sql.Tx, p proposal) (proposal
 		return p, err
 	}
 	p.Hash = hash
+	limits, err := json.Marshal(p.Limits)
+	if err != nil {
+		return p, fmt.Errorf("marshal memory limits: %w", err)
+	}
 	res, err := tx.ExecContext(ctx, `INSERT INTO memory_proposals
-		(id,owner,space,job,run,kind,entry,body,base,before_revision,hash,deadline,file_path,summary)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT(id) DO NOTHING`,
-		p.ID, p.Owner, p.Space, p.Job, p.Run, p.Kind, p.Entry, p.Text, p.Base, p.Before, p.Hash, p.Deadline, p.Path, p.Summary)
+		(id,owner,space,job,run,kind,entry,body,base,before_revision,hash,deadline,file_path,summary,limits)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) ON CONFLICT(id) DO NOTHING`,
+		p.ID, p.Owner, p.Space, p.Job, p.Run, p.Kind, p.Entry, p.Text, p.Base, p.Before, p.Hash, p.Deadline, p.Path, p.Summary, limits)
 	if err != nil {
 		return p, fmt.Errorf("stage proposal: %w", err)
 	}
@@ -109,13 +113,21 @@ func (v *vaultStorage) prepareProposal(ctx context.Context, tx *sql.Tx, p *propo
 	switch {
 	case p.Kind == mv1.Remember:
 		p.Entry = factID(p.Path, p.Text)
-		return v.prepareAppend(*p)
 	case p.Entry == "":
 		p.Entry = p.ID
-		return nil
 	default:
-		return currentRevision(ctx, tx, p)
+		if err := currentRevision(ctx, tx, p); err != nil {
+			return err
+		}
 	}
+	if p.Kind == mv1.Forget {
+		return nil
+	}
+	previous, err := previousFact(ctx, tx, *p)
+	if err != nil {
+		return err
+	}
+	return v.prepareFiles(*p, previous)
 }
 
 func bindingDigest(p proposal) (string, error) {
@@ -146,12 +158,16 @@ func currentRevision(ctx context.Context, tx *sql.Tx, p *proposal) error {
 
 func loadProposal(ctx context.Context, tx *sql.Tx, id string) (proposal, error) {
 	var p proposal
+	var limits []byte
 	err := tx.QueryRowContext(ctx, `SELECT p.id,p.owner,p.space,p.job,p.run,p.kind,p.entry,p.body,p.base,p.before_revision,
-		p.hash,p.deadline,COALESCE(p.approval,''),m.state,m.deadline_at,p.file_path,p.summary FROM memory_proposals p
+		p.hash,p.deadline,COALESCE(p.approval,''),m.state,m.deadline_at,p.file_path,p.summary,p.limits FROM memory_proposals p
 		JOIN fsm.machines m ON m.kind='memory_proposal' AND m.id=p.id WHERE p.id=$1`, id).Scan(
-		&p.ID, &p.Owner, &p.Space, &p.Job, &p.Run, &p.Kind, &p.Entry, &p.Text, &p.Base, &p.Before, &p.Hash, &p.Deadline, &p.Approval, &p.State, &p.ApplyBy, &p.Path, &p.Summary)
+		&p.ID, &p.Owner, &p.Space, &p.Job, &p.Run, &p.Kind, &p.Entry, &p.Text, &p.Base, &p.Before, &p.Hash, &p.Deadline, &p.Approval, &p.State, &p.ApplyBy, &p.Path, &p.Summary, &limits)
 	if err != nil {
 		return p, fmt.Errorf("load memory proposal: %w", err)
+	}
+	if err := json.Unmarshal(limits, &p.Limits); err != nil {
+		return p, fmt.Errorf("decode memory limits: %w", err)
 	}
 	return p, nil
 }

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	mv1 "github.com/letya999/h-hub/contracts/memory/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 )
 
@@ -130,15 +131,25 @@ func validateSpec(p Passports) error {
 	if err := p.Workspace.validateLayout(); err != nil {
 		return err
 	}
-	if m := p.Config.Approvals.Mode; m != "" && !slices.Contains(approvalModes, m) {
-		return herrors.New(herrors.CodeInvalid, "err.invalid-arg"). //nolint:wrapcheck // shared error form
-										With("leaf", "config.approvals.mode")
+	if err := p.Config.validate(); err != nil {
+		return err
 	}
 	for f := range p.Workspace.Files {
 		if f == "" || strings.Contains(f, "..") || strings.HasPrefix(f, "/") {
 			return herrors.New(herrors.CodeInvalid, "err.invalid-arg"). //nolint:wrapcheck // shared error form
 											With("file", f)
 		}
+	}
+	return nil
+}
+
+func (c ConfigPassport) validate() error {
+	if m := c.Approvals.Mode; m != "" && !slices.Contains(approvalModes, m) {
+		return herrors.New(herrors.CodeInvalid, "err.invalid-arg"). //nolint:wrapcheck // shared error form
+										With("leaf", "config.approvals.mode")
+	}
+	if c.Memory != (mv1.Limits{}) && !c.Memory.Valid() {
+		return herrors.New(herrors.CodeInvalid, "err.memory-budget")
 	}
 	return nil
 }

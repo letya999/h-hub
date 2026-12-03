@@ -29,6 +29,18 @@ type Scope struct {
 	Space string `json:"space"`
 }
 
+type Limits struct {
+	File      int `json:"file_bytes"`
+	Vault     int `json:"vault_bytes"`
+	Pinned    int `json:"pinned_bytes"`
+	InboxDays int `json:"inbox_days"`
+}
+
+func (l Limits) Valid() bool {
+	return l.File > 0 && l.File <= 8192 && l.Vault >= l.File && l.Vault <= 1<<20 &&
+		l.Pinned > 0 && l.Pinned <= l.Vault && l.InboxDays > 0 && l.InboxDays <= 90
+}
+
 type Change struct {
 	Kind    string `json:"kind"`
 	Entry   string `json:"entry,omitempty"`
@@ -46,13 +58,15 @@ type RememberReq struct {
 	Summary  string `json:"summary,omitempty"`
 	UserTurn bool   `json:"user_turn"`
 	Tainted  bool   `json:"tainted"`
+	Limits   Limits `json:"limits"`
 }
 
 type StageReq struct {
 	Scope
 	Change
-	Job string `json:"job"`
-	Run string `json:"run"`
+	Job    string `json:"job"`
+	Run    string `json:"run"`
+	Limits Limits `json:"limits,omitzero"`
 }
 
 type Proposal struct {

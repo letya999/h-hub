@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"fmt"
 
+	mv1 "github.com/letya999/h-hub/contracts/memory/v1"
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
+	herrors "github.com/letya999/h-hub/shared/errors"
 )
 
 // Passports are the six full-form documents — stack, config, models,
@@ -42,6 +44,7 @@ type ConfigPassport struct {
 	ToolURL   string            `json:"tool_url"`
 	TimeoutMS int               `json:"timeout_ms"`
 	Approvals ApprovalsPassport `json:"approvals"`
+	Memory    mv1.Limits        `json:"memory,omitzero"`
 }
 
 // ApprovalsPassport is the ask/auto/bypass mode the owner-request
@@ -128,8 +131,37 @@ func modelDefaults() (ModelsPassport, error) {
 // table and the token ceilings. The stored document is upgraded in
 // place at resolve time so the digest keeps pinning real bytes.
 func (p *Passports) normalize(modelURL string) (bool, error) {
-	old := p.Models.Routes == nil || p.Models.DailyTokens == 0
-	if !old {
+	changed, err := p.upgradeModelPolicy(modelURL)
+	if err != nil {
+		return false, err
+	}
+	if p.Config.Memory != (mv1.Limits{}) {
+		if !p.Config.Memory.Valid() {
+			return false, herrors.New(herrors.CodeInvalid, "err.memory-budget")
+		}
+		return changed, err
+	}
+	docs, err := layerDocs("platform/layer")
+	if err != nil {
+		return false, err
+	}
+	config, err := json.Marshal(docs["config"])
+	if err != nil {
+		return false, fmt.Errorf("read platform config: %w", err)
+	}
+	var defaults ConfigPassport
+	if err := json.Unmarshal(config, &defaults); err != nil {
+		return false, fmt.Errorf("decode platform memory limits: %w", err)
+	}
+	if !defaults.Memory.Valid() {
+		return false, fmt.Errorf("platform memory limits are invalid")
+	}
+	p.Config.Memory = defaults.Memory
+	return true, nil
+}
+
+func (p *Passports) upgradeModelPolicy(modelURL string) (bool, error) {
+	if p.Models.Routes != nil && p.Models.DailyTokens != 0 {
 		return false, nil
 	}
 	m, err := modelDefaults()

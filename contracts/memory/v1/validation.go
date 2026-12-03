@@ -29,7 +29,7 @@ func (s Scope) valid() bool {
 
 func (r StageReq) Valid(key string) bool {
 	return r.Scope.valid() && sourceID.MatchString(r.Job) && sourceID.MatchString(r.Run) &&
-		key != "" && len(key) <= 256 && r.Change.valid()
+		key != "" && len(key) <= 256 && r.Change.valid() && (r.Limits == (Limits{}) || r.Limits.Valid())
 }
 
 func (r Change) valid() bool {

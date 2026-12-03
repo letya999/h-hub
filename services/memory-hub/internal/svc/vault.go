@@ -24,6 +24,13 @@ type vaultStorage struct {
 
 var importedBudget = vaultBudget{File: 8 * 1024, Vault: 1024 * 1024, Pinned: 2 * 1024}
 
+func budgetFor(p proposal) vaultBudget {
+	if p.Limits == (mv1.Limits{}) || p.Kind == mv1.Forget {
+		return importedBudget
+	}
+	return vaultBudget{File: p.Limits.File, Vault: p.Limits.Vault, Pinned: p.Limits.Pinned}
+}
+
 func vaultName(scope mv1.Scope) string {
 	return "space-" + digest(digest(scope.Owner)+digest(scope.Space))
 }
@@ -60,7 +67,7 @@ func (storage *vaultStorage) writeVaultRevision(p proposal, at time.Time, before
 	if err != nil {
 		return vaultHead{}, err
 	}
-	return v.Apply(vaultOperation{ID: p.ID, At: at, Edits: []vaultEdit{edit}}, importedBudget)
+	return v.Apply(vaultOperation{ID: p.ID, At: at, Edits: []vaultEdit{edit}}, budgetFor(p))
 }
 
 func makeVaultEdit(files map[string]string, p proposal, before string) (vaultEdit, error) {

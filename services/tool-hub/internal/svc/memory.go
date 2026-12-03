@@ -48,7 +48,7 @@ func invokeMemory(s *Server, ctx context.Context, c toolCall) (json.RawMessage, 
 	case "memory_remember":
 		return rememberFact(ctx, s, peer, c, mv1.RememberReq{Scope: scope, Path: args.Path, Line: args.Line, Summary: args.Summary})
 	}
-	req := mv1.StageReq{Scope: scope, Change: args.Change, Job: c.claims.Job, Run: c.claims.Run}
+	req := mv1.StageReq{Scope: scope, Change: args.Change, Job: c.claims.Job, Run: c.claims.Run, Limits: c.memory}
 	key, err := req.IdempotencyKey()
 	if err != nil {
 		return nil, fmt.Errorf("identify memory change: %w", err)
@@ -67,7 +67,7 @@ func invokeMemory(s *Server, ctx context.Context, c toolCall) (json.RawMessage, 
 }
 
 func rememberFact(ctx context.Context, s *Server, peer mv1.Client, c toolCall, r mv1.RememberReq) (json.RawMessage, error) {
-	r.Job, r.Run, r.UserTurn = c.claims.Job, c.claims.Run, c.claims.UserTurn
+	r.Job, r.Run, r.UserTurn, r.Limits = c.claims.Job, c.claims.Run, c.claims.UserTurn, c.memory
 	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM memory_run_taint WHERE run=$1)`, r.Run).Scan(&r.Tainted); err != nil {
 		return nil, fmt.Errorf("read external result provenance: %w", err)
 	}

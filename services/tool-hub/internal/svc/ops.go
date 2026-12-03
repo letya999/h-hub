@@ -119,14 +119,11 @@ func (s *Server) invoke(ctx context.Context, r thv1.InvokeReq) (thv1.InvokeResp,
 	if !d.allowed {
 		return thv1.InvokeResp{}, herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
-	ts := d.toolset
-	res, err := toolhubExec(ctx, s,
-		toolCall{ts: ts, name: r.Tool, claims: d.claims, args: r.Arguments, receipt: d.receipt,
-			specDigest: d.specDigest, key: r.Key, language: r.Language})
+	res, err := toolhubExec(ctx, s, toolCall{admission: d, name: r.Tool, args: r.Arguments, key: r.Key, language: r.Language})
 	if err != nil {
 		return thv1.InvokeResp{}, err
 	}
-	if ts.Executor != "" || ts.Provider == "connectors" || ts.Provider == "terminal" {
+	if d.ts.Executor != "" || d.ts.Provider == "connectors" || d.ts.Provider == "terminal" {
 		if _, err := s.db.ExecContext(ctx, `INSERT INTO memory_run_taint(run) VALUES($1) ON CONFLICT DO NOTHING`, d.claims.Run); err != nil {
 			return thv1.InvokeResp{}, fmt.Errorf("record external tool result: %w", err)
 		}

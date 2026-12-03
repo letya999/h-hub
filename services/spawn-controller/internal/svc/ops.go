@@ -282,9 +282,16 @@ func resolveSpecOp(s *Server, ctx context.Context, r sv1.ResolveSpecReq) (sv1.Re
 	if err != nil {
 		return sv1.ResolveSpecResp{}, err
 	}
-	if _, err := s.db.ExecContext(ctx,
-		`UPDATE spaces SET spec=$2, digest=$3 WHERE id=$1`, sp.id, spec, digest); err != nil {
+	res, err := s.db.ExecContext(ctx, `UPDATE spaces SET spec=$2, digest=$3 WHERE id=$1 AND digest=$4`, sp.id, spec, digest, sp.digest)
+	if err != nil {
 		return sv1.ResolveSpecResp{}, fmt.Errorf("spec upgrade: %w", err)
+	}
+	rows, err := res.RowsAffected()
+	if err != nil {
+		return sv1.ResolveSpecResp{}, fmt.Errorf("read spec upgrade receipt: %w", err)
+	}
+	if rows != 1 {
+		return sv1.ResolveSpecResp{}, herrors.ErrStale
 	}
 	out.Spec, out.Digest = string(spec), digest
 	return out, nil
