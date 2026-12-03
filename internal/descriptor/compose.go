@@ -346,6 +346,7 @@ func (s Service) mounts() []string {
 var envFixed = map[string]string{
 	"HHUB_EGRESS_PRIVATE_MCP": "${HHUB_EGRESS_PRIVATE_MCP:-}",
 	"HHUB_EGRESS_LOCAL_MCP":   "${HHUB_EGRESS_LOCAL_MCP:-}",
+	"HHUB_EGRESS_PRIVATE_SSH": "${HHUB_EGRESS_PRIVATE_SSH:-}",
 	"HHUB_FORM_ORIGIN":        "${HHUB_FORM_ORIGIN:-}",
 	"HHUB_KEYS":               keysPath,
 	"HHUB_KEK_PATH":           "/run/hhub-secrets/seal-kek",

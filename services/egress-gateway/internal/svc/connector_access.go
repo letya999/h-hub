@@ -3,17 +3,13 @@ package svc
 import (
 	"context"
 	"encoding/base64"
-	"errors"
-	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
-	"github.com/letya999/h-hub/shared/httpapi"
 )
 
 func (c Credentials) connectorRead(ctx context.Context, r ev1.ConnectorReadReq) (ev1.ConnectorReadResp, error) {
@@ -22,20 +18,9 @@ func (c Credentials) connectorRead(ctx context.Context, r ev1.ConnectorReadReq) 
 	if !ok {
 		return out, herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
-	token, err := c.Tokens.Token(ctx, "credential-broker")
-	if err != nil {
-		return out, fmt.Errorf("connector credential service token: %w", err)
-	}
-	broker := cv1.Client{T: cv1.HTTP{C: httpapi.NewClient(c.Broker, token)}}
-	lease, err := broker.AcquireConnector(ctx, cv1.AcquireConnectorReq{Binding: r.Binding, Verify: r.Verify})
-	if err != nil {
-		return out, fmt.Errorf("connector credential lease: %w", err)
-	}
-	out, callErr := readReviewedAccess(ctx, publicClient(), r.Access, connectorRead{route: route, query: query}, lease.Fields)
-	settle, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
-	defer cancel()
-	_, revokeErr := broker.Revoke(settle, cv1.RevokeReq{Lease: lease.Lease})
-	return out, errors.Join(callErr, revokeErr)
+	return withConnectorLease(ctx, c, cv1.AcquireConnectorReq{Binding: r.Binding, Verify: r.Verify}, func(fields map[string]string) (ev1.ConnectorReadResp, error) {
+		return readReviewedAccess(ctx, publicClient(), r.Access, connectorRead{route: route, query: query}, fields)
+	})
 }
 
 func readReviewedAccess(ctx context.Context, client *http.Client, access ev1.ConnectorAccess, call connectorRead,

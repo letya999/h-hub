@@ -22,6 +22,9 @@ type ConnectorReview struct {
 }
 
 func (r ConnectorReview) Scope() string {
+	if ssh := r.Recipe.Launch.SSH; ssh != nil {
+		return ssh.Scope()
+	}
 	if oauth := r.Recipe.OAuth(); oauth != nil {
 		return oauth.Scope()
 	}
@@ -78,13 +81,17 @@ func (r ConnectorReview) Preview(lang locale.Lang) (string, string, error) {
 	if access := r.Recipe.Access(); access != nil && r.Prior == "" {
 		message, peer = credentialReviewPrompt(access)
 	}
+	command := ""
+	if ssh := r.Recipe.Launch.SSH; ssh != nil {
+		message, command = "tool.ssh-command-review", fmt.Sprintf("%q", ssh.Launch.Argv)
+	}
 	if oauth := r.Recipe.OAuth(); oauth != nil && (r.Prior == "" || len(r.Recipe.Inventory.Tools) == 0) {
 		message, issuer = "tool.connector-oauth-review", oauth.Issuer
 		scopes = cmp.Or(strings.Join(oauth.Scopes, ", "), locale.T(lang, "tool.connector-oauth-default-scope"))
 	}
 	prompt := locale.T(lang, message, "target", r.Target, "recipe", r.Recipe.Ref(), "image", r.Recipe.Packaging.Image,
 		"peer", peer, "tools", cmp.Or(tools, locale.T(lang, "tool.connector-probe-only")),
-		"fields", strings.Join(r.Recipe.CredentialFieldIDs(), ", "), "source", r.Source, "issuer", issuer, "scopes", scopes)
+		"fields", strings.Join(r.Recipe.CredentialFieldIDs(), ", "), "source", r.Source, "issuer", issuer, "scopes", scopes, "command", command)
 	return string(raw), prompt, nil
 }
 

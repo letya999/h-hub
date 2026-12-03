@@ -78,6 +78,10 @@ func configureCredentials(cfg config.C, key ed25519.PrivateKey) (svc.Credentials
 	if err != nil {
 		return svc.Credentials{}, fmt.Errorf("load catalog review key: %w", err)
 	}
+	sshPeers, err := svc.ReviewedPrivateSSH(cfg.PrivateSSH)
+	if err != nil {
+		return svc.Credentials{}, fmt.Errorf("private SSH routes: %w", err)
+	}
 	return svc.Credentials{Tokens: idv1.NewServiceTokens(cfg.Identity, cfg.Sub, key, time.Now), Broker: cfg.Broker,
-		Private: private, Local: local, Catalog: cfg.CatalogSources, Reviewer: reviewer}, nil
+		Private: private, Local: local, Catalog: cfg.CatalogSources, Reviewer: reviewer, PrivateSSH: sshPeers}, nil
 }

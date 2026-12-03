@@ -273,8 +273,11 @@ func callEgressConnector(ctx context.Context, s *Server, receipt terminalCall, c
 		return raw, err
 	}
 	return recordToolEffect(ctx, s, receipt, func() (json.RawMessage, error) {
+		if ssh := call.Recipe.Launch.SSH; ssh != nil {
+			return marshalJSON(client.SSHExec(ctx, ev1.SSHRequest{Command: *ssh, Binding: connectorBinding(call.Connector), Arguments: call.Args}, receipt.id))
+		}
 		if command := call.Recipe.Launch.Command; command != nil {
-			return marshalJSON(client.RunCommand(ctx, *command, receipt.id))
+			return marshalJSON(client.CLITransport(ctx, *command, receipt.id))
 		}
 		res, err := client.RemoteMCP(ctx, ev1.RemoteReq{URL: call.Recipe.Packaging.Endpoint, Inventory: call.Connector.inventory,
 			Authorization: call.Recipe.RemoteAuthorization(connectorBinding(call.Connector), false),
@@ -284,12 +287,6 @@ func callEgressConnector(ctx context.Context, s *Server, receipt terminalCall, c
 		}
 		return res.Result, nil
 	})
-}
-
-func commandActivation(conn connectorRow, recipe thv1.Recipe, digest string) connectorActivation {
-	return connectorActivation{ID: conn.id, Inventory: recipe.Digest,
-		Mapping: recipe.ToolMapping(conn.target), Schemas: thv1.CommandSchemas(recipe),
-		Restart: sv1.RestartReq{Space: conn.space, Digest: digest, Key: "connector-probe-" + conn.id, CatalogChanged: true}}
 }
 
 func verifyRecipeDraft(ctx context.Context, run string, recipe thv1.Recipe) error {

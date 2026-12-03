@@ -43,15 +43,10 @@ func FindBundled(bundle fs.FS, source, name, version string) (Server, error) {
 // DraftImport interprets a reviewed command or a bundled catalog entry.
 func DraftImport(bundle fs.FS, ref thv1.RecipeRef, in thv1.RecipeImportReq) (thv1.Recipe, error) {
 	var out thv1.Recipe
-	if ref.Registry == "command" && in.Package == nil && in.Command != nil {
-		recipe, err := thv1.CommandRecipe(ref.Name, ref.Version, *in.Command)
-		if err != nil {
-			return out, fmt.Errorf("review command recipe: %w", err)
-		}
-		recipe.Digest = Digest(recipe)
-		return recipe, nil
+	if ref.Registry == "command" && in.Package == nil {
+		return draftCommandImport(ref, in)
 	}
-	if in.Package != nil || in.Command != nil || !ref.Bundled() {
+	if in.Package != nil || in.Command != nil || in.SSH != nil || !ref.Bundled() {
 		return out, herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("field", "registry") //nolint:wrapcheck // shared error form
 	}
 	record, err := FindBundled(bundle, ref.Registry, ref.Name, ref.Version)
@@ -59,6 +54,24 @@ func DraftImport(bundle fs.FS, ref thv1.RecipeRef, in thv1.RecipeImportReq) (thv
 		return out, fmt.Errorf("find bundled recipe: %w", err)
 	}
 	return DraftBundled(bundle, ref.Registry, record)
+}
+
+func draftCommandImport(ref thv1.RecipeRef, in thv1.RecipeImportReq) (thv1.Recipe, error) {
+	var recipe thv1.Recipe
+	var err error
+	switch {
+	case in.SSH != nil && in.Command == nil:
+		recipe, err = thv1.SSHRecipe(ref.Name, ref.Version, *in.SSH)
+	case in.Command != nil && in.SSH == nil:
+		recipe, err = thv1.CommandRecipe(ref.Name, ref.Version, *in.Command)
+	default:
+		return recipe, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+	}
+	if err != nil {
+		return recipe, fmt.Errorf("review command recipe: %w", err)
+	}
+	recipe.Digest = Digest(recipe)
+	return recipe, nil
 }
 
 // Search returns matching installed and bundled recipes without opening external sources.

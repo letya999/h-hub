@@ -4,12 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -52,56 +49,22 @@ func readGitHead(ctx context.Context, r ev1.Command, token string) (ev1.CommandR
 	return commandOutput(cmd)
 }
 
-func (c Credentials) sshExec(ctx context.Context, r ev1.Command) (ev1.CommandResult, error) {
-	if !r.ValidSSH() {
-		return ev1.CommandResult{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
-	}
-	return withCredential(ctx, c, "ssh", func(value string) (ev1.CommandResult, error) {
-		var key struct{ Host, User, PrivateKey string }
-		if err := json.Unmarshal([]byte(value), &key); err != nil || key.Host != r.Host || key.User != r.User || key.PrivateKey == "" {
-			return ev1.CommandResult{}, herrors.New(herrors.CodeForbidden, "err.forbidden")
-		}
-		return readSSHTime(ctx, r, key.PrivateKey)
-	})
+type commandBuffer struct {
+	bytes.Buffer
+	limit    int
+	overflow bool
 }
-
-func readSSHTime(ctx context.Context, r ev1.Command, key string) (ev1.CommandResult, error) {
-	addresses, err := resolvePublic(ctx, r.Host)
-	if err != nil {
-		return ev1.CommandResult{}, fmt.Errorf("resolve reviewed SSH peer: %w", err)
-	}
-	dir, err := os.MkdirTemp("/dev/shm", "hhub-ssh-")
-	if err != nil {
-		return ev1.CommandResult{}, fmt.Errorf("prepare SSH credential directory: %w", err)
-	}
-	defer os.RemoveAll(dir) //nolint:errcheck // unique private temporary directory
-	identity, peers := filepath.Join(dir, "identity"), filepath.Join(dir, "known_hosts")
-	if err := os.WriteFile(identity, []byte(key), 0o600); err != nil {
-		return ev1.CommandResult{}, fmt.Errorf("prepare SSH credential: %w", err)
-	}
-	if err := os.WriteFile(peers, []byte("hhub-reviewed "+r.HostKey+"\n"), 0o600); err != nil {
-		return ev1.CommandResult{}, fmt.Errorf("prepare reviewed SSH host key: %w", err)
-	}
-	cmd := exec.CommandContext(ctx, "/usr/bin/ssh", "-F", "/dev/null", "-T", "-n", "-p", "22",
-		"-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "HostKeyAlias=hhub-reviewed",
-		"-o", "StrictHostKeyChecking=yes", "-o", "GlobalKnownHostsFile=/dev/null", "-o", "UserKnownHostsFile="+peers,
-		"-o", "UpdateHostKeys=no", "-o", "IdentityAgent=none", "-o", "IdentitiesOnly=yes", "-o", "ClearAllForwardings=yes",
-		"-i", identity, "-l", r.User, "--", addresses[0].String(), "date -u +%Y-%m-%dT%H:%M:%SZ")
-	cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + dir}
-	return commandOutput(cmd)
-}
-
-type commandBuffer struct{ bytes.Buffer }
 
 func (b *commandBuffer) Write(p []byte) (int, error) {
-	if len(p)+b.Len() > 64<<10 {
+	if len(p)+b.Len() > b.limit {
+		b.overflow = true
 		return 0, io.ErrShortWrite
 	}
 	return b.Buffer.Write(p) //nolint:wrapcheck // preserve the writer's exact result
 }
 
 func commandOutput(cmd *exec.Cmd) (ev1.CommandResult, error) {
-	var out commandBuffer
+	out := commandBuffer{limit: 64 << 10}
 	cmd.SysProcAttr = proctree.GroupedSysProcAttr()
 	cmd.Cancel = func() error { return proctree.KillGroup(cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = time.Second

@@ -16,16 +16,16 @@ the gateway and uses the existing connection and tool confirmation flow.
 
 GitHub and GitLab remote MCP recipes request a user credential through the
 connector form. Older connections that depended on an installation token need
-to be connected again with the declared access. The older Git and SSH commands
-still use separately provisioned credentials. The SSH credential is a JSON
-value with `host`, `user` and `privateKey`, bound to one peer.
+to be connected again with the declared access. The older Git command uses a
+separately provisioned credential.
 
 For an approved command, `hubctl recipe import @reviewed.json` accepts
 `{"ref":"command:repo@1","command":{"operation":"CLITransport","provider":"github","repo":"owner/repo"}}`.
-The fixed Git command reads HEAD. The SSH form uses `SSHExec`, an approved
-`host`, `user` and `host_key`. It returns UTC time from the pinned peer.
-Activate `ssh.exec` for the intended space. Review public onboarding by
-activating `connectors.review` alongside `connectors.manage` for the installer.
+The fixed Git command reads HEAD. An SSH import uses `ssh` with `host`, `port`,
+`user`, `host_key`, `tool` and a `launch` plan. A user submits the base64-encoded
+private key through the connector form. Egress checks the pinned host key and
+returns bounded command output. Activate `ssh.exec` for the intended space.
+Private SSH peers require an exact `host:port` in `HHUB_EGRESS_PRIVATE_SSH`.
 
 Package imports use a `package:name@version` reference and a `package` object
 with `lock`, `module` and `tools`. The lock contains `url`, `sha256` and

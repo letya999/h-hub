@@ -35,24 +35,31 @@ type RecipeCandidate struct {
 
 // RecipeImportReq names one pinned registry record: <registry>:<name>@<version>.
 type RecipeImportReq struct {
-	Ref     string         `json:"ref"`
-	Package *PackageRecipe `json:"package,omitempty"`
-	Command *ev1.Command   `json:"command,omitempty"`
+	Ref     string          `json:"ref"`
+	Package *PackageRecipe  `json:"package,omitempty"`
+	Command *ev1.Command    `json:"command,omitempty"`
+	SSH     *ev1.SSHCommand `json:"ssh,omitempty"`
 }
 
 func CommandRecipe(name, version string, command ev1.Command) (Recipe, error) {
 	recipe := Recipe{Registry: "command", Name: name, Version: version, Packaging: RecipePackaging{Kind: "remote"},
 		Launch: RecipeLaunch{Command: &command}}
-	switch {
-	case command.ValidCLI():
-		recipe.Transport = "adapter:cli"
-		recipe.Inventory.Tools = map[string]string{"git_head": "connectors.manage"}
-	case command.ValidSSH():
-		recipe.Transport = "adapter:ssh"
-		recipe.Inventory.Tools = map[string]string{"utc_time": "ssh.exec"}
-	default:
+	if !command.ValidCLI() {
 		return Recipe{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
+	recipe.Transport = "adapter:cli"
+	recipe.Inventory.Tools = map[string]string{"git_head": "connectors.manage"}
+	return recipe, nil
+}
+
+func SSHRecipe(name, version string, command ev1.SSHCommand) (Recipe, error) {
+	if !command.Valid() || !ValidToolName(command.Tool) {
+		return Recipe{}, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+	}
+	recipe := Recipe{Registry: "command", Name: name, Version: version, Transport: "adapter:ssh",
+		Packaging: RecipePackaging{Kind: "remote", Endpoint: "ssh://" + command.Address()},
+		Launch:    RecipeLaunch{SSH: &command}, Inventory: RecipeInventory{Tools: map[string]string{command.Tool: "ssh.exec"}},
+		Requirements: []RecipeRequirement{sshRequirement(command)}}
 	return recipe, nil
 }
 

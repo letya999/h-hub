@@ -11,6 +11,7 @@ services:
   egress-gateway:
     environment:
       HHUB_EGRESS_LOCAL_MCP: mock-form-proof,mock-form-basic${HHUB_EGRESS_LOCAL_MCP:+,${HHUB_EGRESS_LOCAL_MCP}}
+      HHUB_EGRESS_PRIVATE_SSH: ssh-proof:2222
   keydist:
     command:
       - --conf

@@ -17,10 +17,11 @@ type RecipePackaging struct {
 }
 
 type RecipeLaunch struct {
-	Argv    []string     `json:"argv,omitempty"`
-	WorkDir string       `json:"workdir,omitempty"`
-	Hosts   []string     `json:"hosts,omitempty"`
-	Command *ev1.Command `json:"command,omitempty"`
+	Argv    []string        `json:"argv,omitempty"`
+	WorkDir string          `json:"workdir,omitempty"`
+	Hosts   []string        `json:"hosts,omitempty"`
+	Command *ev1.Command    `json:"command,omitempty"`
+	SSH     *ev1.SSHCommand `json:"ssh,omitempty"`
 }
 
 type RecipeInventory struct {
@@ -145,6 +146,9 @@ func RecipeFields(names []string) []RecipeField {
 }
 
 func (r Recipe) supportedRequirement() bool {
+	if r.Launch.SSH != nil {
+		return len(r.Requirements) == 1 && reflect.DeepEqual(r.Requirements[0], sshRequirement(*r.Launch.SSH))
+	}
 	if len(r.Requirements) == 0 {
 		return true
 	}
@@ -160,4 +164,11 @@ func (r Recipe) supportedRequirement() bool {
 	default:
 		return r.Registry == "operator" && r.Executor() == "cli" && got.Delivery.Kind == "builtin-cli" && got.Delivery.Builtin != ""
 	}
+}
+
+func sshRequirement(command ev1.SSHCommand) RecipeRequirement {
+	return RecipeRequirement{ID: "ssh", Scope: command.Scope(),
+		Recipient: RecipeRecipient{Destination: command.Address(), Operation: command.Tool},
+		Auth:      []RecipeAuth{{Kind: "signature"}}, Delivery: RecipeDelivery{Kind: "signer"},
+		Fields: []RecipeField{{ID: ev1.SSHPrivateKeyField, Kind: "bytes", Required: true, Sensitive: true, Max: 1536, LabelKey: "form.credential.field"}}}
 }

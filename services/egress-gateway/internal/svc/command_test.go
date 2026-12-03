@@ -14,8 +14,8 @@ func TestCLIAndSSHEnforceReviewedOperations(t *testing.T) {
 	if herrors.CodeOf(err) != herrors.CodeInvalid {
 		t.Fatalf("invalid repository reached credential acquisition: %v", err)
 	}
-	_, err = creds.sshExec(t.Context(), ev1.Command{Operation: ev1.SSHExecOp, Host: "reviewed.example", User: "operator",
-		HostKey: "ssh-ed25519 key\n* ssh-ed25519 unexpected"})
+	_, err = creds.sshExec(t.Context(), ev1.SSHRequest{Command: ev1.SSHCommand{Host: "reviewed.example", Port: 22,
+		User: "operator", HostKey: "ssh-ed25519 key\n* ssh-ed25519 unexpected"}})
 	if herrors.CodeOf(err) != herrors.CodeInvalid {
 		t.Fatalf("invalid peer key reached credential acquisition: %v", err)
 	}

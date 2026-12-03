@@ -65,7 +65,7 @@ func (r Recipe) validLaunch(executor string) bool {
 	if executor == "command" {
 		return r.validCommand()
 	}
-	if r.Launch.Command != nil {
+	if r.Launch.Command != nil || r.Launch.SSH != nil {
 		return false
 	}
 	switch executor {
@@ -88,7 +88,12 @@ func validGitLaunch(r Recipe) bool {
 
 func (r Recipe) validCommand() bool {
 	command := r.Launch.Command
-	return command != nil && (r.Transport == "adapter:cli" && command.ValidCLI() || r.Transport == "adapter:ssh" && command.ValidSSH())
+	if r.Transport == "adapter:ssh" {
+		ssh := r.Launch.SSH
+		return command == nil && ssh != nil && ssh.Valid() && r.Packaging.Endpoint == "ssh://"+ssh.Address() &&
+			len(r.Inventory.Tools) == 1 && r.Inventory.Tools[ssh.Tool] == "ssh.exec"
+	}
+	return r.Launch.SSH == nil && command != nil && r.Transport == "adapter:cli" && command.ValidCLI()
 }
 
 func (r Recipe) compatibleAccess(executor string, access *ev1.ConnectorAccess) bool {

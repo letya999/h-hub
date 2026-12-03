@@ -331,7 +331,7 @@ services:
     mem: 64m
     cpu: 0.25
     pids: 128
-    env: [HHUB_SUB, HHUB_KEYS, HHUB_ENDPOINTS, HHUB_CATALOG_SOURCES, HHUB_EGRESS_PRIVATE_MCP, HHUB_EGRESS_LOCAL_MCP]
+    env: [HHUB_SUB, HHUB_KEYS, HHUB_ENDPOINTS, HHUB_CATALOG_SOURCES, HHUB_EGRESS_PRIVATE_MCP, HHUB_EGRESS_LOCAL_MCP, HHUB_EGRESS_PRIVATE_SSH]
     volumes:
       - name: keys-egress-gateway
         path: /etc/hhub
@@ -343,7 +343,6 @@ services:
         credential_refs:
           - cred://builtin/platform/egress-github
           - cred://builtin/platform/egress-gitlab
-          - cred://builtin/platform/egress-ssh
   - name: model-gateway
     endpoint: http://model-gateway:9000
     zone: egress

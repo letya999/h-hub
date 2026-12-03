@@ -80,7 +80,7 @@ func (old legacyRecipe) launch() (RecipePackaging, string) {
 		return pack, "adapter:cli"
 	case "command":
 		pack.Kind = "remote"
-		if old.Command != nil && old.Command.ValidSSH() {
+		if old.Command != nil && old.Command.Operation == ev1.SSHExecOp {
 			return pack, "adapter:ssh"
 		}
 		return pack, "adapter:cli"

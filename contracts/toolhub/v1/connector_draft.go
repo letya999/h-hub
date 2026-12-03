@@ -148,12 +148,13 @@ func (r Recipe) WorkerProfile() wv1.Profile {
 
 func (r Recipe) VerifyCredential(ctx context.Context, client ev1.Client, binding cv1.ConnectorBinding) (bool, error) {
 	key := binding.Request + "-verify"
+	if ssh := r.Launch.SSH; ssh != nil {
+		_, err := client.SSHExec(ctx, ev1.SSHRequest{Binding: binding, Command: *ssh, Verify: true}, key)
+		return verifiedConnectorPeer(err)
+	}
 	if auth := r.RemoteAuthorization(binding, true); auth != nil {
 		_, err := client.RemoteMCP(ctx, ev1.RemoteReq{URL: r.Packaging.Endpoint, Authorization: auth}, key)
-		if err != nil && herrors.CodeOf(err) == herrors.CodeForbidden {
-			return false, nil
-		}
-		return err == nil, err //nolint:wrapcheck // the egress client wraps failures
+		return verifiedConnectorPeer(err)
 	}
 	access := r.Access()
 	if access == nil || !r.supportedRequirement() {
@@ -164,6 +165,16 @@ func (r Recipe) VerifyCredential(ctx context.Context, client ev1.Client, binding
 		err = herrors.New(herrors.CodeUnavailable, "err.unavailable")
 	}
 	return res.Status == 200, err
+}
+
+func verifiedConnectorPeer(err error) (bool, error) {
+	if err == nil {
+		return true, nil
+	}
+	if herrors.CodeOf(err) == herrors.CodeForbidden {
+		return false, nil
+	}
+	return false, fmt.Errorf("verify authenticated connector peer: %w", err)
 }
 
 func ProbeRemoteRecipe(ctx context.Context, r Recipe, client ev1.Client, binding cv1.ConnectorBinding, key string) (ev1.RemoteResp, error) {
@@ -179,6 +190,9 @@ func ProbeRemoteRecipe(ctx context.Context, r Recipe, client ev1.Client, binding
 }
 
 func CommandSchemas(r Recipe) map[string]json.RawMessage {
+	if ssh := r.Launch.SSH; ssh != nil {
+		return map[string]json.RawMessage{ssh.Tool: ssh.Launch.Parameters}
+	}
 	schemas := make(map[string]json.RawMessage, len(r.Inventory.Tools))
 	for name := range r.Inventory.Tools {
 		schemas[name] = json.RawMessage(`{"type":"object","additionalProperties":false}`)

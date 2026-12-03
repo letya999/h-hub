@@ -123,7 +123,9 @@ func beginConnector(ctx context.Context, s *Server, c toolCall, a thv1.Connector
 
 func probeConnector(ctx context.Context, s *Server, conn connectorRow, recipe thv1.Recipe, digest string) (connectorActivation, error) {
 	if recipe.Executor() == "command" {
-		return commandActivation(conn, recipe, digest), nil
+		return connectorActivation{ID: conn.id, Inventory: recipe.Digest,
+			Mapping: recipe.ToolMapping(conn.target), Schemas: thv1.CommandSchemas(recipe),
+			Restart: sv1.RestartReq{Space: conn.space, Digest: digest, Key: "connector-probe-" + conn.id, CatalogChanged: true}}, nil
 	}
 	if recipe.Executor() == "remote-mcp" {
 		return probeRemoteConnector(ctx, s, conn, recipe, digest)
