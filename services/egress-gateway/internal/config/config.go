@@ -7,12 +7,14 @@ import (
 	"io"
 	"os"
 
+	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	"github.com/letya999/h-hub/shared/endpoints"
 )
 
 type C struct {
 	Sub, Keys, Identity, Broker, PrivateMCP, LocalMCP string
 	ConnectorRecipes                                  []byte
+	CatalogSources                                    ev1.CatalogSources
 }
 
 func Env() (C, error) {
@@ -27,11 +29,12 @@ func Env() (C, error) {
 	cfg.Identity, cfg.Broker = peers["identity-hub"], peers["credential-broker"]
 	cfg.PrivateMCP = os.Getenv("HHUB_EGRESS_PRIVATE_MCP")
 	cfg.LocalMCP = os.Getenv("HHUB_EGRESS_LOCAL_MCP")
-	cfg.ConnectorRecipes, err = readConnectorRecipes("/run/hhub-connector-config/access.yaml")
+	cfg.CatalogSources, err = ev1.ParseCatalogSources(os.Getenv("HHUB_CATALOG_SOURCES"))
 	if err != nil {
-		return cfg, err
+		return cfg, fmt.Errorf("configure catalog sources: %w", err)
 	}
-	return cfg, nil
+	cfg.ConnectorRecipes, err = readConnectorRecipes("/run/hhub-connector-config/access.yaml")
+	return cfg, err
 }
 
 func readConnectorRecipes(path string) ([]byte, error) {

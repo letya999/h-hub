@@ -9,12 +9,12 @@ import (
 	herrors "github.com/letya999/h-hub/shared/errors"
 )
 
-const toolhiveIndex = "https://raw.githubusercontent.com/" + toolhiveRepo + "main/pkg/catalog/toolhive/data/registry-upstream.json"
+const toolhiveIndex = toolhiveRawBranch + "pkg/catalog/toolhive/data/registry-upstream.json"
 const toolhiveIndexLimit = 8 << 20
 
 func (c CatalogRecipes) discoverToolHiveOCI(ctx context.Context, image inspectedImage) (ev1.CatalogRecord, error) {
 	var out ev1.CatalogRecord
-	raw, err := downloadLimit(ctx, publicClient(), toolhiveIndex, nil, toolhiveIndexLimit)
+	raw, err := readConfiguredCatalog(ctx, c.Sources, "toolhive", toolhiveIndex, toolhiveIndexLimit)
 	if err != nil {
 		return out, herrors.Wrap(herrors.CodeUnavailable, "err.unavailable", err)
 	}

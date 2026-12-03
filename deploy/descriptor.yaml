@@ -1,4 +1,9 @@
 version: 1
+catalog_sources:
+  mcp_registry: https://registry.modelcontextprotocol.io/v0.1/servers/
+  toolhive: https://raw.githubusercontent.com/stacklok/toolhive-catalog/main/
+  smithery: https://www.smithery.ai/servers/
+  docker_artifact: docker.io/mcp/docker-mcp-catalog:latest
 # Single source of truth for the service inventory (rules 3, 7-11).
 # Ceilings are initial values pending first measured builds (blueprint 7).
 postgres:
@@ -326,7 +331,7 @@ services:
     mem: 64m
     cpu: 0.25
     pids: 128
-    env: [HHUB_SUB, HHUB_KEYS, HHUB_ENDPOINTS, HHUB_EGRESS_PRIVATE_MCP, HHUB_EGRESS_LOCAL_MCP]
+    env: [HHUB_SUB, HHUB_KEYS, HHUB_ENDPOINTS, HHUB_CATALOG_SOURCES, HHUB_EGRESS_PRIVATE_MCP, HHUB_EGRESS_LOCAL_MCP]
     volumes:
       - name: keys-egress-gateway
         path: /etc/hhub

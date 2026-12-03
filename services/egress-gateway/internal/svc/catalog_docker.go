@@ -27,7 +27,7 @@ func dockerCatalogLink(path string) (string, error) {
 }
 
 func (c CatalogRecipes) readDockerCatalog(ctx context.Context, source, choice string) (ev1.CatalogRecord, error) {
-	raw, err := loadDockerCatalog(ctx)
+	raw, err := loadDockerCatalog(ctx, c.Sources.DockerArtifact)
 	if err != nil {
 		return ev1.CatalogRecord{}, herrors.Wrap(herrors.CodeUnavailable, "err.unavailable", err)
 	}
@@ -58,8 +58,11 @@ func (c CatalogRecipes) discoverDockerOCI(ctx context.Context, image inspectedIm
 	return record, nil
 }
 
-func loadDockerCatalog(ctx context.Context) ([]byte, error) {
-	ref := registryImage{host: "docker.io", name: "mcp/docker-mcp-catalog", selector: "latest"}
+func loadDockerCatalog(ctx context.Context, source string) ([]byte, error) {
+	ref, err := imageReference(source)
+	if err != nil {
+		return nil, fmt.Errorf("invalid installed Docker catalog artifact: %w", err)
+	}
 	registry := openRegistry(ctx, ref)
 	manifest, _, err := registry.manifest(ref.selector)
 	if err != nil {

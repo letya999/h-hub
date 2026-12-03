@@ -18,7 +18,7 @@ func TestLivePostmanRemoteMCPReportsOAuth(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 35*time.Second)
 	defer cancel()
 	const link = "https://mcp.postman.com/minimal"
-	record, err := (CatalogRecipes{}).readCatalog(ctx, ev1.CatalogReq{URL: link})
+	record, err := (CatalogRecipes{Sources: publishedCatalogFixture}).readCatalog(ctx, ev1.CatalogReq{URL: link})
 	if err != nil || record.RemoteURL != link {
 		t.Fatalf("resolve the exact Postman MCP endpoint: %+v, %v", record, err)
 	}
@@ -32,7 +32,7 @@ func TestLivePostmanRemoteMCPReportsOAuth(t *testing.T) {
 func TestLivePostmanCatalogCanRequestAnAPIKey(t *testing.T) {
 	t.Parallel()
 	const link = toolhiveWeb + "tree/main/registries/official/servers/postman-remote"
-	record, err := (CatalogRecipes{}).readCatalog(t.Context(), ev1.CatalogReq{URL: link, Auth: "bearer"})
+	record, err := (CatalogRecipes{Sources: publishedCatalogFixture}).readCatalog(t.Context(), ev1.CatalogReq{URL: link, Auth: "bearer"})
 	if err != nil || record.RemoteURL != "https://mcp.postman.com/minimal" ||
 		record.Provenance != toolhiveRawRoot+"official/servers/postman-remote/server.json" {
 		t.Fatalf("resolve Postman catalog with a Bearer key: %+v, %v", record, err)
@@ -48,7 +48,7 @@ func TestLiveOfficialPostmanCatalogOffersPublishedAddresses(t *testing.T) {
 	t.Parallel()
 	const link = registryServers + "com.postman%2Fpostman-mcp-server/versions/latest"
 	const selected = "https://mcp.eu.postman.com/minimal"
-	catalog := CatalogRecipes{}
+	catalog := CatalogRecipes{Sources: publishedCatalogFixture}
 	record, err := catalog.readCatalog(t.Context(), ev1.CatalogReq{URL: link})
 	if err != nil || len(record.Endpoints) < 2 || !slices.Contains(record.Endpoints, selected) ||
 		!strings.HasPrefix(record.Provenance, registryServers) || strings.HasSuffix(record.Provenance, "/latest") {

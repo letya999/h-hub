@@ -2,6 +2,7 @@ package descriptor
 
 import (
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -82,5 +83,26 @@ func TestEndpointsOnlyDeployedServices(t *testing.T) {
 	got := f.Endpoints()
 	if got["credential-broker"] != "http://broker-a:9000" || len(got) != 1 {
 		t.Fatalf("unexpected endpoints %#v", got)
+	}
+}
+
+func TestComposeUsesTheInstalledCatalogOrigin(t *testing.T) {
+	t.Parallel()
+	f, err := Load(filepath.Join(repoRoot(t), "deploy", "descriptor.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.CatalogSources.MCPRegistry = "https://mirror.example/mcp/"
+	encoded, err := f.CatalogSources.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := f.Compose()
+	if err != nil || !strings.Contains(string(out), "HHUB_CATALOG_SOURCES: "+strconv.Quote(encoded)) {
+		t.Fatalf("installed catalog mirror was not projected to egress: %v", err)
+	}
+	f.CatalogSources.MCPRegistry = "http://mirror.example/mcp/"
+	if _, err := f.Compose(); err == nil {
+		t.Fatal("non-HTTPS catalog origin was accepted")
 	}
 }

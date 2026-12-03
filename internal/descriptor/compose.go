@@ -240,6 +240,10 @@ func (f *File) composeView() (composeView, error) {
 func (s Service) view(spaceTarget bool, endpointTable string, f *File) (svcView, error) {
 	v := svcView{Name: s.Name, Mem: s.Mem, CPU: s.CPU, Pids: s.Pids}
 	for _, e := range s.Env {
+		if e == "HHUB_SUB" {
+			v.Env = append(v.Env, envKV{K: e, V: s.Name})
+			continue
+		}
 		val, err := s.envValue(e, endpointTable, f)
 		if err != nil {
 			return v, err
@@ -355,11 +359,15 @@ var envFixed = map[string]string{
 
 // envValue resolves each declared variable to its compose value.
 func (s Service) envValue(e, endpointTable string, f *File) (string, error) {
-	if e == "HHUB_SUB" {
-		return s.Name, nil
-	}
 	if e == "HHUB_ENDPOINTS" {
 		return endpointTable, nil
+	}
+	if e == "HHUB_CATALOG_SOURCES" {
+		value, err := f.CatalogSources.Encode()
+		if err != nil {
+			return "", fmt.Errorf("descriptor catalog sources: %w", err)
+		}
+		return strconv.Quote(value), nil
 	}
 	if e == "HHUB_STORAGE" {
 		value, err := f.Storage()

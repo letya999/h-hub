@@ -23,7 +23,8 @@ var (
 )
 
 const toolhiveRepo = "stacklok/toolhive-catalog/"
-const toolhiveRawRoot = "https://raw.githubusercontent.com/" + toolhiveRepo + "main/registries/"
+const toolhiveRawBranch = "https://raw.githubusercontent.com/" + toolhiveRepo + "main/"
+const toolhiveRawRoot = toolhiveRawBranch + "registries/"
 const toolhiveRaw = toolhiveRawRoot + "toolhive/servers/"
 const toolhiveWeb = "https://github.com/" + toolhiveRepo
 
@@ -133,7 +134,7 @@ func (c CatalogRecipes) readPublishedCatalog(ctx context.Context, link, choice s
 	if source == "docker" {
 		return c.readDockerCatalog(ctx, endpoint, choice)
 	}
-	raw, err := download(ctx, publicClient(), endpoint, nil)
+	raw, err := readConfiguredCatalog(ctx, c.Sources, source, endpoint, maxResponse)
 	if err != nil {
 		if source == "smithery" && errors.Is(err, upstreamStatus(http.StatusNotFound)) {
 			return ev1.CatalogRecord{}, herrors.New(herrors.CodeNotFound, "err.smithery-endpoint")

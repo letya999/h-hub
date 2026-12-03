@@ -19,7 +19,7 @@ var postmanAccessFixture []byte
 func TestLiveDockerCatalogPinsThePublishedImage(t *testing.T) {
 	t.Parallel()
 	const source = dockerCatalogRoot + "sequentialthinking/overview"
-	record, err := (CatalogRecipes{}).readCatalog(t.Context(), ev1.CatalogReq{URL: source})
+	record, err := (CatalogRecipes{Sources: publishedCatalogFixture}).readCatalog(t.Context(), ev1.CatalogReq{URL: source})
 	_, version, _ := strings.Cut(record.Image, "@sha256:")
 	want := ev1.CatalogRecord{Source: "docker", Name: "sequentialthinking", Version: version, Image: record.Image,
 		Provenance: source, Tools: []string{"sequentialthinking"}}
@@ -30,7 +30,7 @@ func TestLiveDockerCatalogPinsThePublishedImage(t *testing.T) {
 	if err != nil || !strings.HasPrefix(pin.Reference, "docker.io/mcp/sequentialthinking@sha256:") {
 		t.Fatalf("resolve Docker Hub Linux manifest: %+v, %v", pin, errors.Unwrap(err))
 	}
-	direct, err := (CatalogRecipes{}).readCatalog(t.Context(), ev1.CatalogReq{URL: record.Image})
+	direct, err := (CatalogRecipes{Sources: publishedCatalogFixture}).readCatalog(t.Context(), ev1.CatalogReq{URL: record.Image})
 	if err != nil || direct.Image != pin.Reference || direct.Provenance != source {
 		t.Fatalf("discover Docker catalog from the image address: %+v, %v", direct, errors.Unwrap(err))
 	}
@@ -43,6 +43,7 @@ func TestLiveReviewedDockerPostmanUsesItsPinnedAccessRecipe(t *testing.T) {
 		t.Fatal(err)
 	}
 	const source = dockerCatalogRoot + "postman/overview"
+	catalog.Sources = publishedCatalogFixture
 	record, err := catalog.readCatalog(t.Context(), ev1.CatalogReq{URL: source})
 	profile := catalog.references["docker.io/mcp/postman:latest"]
 	if err != nil || !reflect.DeepEqual(record, profile.record(profile.Pin, source)) {
@@ -53,7 +54,7 @@ func TestLiveReviewedDockerPostmanUsesItsPinnedAccessRecipe(t *testing.T) {
 func TestLiveDockerPostmanIdentifiesItsDeclaredCredential(t *testing.T) {
 	t.Parallel()
 	const source = dockerCatalogRoot + "postman/config"
-	_, err := (CatalogRecipes{}).readCatalog(t.Context(), ev1.CatalogReq{URL: source})
+	_, err := (CatalogRecipes{Sources: publishedCatalogFixture}).readCatalog(t.Context(), ev1.CatalogReq{URL: source})
 	want := herrors.New(herrors.CodeInvalid, "err.docker-catalog-credentials")
 	want.Args = map[string]any{"fields": "POSTMAN_API_KEY"}
 	if !reflect.DeepEqual(err, want) {

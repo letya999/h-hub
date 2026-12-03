@@ -78,6 +78,7 @@ func configureCredentials(cfg config.C, key ed25519.PrivateKey) (svc.Credentials
 	if err != nil {
 		return svc.Credentials{}, fmt.Errorf("connector access configuration: %w", err)
 	}
+	catalog.Sources = cfg.CatalogSources
 	return svc.Credentials{Tokens: idv1.NewServiceTokens(cfg.Identity, cfg.Sub, key, time.Now), Broker: cfg.Broker,
 		Private: private, Local: local, Catalog: catalog}, nil
 }

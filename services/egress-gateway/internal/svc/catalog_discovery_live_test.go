@@ -15,7 +15,7 @@ func TestLiveToolHiveImageDiscoveryWithoutLabel(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
 	defer cancel()
 	const ref = "ghcr.io/stacklok/dockyard/uvx/mcp-server-time:2026.11.18"
-	catalog := CatalogRecipes{}
+	catalog := CatalogRecipes{Sources: publishedCatalogFixture}
 	direct, err := catalog.readCatalog(ctx, ev1.CatalogReq{URL: ref})
 	if err != nil {
 		t.Fatal(err)

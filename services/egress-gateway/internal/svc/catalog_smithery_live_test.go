@@ -15,7 +15,7 @@ func TestLiveSmitheryCatalogResolvesDirectEndpoints(t *testing.T) {
 		{"vercel/grep", "https://mcp.grep.app/"},
 	} {
 		entry := smitheryCatalog + example.name
-		record, err := (CatalogRecipes{}).readCatalog(t.Context(), ev1.CatalogReq{URL: entry})
+		record, err := (CatalogRecipes{Sources: publishedCatalogFixture}).readCatalog(t.Context(), ev1.CatalogReq{URL: entry})
 		if err != nil || record.RemoteURL != example.endpoint || record.Provenance != entry {
 			t.Fatalf("cannot resolve published direct endpoint for %s: %v", example.name, err)
 		}

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 	"gopkg.in/yaml.v3"
 
@@ -17,12 +18,13 @@ import (
 )
 
 type File struct {
-	Version        int       `yaml:"version"`
-	Postgres       Postgres  `yaml:"postgres"`
-	Volumes        []Volume  `yaml:"volumes"`
-	Infrastructure []Infra   `yaml:"infrastructure"`
-	Services       []Service `yaml:"services"`
-	Clients        []Client  `yaml:"clients"`
+	CatalogSources ev1.CatalogSources `yaml:"catalog_sources"`
+	Version        int                `yaml:"version"`
+	Postgres       Postgres           `yaml:"postgres"`
+	Volumes        []Volume           `yaml:"volumes"`
+	Infrastructure []Infra            `yaml:"infrastructure"`
+	Services       []Service          `yaml:"services"`
+	Clients        []Client           `yaml:"clients"`
 }
 
 type Postgres struct {

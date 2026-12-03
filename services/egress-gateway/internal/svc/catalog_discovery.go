@@ -36,7 +36,7 @@ func (c CatalogRecipes) discoverCatalogOCI(ctx context.Context, ref string) (ev1
 	if err != nil {
 		return ev1.CatalogRecord{}, herrors.Wrap(herrors.CodeInvalid, "err.invalid-arg", err)
 	}
-	record, err := c.discoverPublishedOCI(ctx, image, readRegistryVersions, resolveImage)
+	record, err := c.discoverPublishedOCI(ctx, image, c.readRegistryVersions, resolveImage)
 	var reason *herrors.Error
 	if errors.As(err, &reason) && reason.Key == "err.connector-source" {
 		record, err = c.discoverDockerOCI(ctx, image)
@@ -81,14 +81,14 @@ func (c CatalogRecipes) catalogOCIRecord(source, endpoint string, image inspecte
 	return record, requireReviewedPin(record)
 }
 
-func readRegistryVersions(ctx context.Context, name, cursor string) (registryVersionPage, error) {
+func (c CatalogRecipes) readRegistryVersions(ctx context.Context, name, cursor string) (registryVersionPage, error) {
 	var page registryVersionPage
 	query := url.Values{"limit": {"20"}}
 	if cursor != "" {
 		query.Set("cursor", cursor)
 	}
 	endpoint := registryServers + url.PathEscape(name) + "/versions?" + query.Encode()
-	raw, err := download(ctx, publicClient(), endpoint, nil)
+	raw, err := readConfiguredCatalog(ctx, c.Sources, "mcp", endpoint, maxResponse)
 	if errors.Is(err, upstreamStatus(http.StatusNotFound)) {
 		return page, nil
 	}

@@ -15,6 +15,7 @@ func TestLiveGitHubCatalogAndOCIResolveSamePin(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Second)
 	defer cancel()
 	set, profile := githubAccessFixture(t)
+	set.Sources = publishedCatalogFixture
 	var reviewed string
 	inputs := append([]string{profile.Source, toolhiveRaw + "github/server.json",
 		toolhiveWeb + "tree/main/registries/official/servers/github", profile.Image}, profile.Aliases...)
@@ -40,7 +41,7 @@ func TestLiveRegistryImageDiscovery(t *testing.T) {
 	defer cancel()
 	const ref = "ghcr.io/tjhop/prometheus-mcp-server:0.18.0"
 	const entry = registryServers + "io.github.tjhop%2Fprometheus-mcp-server/versions/0.18.0"
-	catalog := CatalogRecipes{}
+	catalog := CatalogRecipes{Sources: publishedCatalogFixture}
 	discovered, err := catalog.readCatalog(ctx, ev1.CatalogReq{URL: ref})
 	if err != nil || discovered.Provenance != entry {
 		t.Fatalf("OCI discovery returned %+v, %v", discovered, err)

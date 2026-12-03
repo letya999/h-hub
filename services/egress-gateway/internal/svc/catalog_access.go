@@ -23,7 +23,10 @@ type catalogAccess struct {
 }
 
 // CatalogRecipes holds the installation's reviewed, secret-free OCI access data.
-type CatalogRecipes struct{ references map[string]catalogAccess }
+type CatalogRecipes struct {
+	Sources    ev1.CatalogSources
+	references map[string]catalogAccess
+}
 
 func LoadCatalogRecipes(raw []byte) (CatalogRecipes, error) {
 	out := CatalogRecipes{references: make(map[string]catalogAccess)}
