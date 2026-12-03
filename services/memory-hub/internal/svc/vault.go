@@ -16,9 +16,10 @@ import (
 )
 
 type vaultStorage struct {
-	root    *os.Root
-	clock   clock.Clock
-	writers [64]sync.Mutex
+	root     *os.Root
+	clock    clock.Clock
+	writers  [64]sync.Mutex
+	captures [64]sync.Mutex
 }
 
 var importedBudget = vaultBudget{File: 8 * 1024, Vault: 1024 * 1024, Pinned: 2 * 1024}
@@ -38,7 +39,7 @@ func (storage *vaultStorage) scopedVault(scope mv1.Scope) (*vaultRepository, err
 	return v, err
 }
 
-func (storage *vaultStorage) writeVaultRevision(p proposal, at time.Time) (head vaultHead, retErr error) {
+func (storage *vaultStorage) writeVaultRevision(p proposal, at time.Time, before string) (head vaultHead, retErr error) {
 	v, err := storage.scopedVault(p.Scope)
 	if err != nil {
 		return head, err
@@ -48,20 +49,37 @@ func (storage *vaultStorage) writeVaultRevision(p proposal, at time.Time) (head 
 	if err != nil {
 		return head, err
 	}
-	name := importedPath(p.Entry)
-	if !mv1.ValidRevision(p.Entry) {
-		return vaultHead{}, errVaultDocument
+	if head.Operation == p.ID {
+		return head, syncTree(v.root, ".")
 	}
 	docs, err := v.Files(head, importedBudget)
 	if err != nil {
 		return vaultHead{}, err
 	}
-	body, err := importedDocument(p.Text)
+	edit, err := makeVaultEdit(docs, p, before)
 	if err != nil {
 		return vaultHead{}, err
 	}
-	edit := vaultEdit{Path: name, Base: vaultBlob(docs[name]), Body: body}
 	return v.Apply(vaultOperation{ID: p.ID, At: at, Edits: []vaultEdit{edit}}, importedBudget)
+}
+
+func makeVaultEdit(files map[string]string, p proposal, before string) (vaultEdit, error) {
+	name := p.Path
+	if name == "" {
+		name = importedPath(p.Entry)
+	}
+	current := files[name]
+	var body string
+	var err error
+	switch {
+	case p.Kind == mv1.Remember:
+		body, err = appendFact(current, p)
+	case p.Path != "":
+		body, err = changeFact(current, before, p.Text)
+	default:
+		body, err = importedDocument(p.Text)
+	}
+	return vaultEdit{Path: name, Base: vaultBlob(current), Body: body}, err
 }
 
 func (storage *vaultStorage) currentVaultHead(scope mv1.Scope) (head vaultHead, retErr error) {
@@ -105,7 +123,7 @@ func escapeBoundaries(runes []rune) string {
 
 type revisionFile struct {
 	mv1.Scope
-	id, entry, hash, commit string
+	id, entry, hash, commit, path string
 }
 
 func (storage *vaultStorage) readVaultRevision(r revisionFile) (body string, retErr error) {
@@ -114,7 +132,11 @@ func (storage *vaultStorage) readVaultRevision(r revisionFile) (body string, ret
 		return "", err
 	}
 	defer func() { retErr = errors.Join(retErr, v.Close()) }()
-	raw, err := v.Read(vaultHead{Commit: r.commit}, importedPath(r.entry), importedBudget.File)
+	name := r.path
+	if name == "" {
+		name = importedPath(r.entry)
+	}
+	raw, err := v.Read(vaultHead{Commit: r.commit}, name, importedBudget.File)
 	if err != nil {
 		return "", err
 	}
@@ -122,9 +144,21 @@ func (storage *vaultStorage) readVaultRevision(r revisionFile) (body string, ret
 	if err != nil {
 		return "", err
 	}
+	if r.path != "" {
+		if i := factIndex(doc, r.hash); i >= 0 {
+			return doc.Lines[i], nil
+		}
+		return "", errVaultDocument
+	}
 	body, err = strconv.Unquote(`"` + strings.Join(doc.Lines, "") + `"`)
 	if err != nil || digest(body) != r.hash {
 		return "", errors.Join(errVaultDocument, err)
 	}
 	return body, nil
+}
+
+func (v *vaultStorage) lockCapture(scope mv1.Scope) func() {
+	capture := &v.captures[scopeIndex(scope)]
+	capture.Lock()
+	return capture.Unlock
 }

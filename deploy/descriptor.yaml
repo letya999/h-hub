@@ -216,7 +216,7 @@ services:
       - to: task-engine
         ops: [GetRequestTurn]
       - to: memory-hub
-        ops: [Stage, Publish, Recall]
+        ops: [Stage, Publish, Recall, Remember]
       - to: egress-gateway
         ops: [ReadCatalog, ResolveImage, RemoteMCP, CLITransport, SSHExec, ConnectorRead]
       - to: credential-broker

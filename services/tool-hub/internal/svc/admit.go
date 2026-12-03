@@ -38,11 +38,7 @@ func (s *Server) admit(ctx context.Context, run, digest,
 	if err != nil {
 		return admission{}, err
 	}
-	grants := map[string]bool{}
-	for _, g := range spec.Grants.Allow {
-		grants[g] = true
-	}
-	allowed, caps, reason := spec.toolsCatalog().decideToolRights(selected, grants, tsName, name)
+	allowed, caps, reason := spec.toolsCatalog().decideToolRights(selected, spec.granted(), tsName, name)
 	receipt, err := s.record(ctx, receiptRow{
 		space: claims.Space, run: claims.Run, job: claims.Job,
 		reqDigest: digest, specDigest: specDigest,

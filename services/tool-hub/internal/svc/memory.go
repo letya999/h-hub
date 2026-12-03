@@ -3,7 +3,6 @@ package svc
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -30,6 +29,7 @@ func invokeMemory(s *Server, ctx context.Context, c toolCall) (json.RawMessage, 
 	args := struct {
 		mv1.Change
 		Query string `json:"query"`
+		Line  string `json:"line"`
 	}{}
 	if err := json.Unmarshal(c.args, &args); err != nil {
 		return nil, herrors.Wrap(herrors.CodeInvalid, "err.invalid-arg", err)
@@ -39,23 +39,20 @@ func invokeMemory(s *Server, ctx context.Context, c toolCall) (json.RawMessage, 
 		return nil, err
 	}
 	scope := mv1.Scope{Owner: c.claims.Owner, Space: c.claims.Space}
-	if c.name == memorySearch {
+	switch c.name {
+	case memorySearch:
 		if strings.TrimSpace(args.Query) == "" {
 			return nil, herrors.New(herrors.CodeInvalid, "err.missing-input")
 		}
 		return memoryReferences(ctx, peer, mv1.RecallReq{Scope: scope, Query: args.Query})
+	case "memory_remember":
+		return rememberFact(ctx, s, peer, c, mv1.RememberReq{Scope: scope, Path: args.Path, Line: args.Line, Summary: args.Summary})
 	}
 	change := args.Change
-	if c.name == "memory_capture" {
-		change.Kind = mv1.Capture
-	}
-	if c.name == "memory_propose" && change.Kind == mv1.Capture {
-		return nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
-	}
 	req := mv1.StageReq{Scope: scope, Change: change, Job: c.claims.Job, Run: c.claims.Run}
-	key, err := stagedChangeKey(c.name, change)
+	key, err := change.IdempotencyKey()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("identify memory change: %w", err)
 	}
 	proposal, err := peer.Stage(ctx, req, key)
 	if err != nil {
@@ -71,13 +68,16 @@ func invokeMemory(s *Server, ctx context.Context, c toolCall) (json.RawMessage, 
 	return ownerRequestResult(approval)
 }
 
-func stagedChangeKey(tool string, change mv1.Change) (string, error) {
-	raw, err := json.Marshal(change)
-	if err != nil {
-		return "", fmt.Errorf("encode memory change key: %w", err)
+func rememberFact(ctx context.Context, s *Server, peer mv1.Client, c toolCall, r mv1.RememberReq) (json.RawMessage, error) {
+	r.Job, r.Run, r.UserTurn = c.claims.Job, c.claims.Run, c.claims.UserTurn
+	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM memory_run_taint WHERE run=$1)`, r.Run).Scan(&r.Tainted); err != nil {
+		return nil, fmt.Errorf("read external result provenance: %w", err)
 	}
-	sum := sha256.Sum256(raw)
-	return tool + ":" + hex.EncodeToString(sum[:]), nil
+	key := fmt.Sprintf("remember:%x", sha256.Sum256(c.args))
+	if _, err := peer.Remember(ctx, r, key); err != nil {
+		return nil, fmt.Errorf("remember fact: %w", err)
+	}
+	return fmt.Appendf(nil, `{"saved":%t,"queued":%t}`, !r.Tainted, r.Tainted), nil
 }
 
 func memoryPreview(lang locale.Lang, kind string, p mv1.Proposal) string {
@@ -96,9 +96,7 @@ func memoryReferences(ctx context.Context, peer mv1.Client, req mv1.RecallReq) (
 	if err != nil {
 		return nil, fmt.Errorf("search memory: %w", err)
 	}
-	raw, err := json.Marshal(struct {
-		Refs []string `json:"memory_refs"`
-	}{res.References()})
+	raw, err := json.Marshal(map[string][]string{"memory_refs": res.References()})
 	if err != nil {
 		return nil, fmt.Errorf("encode recall references: %w", err)
 	}
@@ -126,7 +124,7 @@ func memoryContext(s *Server, ctx context.Context, req thv1.MemoryContextReq) (m
 
 func publishMemoryAction(s *Server, ctx context.Context, a ownerreq.ApprovedAction) (string, error) {
 	parts := strings.Split(a.Key, ":")
-	if len(parts) != 3 || (parts[0] != "memory_capture" && parts[0] != "memory_propose") {
+	if len(parts) != 3 || parts[0] != "memory_change" {
 		return "", fmt.Errorf("invalid memory approval binding")
 	}
 	allowed, err := currentMemoryRight(ctx, s, a.Space, parts[0])
@@ -163,10 +161,6 @@ func currentMemoryRight(ctx context.Context, s *Server, space, tool string) (boo
 	if err != nil {
 		return false, err
 	}
-	grants := map[string]bool{}
-	for _, grant := range spec.Grants.Allow {
-		grants[grant] = true
-	}
-	allowed, _, _ := catalog.decideToolRights(selected, grants, "memory", tool)
+	allowed, _, _ := catalog.decideToolRights(selected, spec.granted(), "memory", tool)
 	return allowed, nil
 }

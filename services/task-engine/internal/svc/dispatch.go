@@ -143,13 +143,17 @@ func (d *dispatcher) awaitRuntime(ctx context.Context, sc *sv1.Client,
 }
 
 func (d *dispatcher) mintRun(ctx context.Context, j jobRow, runID, digest string) (idv1.MintRunTokenResp, error) {
+	var userTurn bool
+	if err := d.s.db.QueryRowContext(ctx, `SELECT user_turn FROM jobs WHERE id=$1`, j.id).Scan(&userTurn); err != nil {
+		return idv1.MintRunTokenResp{}, fmt.Errorf("read run admission origin: %w", err)
+	}
 	tok, err := d.s.toks.Token(ctx, "identity-hub")
 	if err != nil {
 		return idv1.MintRunTokenResp{}, fmt.Errorf("service token: %w", err)
 	}
 	res, err := d.s.identityClient(tok).MintRunToken(ctx, idv1.MintRunTokenReq{
 		Job: j.id, Run: runID, Space: j.space, Owner: j.owner,
-		Digest: digest, Aud: []string{"harness-runtime", "task-engine",
+		Digest: digest, UserTurn: userTurn, Aud: []string{"harness-runtime", "task-engine",
 			"model-gateway", "tool-hub"},
 	})
 	if err != nil {

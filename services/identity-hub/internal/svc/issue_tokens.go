@@ -87,7 +87,7 @@ func (i tokenIssuer) mintRun(_ context.Context, r idv1.MintRunTokenReq) (idv1.Mi
 	claims, err := json.Marshal(idv1.RunClaims{
 		Sub: "run:" + r.Run, Job: r.Job, Run: r.Run, Space: r.Space,
 		Owner: r.Owner, Digest: r.Digest, Aud: r.Aud, Exp: exp,
-		Kid: i.kid,
+		Kid: i.kid, UserTurn: r.UserTurn,
 	})
 	if err != nil {
 		return out, fmt.Errorf("claims: %w", err)

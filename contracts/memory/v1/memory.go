@@ -11,10 +11,11 @@ import (
 )
 
 const (
-	Capture = "capture"
-	Add     = "add"
-	Replace = "replace"
-	Forget  = "forget"
+	Capture  = "capture"
+	Add      = "add"
+	Replace  = "replace"
+	Forget   = "forget"
+	Remember = "remember"
 	// This bound keeps one result within the recall budget after JSON escaping.
 	MaxText           = 480
 	MaxResults        = 5
@@ -29,9 +30,22 @@ type Scope struct {
 }
 
 type Change struct {
-	Kind  string `json:"kind"`
-	Entry string `json:"entry,omitempty"`
-	Text  string `json:"text,omitempty"`
+	Kind    string `json:"kind"`
+	Entry   string `json:"entry,omitempty"`
+	Text    string `json:"text,omitempty"`
+	Path    string `json:"path,omitempty"`
+	Summary string `json:"summary,omitempty"`
+}
+
+type RememberReq struct {
+	Scope
+	Job      string `json:"job"`
+	Run      string `json:"run"`
+	Path     string `json:"path"`
+	Line     string `json:"line"`
+	Summary  string `json:"summary,omitempty"`
+	UserTurn bool   `json:"user_turn"`
+	Tainted  bool   `json:"tainted"`
 }
 
 type StageReq struct {
@@ -77,6 +91,7 @@ type Evidence struct {
 	Job      string `json:"source_job"`
 	Run      string `json:"source_run"`
 	Kind     string `json:"source_kind"`
+	Path     string `json:"path,omitempty"`
 }
 
 type RecallResp struct {
@@ -88,6 +103,12 @@ type Client struct{ HTTP *httpapi.Client }
 func (c Client) Stage(ctx context.Context, req StageReq, key string) (Proposal, error) {
 	var out Proposal
 	err := c.call(ctx, "Stage", req, &out, key)
+	return out, err
+}
+
+func (c Client) Remember(ctx context.Context, req RememberReq, key string) (PublishResp, error) {
+	var out PublishResp
+	err := c.call(ctx, "Remember", req, &out, key)
 	return out, err
 }
 

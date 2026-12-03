@@ -100,7 +100,7 @@ func TestMemoryPublicationRecoversAfterFileInstall(t *testing.T) {
 		f := openMemory(t)
 		req := f.stage("save", mv1.Change{Kind: mv1.Capture, Text: "Встречи вечером"})
 		p := reserveDraft(f, req)
-		committed, err := f.s.installFile(p)
+		committed, err := f.s.vault.writeVaultRevision(p, f.s.clock.Now(), "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -204,7 +204,7 @@ func TestMemoryCannotPublishAfterApprovalWindow(t *testing.T) {
 	}
 	interrupted := f.stage("interrupted", mv1.Change{Kind: mv1.Capture, Text: "interrupted approval fixture"})
 	p := reserveDraft(f, interrupted)
-	if _, err := f.s.installFile(p); err != nil {
+	if _, err := f.s.vault.writeVaultRevision(p, f.s.clock.Now(), ""); err != nil {
 		t.Fatal(err)
 	}
 	clk.Advance(mv1.PublicationWindow)

@@ -126,15 +126,20 @@ func (s specView) toolsCatalog() toolCatalog {
 	return registry
 }
 
+func (s specView) granted() map[string]bool {
+	grants := map[string]bool{}
+	for _, g := range s.Grants.Allow {
+		grants[g] = true
+	}
+	return grants
+}
+
 func project(spec specView) (thv1.ProjectionResp, error) {
 	selected, err := spec.toolsCatalog().selectedToolsets(spec.Tools)
 	if err != nil {
 		return thv1.ProjectionResp{}, err
 	}
-	grants := map[string]bool{}
-	for _, g := range spec.Grants.Allow {
-		grants[g] = true
-	}
+	grants := spec.granted()
 	out := thv1.ProjectionResp{
 		Core:     spec.toolsCatalog().projectSection(spec.Tools.Core, selected, grants),
 		Extended: spec.toolsCatalog().projectSection(spec.Tools.Extended, selected, grants),

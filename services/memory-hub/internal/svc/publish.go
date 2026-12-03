@@ -149,7 +149,7 @@ func (s *Server) install(ctx context.Context, tx *sql.Tx, id string) (proposal, 
 	if err != nil || p.State != "publishing" {
 		return p, err
 	}
-	commit, event, err := s.installEvent(p, head)
+	commit, event, err := s.installEvent(ctx, tx, p, head)
 	if err != nil {
 		return p, err
 	}
@@ -168,7 +168,7 @@ func (s *Server) install(ctx context.Context, tx *sql.Tx, id string) (proposal, 
 	return p, nil
 }
 
-func (s *Server) installEvent(p proposal, head string) (string, string, error) {
+func (s *Server) installEvent(ctx context.Context, tx *sql.Tx, p proposal, head string) (string, string, error) {
 	if head != p.Base {
 		return "", "stale", nil
 	}
@@ -181,19 +181,34 @@ func (s *Server) installEvent(p proposal, head string) (string, string, error) {
 			return "", "stale", nil
 		}
 	}
-	commit, err := s.installFile(p)
+	before, err := previousFact(ctx, tx, p)
+	if err != nil {
+		return "", "", err
+	}
+	commit, err := s.vault.writeVaultRevision(p, p.ApplyBy.Time.Add(-mv1.PublicationWindow), before)
 	if err != nil {
 		return "", "", err
 	}
 	return commit.Commit, "apply", nil
 }
 
+func previousFact(ctx context.Context, tx *sql.Tx, p proposal) (string, error) {
+	if p.Path == "" || p.Before == "" {
+		return "", nil
+	}
+	var hash string
+	if err := tx.QueryRowContext(ctx, `SELECT hash FROM memory_revisions WHERE id=$1`, p.Before).Scan(&hash); err != nil {
+		return "", fmt.Errorf("read previous fact hash: %w", err)
+	}
+	return hash, nil
+}
+
 func result(p proposal) mv1.PublishResp { return mv1.PublishResp{Entry: p.Entry, Revision: p.ID} }
 
 func commitRevision(ctx context.Context, tx *sql.Tx, p proposal, commit string) error {
 	terms, length := tokenize(p.Text)
-	if _, err := tx.ExecContext(ctx, `INSERT INTO memory_revisions(id,owner,space,entry,hash,job,run,kind,length,vault_commit)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, p.ID, p.Owner, p.Space, p.Entry, digest(p.Text), p.Job, p.Run, p.Kind, length, commit); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO memory_revisions(id,owner,space,entry,hash,job,run,kind,length,vault_commit,file_path)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, p.ID, p.Owner, p.Space, p.Entry, digest(p.Text), p.Job, p.Run, p.Kind, length, commit, p.Path); err != nil {
 		return fmt.Errorf("record memory revision: %w", err)
 	}
 	if err := indexTerms(ctx, tx, p.ID, terms); err != nil {
@@ -206,10 +221,6 @@ func commitRevision(ctx context.Context, tx *sql.Tx, p proposal, commit string) 
 		return fmt.Errorf("retire staged memory body: %w", err)
 	}
 	return nil
-}
-
-func (s *Server) installFile(p proposal) (vaultHead, error) {
-	return s.vault.writeVaultRevision(p, p.ApplyBy.Time.Add(-mv1.PublicationWindow))
 }
 
 func (v *vaultStorage) readImport(id, hash string) (string, error) {

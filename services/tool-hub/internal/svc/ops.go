@@ -2,6 +2,7 @@ package svc
 
 import (
 	"context"
+	"fmt"
 	"slices"
 
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
@@ -124,6 +125,11 @@ func (s *Server) invoke(ctx context.Context, r thv1.InvokeReq) (thv1.InvokeResp,
 			specDigest: d.specDigest, key: r.Key, language: r.Language})
 	if err != nil {
 		return thv1.InvokeResp{}, err
+	}
+	if ts.Executor != "" || ts.Provider == "connectors" || ts.Provider == "terminal" {
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO memory_run_taint(run) VALUES($1) ON CONFLICT DO NOTHING`, d.claims.Run); err != nil {
+			return thv1.InvokeResp{}, fmt.Errorf("record external tool result: %w", err)
+		}
 	}
 	return thv1.InvokeResp{Result: res, Receipt: d.receipt}, nil
 }

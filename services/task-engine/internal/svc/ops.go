@@ -78,7 +78,7 @@ func (o *jobOps) createJob(ctx context.Context, r tv1.CreateJobReq) (tv1.CreateJ
 	}
 	defer tx.Rollback() //nolint:errcheck // best-effort close
 	j := jobRow{id: id, owner: scope.Owner, space: scope.Space,
-		conv: r.Conversation, input: r.Input, idem: r.Idem}
+		conv: r.Conversation, input: r.Input, idem: r.Idem, userTurn: true}
 	attach, err := attachField(r.Attachments)
 	if err != nil {
 		return tv1.CreateJobResp{}, err

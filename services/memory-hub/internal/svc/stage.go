@@ -28,7 +28,7 @@ func (s *Server) stage(ctx context.Context, req mv1.StageReq, key string) (mv1.P
 	if !req.Valid(key) {
 		return mv1.Proposal{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
-	if secretPattern.MatchString(req.Text) {
+	if secretPattern.MatchString(req.Text) || secretPattern.MatchString(req.Summary) {
 		return mv1.Proposal{}, herrors.New(herrors.CodeForbidden, "err.memory-sensitive")
 	}
 	id := digest(req.Owner + "\x00" + req.Space + "\x00" + req.Job + "\x00" + key)
@@ -49,9 +49,13 @@ func (s *Server) stage(ctx context.Context, req mv1.StageReq, key string) (mv1.P
 }
 
 func matchStage(p proposal, req mv1.StageReq) (proposal, error) {
+	if req.Kind == mv1.Remember {
+		return matchRemember(p, req)
+	}
 	if req.Kind == mv1.Add || req.Kind == mv1.Capture {
 		req.Entry = p.ID
 	}
+	req.Path = p.Path
 	if p.Scope != req.Scope || p.Job != req.Job || p.Change != req.Change || p.State != "staged" {
 		return proposal{}, herrors.New(herrors.CodeConflict, "err.request-closed")
 	}
@@ -60,12 +64,7 @@ func matchStage(p proposal, req mv1.StageReq) (proposal, error) {
 
 func (s *Server) stageNew(ctx context.Context, tx *sql.Tx, p proposal) (proposal, error) {
 	req := p.StageReq
-	if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT revision FROM vault_heads WHERE owner=$1 AND space=$2),'')`, p.Owner, p.Space).Scan(&p.Base); err != nil {
-		return p, fmt.Errorf("get vault base: %w", err)
-	}
-	if p.Entry == "" {
-		p.Entry = p.ID
-	} else if err := currentRevision(ctx, tx, &p); err != nil {
+	if err := s.vault.prepareProposal(ctx, tx, &p); err != nil {
 		return p, err
 	}
 	hash, err := bindingDigest(p)
@@ -74,9 +73,9 @@ func (s *Server) stageNew(ctx context.Context, tx *sql.Tx, p proposal) (proposal
 	}
 	p.Hash = hash
 	res, err := tx.ExecContext(ctx, `INSERT INTO memory_proposals
-		(id,owner,space,job,run,kind,entry,body,base,before_revision,hash,deadline)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) ON CONFLICT(id) DO NOTHING`,
-		p.ID, p.Owner, p.Space, p.Job, p.Run, p.Kind, p.Entry, p.Text, p.Base, p.Before, p.Hash, p.Deadline)
+		(id,owner,space,job,run,kind,entry,body,base,before_revision,hash,deadline,file_path,summary)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) ON CONFLICT(id) DO NOTHING`,
+		p.ID, p.Owner, p.Space, p.Job, p.Run, p.Kind, p.Entry, p.Text, p.Base, p.Before, p.Hash, p.Deadline, p.Path, p.Summary)
 	if err != nil {
 		return p, fmt.Errorf("stage proposal: %w", err)
 	}
@@ -97,6 +96,22 @@ func (s *Server) stageNew(ctx context.Context, tx *sql.Tx, p proposal) (proposal
 	return p, nil
 }
 
+func (v *vaultStorage) prepareProposal(ctx context.Context, tx *sql.Tx, p *proposal) error {
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT revision FROM vault_heads WHERE owner=$1 AND space=$2),'')`, p.Owner, p.Space).Scan(&p.Base); err != nil {
+		return fmt.Errorf("get vault base: %w", err)
+	}
+	switch {
+	case p.Kind == mv1.Remember:
+		p.Entry = factID(p.Path, p.Text)
+		return v.prepareAppend(*p)
+	case p.Entry == "":
+		p.Entry = p.ID
+		return nil
+	default:
+		return currentRevision(ctx, tx, p)
+	}
+}
+
 func bindingDigest(p proposal) (string, error) {
 	p.Hash, p.Approval, p.State = "", "", ""
 	p.ApplyBy = sql.NullTime{}
@@ -110,12 +125,15 @@ func bindingDigest(p proposal) (string, error) {
 
 func currentRevision(ctx context.Context, tx *sql.Tx, p *proposal) error {
 	var kind string
-	err := tx.QueryRowContext(ctx, `SELECT id,kind FROM memory_revisions WHERE owner=$1 AND space=$2 AND entry=$3 ORDER BY sequence DESC LIMIT 1`, p.Owner, p.Space, p.Entry).Scan(&p.Before, &kind)
+	err := tx.QueryRowContext(ctx, `SELECT id,kind,file_path FROM memory_revisions WHERE owner=$1 AND space=$2 AND entry=$3 ORDER BY sequence DESC LIMIT 1`, p.Owner, p.Space, p.Entry).Scan(&p.Before, &kind, &p.Path)
 	if errors.Is(err, sql.ErrNoRows) || (err == nil && kind == mv1.Forget) {
 		return herrors.New(herrors.CodeNotFound, "err.not-found")
 	}
 	if err != nil {
 		return fmt.Errorf("load previous memory revision: %w", err)
+	}
+	if p.Path != "" && p.Kind == mv1.Replace && !validText(p.Text, 280) {
+		return herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	return nil
 }
@@ -123,9 +141,9 @@ func currentRevision(ctx context.Context, tx *sql.Tx, p *proposal) error {
 func loadProposal(ctx context.Context, tx *sql.Tx, id string) (proposal, error) {
 	var p proposal
 	err := tx.QueryRowContext(ctx, `SELECT p.id,p.owner,p.space,p.job,p.run,p.kind,p.entry,p.body,p.base,p.before_revision,
-		p.hash,p.deadline,COALESCE(p.approval,''),m.state,m.deadline_at FROM memory_proposals p
+		p.hash,p.deadline,COALESCE(p.approval,''),m.state,m.deadline_at,p.file_path,p.summary FROM memory_proposals p
 		JOIN fsm.machines m ON m.kind='memory_proposal' AND m.id=p.id WHERE p.id=$1`, id).Scan(
-		&p.ID, &p.Owner, &p.Space, &p.Job, &p.Run, &p.Kind, &p.Entry, &p.Text, &p.Base, &p.Before, &p.Hash, &p.Deadline, &p.Approval, &p.State, &p.ApplyBy)
+		&p.ID, &p.Owner, &p.Space, &p.Job, &p.Run, &p.Kind, &p.Entry, &p.Text, &p.Base, &p.Before, &p.Hash, &p.Deadline, &p.Approval, &p.State, &p.ApplyBy, &p.Path, &p.Summary)
 	if err != nil {
 		return p, fmt.Errorf("load memory proposal: %w", err)
 	}
@@ -137,7 +155,7 @@ func (s *Server) preview(ctx context.Context, p proposal) (mv1.Proposal, error) 
 	if p.Before == "" {
 		return out, nil
 	}
-	r := revisionFile{Scope: p.Scope, id: p.Before, entry: p.Entry}
+	r := revisionFile{Scope: p.Scope, id: p.Before, entry: p.Entry, path: p.Path}
 	if err := s.db.QueryRowContext(ctx, `SELECT hash,vault_commit FROM memory_revisions WHERE id=$1`, p.Before).Scan(&r.hash, &r.commit); err != nil {
 		return out, fmt.Errorf("load preview hash: %w", err)
 	}

@@ -16,9 +16,9 @@ import (
 )
 
 const visibleRevisions = `WITH latest AS (
-	SELECT DISTINCT ON (entry) id, entry, hash, job, run, kind, length, vault_commit
+	SELECT DISTINCT ON (entry) id, entry, hash, job, run, kind, length, vault_commit, file_path
 	FROM memory_revisions WHERE owner=$1 AND space=$2 ORDER BY entry, sequence DESC
-), visible AS (SELECT * FROM latest WHERE kind<>'forget') `
+), visible AS (SELECT * FROM latest WHERE kind<>'forget' AND file_path NOT LIKE 'inbox/%') `
 
 const searchRevisions = visibleRevisions + `, corpus AS (
 	SELECT count(*)::float8 AS n, GREATEST(COALESCE(avg(length),0),1)::float8 AS avg_length FROM visible
@@ -31,10 +31,10 @@ const searchRevisions = visibleRevisions + `, corpus AS (
 	       (m.tf+1.2*(0.25+0.75*m.length/c.avg_length))) AS score
 	FROM matches m CROSS JOIN corpus c GROUP BY m.id
 )
-SELECT v.id,v.entry,v.hash,v.job,v.run,v.kind,v.vault_commit FROM visible v JOIN ranks r ON r.id=v.id
+SELECT v.id,v.entry,v.hash,v.job,v.run,v.kind,v.vault_commit,v.file_path FROM visible v JOIN ranks r ON r.id=v.id
 ORDER BY r.score DESC,v.id LIMIT $4`
 
-const resolveRevisions = visibleRevisions + `SELECT id,entry,hash,job,run,kind,vault_commit FROM visible
+const resolveRevisions = visibleRevisions + `SELECT id,entry,hash,job,run,kind,vault_commit,file_path FROM visible
 WHERE id=ANY($3::text[]) ORDER BY array_position($3::text[],id) LIMIT $4`
 
 func tokenize(text string) (map[string]int, int) {
@@ -100,14 +100,14 @@ func (s *Server) readEvidence(scope mv1.Scope, rows *sql.Rows) (mv1.RecallResp, 
 	for rows.Next() {
 		var e mv1.Evidence
 		r := revisionFile{Scope: scope}
-		if err := rows.Scan(&r.id, &r.entry, &r.hash, &e.Job, &e.Run, &e.Kind, &r.commit); err != nil {
+		if err := rows.Scan(&r.id, &r.entry, &r.hash, &e.Job, &e.Run, &e.Kind, &r.commit, &r.path); err != nil {
 			return out, fmt.Errorf("scan memory evidence: %w", err)
 		}
 		text, err := s.vault.readVaultRevision(r)
 		if err != nil {
 			return out, err
 		}
-		e.Revision, e.Entry, e.Text = r.id, r.entry, text
+		e.Revision, e.Entry, e.Text, e.Path = r.id, r.entry, text, r.path
 		encoded, err := json.Marshal(e)
 		if err != nil {
 			return out, fmt.Errorf("encode memory evidence: %w", err)
@@ -164,9 +164,9 @@ func (v *vaultStorage) rebuildTerms(ctx context.Context, tx *sql.Tx) error {
 
 func revisionPage(ctx context.Context, tx *sql.Tx, last string) ([]revisionFile, error) {
 	rows, err := tx.QueryContext(ctx, `WITH current AS (
-		SELECT DISTINCT ON (owner,space,entry) id,owner,space,entry,hash,vault_commit,kind
+		SELECT DISTINCT ON (owner,space,entry) id,owner,space,entry,hash,vault_commit,kind,file_path
 		FROM memory_revisions ORDER BY owner,space,entry,sequence DESC
-	) SELECT id,owner,space,entry,hash,vault_commit FROM current WHERE id>$1 AND kind<>'forget' ORDER BY id LIMIT 128`, last)
+	) SELECT id,owner,space,entry,hash,vault_commit,file_path FROM current WHERE id>$1 AND kind<>'forget' ORDER BY id LIMIT 128`, last)
 	if err != nil {
 		return nil, fmt.Errorf("get published revisions: %w", err)
 	}
@@ -174,7 +174,7 @@ func revisionPage(ctx context.Context, tx *sql.Tx, last string) ([]revisionFile,
 	var page []revisionFile
 	for rows.Next() {
 		var r revisionFile
-		if err := rows.Scan(&r.id, &r.Owner, &r.Space, &r.entry, &r.hash, &r.commit); err != nil {
+		if err := rows.Scan(&r.id, &r.Owner, &r.Space, &r.entry, &r.hash, &r.commit, &r.path); err != nil {
 			return nil, fmt.Errorf("scan published revision: %w", err)
 		}
 		page = append(page, r)
@@ -194,7 +194,7 @@ func (v *vaultStorage) rebuildRevision(ctx context.Context, tx *sql.Tx, r revisi
 		return "", err
 	}
 	p := proposal{ID: r.id, StageReq: mv1.StageReq{Scope: r.Scope, Change: mv1.Change{Entry: r.entry, Text: text}}}
-	head, err := v.writeVaultRevision(p, v.clock.Now())
+	head, err := v.writeVaultRevision(p, v.clock.Now(), "")
 	if err != nil {
 		return "", err
 	}

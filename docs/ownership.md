@@ -112,7 +112,7 @@ Agent zone · Postgres. Admit calls and own their durable tool state.
 | Status | Kind | Items |
 |---|---|---|
 | built | table | `connector_journal`, `connector_resources`, `connector_slots`, `connector_zero_receipts`, `connectors`, `owner_requests` |
-| built | table | `projection_cache`, `receipts`, `recipe_catalog`, `skill_change_receipts`, `skill_choices`, `skill_imports` |
+| built | table | `projection_cache`, `receipts`, `recipe_catalog`, `skill_change_receipts`, `skill_choices`, `skill_imports`, `memory_run_taint` |
 | built | table | `skill_registry_cutover`, `skill_revisions`, `skill_selections`, `skill_session_catalogs`, `skill_sources`, `terminal_calls` |
 | built | table | `terminal_sessions` |
 | built | volume | `keys-tool-hub`, `hhub-workspace`, `hhub-skill-projections` |
@@ -243,7 +243,7 @@ Agent zone · Postgres service.
 | built | table | `vault_heads`, `memory_proposals`, `memory_revisions`, `memory_terms` |
 | built | volume | `memory-vault`, `keys-memory-hub` |
 | built | contract | `memory` |
-| built | operation | `memory.Stage`, `memory.Publish`, `memory.Recall` |
+| built | operation | `memory.Stage`, `memory.Publish`, `memory.Recall`, `memory.Remember` |
 
 ## egress-gateway
 

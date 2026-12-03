@@ -26,9 +26,9 @@ func createJob(ctx context.Context, tx *sql.Tx, j jobRow) error {
 		return fmt.Errorf("conversation cursor: %w", err)
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO jobs
-		(id, owner, space, conversation, input, idem, conv_seq, attachments)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,NULLIF($8,'')::jsonb)`,
-		j.id, j.owner, j.space, j.conv, j.input, j.idem, seq, j.attach)
+		(id, owner, space, conversation, input, idem, conv_seq, attachments, user_turn)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,NULLIF($8,'')::jsonb,$9)`,
+		j.id, j.owner, j.space, j.conv, j.input, j.idem, seq, j.attach, j.userTurn)
 	if err != nil {
 		return fmt.Errorf("insert job: %w", err)
 	}
@@ -59,6 +59,7 @@ type jobRow struct {
 	idem         string
 	ownerRequest string
 	attach       string // raw jsonb of [{mime,data}], '' when absent
+	userTurn     bool
 }
 
 // A committed result and its machine state must come from one snapshot.

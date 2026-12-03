@@ -5,15 +5,17 @@ toolsets:
   - name: memory
     provider: memory
     tools:
-      - name: memory_capture
-        description: Stage a fact the user asked to remember. Show the confirmation and wait. The fact is saved only after the user approves.
+      - name: memory_remember
+        description: Remember one enduring preference or correction. Search first. Put a declarative fact in a topic file. Provide its summary when creating the file.
         capability: memory.capture
         parameters:
           type: object
           additionalProperties: false
           properties:
-            text: {type: string}
-          required: [text]
+            path: {type: string}
+            line: {type: string}
+            summary: {type: string}
+          required: [path, line]
       - name: memory_search
         description: Find confirmed facts in this space. Use the entry ID from a result when proposing a change or forgetting the fact.
         capability: memory.search
@@ -23,7 +25,7 @@ toolsets:
           properties:
             query: {type: string}
           required: [query]
-      - name: memory_propose
+      - name: memory_change
         description: Propose adding, replacing or forgetting a fact. Use the exact entry ID for replace or forget. Wait for the confirmation outcome.
         capability: memory.propose
         parameters:

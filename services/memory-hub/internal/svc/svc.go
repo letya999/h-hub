@@ -60,7 +60,8 @@ func Open(ctx context.Context, db *sql.DB, vault *os.Root, clk clock.Clock) (*Se
 
 func (s *Server) Mux(verify httpapi.Verifier) *http.ServeMux {
 	mux := http.NewServeMux()
-	mux.Handle("/v1/Stage", memoryOp(verify, s.stage))
+	mux.Handle("/v1/Stage", memoryOp(verify, s.stageProposal))
+	mux.Handle("/v1/Remember", memoryOp(verify, s.remember))
 	mux.Handle("/v1/Publish", memoryOp(verify, s.publish))
 	mux.Handle("/v1/Recall", memoryOp(verify, func(ctx context.Context, r mv1.RecallReq, _ string) (mv1.RecallResp, error) {
 		return s.recall(ctx, r)
@@ -143,8 +144,9 @@ func digest(s string) string {
 }
 
 func (v *vaultStorage) lockWriter(scope mv1.Scope) func() {
-	h := sha256.Sum256([]byte(vaultName(scope)))
-	writer := &v.writers[h[0]%byte(len(v.writers))]
+	writer := &v.writers[scopeIndex(scope)]
 	writer.Lock()
 	return writer.Unlock
 }
+
+func scopeIndex(scope mv1.Scope) byte { return sha256.Sum256([]byte(vaultName(scope)))[0] % 64 }

@@ -70,11 +70,30 @@ func (f memoryFlow) recall(q string, refs ...string) []mv1.Evidence {
 	return res.Results
 }
 
+func TestMemoryRememberRoutesExternalFactsToInbox(t *testing.T) {
+	t.Parallel()
+	testkit.Req(t, "adr.memory-write.user-authority")
+	f := newMemoryFlow(t, "remember")
+	f.activate("platform", `{"tools":{"core":["ownerreq","memory","connectors"]},"grants":{"allow":["tools.use","memory.capture","memory.search","memory.propose","connectors.manage"]}}`)
+	f.digest = f.activate("user", `{"grants":{"allow":["tools.use","memory.capture","memory.search","connectors.manage"]}}`).Digest
+	f.script("remember-topic", []workspaceCheck{
+		{"memory_remember", `{"path":"preferences.md","line":"Violet on Mondays.","summary":"Preferences"}`, `"saved":true`},
+		{"memory_remember", `{"path":"preferences.md","line":"Violet on Fridays."}`, `"saved":true`},
+		{"connectors_list", `{}`, ""},
+		{"memory_remember", `{"path":"preferences.md","line":"Violet from an external result."}`, `"queued":true`},
+	})
+	facts := f.recall("violet")
+	safe := len(facts) == 2 && slices.IndexFunc(facts, func(fact mv1.Evidence) bool {
+		return fact.Path != "preferences.md" || strings.Contains(fact.Text, "external result")
+	}) < 0
+	testkit.Deny(t, "adr.memory-write.user-authority", safe)
+}
+
 func TestMemorySavedAndRecalledInSameConversation(t *testing.T) {
 	t.Parallel()
 	f := newMemoryFlow(t, "same")
 	const fact = "Violet meetings start at three"
-	f.ask("save-same", "memory_capture", `{"text":"`+fact+`"}`, fact)
+	f.ask("save-same", "memory_change", `{"kind":"add","text":"`+fact+`"}`, fact)
 	if got := f.recall("violet"); len(got) != 0 {
 		t.Fatalf("unapproved memory was recalled: %+v", got)
 	}
@@ -91,7 +110,7 @@ func TestMemorySavedAndRecalledInSameConversation(t *testing.T) {
 	f.chat("preturn-same", input, "At three.")
 	verifyMemoryScenario(t, input)
 	results := f.recall("violet")
-	if len(results) != 1 || results[0].Text != fact || results[0].Job == "" || results[0].Run == "" || results[0].Kind != mv1.Capture {
+	if len(results) != 1 || results[0].Text != fact || results[0].Job == "" || results[0].Run == "" || results[0].Kind != mv1.Add {
 		t.Fatalf("published memory or its provenance is wrong: %+v", results)
 	}
 }
@@ -100,14 +119,14 @@ func TestMemoryRejectsUnconfirmedOrStaleRevision(t *testing.T) {
 	t.Parallel()
 	testkit.Req(t, "adr.memory-authority.confirmed-revision")
 	f := newMemoryFlow(t, "reject")
-	f.ask("deny-draft", "memory_capture", `{"text":"denied blackberry"}`, "denied blackberry")
+	f.ask("deny-draft", "memory_change", `{"kind":"add","text":"denied blackberry"}`, "denied blackberry")
 	f.inject("deny-answer", "2", f.cursor)
 	f.wait("Answer accepted.")
-	f.ask("expire-draft", "memory_capture", `{"text":"expired blackberry"}`, "expired blackberry")
+	f.ask("expire-draft", "memory_change", `{"kind":"add","text":"expired blackberry"}`, "expired blackberry")
 	expireMemoryApproval(t, f.scope.Owner)
 	f.inject("expired-answer", "1", f.cursor)
 	f.wait("That request is already closed.")
-	f.ask("stale-draft", "memory_capture", `{"text":"stale blackberry"}`, "stale blackberry")
+	f.ask("stale-draft", "memory_change", `{"kind":"add","text":"stale blackberry"}`, "stale blackberry")
 	peer := memoryService(t)
 	approved := publishMemoryFixture(t, peer, f.scope, "blackberry valid")
 	f.inject("stale-answer", "1", f.cursor)
@@ -132,7 +151,7 @@ func expireMemoryApproval(t *testing.T, owner string) {
 
 func assertRepeatedMemoryAnswer(t *testing.T, f memoryFlow, old mv1.PublishResp) {
 	t.Helper()
-	f.ask("only-once", "memory_capture", `{"text":"blackberry duplicate probe"}`, "blackberry duplicate probe")
+	f.ask("only-once", "memory_change", `{"kind":"add","text":"blackberry duplicate probe"}`, "blackberry duplicate probe")
 	preview := f.cursor
 	f.approve("first-click")
 	got := f.recall("blackberry")
@@ -152,7 +171,7 @@ func TestMemoryScopeAndRevokedGrantsDenyAccess(t *testing.T) {
 	testkit.Req(t, "cap.memory.search")
 	testkit.Req(t, "cap.memory.propose")
 	f := newMemoryFlow(t, "grants")
-	f.ask("save-grant", "memory_capture", `{"text":"Cerulean private fixture"}`, "Cerulean private fixture")
+	f.ask("save-grant", "memory_change", `{"kind":"add","text":"Cerulean private fixture"}`, "Cerulean private fixture")
 	f.approve("approve-grant")
 	got := f.recall("cerulean")
 	if len(got) != 1 {
@@ -171,9 +190,9 @@ func TestMemoryScopeAndRevokedGrantsDenyAccess(t *testing.T) {
 		t.Fatalf("revoked tools remain: %+v %+v", p.Core, p.Extended)
 	}
 	checks := []struct{ tool, requirement string }{
-		{"memory_capture", "cap.memory.capture"},
+		{"memory_remember", "cap.memory.capture"},
 		{"memory_search", "cap.memory.search"},
-		{"memory_propose", "cap.memory.propose"},
+		{"memory_change", "cap.memory.propose"},
 	}
 	for _, check := range checks {
 		_, err := c.Invoke(t.Context(), thv1.InvokeReq{Run: run, Digest: f.digest, Toolset: "memory", Tool: check.tool, Arguments: json.RawMessage(`{}`)})
@@ -201,14 +220,14 @@ func assertForeignMemoryEmpty(t *testing.T, f memoryFlow, owner, space, ref stri
 func TestMemoryEditAndForgetChangeFutureRecall(t *testing.T) {
 	t.Parallel()
 	f := newMemoryFlow(t, "edit")
-	f.ask("save-edit", "memory_capture", `{"text":"Ruby {after} meetings at two"}`, "Ruby {after} meetings at two")
+	f.ask("save-edit", "memory_change", `{"kind":"add","text":"Ruby {after} meetings at two"}`, "Ruby {after} meetings at two")
 	f.approve("approve-edit-save")
 	original := f.recall("ruby")
 	if len(original) != 1 {
 		t.Fatalf("original recall: %+v", original)
 	}
 	entry := original[0].Entry
-	f.ask("replace-edit", "memory_propose", fmt.Sprintf(`{"kind":"replace","entry":%q,"text":"Jade meetings at four"}`, entry), "Ruby {after} meetings at two\n\nAfter\nJade meetings at four")
+	f.ask("replace-edit", "memory_change", fmt.Sprintf(`{"kind":"replace","entry":%q,"text":"Jade meetings at four"}`, entry), "Ruby {after} meetings at two\n\nAfter\nJade meetings at four")
 	f.approve("approve-replace")
 	if got := f.recall("", original[0].Revision); len(got) != 0 {
 		t.Fatalf("old revision remains visible: %+v", got)
@@ -224,7 +243,7 @@ func TestMemoryEditAndForgetChangeFutureRecall(t *testing.T) {
 	f.chat("query-before-forget", input, "Found the memory to forget.")
 	input = f.load("history-before-forget", []workspaceStep{{ToolHistoryHas: []string{"Jade meetings at four"}, Respond: "The old search is still available."}})
 	f.chat("history-before-forget", input, "The old search is still available.")
-	f.ask("forget-edit", "memory_propose", fmt.Sprintf(`{"kind":"forget","entry":%q}`, entry), "Forget this from future recall?")
+	f.ask("forget-edit", "memory_change", fmt.Sprintf(`{"kind":"forget","entry":%q}`, entry), "Forget this from future recall?")
 	f.approve("approve-forget")
 	if got := f.recall("jade"); len(got) != 0 {
 		t.Fatalf("forgotten search returned %+v", got)
@@ -267,7 +286,7 @@ func publishMemoryFixture(t *testing.T, c mv1.Client, scope OwnerSpace, text str
 
 func assertAlteredApprovalRefused(t *testing.T, f memoryFlow) {
 	t.Helper()
-	id := f.ask("tampered-draft", "memory_capture", `{"text":"altered blackberry"}`, "altered blackberry")
+	id := f.ask("tampered-draft", "memory_change", `{"kind":"add","text":"altered blackberry"}`, "altered blackberry")
 	if _, err := AdminDB(t, "tool_hub").ExecContext(t.Context(), `UPDATE owner_requests SET action_key=left(action_key,-64)||repeat('0',64) WHERE id=$1`, id); err != nil {
 		t.Fatal(err)
 	}

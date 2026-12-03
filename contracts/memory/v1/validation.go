@@ -1,11 +1,22 @@
 package v1
 
 import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
 	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 )
+
+func (r Change) IdempotencyKey() (string, error) {
+	raw, err := json.Marshal(r)
+	if err != nil {
+		return "", fmt.Errorf("encode memory change key: %w", err)
+	}
+	return fmt.Sprintf("memory_change:%x", sha256.Sum256(raw)), nil
+}
 
 var sourceID = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
 var revisionID = regexp.MustCompile(`^[0-9a-f]{64}$`)
@@ -29,6 +40,8 @@ func (r Change) valid() bool {
 	switch r.Kind {
 	case Capture, Add:
 		return r.Entry == "" && hasText
+	case Remember:
+		return r.Entry == "" && r.Path != "" && hasText
 	case Replace:
 		return ValidRevision(r.Entry) && hasText
 	case Forget:

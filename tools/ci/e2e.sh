@@ -9,6 +9,7 @@ connectors='^(Test(ConnectorLifecycle|LocalOCIExecutorsUseReviewedTools|Referenc
 public_catalog='^Test((CatalogLink|DockerCatalog)ConnectsInSameConversation|PostmanOCIReadsThroughItsLoopback)$'
 package_lock='^TestPackageBuildRequiresReviewedLock$'
 remote_mcp='^TestRemoteMCP(ChecksCurrentReview|OAuthReviewsLoginInSameConversation|SmitheryConnectsInSameConversation)$'
+memory='^Test(Memory|PinnedHermesIgnoresNativeMemory)'
 owned="$control|$terminal|$connectors|$cold_worker|$public_catalog|$package_lock|$remote_mcp"
 channel_first='^Test(WarmHermesChannel|MockChannelThreeUsers|HermesConversationAfterRespawn|HermesOverlappingSessionsAndOwners|WorkspaceFileAccess|GatewayAccountsSpend|SkillExecutionCredentials)$'
 channel=./test/e2e/channel
@@ -35,6 +36,7 @@ case "$group" in
     public-catalog) include=$public_catalog; set -- "$@" "$channel" "$lifecycle" ;;
     package-lock) include=$package_lock; set -- "$@" "$channel" ;;
     remote-mcp) include=$remote_mcp; set -- "$@" "$channel" ;;
+    memory) include=$memory; set -- "$@" "$channel" ./test/e2e/disrupt ;;
     disrupt) exclude=$frozen; set -- "$@" ./test/e2e/disrupt ;;
     load) exec sh tools/ci/test.sh -tags hhube2e,hhubload -count=1 -parallel 2 -timeout 10m -run '^TestThreeUserLoad$' "$channel" ;;
     *) echo "unknown e2e group: $group" >&2; exit 2 ;;
