@@ -102,6 +102,7 @@ func reviewedFormRecipe(t *testing.T, endpoint string, branded bool) bool {
 	if err := AdminDB(t, "tool_hub").QueryRowContext(t.Context(), `SELECT EXISTS (
 		SELECT 1 FROM recipe_catalog WHERE registry='remote' AND version LIKE '%+access.%'
 		AND recipe#>>'{packaging,endpoint}'=$1
+		AND recipe#>'{requirements,0,auth,0,http,destination}' IS NOT NULL
 		AND (NOT $2 OR recipe#>>'{requirements,0,auth,0,http,provider,name}'='GitHub'))`, endpoint, branded).Scan(&reviewed); err != nil {
 		t.Fatal(err)
 	}

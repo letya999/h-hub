@@ -220,16 +220,16 @@ func (r Recipe) VerifyCredential(ctx context.Context, client ev1.Client, binding
 
 func HasReviewedVerification(r Recipe) bool {
 	if ssh := r.Launch.SSH; ssh != nil {
-		return ssh.Valid()
+		return ssh.CredentialAccess().CanVerify()
 	}
 	if file := r.Launch.File; file != nil {
-		return file.Valid()
+		return file.CredentialAccess().CanVerify()
 	}
 	if access := r.Access(); access != nil {
-		return access.Verification != nil && ev1.ConnectorRoute(access.Probe)
+		return access.CanVerify()
 	}
 	if oauth := r.OAuth(); oauth != nil {
-		return oauth.VerifyPermission != "" && ev1.ConnectorRoute(oauth.VerifyPath)
+		return ev1.OAuthConnectorAccess(*oauth).CanVerify()
 	}
 	return true
 }

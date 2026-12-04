@@ -33,8 +33,9 @@ func TestReviewCarriesTheApprovedFieldTextInBothLanguages(t *testing.T) {
 	testkit.Req(t, invariant)
 	text := ev1.ConnectorFieldText{Label: cv1.FormText{EN: "Workspace key", RU: "Ключ пространства"},
 		Help: cv1.FormText{EN: "Use a key scoped to this workspace", RU: "Укажите ключ этого пространства"}}
-	access := &ev1.ConnectorAccess{RemoteEndpoint: "https://fixture.example/mcp",
-		Headers: map[string]string{"Authorization": "key"}, FieldText: map[string]ev1.ConnectorFieldText{"key": text}}
+	access := &ev1.ConnectorAccess{ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationRemoteMCP, RemoteEndpoint: "https://fixture.example/mcp"},
+		ConnectorApplication: ev1.ConnectorApplication{Headers: map[string]string{"Authorization": "key"}},
+		FieldText:            map[string]ev1.ConnectorFieldText{"key": text}}
 	recipe := Recipe{Registry: "remote", Name: "fixture", Version: "1", Digest: "reviewed-digest", Transport: "streamable-http",
 		Packaging: RecipePackaging{Kind: "remote", Endpoint: access.RemoteEndpoint}, Requirements: []RecipeRequirement{HTTPRequirement(access, "")}}
 	if !recipe.Compatible() {
@@ -61,7 +62,7 @@ func TestRemoteReviewShowsTheExactCredentialAuthority(t *testing.T) {
 	t.Parallel()
 	const invariant = "adr.connector-recipient-approval.exact-address"
 	testkit.Req(t, invariant)
-	access := &ev1.ConnectorAccess{RemoteEndpoint: "https://bücher.example:8443/mcp"}
+	access := &ev1.ConnectorAccess{ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationRemoteMCP, RemoteEndpoint: "https://bücher.example:8443/mcp"}}
 	review := ConnectorReview{Target: "fixture", Recipe: Recipe{Registry: "remote", Name: "fixture", Version: "1", Digest: "reviewed-digest",
 		Requirements: []RecipeRequirement{{Auth: []RecipeAuth{{HTTP: access}}}}}}
 	raw, prompt, err := review.Preview(locale.EN)

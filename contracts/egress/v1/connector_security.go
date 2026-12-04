@@ -22,7 +22,7 @@ type ConnectorSignature struct {
 	KeyID string `json:"key_id" yaml:"key_id"`
 }
 
-func (a ConnectorAccess) securityFields() ([]string, bool) {
+func (a ConnectorApplication) securityFields() ([]string, bool) {
 	var fields []string
 	if p := a.MTLS; p != nil {
 		if !p.Valid() {
@@ -34,7 +34,7 @@ func (a ConnectorAccess) securityFields() ([]string, bool) {
 		}
 	}
 	if p := a.Signature; p != nil {
-		if !connectorQueryKey.MatchString(p.KeyID) || p.Key == "" {
+		if !connectorQueryKey.MatchString(p.KeyID) || p.Key == "" || a.overridesSignature() {
 			return nil, false
 		}
 		fields = append(fields, p.Key)
@@ -43,7 +43,16 @@ func (a ConnectorAccess) securityFields() ([]string, bool) {
 	return fields, len(slices.Compact(slices.Clone(fields))) == len(fields) && !slices.ContainsFunc(fields, a.headerUsesField)
 }
 
-func (a ConnectorAccess) headerUsesField(field string) bool {
+func (a ConnectorApplication) overridesSignature() bool {
+	for _, name := range []string{"Signature", "Signature-Input", "Content-Digest"} {
+		if _, declared := a.FixedHeaders[name]; declared || a.Headers[name] != "" {
+			return true
+		}
+	}
+	return false
+}
+
+func (a ConnectorApplication) headerUsesField(field string) bool {
 	if a.Basic != nil && (a.Basic.Username == field || a.Basic.Password == field) {
 		return true
 	}

@@ -164,7 +164,9 @@ func revokeConnectorBinding(ctx context.Context, tx *sql.Tx, change fsm.Change) 
 		return fmt.Errorf("read credential binding for revocation: %w", err)
 	}
 	req := fsm.Request{ID: change.ID, Event: "revoke", Actor: change.Actor, At: time.Now()}
-	if err := credentialBindingMachine.Transition(ctx, tx, req, nil); err != nil {
+	if err := credentialBindingMachine.Transition(ctx, tx, req, func(ctx context.Context, tx *sql.Tx, change fsm.Change) error {
+		return audit(ctx, tx, auditEvent{actor: change.Actor, event: "connector-binding-revoked", ref: change.ID})
+	}); err != nil {
 		return fmt.Errorf("revoke connector credential binding: %w", err)
 	}
 	if versionState != "staged" && versionState != "writing" {

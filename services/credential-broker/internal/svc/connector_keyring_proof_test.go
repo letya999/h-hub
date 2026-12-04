@@ -51,7 +51,7 @@ func TestSecretServiceSourceIsolationAndReplay(t *testing.T) {
 	if err != nil || lease.Fields["api_key"] != secret || lease.Decision == "" {
 		t.Fatalf("resume managed write and issue its version: %v", err)
 	}
-	if err := client.ObserveConnectorUse(t.Context(), cv1.ConnectorOutcomeReq{Decision: lease.Decision, Result: cv1.ConnectorConfirmed}); err != nil {
+	if err := client.SettleConnectorUse(t.Context(), cv1.ConnectorOutcomeReq{Decision: lease.Decision, Result: cv1.ConnectorConfirmed}); err != nil {
 		t.Fatal(err)
 	}
 	assertPublishedSource(t, proof, staged, lease.Decision)

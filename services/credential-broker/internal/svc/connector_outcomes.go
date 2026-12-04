@@ -24,7 +24,7 @@ var connectorIssueMachine = mustConnectorMachine(fsm.Spec{
 	},
 })
 
-func (s *Server) observeConnectorUse(ctx context.Context, r cv1.ConnectorOutcomeReq) (cv1.RevokeResp, error) {
+func (s *Server) settleConnectorUse(ctx context.Context, r cv1.ConnectorOutcomeReq) (cv1.RevokeResp, error) {
 	if !cv1.ValidConnectorRequest(r.Decision) || r.Result != cv1.ConnectorSucceeded && !r.Result.IsVerification() {
 		return cv1.RevokeResp{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
@@ -87,6 +87,9 @@ func recordConnectorOutcome(ctx context.Context, tx *sql.Tx, ch fsm.Change, resu
 func (s *Server) sweepConnectorOutcomes(ctx context.Context) error {
 	now := s.deps.Now()
 	_, err := connectorIssueMachine.Sweep(ctx, s.db, now, 16, func(ctx context.Context, tx *sql.Tx, ch fsm.Change) error {
+		if err := audit(ctx, tx, auditEvent{actor: ch.Actor, event: "connector-lease-expired", ref: ch.ID}); err != nil {
+			return err
+		}
 		return recordConnectorOutcome(ctx, tx, ch, cv1.ConnectorUncertain, now)
 	})
 	if err != nil {

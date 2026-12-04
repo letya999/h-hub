@@ -1,6 +1,7 @@
 package svc
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -17,7 +18,9 @@ import (
 	"testing"
 	"time"
 
+	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
+	"github.com/letya999/h-hub/shared/testkit"
 	"software.sslmate.com/src/go-pkcs12"
 )
 
@@ -151,4 +154,47 @@ func tlsProbeRequest(t *testing.T, endpoint string) *http.Request {
 		t.Fatal(err)
 	}
 	return req
+}
+
+func TestConnectorMTLSVerificationRequiresProtectedAccess(t *testing.T) {
+	t.Parallel()
+	const invariant = "adr.credential-application.typed-access"
+	testkit.Req(t, invariant)
+	pki := newConnectorTestPKI(t)
+	access := ev1.ConnectorAccess{
+		ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationHTTPRead, Origin: "https://127.0.0.1", Paths: []string{"/data"}},
+		ConnectorApplication: ev1.ConnectorApplication{MTLS: &ev1.ConnectorTLS{Certificate: "cert", PrivateKey: "key", ServerCA: pki.anchor}},
+		Verification:         &ev1.ConnectorVerification{Path: "/permission", AccountKey: "account", PermissionKey: "permission", Permission: "read"},
+	}
+	for _, mode := range []tls.ClientAuthType{tls.NoClientCert, tls.RequireAndVerifyClientCert} {
+		client := connectorPermissionTLSPeer(t, pki, mode)
+		out, err := verifyReviewedAccess(t.Context(), client, access, pki.fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if mode == tls.NoClientCert {
+			testkit.Deny(t, invariant, out.Verification == cv1.ConnectorReviewRequired && out.Account == "")
+			continue
+		}
+		if out.Verification != cv1.ConnectorConfirmed || out.Account != cv1.ProviderAccount("fixture client") {
+			t.Fatalf("protected certificate access was not verified: %q", out.Verification)
+		}
+	}
+}
+
+func connectorPermissionTLSPeer(t *testing.T, pki connectorTestPKI, mode tls.ClientAuthType) *http.Client {
+	t.Helper()
+	peer := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, err := io.WriteString(w, `{"account":"fixture client","permission":"read"}`)
+		if err != nil {
+			t.Error(err)
+		}
+	}))
+	peer.TLS = &tls.Config{Certificates: []tls.Certificate{pki.server}, ClientCAs: pki.roots, ClientAuth: mode, MinVersion: tls.VersionTLS13}
+	peer.StartTLS()
+	t.Cleanup(peer.Close)
+	dialer := &net.Dialer{Timeout: 3 * time.Second}
+	return &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return dialer.DialContext(ctx, network, peer.Listener.Addr().String())
+	}}}
 }

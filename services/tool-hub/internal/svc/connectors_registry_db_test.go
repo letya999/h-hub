@@ -9,6 +9,7 @@ import (
 
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
+	"github.com/letya999/h-hub/shared/testkit"
 )
 
 func TestConnectorProjectionGuidesWithInstalledLocalRecipeReferences(t *testing.T) {
@@ -99,4 +100,27 @@ func TestLegacyCatalogRewriteKeepsTheApprovedDigest(t *testing.T) {
 	if err != nil || !structured {
 		t.Fatalf("catalog serialization was not updated: %v", err)
 	}
+}
+
+func TestRetiredAccessCannotBlockTheApprovedCatalog(t *testing.T) {
+	t.Parallel()
+	const invariant = "adr.credential-application.typed-access"
+	testkit.Req(t, invariant)
+	ctx, db := toolDB(t)
+	approved := thv1.Recipe{Registry: "reviewed", Name: "approved", Version: "1", Transport: "stdio",
+		Packaging: thv1.RecipePackaging{Kind: "oci", Image: "clock@reviewed"}, Launch: thv1.RecipeLaunch{Argv: []string{"/clock"}}}
+	approved.Digest = approved.ContentDigest()
+	if err := putRecipe(ctx, db, &approved); err != nil {
+		t.Fatal(err)
+	}
+	const retired = `{"registry":"remote","name":"retired","version":"1","packaging":{"kind":"remote"},"requirements":[{"id":"http","auth":[{"kind":"basic","http":{"basic":{"username":"user","password":"pass"}}}]}]}`
+	if _, err := db.ExecContext(ctx, `INSERT INTO recipe_catalog(registry,name,version,digest,recipe) VALUES ('remote','retired','1','old',$1)`, retired); err != nil {
+		t.Fatal(err)
+	}
+	got, err := installedRecipes(ctx, db)
+	if err != nil || len(got) != 1 || got[0].Digest != approved.Digest {
+		t.Fatalf("retired access stopped the approved catalog: %v", err)
+	}
+	_, err = loadRecipe(ctx, db, "remote:retired@1")
+	testkit.Deny(t, invariant, err != nil)
 }

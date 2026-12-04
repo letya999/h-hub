@@ -1,5 +1,4 @@
 # Confirm the exact credential recipient
-
 Status: accepted (owner decision D3). Evidence follows `adr.connector-recipient-approval.exact-address` in the [proof register](../docs/proof.md).
 
 For remote credentials, the private owner request presents the destination authority in canonical ASCII on its own line. The answer binds the approved recipe digest and recipient. A changed recipient requires a reviewed revision. Egress applies the same issued scope and approved operation.

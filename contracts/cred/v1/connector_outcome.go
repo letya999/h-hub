@@ -35,11 +35,11 @@ type ConnectorOutcomeReq struct {
 	Result   ConnectorOutcome
 }
 
-func ConnectorOutcomeOp(observe func(context.Context, ConnectorOutcomeReq) (RevokeResp, error)) httpapi.Handler {
+func ConnectorSettlementOp(observe func(context.Context, ConnectorOutcomeReq) (RevokeResp, error)) httpapi.Handler {
 	return op(observe)
 }
 
-func (c Client) ObserveConnectorUse(ctx context.Context, r ConnectorOutcomeReq) error {
+func (c Client) SettleConnectorUse(ctx context.Context, r ConnectorOutcomeReq) error {
 	var out RevokeResp
 	if err := c.T.Call(ctx, "ObserveConnectorUse", r, &out); err != nil {
 		return fmt.Errorf("record connector use outcome: %w", err)

@@ -60,6 +60,11 @@ func validCredentialFileTarget(c FileCommand) bool {
 
 func (c FileCommand) Recipient() string { return "file-cli:" + c.Executor }
 
+func (c FileCommand) CredentialAccess() ConnectorAccess {
+	return ConnectorAccess{ConnectorDestination: ConnectorDestination{Kind: DestinationCLI, CLI: &c},
+		ConnectorApplication: ConnectorApplication{FileFields: c.Fields}, Verification: &ConnectorVerification{ExitZero: true}}
+}
+
 func (c FileCommand) Scope() string {
 	raw, err := json.Marshal(c)
 	if err != nil {
@@ -106,7 +111,7 @@ type FileExecReq struct {
 }
 
 func (r FileExecReq) ReviewedArgv() ([]string, error) {
-	if !r.Command.Valid() || !r.Binding.Valid() || r.Binding.Scope != r.Command.Scope() || r.Binding.Fields != r.Command.Fields ||
+	if !r.Command.CredentialAccess().Binds(r.Binding) ||
 		r.Preflight && r.Verify {
 		return nil, herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}

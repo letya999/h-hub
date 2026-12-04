@@ -3,6 +3,7 @@ package svc
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -15,17 +16,10 @@ func verifyReviewedAccess(ctx context.Context, client *http.Client, access ev1.C
 	var out ev1.ConnectorReadResp
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
-	call := connectorRead{origin: access.Origin, route: access.Probe}
-	if access.MTLS == nil {
-		anonymous, err := readConnectorPeer(ctx, client, call, nil)
-		if err != nil && anonymous.Status != http.StatusOK {
-			out.Verification = cv1.ConnectorUnavailable
-			return out, nil
-		}
-		if anonymous.Status != http.StatusUnauthorized && anonymous.Status != http.StatusForbidden {
-			out.Verification = cv1.ConnectorReviewRequired
-			return out, nil
-		}
+	call := connectorRead{origin: access.VerificationOrigin(), route: access.Verification.Path}
+	if outcome := connectorPermissionChallenge(ctx, client, call, access.MTLS); outcome != "" {
+		out.Verification = outcome
+		return out, nil
 	}
 	bound, err := connectorSecurityClient(client, access, fields)
 	if err != nil {
@@ -42,6 +36,28 @@ func verifyReviewedAccess(ctx context.Context, client *http.Client, access ev1.C
 	out, err = checkReviewedPermission(ctx, bound, call, access.Verification, fields)
 	out.AccountLabel = providerAccountLabel(out.AccountLabel, secrets)
 	return out, err
+}
+
+func connectorPermissionChallenge(ctx context.Context, client *http.Client, call connectorRead, profile *ev1.ConnectorTLS) cv1.ConnectorOutcome {
+	if profile != nil {
+		var err error
+		client, err = connectorTLSClient(client, *profile, nil)
+		if err != nil {
+			return cv1.ConnectorUnavailable
+		}
+	}
+	resp, err := requestConnectorPeer(ctx, client, call)
+	if err != nil {
+		if profile != nil && errors.Is(err, errConnectorCertificateRequired) {
+			return ""
+		}
+		return cv1.ConnectorUnavailable
+	}
+	defer resp.Body.Close() //nolint:errcheck // no caller uses this response body
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return ""
+	}
+	return cv1.ConnectorReviewRequired
 }
 
 func checkReviewedPermission(ctx context.Context, client *http.Client, call connectorRead, policy *ev1.ConnectorVerification,

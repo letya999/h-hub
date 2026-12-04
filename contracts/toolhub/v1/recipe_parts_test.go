@@ -2,31 +2,17 @@ package v1
 
 import (
 	"encoding/json"
-	"reflect"
 	"testing"
 
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	"github.com/letya999/h-hub/shared/testkit"
 )
 
-func TestStructuredRecipePreservesLegacyHTTPSBinding(t *testing.T) {
+func TestStoredFlatCredentialRecipeRequiresNewReview(t *testing.T) {
 	t.Parallel()
 	const flat = `{"registry":"remote","name":"clock","version":"1","executor":"remote-mcp","remote_url":"https://example.com/mcp","access":{"remote_endpoint":"https://example.com/mcp","headers":{"Authorization":"api_key"}},"secret_fields":["api_key"],"digest":"old-approval"}`
-	r, err := DecodeRecipe([]byte(flat))
-	if err != nil || !r.Compatible() {
-		t.Fatalf("previously approved recipe refused: %v", err)
-	}
-	raw, err := json.Marshal(r)
-	if err != nil {
-		t.Fatal(err)
-	}
-	out, err := DecodeRecipe(raw)
-	if err != nil || !reflect.DeepEqual(out, r) || out.Digest != "old-approval" || !out.Compatible() {
-		t.Fatalf("recipe changed on round trip: %v", err)
-	}
-	want := (&ev1.ConnectorAccess{RemoteEndpoint: "https://example.com/mcp", Headers: map[string]string{"Authorization": "api_key"}}).Scope()
-	if got := (ConnectorReview{Recipe: out}).Scope(); got != want {
-		t.Fatal("structured recipe changed the scope of an existing broker binding")
+	if recipe, err := DecodeRecipe([]byte(flat)); err == nil {
+		t.Fatalf("a flat credential recipe recovered its previous approval: %+v", recipe)
 	}
 }
 
@@ -48,7 +34,8 @@ func TestStructuredRecipeRefusesUnreviewedDelivery(t *testing.T) {
 			t.Parallel()
 			const endpoint = "https://example.com/mcp"
 			draft, err := DraftCatalogRecipe(ev1.CatalogRecord{Source: "remote", Name: "fixture", Version: "1", RemoteURL: endpoint,
-				Access: &ev1.ConnectorAccess{RemoteEndpoint: endpoint, Headers: map[string]string{"Authorization": "api_key"}}}, ev1.Image{})
+				Access: &ev1.ConnectorAccess{ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationRemoteMCP, RemoteEndpoint: endpoint},
+					ConnectorApplication: ev1.ConnectorApplication{Headers: map[string]string{"Authorization": "api_key"}}}}, ev1.Image{})
 			if err != nil || !draft.Compatible() || draft.Source != endpoint {
 				t.Fatalf("declared HTTPS recipe refused: %v", err)
 			}
@@ -69,9 +56,9 @@ func TestStoredProviderCommandRequiresNewReview(t *testing.T) {
 
 func TestReviewedFieldModePreservesSourceRule(t *testing.T) {
 	t.Parallel()
-	access := &ev1.ConnectorAccess{Origin: "https://fixture.example", Probe: "/proof", Paths: []string{"/data"},
-		Headers: map[string]string{"Authorization": "token", "X-Org": "org", "X-Region": "region"},
-		Verification: &ev1.ConnectorVerification{AccountKey: "account", PermissionKey: "permission", Permission: "read",
+	access := &ev1.ConnectorAccess{ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationHTTPRead, Origin: "https://fixture.example", Paths: []string{"/data"}},
+		ConnectorApplication: ev1.ConnectorApplication{Headers: map[string]string{"Authorization": "token", "X-Org": "org", "X-Region": "region"}},
+		Verification: &ev1.ConnectorVerification{Path: "/proof", AccountKey: "account", PermissionKey: "permission", Permission: "read",
 			Skippable: []string{"org"}, Optional: []string{"region"}, SourceRules: map[string]string{"org": "required", "region": "optional"}}}
 	if !access.Valid() {
 		t.Fatal("reviewed access must allow the declared trial and optional headers")

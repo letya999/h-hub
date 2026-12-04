@@ -33,7 +33,7 @@ func TestWorkerBridgeRefusesNonCanonicalRequests(t *testing.T) {
 
 func TestConnectorQueryAllowsOnlyReviewedKeys(t *testing.T) {
 	t.Parallel()
-	access := ConnectorAccess{QueryKeys: []string{"limit", "cursor"}}
+	access := ConnectorAccess{ConnectorDestination: ConnectorDestination{QueryKeys: []string{"limit", "cursor"}}}
 	if got, ok := access.NormalizeQuery("limit=100&cursor=a%2Bb"); !ok || got != "cursor=a%2Bb&limit=100" {
 		t.Fatalf("approved query was refused: %q", got)
 	}

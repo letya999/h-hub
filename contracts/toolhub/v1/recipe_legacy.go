@@ -6,32 +6,29 @@ import (
 	"fmt"
 
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
-	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	"github.com/letya999/h-hub/shared/locale"
 )
 
 // legacyRecipe decodes already-approved revisions and in-flight owner decisions.
 type legacyRecipe struct {
-	Registry     string               `json:"registry"`
-	Name         string               `json:"name"`
-	Version      string               `json:"version"`
-	Description  string               `json:"description"`
-	Image        string               `json:"image"`
-	RemoteURL    string               `json:"remote_url"`
-	OAuth        *ev1.RemoteOAuth     `json:"oauth"`
-	Access       *ev1.ConnectorAccess `json:"access"`
-	PeerEnv      string               `json:"peer_env"`
-	PackageKey   string               `json:"package_key"`
-	Command      json.RawMessage      `json:"command"`
-	Executor     string               `json:"executor"`
-	Argv         []string             `json:"argv"`
-	WorkDir      string               `json:"work_dir"`
-	Inventory    string               `json:"inventory"`
-	Tools        map[string]string    `json:"tools"`
-	Hosts        []string             `json:"hosts"`
-	SecretFields []string             `json:"secret_fields"`
-	Credential   string               `json:"credential"`
-	Digest       string               `json:"digest"`
+	Registry     string            `json:"registry"`
+	Name         string            `json:"name"`
+	Version      string            `json:"version"`
+	Description  string            `json:"description"`
+	Image        string            `json:"image"`
+	RemoteURL    string            `json:"remote_url"`
+	PeerEnv      string            `json:"peer_env"`
+	PackageKey   string            `json:"package_key"`
+	Command      json.RawMessage   `json:"command"`
+	Executor     string            `json:"executor"`
+	Argv         []string          `json:"argv"`
+	WorkDir      string            `json:"work_dir"`
+	Inventory    string            `json:"inventory"`
+	Tools        map[string]string `json:"tools"`
+	Hosts        []string          `json:"hosts"`
+	SecretFields []string          `json:"secret_fields"`
+	Credential   string            `json:"credential"`
+	Digest       string            `json:"digest"`
 }
 
 func (r *Recipe) UnmarshalJSON(raw []byte) error {
@@ -129,15 +126,7 @@ func (old legacyRecipe) launch() (RecipePackaging, string) {
 
 func (old legacyRecipe) requirements() []RecipeRequirement {
 	var requirements []RecipeRequirement
-	if old.Access != nil {
-		req := HTTPRequirement(old.Access, old.PeerEnv)
-		req.Fields = RecipeFields(old.SecretFields)
-		requirements = append(requirements, req)
-	}
-	if old.OAuth != nil {
-		requirements = append(requirements, oauthRequirement(old.OAuth))
-	}
-	if old.Credential != "" || old.Access == nil && (len(old.SecretFields) != 0 || old.PeerEnv != "") {
+	if old.Credential != "" || len(old.SecretFields) != 0 || old.PeerEnv != "" {
 		req := RecipeRequirement{ID: "catalog", Fields: RecipeFields(old.SecretFields)}
 		if old.Credential != "" {
 			req.ID, req.Delivery = "builtin-cli", RecipeDelivery{Kind: "builtin-cli", Builtin: old.Credential}

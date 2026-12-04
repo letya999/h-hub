@@ -16,7 +16,7 @@ import (
 func (c Credentials) connectorRead(ctx context.Context, r ev1.ConnectorReadReq) (ev1.ConnectorReadResp, error) {
 	var out ev1.ConnectorReadResp
 	route, query, ok := r.ReviewedRead()
-	if !ok || r.Verify && r.Access.Verification == nil {
+	if !ok {
 		return out, herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
 	client := c.connectorReadClient(r.Access.Origin)
@@ -59,7 +59,7 @@ func readReviewedAccess(ctx context.Context, client *http.Client, access ev1.Con
 		return ev1.ConnectorReadResp{}, err
 	}
 	headers.Set("Accept", access.ResponseMediaType())
-	call.origin, call.headers, call.projection = access.Origin, headers, access.Response
+	call.origin, call.headers, call.projection = access.Origin, headers, access.Projection()
 	return readConnectorPeer(ctx, client, call, values)
 }
 

@@ -80,7 +80,9 @@ func loadRecipe(ctx context.Context, db recipeWriter, key string) (thv1.Recipe, 
 }
 
 func installedRecipes(ctx context.Context, db *sql.DB) ([]thv1.Recipe, error) {
-	rows, err := db.QueryContext(ctx, "SELECT recipe FROM recipe_catalog")
+	rows, err := db.QueryContext(ctx, `SELECT recipe FROM recipe_catalog
+		WHERE NOT (recipe ?| ARRAY['access','oauth'])
+		AND NOT jsonb_path_exists(recipe, '$.requirements[*].auth[*].http ? (!exists(@.destination) || !exists(@.application))')`)
 	if err != nil {
 		return nil, fmt.Errorf("list installed recipes: %w", err)
 	}

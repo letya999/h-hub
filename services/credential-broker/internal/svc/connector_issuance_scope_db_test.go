@@ -100,7 +100,7 @@ func connectorLeaseClients(t *testing.T, s connectorFormOps) (cv1.Client, cv1.Cl
 func leaseClient(t *testing.T, base string, key ed25519.PrivateKey, caller string) cv1.Client {
 	t.Helper()
 	token, err := auth.Sign(key, "service", fmt.Appendf(nil, `{"sub":%q,"aud":["credential-broker"],"exp":%d}`,
-		caller, time.Now().Add(time.Minute).Unix()))
+		caller, time.Now().Add(2*time.Minute).Unix()))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -13,14 +13,12 @@ import (
 
 func TestReviewedVerificationRejectsAnonymousAndInsufficientRights(t *testing.T) {
 	t.Parallel()
-	access := ev1.ConnectorAccess{
-		Origin: "https://fixture.example", Probe: "/permission",
-		Headers: map[string]string{"Authorization": "token", "X-Workspace": "workspace"},
-		Verification: &ev1.ConnectorVerification{
+	access := ev1.ConnectorAccess{ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationHTTPRead, Origin: "https://fixture.example"},
+		ConnectorApplication: ev1.ConnectorApplication{Headers: map[string]string{"Authorization": "token", "X-Workspace": "workspace"}},
+		Verification: &ev1.ConnectorVerification{Path: "/permission",
 			AccountKey: "account", PermissionKey: "permission", Permission: "read",
 			Skippable: []string{"workspace"}, MissingFieldHeader: "X-Required-Field",
-		},
-	}
+		}}
 	for _, tc := range []struct {
 		name, body        string
 		want              cv1.ConnectorOutcome

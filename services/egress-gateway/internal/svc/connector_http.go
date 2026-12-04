@@ -3,17 +3,26 @@ package svc
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
 
+	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 )
 
 const connectorResponseLimit = 128 << 10
+
+// TLS alert certificate_required is the peer's explicit rejection of an empty certificate list.
+const tlsCertificateRequired = tls.AlertError(116)
+
+var errConnectorCertificateRequired = errors.New("connector peer requires a client certificate")
 
 type connectorRead struct {
 	origin, route, query string
@@ -54,14 +63,26 @@ func requestConnectorPeer(ctx context.Context, client *http.Client, call connect
 	noRedirects := *client
 	noRedirects.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	resp, err := noRedirects.Do(req)
+	if requiresConnectorCertificate(err) {
+		return nil, errConnectorCertificateRequired
+	}
 	if err != nil {
 		return nil, herrors.New(herrors.CodeUnavailable, "err.unavailable")
 	}
 	return resp, nil
 }
 
+func requiresConnectorCertificate(err error) bool {
+	if errors.Is(err, tlsCertificateRequired) {
+		return true
+	}
+	// Go exposes alerts received after the handshake as remote net.OpError values.
+	var op *net.OpError
+	return errors.As(err, &op) && op.Op == "remote error" && op.Err.Error() == tlsCertificateRequired.Error()
+}
+
 func connectorReadURL(call connectorRead) (string, error) {
-	if !ev1.ConnectorOrigin(call.origin) || !ev1.ConnectorRoute(call.route) {
+	if !ev1.ConnectorRoute(call.route) || !ev1.ConnectorOrigin(call.origin) && cv1.ParseLoopbackOAuthEndpoint(call.origin) == nil {
 		return "", herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	resource := url.URL{Path: call.route, RawQuery: call.query}

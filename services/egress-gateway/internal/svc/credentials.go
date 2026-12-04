@@ -60,13 +60,13 @@ func withBrokerLease[T any](ctx context.Context, c Credentials, verify bool, acq
 	result, callErr := use(lease.Fields)
 	settle, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
-	var observeErr error
 	if lease.Decision != "" {
-		observeErr = broker.ObserveConnectorUse(settle, cv1.ConnectorOutcomeReq{
+		err := broker.SettleConnectorUse(settle, cv1.ConnectorOutcomeReq{
 			Decision: lease.Decision, Result: connectorUseResult(result, callErr, verify)})
+		return result, errors.Join(callErr, err)
 	}
 	_, revokeErr := broker.Revoke(settle, cv1.RevokeReq{Lease: lease.Lease})
-	return result, errors.Join(callErr, observeErr, revokeErr)
+	return result, errors.Join(callErr, revokeErr)
 }
 
 func connectorUseResult[T any](result T, err error, verify bool) cv1.ConnectorOutcome {

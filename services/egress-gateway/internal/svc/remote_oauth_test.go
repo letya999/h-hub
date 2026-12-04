@@ -26,28 +26,47 @@ func TestRemoteOAuthUsesOnlyTheReviewedPeerAndDropsReflectedTokens(t *testing.T)
 	profile := oauthProviderFixture()
 	binding := cv1.ConnectorBinding{Request: "req-bound-connector", Recipe: "remote:provider@1", Owner: "owner", Space: "space", Scope: profile.Scope()}
 	req := ev1.RemoteReq{URL: profile.Resource, Authorization: &ev1.RemoteAuthorization{Profile: &profile, Binding: binding}}
-	if !validRemoteAuthorization(req) {
+	access, ok := reviewedRemoteAccess(req)
+	if !ok {
 		t.Fatal("exact reviewed profile was refused")
 	}
 	moved := req
 	moved.URL += "/changed"
-	testkit.Deny(t, "adr.remote-mcp-oauth.approved-peer", !validRemoteAuthorization(moved))
+	_, ok = reviewedRemoteAccess(moved)
+	testkit.Deny(t, "adr.remote-mcp-oauth.approved-peer", !ok)
 	const secret = "fixture.bearer.token"
 	fields := map[string]string{"value": secret}
 	server := fixtureRemoteReader(secret)
 	client := func(status int) *http.Client {
 		return remoteCredentialClient(t, server, req.URL, http.Header{"Authorization": {"Bearer " + secret}}, status)
 	}
-	probe, err := useAuthorizedRemote(t.Context(), req, client(http.StatusOK), fields)
+	probe, err := useAuthorizedRemote(t.Context(), req, client(http.StatusOK), access, fields)
 	if err != nil || probe.Inventory == "" {
 		t.Fatalf("authorized probe failed: %v", err)
 	}
-	if _, err := useAuthorizedRemote(t.Context(), req, client(http.StatusUnauthorized), fields); herrors.CodeOf(err) != herrors.CodeForbidden {
+	if _, err := useAuthorizedRemote(t.Context(), req, client(http.StatusUnauthorized), access, fields); herrors.CodeOf(err) != herrors.CodeForbidden {
 		t.Fatalf("authorization refusal was not classified: %v", err)
 	}
 	req.Authorization.Verify, req.Tool, req.Inventory = false, "read", probe.Inventory
-	if out, err := useAuthorizedRemote(t.Context(), req, client(http.StatusOK), fields); herrors.CodeOf(err) != herrors.CodeInvalid || len(out.Result) != 0 {
+	if out, err := useAuthorizedRemote(t.Context(), req, client(http.StatusOK), access, fields); herrors.CodeOf(err) != herrors.CodeInvalid || len(out.Result) != 0 {
 		t.Fatalf("reflected credential escaped the transport: %v", err)
+	}
+}
+
+func TestRemoteOAuthRefusesIncompatibleAccessBeforeLeasing(t *testing.T) {
+	t.Parallel()
+	const invariant = "adr.credential-application.typed-access"
+	testkit.Req(t, invariant)
+	for _, both := range []bool{false, true} {
+		profile := oauthProviderFixture()
+		binding := cv1.ConnectorBinding{Request: "req-bound-connector", Recipe: "remote:provider@1", Owner: "owner", Space: "space", Scope: profile.Scope()}
+		auth := &ev1.RemoteAuthorization{Profile: &profile, Binding: binding, Verify: true}
+		if both {
+			access := ev1.OAuthConnectorAccess(profile)
+			auth.Access = &access
+		}
+		_, err := (Credentials{}).remoteAuthorized(t.Context(), ev1.RemoteReq{URL: profile.Resource, Authorization: auth}, nil)
+		testkit.Deny(t, invariant, herrors.CodeOf(err) == herrors.CodeForbidden)
 	}
 }
 

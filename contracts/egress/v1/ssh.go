@@ -92,6 +92,11 @@ func (c SSHCommand) MarshalJSON() ([]byte, error) {
 	return raw, nil
 }
 
+func (c SSHCommand) CredentialAccess() ConnectorAccess {
+	return ConnectorAccess{ConnectorDestination: ConnectorDestination{Kind: DestinationSSH, SSH: &c},
+		ConnectorApplication: ConnectorApplication{SSHKey: SSHPrivateKeyField}, Verification: &ConnectorVerification{ExitZero: true}}
+}
+
 func (c SSHCommand) Scope() string {
 	raw, err := json.Marshal(c)
 	if err != nil {
@@ -112,7 +117,7 @@ func (r SSHRequest) ReviewedArgv() ([]string, error) {
 	if !r.Command.Valid() {
 		return nil, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
 	}
-	if !r.Binding.Valid() || r.Binding.Scope != r.Command.Scope() || r.Binding.Fields != SSHPrivateKeyField {
+	if !r.Command.CredentialAccess().Binds(r.Binding) {
 		return nil, herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
 	if r.Verify {

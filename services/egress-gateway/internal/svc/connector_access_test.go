@@ -75,8 +75,8 @@ func TestDeclaredRemoteAccessRequiresTheExactEndpoint(t *testing.T) {
 	t.Parallel()
 	testkit.Req(t, "adr.connector-recipe-source.reviewed-pin")
 	const endpoint = "https://example.com/team/mcp"
-	access := ev1.ConnectorAccess{RemoteEndpoint: endpoint, Headers: map[string]string{"Authorization": "api_key"},
-		FixedHeaders: map[string]bool{"X-Mcp-Readonly": true}}
+	access := ev1.ConnectorAccess{ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationRemoteMCP, RemoteEndpoint: endpoint},
+		ConnectorApplication: ev1.ConnectorApplication{Headers: map[string]string{"Authorization": "api_key"}, FixedHeaders: map[string]bool{"X-Mcp-Readonly": true}}}
 	catalog, err := catalogWithReview(ev1.CatalogSources{}, []ev1.DeclaredAccess{{Source: endpoint, Access: access}})
 	if err != nil {
 		t.Fatal(err)
@@ -146,8 +146,8 @@ func TestCatalogAccessUsesDeclaredProfileForAnotherOCI(t *testing.T) {
 		"packages":[{"registryType":"oci","identifier":%q,"transport":{"type":"stdio"}}],
 		"_meta":{"io.modelcontextprotocol.registry/publisher-provided":{"io.hhub/connector-access-v1":{%q:{
 			"image":%q,"pin":%q,"peer_env":"STORE_CLIENT_ID,STORE_KEY","tools":["record_read"],
-			"access":{"origin":"https://storage.example.com","probe":"/me","paths":["/records/*"],
-				"headers":{"X-Store-Key":"key","X-Client-Id":"client_id"}}}}}}}`, image, image, image, pin)
+			"access":{"destination":{"kind":"http-read","origin":"https://storage.example.com","paths":["/records/*"]},
+				"application":{"headers":{"X-Store-Key":"key","X-Client-Id":"client_id"}}}}}}}}`, image, image, image, pin)
 	record, err := (CatalogRecipes{}).parseCatalog("toolhive", toolhiveRaw+"storage/server.json", []byte(data), "")
 	if err != nil || record.Access == nil || record.Access.Fields() != "client_id,key" || record.ApprovedPin != pin || record.PeerEnv != "STORE_CLIENT_ID,STORE_KEY" {
 		t.Fatalf("declared access was not retained: %v", err)
@@ -158,8 +158,8 @@ func TestConnectorReadTokenStaysAtPeer(t *testing.T) {
 	t.Parallel()
 	testkit.Req(t, "adr.oci-credential-egress.token-at-peer")
 	const token, clientID = "fixture-token-value", "fixture-client-id-value"
-	access := ev1.ConnectorAccess{Origin: "https://api.example.com", Probe: "/account", Prefix: "/api",
-		Paths: []string{"/records/*"}, QueryKeys: []string{"limit"}, Headers: map[string]string{"X-Api-Key": "key", "X-Client-Id": "client_id"}}
+	access := ev1.ConnectorAccess{ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationHTTPRead, Origin: "https://api.example.com", Prefix: "/api", Paths: []string{"/records/*"}, QueryKeys: []string{"limit"}},
+		ConnectorApplication: ev1.ConnectorApplication{Headers: map[string]string{"X-Api-Key": "key", "X-Client-Id": "client_id"}}}
 	route, ok := access.Route("/api/records/7", false)
 	if !access.Valid() || !ok {
 		t.Fatal("declared read access was refused")
@@ -185,8 +185,8 @@ func TestConnectorReadTokenStaysAtPeer(t *testing.T) {
 func TestConnectorReadRefusesAChangedPeerBeforeLeasing(t *testing.T) {
 	t.Parallel()
 	testkit.Req(t, "adr.oci-credential-egress.token-at-peer")
-	access := ev1.ConnectorAccess{Origin: "https://api.example.com", Probe: "/account", Prefix: "/api",
-		Paths: []string{"/records/*"}, QueryKeys: []string{"limit"}, Headers: map[string]string{"Authorization": "api_key"}}
+	access := ev1.ConnectorAccess{ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationHTTPRead, Origin: "https://api.example.com", Prefix: "/api", Paths: []string{"/records/*"}, QueryKeys: []string{"limit"}},
+		ConnectorApplication: ev1.ConnectorApplication{Headers: map[string]string{"Authorization": "api_key"}}}
 	binding := cv1.ConnectorBinding{Request: "req-reviewed-access", Owner: "owner", Space: "space",
 		Recipe: "operator:records@1", Scope: access.Scope(), Fields: access.Fields()}
 	base := ev1.ConnectorReadReq{Access: access, Binding: binding, Route: "/api/records/7", Query: "limit=2"}
@@ -200,5 +200,38 @@ func TestConnectorReadRefusesAChangedPeerBeforeLeasing(t *testing.T) {
 	for _, req := range []ev1.ConnectorReadReq{otherPeer, otherRoute, otherQuery} {
 		res, err := (Credentials{}).connectorRead(t.Context(), req)
 		testkit.Deny(t, "adr.oci-credential-egress.token-at-peer", herrors.CodeOf(err) == herrors.CodeForbidden && len(res.Body) == 0)
+	}
+}
+
+func TestConnectorReadRefusesIncompatibleAccessBeforeLeasing(t *testing.T) {
+	t.Parallel()
+	const invariant = "adr.credential-application.typed-access"
+	testkit.Req(t, invariant)
+	base := ev1.ConnectorAccess{
+		ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationHTTPRead, Origin: "https://fixture.example", Paths: []string{"/data"}},
+		ConnectorApplication: ev1.ConnectorApplication{Headers: map[string]string{"Authorization": "token"}},
+		Verification:         &ev1.ConnectorVerification{Path: "/permission", AccountKey: "account", PermissionKey: "permission", Permission: "tools.read"},
+	}
+	if !base.CanVerify() {
+		t.Fatal("the protected read must be admissible")
+	}
+	for _, mutate := range []func(*ev1.ConnectorAccess){
+		func(a *ev1.ConnectorAccess) { a.Kind = ev1.DestinationRemoteMCP },
+		func(a *ev1.ConnectorAccess) { a.FileFields = "token" },
+		func(a *ev1.ConnectorAccess) { a.CLI = &ev1.FileCommand{} },
+		func(a *ev1.ConnectorAccess) { a.Basic = &ev1.ConnectorBasic{Username: "user", Password: "password"} },
+		func(a *ev1.ConnectorAccess) { a.Verification = nil },
+		func(a *ev1.ConnectorAccess) { a.Verification = &ev1.ConnectorVerification{ExitZero: true} },
+		func(a *ev1.ConnectorAccess) {
+			a.Signature = &ev1.ConnectorSignature{Key: "signing_key", KeyID: "fixture"}
+			a.Headers = map[string]string{"Signature": "token"}
+		},
+	} {
+		access := base
+		mutate(&access)
+		binding := cv1.ConnectorBinding{Request: "request-typed-access", Owner: "owner", Space: "space",
+			Recipe: "operator:fixture@1", Scope: access.Scope(), Fields: access.Fields()}
+		out, err := (Credentials{}).connectorRead(t.Context(), ev1.ConnectorReadReq{Access: access, Binding: binding, Verify: true})
+		testkit.Deny(t, invariant, herrors.CodeOf(err) == herrors.CodeForbidden && len(out.Body) == 0)
 	}
 }

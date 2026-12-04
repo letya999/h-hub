@@ -17,10 +17,10 @@ import (
 )
 
 func CredentialFormDefinition(r Recipe, groups [][]string) cv1.FormDefinition {
-	out := cv1.FormDefinition{Groups: groups, AccountProof: r.Access() != nil && r.Access().Verification != nil,
+	out := cv1.FormDefinition{Groups: groups, AccountProof: r.Access() != nil && r.Access().CanVerify(),
 		Recipient: credentialFormRecipient(r.Access())}
 	if oauth := r.OAuth(); oauth != nil {
-		out.AccountProof = oauth.VerifyPath != "" || oauth.JWKS != ""
+		out.AccountProof = ev1.OAuthConnectorAccess(*oauth).CanVerify()
 		out.Methods = []string{"authorization-code"}
 		if oauth.DeviceAuthorization != "" {
 			out.Methods = append(out.Methods, "device")

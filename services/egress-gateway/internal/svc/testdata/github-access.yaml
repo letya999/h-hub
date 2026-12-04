@@ -7,10 +7,12 @@
   args: [--gh-host=http://127.0.0.1:18760, "--tools=issue_read,get_me,search_repositories", --read-only]
   peer_env: GITHUB_PERSONAL_ACCESS_TOKEN
   access:
-    origin: https://api.github.com
-    probe: /user
-    prefix: /api/v3
-    paths: [/repos/*/*/issues/*, /search/repositories, /user]
-    query_keys: [q, sort, order, page, per_page]
-    headers:
-      Authorization: GITHUB_PERSONAL_ACCESS_TOKEN
+    destination:
+      kind: http-read
+      origin: https://api.github.com
+      prefix: /api/v3
+      paths: [/repos/*/*/issues/*, /search/repositories, /user]
+      query_keys: [q, sort, order, page, per_page]
+    application:
+      headers:
+        Authorization: GITHUB_PERSONAL_ACCESS_TOKEN

@@ -74,7 +74,7 @@ func (s *Server) Mux() *http.ServeMux {
 	formOps := credv1.ConnectorFormOps(forms.connectorForms(), forms.connectorFormView, func(ctx context.Context, b credv1.ConnectorBinding) (credv1.ConnectorFormState, error) {
 		return forms.forgetConnectorCredential(ctx, b)
 	})
-	formOps["ObserveConnectorUse"] = credv1.ConnectorOutcomeOp(s.observeConnectorUse)
+	formOps["ObserveConnectorUse"] = credv1.ConnectorSettlementOp(s.settleConnectorUse)
 	formOps["DecideConnectorBrowser"] = credv1.BrowserPairDecisionOp(forms.decideConnectorBrowser)
 	formOps["RejectConnectorAccount"] = credv1.RejectConnectorAccountOp(func(ctx context.Context, r credv1.RejectConnectorAccountReq) (credv1.ConnectorFormState, error) {
 		return rejectConnectorAccount(ctx, forms, r)

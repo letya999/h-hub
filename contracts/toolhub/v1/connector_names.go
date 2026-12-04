@@ -50,7 +50,7 @@ func (r Recipe) Compatible() bool {
 		return access.Valid() && r.compatibleAccess(executor, access)
 	}
 	if oauth := r.OAuth(); oauth != nil {
-		return executor == "remote-mcp" && r.Packaging.Endpoint == oauth.Resource
+		return executor == "remote-mcp" && r.Packaging.Endpoint == oauth.Resource && ev1.OAuthConnectorAccess(*oauth).Valid()
 	}
 	for _, host := range r.Launch.Hosts {
 		h := strings.TrimPrefix(strings.ToLower(host), ".")
@@ -131,7 +131,7 @@ func validGitLaunch(r Recipe) bool {
 }
 
 func (r Recipe) compatibleAccess(executor string, access *ev1.ConnectorAccess) bool {
-	if access.Response != "" && r.Launch.CLI == nil {
+	if access.Kind == ev1.DestinationGit && r.Launch.CLI == nil {
 		return false
 	}
 	env := r.delivery().Environment
