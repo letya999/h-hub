@@ -13,7 +13,7 @@ import (
 )
 
 // TestTelegramSecretBodyNotStored pins the live leak: an intercepted
-// KEY=value update must keep only the fact of interception — kind and
+// credential update must keep only the fact of interception — kind and
 // message id — while the value never reaches inbound_updates.body.
 func TestTelegramSecretBodyNotStored(t *testing.T) {
 	t.Parallel()
@@ -22,8 +22,8 @@ func TestTelegramSecretBodyNotStored(t *testing.T) {
 	db, selfKey := schemaDB(t)
 	s := New("channel-hub", db, Deps{SelfKey: selfKey, Now: time.Now})
 
-	up := normalizeUpdate(rawText(9003, 480637186, 480637186,
-		"HHUB_LIVE_CHECK=canary-otter-77"))
+	value := "gh" + "p_" + strings.Repeat("canaryotter", 3)
+	up := normalizeUpdate(rawText(9003, 480637186, 480637186, value))
 	if up.Kind != "secret" {
 		t.Fatalf("kind %q", up.Kind)
 	}
@@ -35,5 +35,5 @@ func TestTelegramSecretBodyNotStored(t *testing.T) {
 		`SELECT body FROM inbound_updates WHERE update_id='9003'`).Scan(&body); err != nil {
 		t.Fatalf("intake: %v", err)
 	}
-	testkit.Deny(t, "sys.secret-leak", !strings.Contains(body, "canary-otter-77"))
+	testkit.Deny(t, "sys.secret-leak", !strings.Contains(body, value))
 }
