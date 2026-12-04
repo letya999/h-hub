@@ -137,21 +137,22 @@ func (s *Server) routeKind(ctx context.Context, r inputRow) (bool, error) {
 	return false, nil
 }
 
-// interceptSecret answers a KEY=value-looking message with the safe
-// input path and queues the provider-side delete; the body never
-// reaches a job.
+// interceptSecret points intercepted chat input to its approved form.
 func interceptSecret(ctx context.Context, s *Server, r inputRow) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("secret begin: %w", err)
 	}
 	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
+	transition := fsm.Request{ID: r.id, Event: "complete", Actor: "channel-hub"}
+	if r.channel == "telegram" {
+		transition.Effects = []fsm.Effect{{Topic: "tg-delete", Payload: []byte(r.id)}}
+	}
 	hook := func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
 		return enqueueDeliveries(ctx, s, tx, r, []cv1.OutMessage{{
 			Kind: "text", Body: locale.T(locale.EN, "channel.secret-hint")}})
 	}
-	if err := s.intake.Transition(ctx, tx, fsm.Request{ID: r.id, Event: "complete",
-		Actor: "channel-hub", Effects: []fsm.Effect{{Topic: "tg-delete", Payload: []byte(r.id)}}}, hook); err != nil {
+	if err := s.intake.Transition(ctx, tx, transition, hook); err != nil {
 		return fmt.Errorf("secret intake: %w", err)
 	}
 	if err := tx.Commit(); err != nil {

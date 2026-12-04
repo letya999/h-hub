@@ -14,18 +14,13 @@ import (
 
 const (
 	requestMachineKind = "owner_request"
-	// ceiling bounds the machine deadline; a request's own TTL arms
-	// inside it at create.
-	ceiling = 10 * time.Minute
-	// maxTTL caps a per-request TTL below the runtime idle deadline
-	// so a waiting run never outlives its container.
-	maxTTL = 5 * time.Minute
-	// defaultTTL is the ask/choose tool deadline.
-	defaultTTL = 2 * time.Minute
+	approvedEffect     = "apply-approved-action"
+	ceiling            = 10 * time.Minute
+	maxTTL             = 5 * time.Minute
+	defaultTTL         = 2 * time.Minute
 )
 
-// ModeResolver reads the spec's config.approvals.mode; svc's spec
-// resolution satisfies it.
+// ModeResolver reads the effective approvals.mode.
 type ModeResolver interface {
 	ApprovalsMode(ctx context.Context, space string) (string, error)
 }
@@ -40,25 +35,29 @@ type Deps struct {
 	ApprovedAction func(context.Context, ApprovedAction) (string, error)
 }
 
-// Server owns the request machine and delivery effects.
 type Server struct {
 	db   *sql.DB
 	m    *fsm.Machine
 	deps Deps
 	l    *log.L
+	wake fsm.Wake
 }
 
 func New(db *sql.DB, deps Deps, l *log.L) *Server {
 	m, err := fsm.New(fsm.Spec{
 		Kind:  requestMachineKind,
-		Final: []string{"answered", "denied", "expired"},
+		Final: []string{"answered", "denied", "expired", "failed"},
 		Edges: []fsm.Edge{
 			{From: "pending", Event: "answer", To: "answered"},
 			{From: "pending", Event: "deny", To: "denied"},
 			{From: "pending", Event: "expire", To: "expired"},
+			{From: "pending", Event: "approve", To: "applying"},
+			{From: "applying", Event: "finish", To: "answered"},
+			{From: "applying", Event: "fail", To: "failed"},
 		},
 		Deadlines: map[string]fsm.Deadline{
-			"pending": {Event: "expire", Actor: "owner_request", TTL: ceiling},
+			"pending":  {Event: "expire", Actor: requestMachineKind, TTL: ceiling},
+			"applying": {Event: "fail", Actor: requestMachineKind, TTL: ceiling},
 		},
 	})
 	if err != nil {

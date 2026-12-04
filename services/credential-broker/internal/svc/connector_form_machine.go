@@ -6,24 +6,35 @@ import (
 	"fmt"
 	"time"
 
+	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
 )
 
 var connectorFormMachine = newConnectorFormMachine()
 
+const connectorCorrectionState = "correction"
+
 func newConnectorFormMachine() *fsm.Machine {
 	expire := fsm.Deadline{Event: "expire", Actor: "broker", TTL: 10 * time.Minute}
 	spec := fsm.Spec{
 		Kind: "connector-form", SQLite: true, Final: []string{"expired", "rejected"}, LongLived: []string{"ready"},
 		Edges: []fsm.Edge{
+			{From: "unpaired", Event: "compare", To: "pairing"},
+			{From: "pairing", Event: "confirm", To: "open"},
+			{From: "pairing", Event: "block", To: "pair-blocked"},
 			{From: "open", Event: "submit", To: "pending"},
+			{From: connectorCorrectionState, Event: "submit", To: "pending"},
+			{From: "open", Event: "renew-device", To: "open"},
 			{From: "pending", Event: "verify", To: "ready"},
-			{From: "pending", Event: "needs-field", To: "open"},
-			{From: "pending", Event: "unknown", To: "uncertain"},
+			{From: "pending", Event: "needs-field", To: connectorCorrectionState},
+			{From: "pending", Event: "unknown", To: cv1.FormAwaitingDecision},
+			{From: "open", Event: "unknown", To: cv1.FormAwaitingDecision},
+			{From: cv1.FormAwaitingDecision, Event: "retry-verification", To: "pending"},
+			{From: cv1.FormAwaitingDecision, Event: "retry-sign-in", To: "open"},
 			{From: "ready", Event: "close", To: "rejected"},
 		},
-		Deadlines: map[string]fsm.Deadline{"open": expire, "pending": expire, "uncertain": expire},
+		Deadlines: map[string]fsm.Deadline{"unpaired": expire, "pairing": expire, "pair-blocked": expire, "open": expire, connectorCorrectionState: expire, "pending": expire, cv1.FormAwaitingDecision: expire},
 	}
 	for state := range spec.Deadlines {
 		spec.Edges = append(spec.Edges, fsm.Edge{From: state, Event: "expire", To: "expired"}, fsm.Edge{From: state, Event: "close", To: "rejected"})
@@ -47,8 +58,16 @@ func submitConnectorIntake(ctx context.Context, tx *sql.Tx, f connectorForm, now
 	}
 	req := fsm.Request{ID: f.binding.Request, Event: "submit", Actor: actorOf(ctx), At: now, DeadlineLimit: time.Unix(f.expires, 0)}
 	if err := connectorFormMachine.Transition(ctx, tx, req, func(ctx context.Context, tx *sql.Tx, change fsm.Change) error {
-		res, err := tx.ExecContext(ctx, `UPDATE connector_forms SET form_key=NULL,device_login=NULL,device_next_poll=NULL,
-			needed_field='',received_fields='',verification_reason='' WHERE request=?1 AND attempt_revision=?2`, change.ID, f.revision)
+		if len(f.oauthProfile) == 0 {
+			if err := submitPasteAttempt(ctx, tx, f, now); err != nil {
+				return err
+			}
+		}
+		if err := saveIntakeKey(ctx, tx, change.ID, nil); err != nil {
+			return err
+		}
+		res, err := tx.ExecContext(ctx, `UPDATE connector_forms SET needed_field='',received_fields='',verification_reason=''
+			WHERE request=?1 AND attempt_revision=?2`, change.ID, f.revision)
 		if err := connectorFormWrite(res, err); err != nil {
 			return err
 		}
@@ -60,13 +79,32 @@ func submitConnectorIntake(ctx context.Context, tx *sql.Tx, f connectorForm, now
 }
 
 func clearConnectorIntake(ctx context.Context, tx *sql.Tx, change fsm.Change) error {
-	res, err := tx.ExecContext(ctx, `UPDATE connector_forms SET browser_ticket=NULL,
-		oauth_login=NULL,oauth_state_hash=NULL,form_key=NULL,device_login=NULL,device_next_poll=NULL,
-		needed_field='',received_fields='' WHERE request=?1`, change.ID)
+	f, err := readConnectorForm(ctx, tx, change.ID)
+	if err != nil {
+		return err
+	}
+	if err := cancelIntakeAttempt(ctx, tx, f.attempt); err != nil {
+		return err
+	}
+	if err := finishIntakeBrowser(ctx, tx, change.ID, nil); err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE connector_forms SET needed_field='',received_fields='' WHERE request=?1`, change.ID)
 	if err := connectorFormWrite(res, err); err != nil {
 		return err
 	}
 	return revokeConnectorBinding(ctx, tx, change)
+}
+
+func saveIntakeKey(ctx context.Context, tx *sql.Tx, request string, key []byte) error {
+	return connectorFormWrite(tx.ExecContext(ctx, "UPDATE connector_intake SET form_key=?2 WHERE request=?1", request, key))
+}
+
+func finishIntakeBrowser(ctx context.Context, tx *sql.Tx, request string, receipt []byte) error {
+	if _, err := tx.ExecContext(ctx, "DELETE FROM connector_intake WHERE request=?1", request); err != nil {
+		return fmt.Errorf("erase transient credential intake: %w", err)
+	}
+	return connectorFormWrite(tx.ExecContext(ctx, "UPDATE connector_forms SET browser_receipt=?2 WHERE request=?1", request, receipt))
 }
 
 func closeConnectorForm(ctx context.Context, tx *sql.Tx, f connectorForm, now time.Time) error {

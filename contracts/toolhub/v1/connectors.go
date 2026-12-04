@@ -189,6 +189,7 @@ type ConnectorInfo struct {
 	Target    string `json:"target"`
 	Recipe    string `json:"recipe"`
 	State     string `json:"state"`
+	Attempt   string `json:"attempt_state,omitempty"`
 	Inventory string `json:"inventory,omitempty"`
 	Receipt   bool   `json:"receipt,omitempty"`
 	Request   string `json:"request_id,omitempty"`

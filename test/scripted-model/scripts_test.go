@@ -20,6 +20,28 @@ func TestToolObservationRejectsAssistantText(t *testing.T) {
 	}
 }
 
+func TestCredentialWatchSeesRequestsOutsideTheScenario(t *testing.T) {
+	t.Parallel()
+	m := &model{scripts: newScriptStore()}
+	const marker = "synthetic-forbidden-marker"
+	m.scripts.byID["watch"] = &scenario{RequestLacks: []string{marker}}
+	verify := func() *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest(http.MethodGet, "/v1/scenarios/watch/verify", nil)
+		r.SetPathValue("id", "watch")
+		m.verifyScenario(w, r)
+		return w
+	}
+	if before := verify(); before.Code != http.StatusNoContent {
+		t.Fatalf("clean watch returned %d", before.Code)
+	}
+	body := `{"messages":[{"role":"user","content":"unrelated"}],"metadata":{"fixture":"` + marker + `"}}`
+	m.completions(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(body)))
+	if after := verify(); after.Code != http.StatusConflict || strings.Contains(after.Body.String(), marker) {
+		t.Fatal("the watch missed a marker outside messages or exposed it in the verification response")
+	}
+}
+
 func TestScenarioExactAndComplete(t *testing.T) {
 	t.Parallel()
 	m := &model{scripts: newScriptStore()}

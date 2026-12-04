@@ -2,17 +2,14 @@
 package main
 
 import (
-	"encoding/hex"
 	"encoding/json"
-	"io"
 	"log"
 	"net/http"
+	"net/http/httputil"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
-
-	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 )
 
 type message struct {
@@ -29,7 +26,6 @@ func main() {
 	mux.HandleFunc("/v1/chat/completions", m.completions)
 	mux.HandleFunc("POST /v1/scenarios", m.loadScenario)
 	mux.HandleFunc("GET /v1/scenarios/{id}/verify", m.verifyScenario)
-	mux.HandleFunc("PUT /v1/recipe-drafts/{anchor}", m.loadDraftOverride)
 	log.Fatal(http.ListenAndServe(":9000", mux)) //nolint:gocritic // process exit
 }
 
@@ -39,6 +35,12 @@ func (m *model) completions(w http.ResponseWriter, r *http.Request) {
 		Messages []message                                  `json:"messages"`
 		Tools    []struct{ Function struct{ Name string } } `json:"tools"`
 	}
+	wire, err := httputil.DumpRequest(r, true)
+	if err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	m.scripts.observeRequest(wire)
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
@@ -67,54 +69,7 @@ func (m *model) completions(w http.ResponseWriter, r *http.Request) {
 		m.scriptCompletion(w, r, input, req.Messages)
 		return
 	}
-	if len(req.Messages) > 0 && req.Messages[0] == (message{Role: "system", Content: thv1.RecipeFactsPrompt}) {
-		m.recipeDraftCompletion(w, input)
-		return
-	}
 	defaultCompletion(w, r, input)
-}
-
-func (m *model) loadDraftOverride(w http.ResponseWriter, r *http.Request) {
-	anchor := r.PathValue("anchor")
-	pin, err := hex.DecodeString(anchor)
-	raw, readErr := io.ReadAll(http.MaxBytesReader(w, r.Body, 4096))
-	if err != nil || len(pin) != 32 || readErr != nil || !json.Valid(raw) {
-		http.Error(w, "invalid draft fixture", http.StatusBadRequest)
-		return
-	}
-	m.draftOverrides.Store(anchor, raw)
-	w.WriteHeader(http.StatusNoContent)
-}
-
-func (m *model) recipeDraftCompletion(w http.ResponseWriter, input string) {
-	var facts []thv1.RecipeFact
-	dec := json.NewDecoder(strings.NewReader(input))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&facts); err != nil || len(facts) == 0 {
-		http.Error(w, "missing normalized recipe facts", http.StatusBadRequest)
-		return
-	}
-	ids := make([]string, 0, len(facts))
-	for _, fact := range facts {
-		ids = append(ids, fact.ID)
-	}
-	selected, err := json.Marshal(thv1.RecipeFactSelection{Facts: ids})
-	if err != nil {
-		http.Error(w, "cannot encode fact selection", http.StatusInternalServerError)
-		return
-	}
-	if override, ok := m.draftOverrides.LoadAndDelete(facts[0].Anchor); ok {
-		fixture, valid := override.([]byte)
-		if !valid {
-			http.Error(w, "bad draft fixture", http.StatusInternalServerError)
-			return
-		}
-		selected = fixture
-	}
-	writeJSON(w, map[string]any{
-		"choices": []map[string]any{{"message": message{Role: "assistant", Content: string(selected)}, "finish_reason": "stop"}},
-		"usage":   usageOf(int64(len(input)+len(selected)+3) / 4),
-	})
 }
 
 func matchesSpaceContext(messages []message, names []string) bool {

@@ -43,7 +43,7 @@ func TestDecideMatrix(t *testing.T) {
 		{"unknown_tool", "probe", "nope", selected, granted, false},
 		{"unknown_toolset", "nope", "probe_echo", selected, granted, false},
 	} {
-		got, caps, reason := registry.decideToolRights(tc.sel, tc.gr, tc.ts, tc.tl)
+		got, caps, reason := registry.DecideToolRights(tc.sel, tc.gr, tc.ts, tc.tl)
 		if got != tc.allowed {
 			t.Fatalf("%s: decide=%v want %v", tc.name, got, tc.allowed)
 		}
@@ -62,7 +62,7 @@ func TestProjectFiltersUngranted(t *testing.T) {
 		Grants: grantsView{Allow: []string{"tools.use"}},
 		Tools:  toolsView{Core: []string{"probe"}},
 	}
-	p, err := project(spec)
+	p, err := spec.toolsCatalog().Project(spec.Tools, spec.granted())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestProjectFiltersUngranted(t *testing.T) {
 		t.Fatalf("schema decode: %v", err)
 	}
 	spec.Grants.Allow = nil
-	p, err = project(spec)
+	p, err = spec.toolsCatalog().Project(spec.Tools, spec.granted())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestProjectCarriesNativeLimitAcceptance(t *testing.T) {
 			"web_search": {Executor: "harness", AcceptNativeLimits: true},
 		}},
 	}
-	p, err := project(spec)
+	p, err := spec.toolsCatalog().Project(spec.Tools, spec.granted())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestProjectCarriesNativeLimitAcceptance(t *testing.T) {
 func TestProjectUnknownToolset(t *testing.T) {
 	t.Parallel()
 	spec := specView{Tools: toolsView{Core: []string{"ghost"}}}
-	if _, err := project(spec); err == nil {
+	if _, err := spec.toolsCatalog().Project(spec.Tools, spec.granted()); err == nil {
 		t.Fatal("unknown toolset projected")
 	}
 }
@@ -129,7 +129,7 @@ func TestBypassStaysWithinGrants(t *testing.T) {
 	for _, mode := range []string{"ask", "bypass"} {
 		spec := base
 		spec.Config.Approvals.Mode = mode
-		p, err := project(spec)
+		p, err := spec.toolsCatalog().Project(spec.Tools, spec.granted())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -152,7 +152,7 @@ func TestBypassStaysWithinGrants(t *testing.T) {
 		{"granted", granted, true},
 		{"ungranted", nil, false},
 	} {
-		if got, _, _ := registry.decideToolRights(selected, tc.gr, "probe", "probe_echo"); got != tc.want {
+		if got, _, _ := registry.DecideToolRights(selected, tc.gr, "probe", "probe_echo"); got != tc.want {
 			t.Fatalf("%s under any mode: decide=%v want %v", tc.name, got, tc.want)
 		}
 	}

@@ -4,6 +4,8 @@ package channel
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -157,20 +159,32 @@ func (f *workspaceProof) load(mark string, steps []workspaceStep) string {
 
 func (f *workspaceProof) loadInput(mark, text string, steps []workspaceStep) string {
 	f.t.Helper()
-	id := "ws_" + mark + "_" + Nonce
+	return f.loadObserved(mark, text, steps, nil)
+}
+
+func (f *workspaceProof) loadObserved(mark, text string, steps []workspaceStep, requestLacks []string) string {
+	f.t.Helper()
+	id := workspaceScenarioID(mark)
 	input := "scenario:" + id + " " + text
 	for i := range steps {
 		steps[i].Expect = input + steps[i].Expect
 	}
 	raw, err := yaml.Marshal(struct {
-		ID    string          `yaml:"id"`
-		Steps []workspaceStep `yaml:"steps"`
-	}{id, steps})
+		ID           string          `yaml:"id"`
+		Steps        []workspaceStep `yaml:"steps"`
+		RequestLacks []string        `yaml:"expect_requests_exclude,omitempty"`
+	}{id, steps, requestLacks})
 	if err != nil {
 		f.t.Fatal(err)
 	}
 	PostScenario(f.t, string(raw), http.StatusCreated)
 	return input
+}
+
+func workspaceScenarioID(mark string) string {
+	// Script IDs travel through chat, so the fixture token must stay shorter than a credential candidate.
+	key := sha256.Sum256([]byte(mark + "\x00" + Nonce))
+	return "ws_" + hex.EncodeToString(key[:10])
 }
 
 func (f *workspaceProof) script(mark string, checks []workspaceCheck) {

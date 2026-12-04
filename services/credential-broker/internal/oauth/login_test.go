@@ -57,7 +57,7 @@ func TestLoginBindsPKCEAndExchangeToTheApproval(t *testing.T) {
 	provider := fixtureProvider(t, func(r ev1.OAuthProviderReq, key string) ev1.OAuthProviderResp {
 		want := ev1.OAuthProviderReq{Profile: start.Profile, Action: "exchange", ClientID: "fixture-client",
 			Callback: start.Callback, Code: "fixture-code", Verifier: login.Verifier}
-		if key != start.Binding.Request+"-oauth-exchange" || !reflect.DeepEqual(r, want) {
+		if key != start.Binding.Request+"-oauth-exchange-0" || !reflect.DeepEqual(r, want) {
 			t.Error("exchange lost its approved login binding")
 		}
 		return ev1.OAuthProviderResp{Token: token}
@@ -108,7 +108,7 @@ func fixtureRegistration(t *testing.T, start Start) ev1.Client {
 	t.Helper()
 	return fixtureProvider(t, func(r ev1.OAuthProviderReq, key string) ev1.OAuthProviderResp {
 		if r.Action != "register" || r.Callback != start.Callback || r.Profile.Scope() != start.Binding.Scope ||
-			key != start.Binding.Request+"-oauth-register" {
+			key != start.Binding.Request+"-oauth-register-0" {
 			t.Error("registration lost its approved login binding")
 		}
 		return ev1.OAuthProviderResp{ClientID: "fixture-client"}

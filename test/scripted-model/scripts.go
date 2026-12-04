@@ -31,18 +31,18 @@ type step struct {
 	Hang             bool       `yaml:"hang"`
 }
 type scenario struct {
-	ID      string `yaml:"id"`
-	Steps   []step `yaml:"steps"`
-	next    int
-	failure string
+	ID           string   `yaml:"id"`
+	Steps        []step   `yaml:"steps"`
+	RequestLacks []string `yaml:"expect_requests_exclude"`
+	next         int
+	failure      string
 }
 type scriptStore struct {
 	mu   sync.Mutex
 	byID map[string]*scenario
 }
 type model struct {
-	scripts        *scriptStore
-	draftOverrides sync.Map
+	scripts *scriptStore
 }
 
 func newScriptStore() *scriptStore { return &scriptStore{byID: map[string]*scenario{}} }
@@ -138,6 +138,17 @@ func (m *model) verifyScenario(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *scriptStore) observeRequest(raw []byte) {
+	request := string(raw)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, sc := range s.byID {
+		if sc.failure == "" && !matchesMarkers(request, sc.RequestLacks, false) {
+			sc.failure = "completion request included a forbidden fixture marker"
+		}
+	}
 }
 
 func (s *scriptStore) next(id, input string, last message, system string, history ...message) (step, error) {

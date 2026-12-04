@@ -26,6 +26,7 @@ var credentialVersionMachine = mustConnectorMachine(fsm.Spec{
 		{From: "staged", Event: "discard", To: "discarded"},
 		{From: "staged", Event: "expire", To: "discarded"},
 		{From: "published", Event: "replace", To: "superseded"},
+		{From: "published", Event: "reject-account", To: "discarded"},
 		{From: "published", Event: "lose-outcome", To: "uncertain"},
 	},
 	Deadlines: map[string]fsm.Deadline{"staged": candidateDeadline, "writing": candidateDeadline},
@@ -54,7 +55,7 @@ func mustConnectorMachine(spec fsm.Spec) *fsm.Machine {
 type connectorVersion struct {
 	id, account, sealContext, active string
 	source, item, mode, state        string
-	providerAccount                  string
+	providerAccount, providerLabel   string
 	material                         []byte
 }
 
@@ -163,7 +164,9 @@ func revokeConnectorBinding(ctx context.Context, tx *sql.Tx, change fsm.Change) 
 		return fmt.Errorf("read credential binding for revocation: %w", err)
 	}
 	req := fsm.Request{ID: change.ID, Event: "revoke", Actor: change.Actor, At: time.Now()}
-	if err := credentialBindingMachine.Transition(ctx, tx, req, nil); err != nil {
+	if err := credentialBindingMachine.Transition(ctx, tx, req, func(ctx context.Context, tx *sql.Tx, change fsm.Change) error {
+		return audit(ctx, tx, auditEvent{actor: change.Actor, event: "connector-binding-revoked", ref: change.ID})
+	}); err != nil {
 		return fmt.Errorf("revoke connector credential binding: %w", err)
 	}
 	if versionState != "staged" && versionState != "writing" {
@@ -174,18 +177,22 @@ func revokeConnectorBinding(ctx context.Context, tx *sql.Tx, change fsm.Change) 
 
 func discardConnectorVersion(ctx context.Context, tx *sql.Tx, id string, req fsm.Request) error {
 	req.ID, req.Event = id, "discard"
-	queued, err := hasManagedDraft(ctx, tx, id)
-	if err != nil {
-		return err
-	}
-	if queued {
-		req.Effects = []fsm.Effect{{Topic: deleteKeyringDraft}}
-	}
-	if err := credentialVersionMachine.Transition(ctx, tx, req, func(ctx context.Context, tx *sql.Tx, ch fsm.Change) error {
-		res, err := tx.ExecContext(ctx, `UPDATE connector_versions SET material=NULL WHERE id=?1`, ch.ID)
-		return connectorFormWrite(res, err)
-	}); err != nil {
+	if err := credentialVersionMachine.Transition(ctx, tx, req, eraseConnectorDraft); err != nil {
 		return fmt.Errorf("discard unverified credential version: %w", err)
 	}
 	return nil
+}
+
+func eraseConnectorDraft(ctx context.Context, tx *sql.Tx, ch fsm.Change) error {
+	res, err := tx.ExecContext(ctx, `UPDATE connector_versions SET material=NULL WHERE id=?1`, ch.ID)
+	if err := connectorFormWrite(res, err); err != nil {
+		return err
+	}
+	return queueManagedDraftDeletion(ctx, tx, ch.ID)
+}
+
+func expireCredentialCandidates(ctx context.Context, s *Server, now time.Time) error {
+	_, versionErr := credentialVersionMachine.Sweep(ctx, s.db, now, 16, eraseConnectorDraft)
+	_, bindingErr := credentialBindingMachine.Sweep(ctx, s.db, now, 16, nil)
+	return errors.Join(versionErr, bindingErr)
 }

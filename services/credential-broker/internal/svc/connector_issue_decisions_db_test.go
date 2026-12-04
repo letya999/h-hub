@@ -4,10 +4,13 @@ package svc
 
 import (
 	"context"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
+	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/testkit"
 )
 
@@ -23,6 +26,58 @@ func TestConnectorLeaseRefusesUnavailableAudit(t *testing.T) {
 	got, err := client.AcquireConnector(t.Context(), req)
 	testkit.Deny(t, "adr.credential-lifecycle.auditable-replay", err != nil && got.Decision == "" && got.Lease == "" && len(got.Fields) == 0)
 	assertNoIssuedCredential(t, s)
+}
+
+func TestConnectorAuditRecordsUnverifiedPeer(t *testing.T) {
+	t.Parallel()
+	testkit.Req(t, "adr.credential-lifecycle.auditable-replay")
+	ctx := t.Context()
+	s, req, _ := connectorIssueFixture(t)
+	client, _, _ := connectorLeaseClients(t, s)
+	lease, err := client.AcquireConnector(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const invariant = "adr.credential-verdict.typed-result"
+	testkit.Req(t, invariant)
+	err = client.SettleConnectorUse(ctx, cv1.ConnectorOutcomeReq{Decision: lease.Decision, Result: cv1.ConnectorConfirmed})
+	testkit.Deny(t, invariant, herrors.CodeOf(err) == herrors.CodeForbidden)
+	observation := cv1.ConnectorOutcomeReq{Decision: lease.Decision, Result: cv1.ConnectorReviewRequired}
+	for range 2 {
+		if err := client.SettleConnectorUse(ctx, observation); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var result, verification cv1.ConnectorOutcome
+	if err := s.db.QueryRowContext(ctx, "SELECT result,verification FROM outcomes WHERE decision=?", lease.Decision).
+		Scan(&result, &verification); err != nil || result != cv1.ConnectorRejected || verification != observation.Result {
+		t.Fatalf("unverified peer lost its audit evidence: %q %q %v", result, verification, err)
+	}
+}
+
+func TestConnectorAuditPersistsConfirmedVerification(t *testing.T) {
+	t.Parallel()
+	testkit.Req(t, "adr.credential-verdict.typed-result")
+	s, req, proof := stagedConnectorIssueFixture(t)
+	client, _, _ := connectorLeaseClients(t, s)
+	req.Verify = true
+	ctx := t.Context()
+	lease, err := client.AcquireConnector(ctx, req)
+	if err != nil || lease.Fields["api_key"] != proof {
+		t.Fatalf("issue verification lease: %v", err)
+	}
+	err = client.SettleConnectorUse(ctx, cv1.ConnectorOutcomeReq{Decision: lease.Decision, Result: cv1.ConnectorSucceeded})
+	testkit.Deny(t, "adr.credential-verdict.typed-result", herrors.CodeOf(err) == herrors.CodeForbidden)
+	observation := cv1.ConnectorOutcomeReq{Decision: lease.Decision, Result: cv1.ConnectorConfirmed}
+	for range 2 {
+		if err := client.SettleConnectorUse(ctx, observation); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var count int
+	if err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM outcomes WHERE decision=? AND verification='confirmed'", lease.Decision).Scan(&count); err != nil || count != 1 {
+		t.Fatalf("the confirmed proof was not recorded exactly once: %d %v", count, err)
+	}
 }
 
 func TestConnectorLeaseRechecksRevocationBeforeAuditing(t *testing.T) {
@@ -66,8 +121,8 @@ func assertConnectorOutcomeEvidence(t *testing.T, s connectorFormOps, c cv1.Clie
 	if err != nil || version == "" || consumer != "egress-gateway" || passport == "" || state != "awaiting-outcome" {
 		t.Fatalf("issuance did not record the selected version and consumer: %v", err)
 	}
-	for _, result := range []string{cv1.ConnectorUncertain, cv1.ConnectorSucceeded, cv1.ConnectorSucceeded} {
-		if err := c.ObserveConnectorUse(ctx, cv1.ConnectorOutcomeReq{Decision: decision, Result: result}); err != nil {
+	for _, result := range []cv1.ConnectorOutcome{cv1.ConnectorUncertain, cv1.ConnectorSucceeded, cv1.ConnectorSucceeded} {
+		if err := c.SettleConnectorUse(ctx, cv1.ConnectorOutcomeReq{Decision: decision, Result: result}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -76,5 +131,51 @@ func assertConnectorOutcomeEvidence(t *testing.T, s connectorFormOps, c cv1.Clie
 		FROM fsm_machines m WHERE m.kind='connector-issue' AND m.id=?1`, decision).Scan(&state, &count)
 	if err != nil || state != "observed" || count != 2 {
 		t.Fatalf("uncertain outcome or observed receipt was lost or replayed: %s %d %v", state, count, err)
+	}
+}
+
+func TestConnectorLeaseExpiryAndRevocationKeepDistinctEvidence(t *testing.T) {
+	t.Parallel()
+	const invariant = "adr.credential-application.typed-access"
+	testkit.Req(t, invariant)
+	ctx := t.Context()
+	s, req, _ := connectorIssueFixture(t)
+	var now atomic.Int64
+	now.Store(s.deps.Now().Unix())
+	s.deps.Now = func() time.Time { return time.Unix(now.Load(), 0) }
+	client, _, _ := connectorLeaseClients(t, s)
+	lease, err := client.AcquireConnector(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.Revoke(ctx, cv1.RevokeReq{Lease: lease.Lease}); err == nil {
+		t.Fatal("connector use could be settled outside its audited outcome state")
+	}
+	now.Add(int64(leaseTTL/time.Second) + 1)
+	if err := s.sweepConnectorOutcomes(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := client.SettleConnectorUse(ctx, cv1.ConnectorOutcomeReq{Decision: lease.Decision, Result: cv1.ConnectorSucceeded}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.forgetConnectorCredential(ctx, req.Binding); err != nil {
+		t.Fatal(err)
+	}
+	assertConnectorLeaseRefused(t, client, req)
+	assertConnectorEvidenceKinds(t, s, req.Binding.Request, lease.Decision)
+}
+
+func assertConnectorEvidenceKinds(t *testing.T, s connectorFormOps, binding, decision string) {
+	t.Helper()
+	const query = `SELECT
+		(SELECT COUNT(*) FROM audit_events WHERE ref=?1 AND event='connector-binding-revoked'),
+		(SELECT COUNT(*) FROM audit_events WHERE ref=?2 AND event='connector-lease-expired'),
+		(SELECT COUNT(*) FROM outcomes WHERE decision=?2 AND result='succeeded'),
+		(SELECT COUNT(*) FROM audit_events WHERE ref IN (?1,?2) AND event='connector-provider-revoked')`
+	var bindingCount, expiryCount, observationCount, providerCount int
+	err := s.db.QueryRowContext(t.Context(), query, binding, decision).Scan(&bindingCount, &expiryCount, &observationCount, &providerCount)
+	if err != nil || bindingCount != 1 || expiryCount != 1 || observationCount != 1 || providerCount != 0 {
+		t.Fatalf("missing or conflated evidence: binding %d, expiry %d, observation %d, provider %d, error %v",
+			bindingCount, expiryCount, observationCount, providerCount, err)
 	}
 }

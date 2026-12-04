@@ -24,16 +24,16 @@ func TestConnectorCredentialFormScopeAndReplay(t *testing.T) {
 	s := connectorFormTestBroker(t)
 	now := s.deps.Now()
 	b := cv1.ConnectorBinding{Request: "req-connector-demo", Owner: "alice", Space: "space-a", Recipe: "recipe", Scope: "example/private"}
-	form, err := s.openConnectorForm(ctx, cv1.OpenConnectorFormReq{Binding: b, UserID: 42, ExpiresAt: now.Add(time.Minute).Unix()})
+	form, err := s.openConnectorForm(ctx, cv1.OpenConnectorFormReq{Binding: b, Loopback: true, ExpiresAt: now.Add(time.Minute).Unix()})
 	if err != nil {
 		t.Fatal(err)
 	}
 	token := "fixture_" + rand.Text()
 	for _, wrong := range []string{"", rand.Text()} {
-		_, err := s.submitConnectorForm(ctx, cv1.SubmitConnectorFormReq{Request: b.Request, BrowserTicket: wrong})
+		_, err := s.submitConnectorForm(ctx, cv1.SubmitConnectorFormReq{Request: b.Request, BrowserTicket: wrong, Loopback: true})
 		testkit.Deny(t, "adr.verified-secret-form.single-use-binding", herrors.CodeOf(err) == herrors.CodeForbidden)
 	}
-	submit := cv1.SubmitConnectorFormReq{Request: b.Request, BrowserTicket: form.BrowserTicket}
+	submit := cv1.SubmitConnectorFormReq{Request: b.Request, BrowserTicket: form.BrowserTicket, Loopback: true}
 	sealBrokerForm(t, s, &submit, map[string]string{"value": token})
 	if res, err := s.submitConnectorForm(ctx, submit); err != nil || res.State != "pending" {
 		t.Fatalf("form state %s: %v", res.State, err)
@@ -46,22 +46,39 @@ func TestConnectorCredentialFormScopeAndReplay(t *testing.T) {
 	if err != nil || res.Fields["value"] != token {
 		t.Fatalf("verification lease failed or replay changed its value: %v", err)
 	}
-	assertActivatedCredentialScope(t, s, b, token)
+	assertActivatedCredentialScope(t, s, b, token, submit)
+}
+
+func assertVerifiedFormReceipt(t *testing.T, s connectorFormOps, submit cv1.SubmitConnectorFormReq) {
+	t.Helper()
+	submit.Ciphertext, submit.StatusOnly = nil, true
+	if view, err := s.connectorFormView(t.Context(), submit); err != nil || view.Snapshot.State != "ready" || len(view.PublicKey) != 0 {
+		t.Fatalf("paired browser could not resume verified status: %s %v", view.Snapshot.State, err)
+	}
+	var intake bool
+	if err := s.db.QueryRowContext(t.Context(), "SELECT EXISTS(SELECT 1 FROM connector_intake WHERE request=?1)", submit.Request).Scan(&intake); err != nil || intake {
+		t.Fatalf("verified form retained transient intake: %v", err)
+	}
+	submit.BrowserTicket = rand.Text()
+	if _, err := s.connectorFormView(t.Context(), submit); herrors.CodeOf(err) != herrors.CodeForbidden {
+		t.Fatalf("unpaired browser read a verified receipt: %v", err)
+	}
 }
 
 func TestLoopbackConnectorFormRequiresApprovalTicket(t *testing.T) {
 	t.Parallel()
 	s := connectorFormTestBroker(t)
 	b := cv1.ConnectorBinding{Request: "req-loopback-demo", Owner: "alice", Space: "space-a", Recipe: "recipe", Scope: "example/private"}
-	open := cv1.OpenConnectorFormReq{Binding: b, UserID: 42, Loopback: true,
+	open := cv1.OpenConnectorFormReq{Binding: b, Principal: connectorTestPrincipal, Loopback: true,
 		ExpiresAt: s.deps.Now().Add(time.Minute).Unix()}
 	form, err := s.openConnectorForm(t.Context(), open)
 	if err != nil || form.BrowserTicket == "" {
 		t.Fatalf("open loopback form: %v", err)
 	}
+	open.ExpiresAt += 30
 	replay, err := s.openConnectorForm(t.Context(), open)
-	if err != nil || replay.BrowserTicket != form.BrowserTicket {
-		t.Fatalf("repeat loopback delivery changed the ticket: %v", err)
+	if err != nil || replay != form || replay.ExpiresAt == open.ExpiresAt {
+		t.Fatalf("repeat loopback delivery changed the ticket or initial deadline: %v", err)
 	}
 	in := cv1.SubmitConnectorFormReq{Request: b.Request, Loopback: true}
 	if _, err := s.submitConnectorForm(t.Context(), in); herrors.CodeOf(err) != herrors.CodeForbidden {
@@ -82,7 +99,7 @@ func TestConnectorDeletionClosesUndeliveredForm(t *testing.T) {
 	if _, err := s.forgetConnectorCredential(ctx, b); err != nil {
 		t.Fatal(err)
 	}
-	open := cv1.OpenConnectorFormReq{Binding: b, UserID: 42, Loopback: true,
+	open := cv1.OpenConnectorFormReq{Binding: b, Principal: connectorTestPrincipal, Loopback: true,
 		ExpiresAt: s.deps.Now().Add(time.Minute).Unix()}
 	if form, err := s.openConnectorForm(ctx, open); herrors.CodeOf(err) != herrors.CodeConflict || form.BrowserTicket != "" {
 		t.Fatalf("late form delivery opened a deleted request: %v", err)
@@ -125,7 +142,7 @@ func TestConnectorFormUsesDeclaredFields(t *testing.T) {
 	s := connectorFormTestBroker(t)
 	ctx := t.Context()
 	b := cv1.ConnectorBinding{Request: "req-two-field-form", Owner: "alice", Space: "space-a", Recipe: "recipe", Fields: "client_id,key"}
-	form, err := s.openConnectorForm(ctx, cv1.OpenConnectorFormReq{Binding: b, UserID: 42, Loopback: true,
+	form, err := s.openConnectorForm(ctx, cv1.OpenConnectorFormReq{Binding: b, Principal: connectorTestPrincipal, Loopback: true,
 		ExpiresAt: s.deps.Now().Add(time.Minute).Unix()})
 	if err != nil {
 		t.Fatal(err)
@@ -153,12 +170,8 @@ func TestCredentialEnvelopeBindsPairingSchemaAndDeadline(t *testing.T) {
 	s.deps.Now = func() time.Time { return now }
 	const request = "req-public-envelope"
 	b := cv1.ConnectorBinding{Request: request, Owner: "alice", Space: "a", Recipe: "source", Fields: "api_key"}
-	open := cv1.OpenConnectorFormReq{Binding: b, UserID: 42, ExpiresAt: now.Add(time.Minute).Unix()}
-	form, err := s.openConnectorForm(t.Context(), open)
-	if err != nil {
-		t.Fatal(err)
-	}
-	in := cv1.SubmitConnectorFormReq{Request: request, BrowserTicket: form.BrowserTicket}
+	open := cv1.OpenConnectorFormReq{Binding: b, Principal: connectorTestPrincipal, ExpiresAt: now.Add(time.Minute).Unix()}
+	in := openConfirmedBrowser(t, s, open)
 	view, err := s.connectorFormView(t.Context(), in)
 	if err != nil {
 		t.Fatal(err)
@@ -182,15 +195,45 @@ func TestCredentialEnvelopeBindsPairingSchemaAndDeadline(t *testing.T) {
 	testkit.Deny(t, "adr.credential-intake.paired-schema", herrors.CodeOf(err) == herrors.CodeForbidden)
 }
 
-func assertActivatedCredentialScope(t *testing.T, s connectorFormOps, b cv1.ConnectorBinding, token string) {
+func TestCredentialEnvelopeRejectsChangedFormText(t *testing.T) {
+	t.Parallel()
+	const invariant = "adr.credential-form-text.reviewed-presentation"
+	testkit.Req(t, invariant)
+	s := connectorFormTestBroker(t)
+	ctx := t.Context()
+	b := cv1.ConnectorBinding{Request: "req-approved-text", Owner: "alice", Space: "a", Recipe: "recipe", Fields: "api_key"}
+	form := cv1.OpenConnectorFormReq{Binding: b, Principal: connectorTestPrincipal, ExpiresAt: s.deps.Now().Add(time.Minute).Unix()}
+	in := openConfirmedBrowser(t, s, form)
+	view, err := s.connectorFormView(ctx, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := view.FormDefinition
+	changed.Fields[0].Label.RU = "Ключ другого получателя"
+	aad, err := cv1.FormAttemptContext(b, form.Plan, changed, view.Snapshot.Revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields := map[string]string{"api_key": rand.Text()}
+	in.Ciphertext = testkit.SealForm(t, view.PublicKey, aad, cv1.FormKeyContext, fields)
+	_, err = s.submitConnectorForm(ctx, in)
+	testkit.Deny(t, invariant, herrors.CodeOf(err) == herrors.CodeForbidden)
+	in.Ciphertext = testkit.SealForm(t, view.PublicKey, view.Context, cv1.FormKeyContext, fields)
+	if out, err := s.submitConnectorForm(ctx, in); err != nil || out.State != "pending" {
+		t.Fatalf("the original reviewed text no longer admits the submission: %s %v", out.State, err)
+	}
+}
+
+func assertActivatedCredentialScope(t *testing.T, s connectorFormOps, b cv1.ConnectorBinding, token string, submit cv1.SubmitConnectorFormReq) {
 	t.Helper()
 	ctx := t.Context()
 	if _, err := s.acquireConnector(ctx, cv1.AcquireConnectorReq{Binding: b}); herrors.CodeOf(err) != herrors.CodeForbidden {
 		t.Fatal("pending credential was usable before provider verification")
 	}
-	if state, err := s.settleConnectorForm(ctx, cv1.SettleConnectorFormReq{Binding: b, Verified: true}); err != nil || state.State != "ready" {
+	if state, err := s.settleConnectorForm(ctx, cv1.SettleConnectorFormReq{Binding: b, Outcome: cv1.ConnectorConfirmed}); err != nil || state.State != "ready" {
 		t.Fatalf("activate credential: %s %v", state.State, err)
 	}
+	assertVerifiedFormReceipt(t, s, submit)
 	other := b
 	other.Space = "space-b"
 	if _, err := s.acquireConnector(ctx, cv1.AcquireConnectorReq{Binding: other}); herrors.CodeOf(err) != herrors.CodeForbidden {

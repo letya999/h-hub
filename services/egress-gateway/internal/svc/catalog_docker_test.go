@@ -78,7 +78,7 @@ func TestDockerCatalogChecksRemoteAgainstTheSnapshot(t *testing.T) {
 func TestDockerCatalogMatchesAllDeclaredCredentialEnv(t *testing.T) {
 	t.Parallel()
 	server := dockerCatalogServer{Secrets: []struct{ Env string }{{"FIXTURE_TOKEN"}, {"FIXTURE_BASE"}, {"FIXTURE_KEY"}}}
-	profile := catalogAccess{PeerEnv: "FIXTURE_KEY,FIXTURE_TOKEN", Access: ev1.ConnectorAccess{PeerURLEnv: "FIXTURE_BASE"}}
+	profile := catalogAccess{PeerEnv: "FIXTURE_KEY,FIXTURE_TOKEN", Access: ev1.ConnectorAccess{ConnectorDestination: ev1.ConnectorDestination{PeerURLEnv: "FIXTURE_BASE"}}}
 	if !server.matchesPeerEnv(profile) {
 		t.Fatal("refused two credentials and the reviewed local base URL")
 	}

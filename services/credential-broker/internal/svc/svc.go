@@ -17,6 +17,7 @@ import (
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	"github.com/letya999/h-hub/shared/edges"
 	herrors "github.com/letya999/h-hub/shared/errors"
+	"github.com/letya999/h-hub/shared/fsm"
 	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/log"
 	"github.com/letya999/h-hub/shared/seal"
@@ -46,6 +47,7 @@ type Server struct {
 	deps   Deps
 	leases *leaseBook
 	l      *log.L
+	intake fsm.Wake
 }
 
 // New builds the server over an already-activated database.
@@ -70,14 +72,25 @@ func (s *Server) Mux() *http.ServeMux {
 	}
 	forms := connectorFormOps{s}
 	formOps := credv1.ConnectorFormOps(forms.connectorForms(), forms.connectorFormView, func(ctx context.Context, b credv1.ConnectorBinding) (credv1.ConnectorFormState, error) {
-		return endConnectorForm(forms, ctx, b, true)
+		return forms.forgetConnectorCredential(ctx, b)
 	})
-	formOps["ObserveConnectorUse"] = credv1.ConnectorOutcomeOp(s.observeConnectorUse)
+	formOps["ObserveConnectorUse"] = credv1.ConnectorSettlementOp(s.settleConnectorUse)
+	formOps["DecideConnectorBrowser"] = credv1.BrowserPairDecisionOp(forms.decideConnectorBrowser)
+	formOps["RejectConnectorAccount"] = credv1.RejectConnectorAccountOp(func(ctx context.Context, r credv1.RejectConnectorAccountReq) (credv1.ConnectorFormState, error) {
+		return rejectConnectorAccount(ctx, forms, r)
+	})
 	oauth := connectorOAuthOps{forms}
 	maps.Copy(formOps, credv1.ConnectorOAuthOps(oauth.startConnectorOAuth, oauth.completeConnectorOAuth))
 	for name, op := range formOps {
 		mux.Handle("POST /v1/"+name, httpapi.HandleAuth(svcVer,
-			func(w http.ResponseWriter, r *http.Request, _ httpapi.Principal) error { return op(w, r) }))
+			func(w http.ResponseWriter, r *http.Request, _ httpapi.Principal) error {
+				switch name {
+				case "ConnectorFormState", "ConnectorFormAccounts", "ConnectorFormView":
+				default:
+					defer s.intake.Signal()
+				}
+				return op(w, r)
+			}))
 	}
 	for _, name := range []string{"SetSecret", "ListConnections", "Snapshot", "BindSkill", "SetSkillCredential"} {
 		op := ops[name]

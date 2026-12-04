@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+
+	herrors "github.com/letya999/h-hub/shared/errors"
 	"time"
 
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
@@ -41,6 +43,24 @@ func restartConnector(ctx context.Context, s *Server, conn connectorRow, review 
 		return fmt.Errorf("queue connector restart: %w", err)
 	}
 	return awaitConnectorCatalog(ctx, s.db, conn.id)
+}
+
+func retireConnectorInventory(ctx context.Context, s *Server, conn connectorRow, passport string) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	payload, err := json.Marshal(sv1.RestartReq{Space: conn.space, Digest: passport, Key: "connector-review-" + conn.id, CatalogChanged: true})
+	if err != nil {
+		return fmt.Errorf("encode inventory removal: %w", err)
+	}
+	req := fsm.Request{ID: conn.id, Event: "inventory-changed", Actor: "tool-hub", At: s.deps.Now(),
+		Effects: []fsm.Effect{{Topic: connectorCatalogTopic, Payload: payload}}}
+	err = store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		return connectorMachine().Transition(ctx, tx, req, nil)
+	})
+	if err != nil && herrors.CodeOf(err) != herrors.CodeStale && herrors.CodeOf(err) != herrors.CodeConflict {
+		return fmt.Errorf("retire connector inventory: %w", err)
+	}
+	return nil
 }
 
 func requestConnectorCatalog(ctx context.Context, s *Server, payload []byte) error {

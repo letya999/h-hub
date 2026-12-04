@@ -41,11 +41,9 @@ func issueConnectorLease(s connectorFormOps, ctx context.Context, f connectorFor
 		}
 	}
 	now, consumer := s.deps.Now(), actorOf(ctx)
-	ref := cv1.CredentialAccountPrefix + f.version.account
-	id, exp := s.leases.issue(ref, consumer, now)
+	id, exp := "lease-"+randHex(16), now.Add(leaseTTL).Unix()
 	issue := connectorIssue{request: req, id: id, version: material.version, passport: passport, actor: consumer, now: now, expires: exp}
 	if err := store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error { return recordConnectorIssue(ctx, tx, issue) }); err != nil {
-		s.leases.take(id, consumer, now)
 		return out, fmt.Errorf("commit connector lease decision: %w", err)
 	}
 	return cv1.AcquireResp{Lease: id, ExpiresAt: exp, Fields: material.fields, Decision: id}, nil

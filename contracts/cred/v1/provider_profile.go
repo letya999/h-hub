@@ -46,7 +46,7 @@ func (p OAuthProfile) validClient() bool {
 }
 
 func (d DeviceGrant) AllowsPrompt(issuer *url.URL) bool {
-	return d.promptURI(issuer, d.VerificationURI) &&
+	return issuer != nil && issuer.Host != "" && d.promptURI(issuer, d.VerificationURI) &&
 		(d.VerificationURIComplete == "" || d.promptURI(issuer, d.VerificationURIComplete))
 }
 
@@ -55,7 +55,7 @@ func (d DeviceGrant) promptURI(issuer *url.URL, raw string) bool {
 		return false
 	}
 	u, err := url.Parse(raw)
-	if err != nil || u.User != nil || u.Fragment != "" || u.Scheme != issuer.Scheme || !strings.EqualFold(u.Host, issuer.Host) {
+	if err != nil || u.User != nil || u.Fragment != "" || u.Scheme != "https" || !strings.EqualFold(u.Host, issuer.Host) {
 		return false
 	}
 	return !strings.Contains(u.String(), d.DeviceCode) && !strings.Contains(u.Path, d.DeviceCode) &&

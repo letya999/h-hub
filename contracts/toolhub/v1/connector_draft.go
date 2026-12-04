@@ -35,7 +35,7 @@ func DraftCatalogRecipe(source ev1.CatalogRecord, pin ev1.Image) (Recipe, error)
 		return recipe, err
 	}
 	recipe.Packaging.Image = pin.Reference
-	recipe.Launch = RecipeLaunch{Argv: pin.Argv, WorkDir: pin.WorkDir}
+	recipe.Launch = RecipeLaunch{Argv: pin.Argv, WorkDir: pin.WorkDir, Environment: source.LaunchEnv}
 	recipe.Inventory.Tools = make(map[string]string)
 	if source.Access != nil {
 		if (source.Git == nil && pin.Reference != source.ApprovedPin) || source.Access.RemoteEndpoint != "" || !source.Access.Valid() {
@@ -68,17 +68,28 @@ func applySourcePackaging(recipe *Recipe, source ev1.CatalogRecord, pin *ev1.Ima
 	return nil
 }
 
-func ResolveReviewedBuild(r *Recipe, build func(wv1.PackageLock) (string, error)) error {
+func ResolveReviewedBuild(r *Recipe, raw []byte, build func(wv1.PackageLock) (string, error)) (bool, error) {
 	if r.Packaging.Build == nil || r.Packaging.Image != "" {
-		return nil
+		return false, nil
+	}
+	saved, err := DecodeRecipe(raw)
+	if err != nil {
+		return false, fmt.Errorf("read reserved build: %w", err)
+	}
+	r.Packaging.Image = saved.Packaging.Image
+	if digest := r.ContentDigest(); digest != saved.ContentDigest() {
+		return false, herrors.ErrStale
+	} else if r.Packaging.Image != "" {
+		r.Digest = digest
+		return false, nil
 	}
 	image, err := build(*r.Packaging.Build)
 	if err != nil {
-		return fmt.Errorf("build pinned connector source: %w", err)
+		return false, fmt.Errorf("build pinned connector source: %w", err)
 	}
 	r.Packaging.Image = image
 	r.Digest = r.ContentDigest()
-	return nil
+	return true, nil
 }
 
 func draftRemoteCatalog(recipe Recipe, source ev1.CatalogRecord) (Recipe, error) {
@@ -126,10 +137,21 @@ type ConnectorArgs struct {
 }
 
 func (a ConnectorArgs) ValidSourceOptions(git bool) bool {
+	if a.Action == "review" {
+		_, err := ParseRecipeRef(a.Recipe)
+		return err == nil && a.Auth == "" && a.Endpoint == "" && a.Source == ""
+	}
+	if a.Action != "" {
+		return false
+	}
 	if git {
 		return a.Auth == "" && a.Endpoint == "" && a.Source == ""
 	}
 	return strings.HasPrefix(a.Recipe, "https://") || a.Auth == "" && a.Endpoint == ""
+}
+
+func ExternalRecipeSource(key string) bool {
+	return strings.HasPrefix(key, "https://") || cv1.ParseLoopbackOAuthEndpoint(key) != nil || ev1.CatalogOCIAddress(key)
 }
 
 type BeginConnectorResult struct {
@@ -184,6 +206,7 @@ func (r Recipe) MatchesCatalogLaunch(candidate Recipe) bool {
 
 func matchesLaunch(r, candidate Recipe) bool {
 	return r.Transport == candidate.Transport && slices.Equal(r.Launch.Argv, candidate.Launch.Argv) &&
+		slices.Equal(r.Launch.Environment, candidate.Launch.Environment) &&
 		reflect.DeepEqual(r.Launch.SSE, candidate.Launch.SSE) &&
 		(r.Launch.WorkDir == "" || r.Launch.WorkDir == candidate.Launch.WorkDir) &&
 		r.delivery().Environment == candidate.delivery().Environment && reflect.DeepEqual(r.OAuth(), candidate.OAuth())
@@ -192,7 +215,7 @@ func matchesLaunch(r, candidate Recipe) bool {
 func (r Recipe) WorkerProfile() wv1.Profile {
 	executor := r.Executor()
 	delivery := r.delivery()
-	oci := &wv1.OCI{Executor: executor, Argv: r.Launch.Argv, WorkDir: r.Launch.WorkDir, Tools: r.Inventory.Tools,
+	oci := &wv1.OCI{Executor: executor, Argv: r.Launch.Argv, WorkDir: r.Launch.WorkDir, Environment: r.Launch.Environment, Tools: r.Inventory.Tools,
 		Credential: delivery.Builtin, Probe: executor == "mcp", PeerEnv: delivery.Environment, Command: r.Launch.CLI}
 	if access := r.Access(); access != nil {
 		oci.PeerURLEnv, oci.PeerFileEnv, oci.PeerJSONKey = access.PeerURLEnv, access.PeerFileEnv, access.PeerJSONKey
@@ -207,53 +230,46 @@ func (r Recipe) VerifyCredential(ctx context.Context, client ev1.Client, binding
 	return result
 }
 
-func credentialVerdict(verified bool, outcome string, err error) cv1.SettleConnectorFormReq {
-	if err != nil {
-		switch herrors.CodeOf(err) {
-		case herrors.CodeUnavailable:
-			outcome = "unavailable"
-		case herrors.CodeForbidden:
-			outcome = "rejected"
-		case herrors.CodeInvalid:
-			outcome = "review-required"
-		default:
-			outcome = "uncertain"
-		}
+func HasReviewedVerification(r Recipe) bool {
+	if ssh := r.Launch.SSH; ssh != nil {
+		return ssh.CredentialAccess().CanVerify()
 	}
-	return cv1.SettleConnectorFormReq{Verified: verified && err == nil, Outcome: outcome}
+	if file := r.Launch.File; file != nil {
+		return file.CredentialAccess().CanVerify()
+	}
+	if access := r.Access(); access != nil {
+		return access.CanVerify()
+	}
+	if oauth := r.OAuth(); oauth != nil {
+		return ev1.OAuthConnectorAccess(*oauth).CanVerify()
+	}
+	return true
 }
 
 func verifyCredential(ctx context.Context, r Recipe, client ev1.Client, binding cv1.ConnectorBinding, key string) cv1.SettleConnectorFormReq {
+	if !HasReviewedVerification(r) {
+		return cv1.SettleConnectorFormReq{Outcome: cv1.ConnectorReviewRequired}
+	}
 	if file := r.Launch.File; file != nil {
 		out, err := client.FileExec(ctx, ev1.FileExecReq{Binding: binding, Command: *file, Verify: true}, key)
-		return credentialVerdict(out.ExitCode == 0, "", err)
+		return cv1.SettleConnectorFormReq{Outcome: ev1.CredentialVerification(out.Verification, err)}
 	}
 	if ssh := r.Launch.SSH; ssh != nil {
 		out, err := client.SSHExec(ctx, ev1.SSHRequest{Binding: binding, Command: *ssh, Verify: true}, key)
-		return credentialVerdict(out.ExitCode == 0, "", err)
+		return cv1.SettleConnectorFormReq{Outcome: ev1.CredentialVerification(out.Verification, err)}
 	}
 	if auth := r.RemoteAuthorization(binding, true); auth != nil {
 		out, err := client.RemoteMCP(ctx, ev1.RemoteReq{URL: r.Packaging.Endpoint, SSE: r.Launch.SSE, Authorization: auth}, key)
-		verdict := credentialVerdict(out.Verification == "" || out.Verification == "confirmed", out.Verification, err)
-		verdict.Account = out.Account
-		return verdict
+		return cv1.SettleConnectorFormReq{Outcome: ev1.CredentialVerification(out.Verification, err),
+			Account: out.Account, Field: out.NeededField, AccountLabel: out.AccountLabel}
 	}
 	access := r.Access()
 	if access == nil || !r.supportedRequirement() {
-		return cv1.SettleConnectorFormReq{Outcome: "review-required"}
+		return cv1.SettleConnectorFormReq{Outcome: cv1.ConnectorReviewRequired}
 	}
-	res, err := client.ConnectorRead(ctx, ev1.ConnectorReadReq{Binding: binding, Access: *access, Verify: true}, key)
-	if err == nil && retryableProbeStatus(res.Status) {
-		err = herrors.New(herrors.CodeUnavailable, "err.unavailable")
-	}
-	if res.Verification != "" {
-		return cv1.SettleConnectorFormReq{Verified: res.Verification == "confirmed", Outcome: res.Verification, Field: res.NeededField, Account: res.Account}
-	}
-	return credentialVerdict(res.Status == 200, "", err)
-}
-
-func retryableProbeStatus(status int) bool {
-	return status >= 500 || status == 429 || status >= 300 && status < 400
+	out, err := client.ConnectorRead(ctx, ev1.ConnectorReadReq{Binding: binding, Access: *access, Verify: true}, key)
+	return cv1.SettleConnectorFormReq{Outcome: ev1.CredentialVerification(out.Verification, err),
+		Account: out.Account, Field: out.NeededField, AccountLabel: out.AccountLabel}
 }
 
 func ProbeRemoteRecipe(ctx context.Context, r Recipe, client ev1.Client, binding cv1.ConnectorBinding, key string) (ev1.RemoteResp, error) {

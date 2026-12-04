@@ -9,19 +9,20 @@ connectors='^(Test(ConnectorLifecycle|LocalOCIExecutorsUseReviewedTools|Referenc
 public_catalog='^Test((CatalogLink|DockerCatalog)ConnectsInSameConversation|PostmanOCIReadsThroughItsLoopback)$'
 package_lock='^Test(PackageBuildRequiresReviewedLock|GitPackageBuildsAndRunsThePinnedSource)$'
 remote_mcp='^TestRemoteMCP(ChecksCurrentReview|OAuthReviewsLoginInSameConversation|SmitheryConnectsInSameConversation|RequestsDeclaredCredentials)$'
-connector_transports='^Test(LegacySSEConnectorUsesReviewedTransport|MCPBBuildsAndRunsReviewedBundle)$'
+connector_transports='^Test(LegacySSEConnectorUsesReviewedTransport|MCPBBuildsAndRunsReviewedBundle|RemoteInventoryChangeWithdrawsTheConnector)$'
 ssh='^TestReviewedSSHUsesUserKeyAtPinnedPeer$'
 cli='^Test(ReviewedCLI(BindsOnlyDeclaredWorkerArguments|ReadsGitThroughApprovedPeer)|TrustedCLIUsesApprovedCredentialFile)$'
 web_search='^TestWebSearchUsesTheInstalledProvider$'
-recipe_evidence='^TestConnectorReviewRejectsMissingOrChangedEvidence$'
+recipe_evidence='^TestConnectorReview(RejectsMissingOrChangedEvidence|DoesNotRequireModelDraft|RefusesCredentialWithoutReviewedProbe)$'
 keyring_accounts='^TestConnectorAccountsSurviveIndependentRevocation$'
 keyring_intake='^TestMockForm(ApprovalToCredentialedCall|BasicAuthCredentialedCall)$'
-public_form='^TestPublicTelegramFormReachesOnlyTheReviewedOCIPeer$'
+public_form='^Test(Public(TelegramFormReachesOnlyTheReviewedOCIPeer|BrowserDenialReissuesOnlyAfterChatApproval)|PrivateChatCanRejectVerifiedFirstAccount)$'
 connector_onboarding='^Test(UnknownGitLinkBuildsAfterReview|RegisteredProviderOnboardingCompletesOAuthAndDevice)$'
+credentials_canary='^Test(CredentialCanary(StopsSecretPastedIntoChat|BlocksPairingAttemptLimit)|MockForm(ApprovalToCredentialedCall|BasicAuthCredentialedCall)|PublicBrowserDenialReissuesOnlyAfterChatApproval|ReviewedCLIReadsGitThroughApprovedPeer)$'
 keyring_restore='^TestRestoreDrillReconcilesLiveKeyringBindings$'
 keyring_application='^Test(ReviewedCLIReadsGitThroughApprovedPeer|TrustedCLIUsesApprovedCredentialFile)$'
 memory='^Test(Memory|PinnedHermesIgnoresNativeMemory)'
-owned="$control|$terminal|$connectors|$cold_worker|$public_catalog|$package_lock|$remote_mcp|$connector_transports|$ssh|$cli|$web_search|$recipe_evidence|$keyring_accounts|$keyring_application|$public_form|$keyring_restore|$connector_onboarding"
+owned="$control|$terminal|$connectors|$cold_worker|$public_catalog|$package_lock|$remote_mcp|$connector_transports|$ssh|$cli|$web_search|$recipe_evidence|$keyring_accounts|$keyring_application|$public_form|$keyring_restore|$connector_onboarding|$credentials_canary"
 channel_first='^Test(WarmHermesChannel|MockChannelThreeUsers|HermesConversationAfterRespawn|HermesOverlappingSessionsAndOwners|WorkspaceFileAccess|GatewayAccountsSpend|SkillExecutionCredentials)$'
 channel=./test/e2e/channel
 lifecycle=./test/e2e/lifecycle
@@ -56,9 +57,13 @@ case "$group" in
     keyring-intake) include=$keyring_intake; set -- "$@" "$channel" ;;
     public-form) include=$public_form; set -- "$@" "$channel" ;;
     connector-onboarding) include=$connector_onboarding; set -- "$@" "$channel" ;;
+    credentials-canary) include=$credentials_canary; set -- "$@" "$channel" ;;
     keyring-restore) include=$keyring_restore; set -- "$@" "$channel" ;;
     keyring-application) include=$keyring_application; set -- "$@" "$channel" ;;
     keyring-sources) exec sh tools/ci/keyring-sources.sh "$mode" ;;
+    form-hpke)
+        if [ "$mode" = list ]; then printf '%s\n' TestBrowserHPKEOpensInGo; exit 0; fi
+        exec sh tools/ci/form-hpke.sh ;;
     memory) include=$memory; set -- "$@" "$channel" ./test/e2e/disrupt ;;
     disrupt) exclude=$frozen; set -- "$@" ./test/e2e/disrupt ;;
     load) exec sh tools/ci/test.sh -tags hhube2e,hhubload -count=1 -parallel 2 -timeout 10m -run '^TestThreeUserLoad$' "$channel" ;;

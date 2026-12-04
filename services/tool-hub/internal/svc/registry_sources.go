@@ -4,8 +4,10 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	regwire "github.com/letya999/h-hub/contracts/toolhub/registry"
 	"maps"
 	"net/http"
+	"os"
 	"path"
 	"slices"
 	"strings"
@@ -148,9 +150,9 @@ func chooseSkillSource(ctx context.Context, tx *sql.Tx, space skillSpace, r thv1
 
 func harnessSkillSource(s *Server, ctx context.Context, space skillSpace, r thv1.SkillSourceReq) (thv1.SkillSourceResp, error) {
 	var out thv1.SkillSourceResp
-	archive, image, err := readSkillBundle("/usr/share/hhub/skill-bundle", r.Source)
+	archive, image, err := regwire.ReadSkillBundle(os.DirFS("/usr/share/hhub/skill-bundle"), r.Source)
 	if err != nil {
-		return out, err
+		return out, fmt.Errorf("read harness skill source: %w", err)
 	}
 	out.Image = image
 	if r.Action == "install" {

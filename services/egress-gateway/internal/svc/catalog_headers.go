@@ -63,7 +63,8 @@ func remoteCatalogAccess(endpoint string, headers []catalogHeader) (*ev1.Connect
 	if len(headers) == 0 {
 		return nil, nil
 	}
-	access := &ev1.ConnectorAccess{RemoteEndpoint: endpoint, Headers: make(map[string]string)}
+	access := &ev1.ConnectorAccess{ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationRemoteMCP, RemoteEndpoint: endpoint},
+		ConnectorApplication: ev1.ConnectorApplication{Headers: make(map[string]string)}}
 	for _, h := range headers {
 		name := http.CanonicalHeaderKey(h.Name)
 		field, ok := h.credentialField(name)

@@ -1,9 +1,15 @@
 - source: https://api.githubcopilot.com/mcp
   access:
-    remote_endpoint: https://api.githubcopilot.com/mcp
-    headers: {Authorization: api_key}
-    fixed_headers: {X-Mcp-Readonly: true}
+    destination:
+      kind: remote-mcp
+      remote_endpoint: https://api.githubcopilot.com/mcp
+    application:
+      headers: {Authorization: api_key}
+      fixed_headers: {X-Mcp-Readonly: true}
 - source: https://gitlab.com/api/v4/mcp
   access:
-    remote_endpoint: https://gitlab.com/api/v4/mcp
-    headers: {Authorization: api_key}
+    destination:
+      kind: remote-mcp
+      remote_endpoint: https://gitlab.com/api/v4/mcp
+    application:
+      headers: {Authorization: api_key}

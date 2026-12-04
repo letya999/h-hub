@@ -5,7 +5,6 @@ package channel
 import (
 	"encoding/json"
 	"fmt"
-	"net/http"
 	"strings"
 	"testing"
 
@@ -24,7 +23,6 @@ func TestConnectorReviewRejectsMissingOrChangedEvidence(t *testing.T) {
 	f.activate("user", `{"grants":{"allow":["tools.use"]}}`)
 	f.activate("platform", `{"tools":{"core":["ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage","connectors.review"]}}`)
 	active := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.review"]}}`)
-	refuseInventedRecipeField(t, f)
 	refuseUnsupportedRecipeEvidence(t, f, active.Digest)
 	refuseChangedRecipeRevision(t, f)
 	var workers, connectors int
@@ -39,27 +37,32 @@ func TestConnectorReviewRejectsMissingOrChangedEvidence(t *testing.T) {
 	testkit.Deny(t, recipeEvidence, workers == 0 && connectors == 0)
 }
 
-func refuseInventedRecipeField(t *testing.T, f *workspaceProof) {
-	t.Helper()
-	const source = "https://recipe-evidence-proof.mcp.hhub.invalid/mcp"
-	override := `{"facts":["source","packaging","transport","launch","inventory","access-1"],"required_fields":["invented"]}`
-	endpoint := "http://scripted-model:9000/v1/recipe-drafts/" + thv1.RecipeSourceAnchor(source)
-	request, err := http.NewRequestWithContext(t.Context(), http.MethodPut, endpoint, strings.NewReader(override))
-	if err != nil {
+func TestConnectorReviewDoesNotRequireModelDraft(t *testing.T) {
+	t.Parallel()
+	testkit.Req(t, recipeEvidence)
+	f, digest := onboardingOwner(t, "deterministic-recipe-"+Nonce)
+	draft := gitCLIRecipe()
+	ref := "command:deterministic-recipe-" + Nonce + "@1"
+	if _, err := operatorPackageClient(t).RecipeImport(t.Context(), thv1.RecipeImportReq{Ref: ref, CLI: &draft}); err != nil {
 		t.Fatal(err)
 	}
-	resp, err := http.DefaultClient.Do(request)
-	if err != nil {
-		t.Fatal(err)
+	client, run := connectorRunClient(t, f, digest)
+	args := fmt.Sprintf(`{"recipe":%q,"target":"deterministic"}`, ref)
+	out, err := invokeConnectorTool(t, client, run, digest, "connectors_begin", args)
+	if err != nil || !strings.Contains(string(out), `"state":"pending"`) {
+		t.Fatalf("approved declaration could not reach review without a model draft: %v", err)
 	}
-	if err := resp.Body.Close(); err != nil || resp.StatusCode != http.StatusNoContent {
-		t.Fatalf("register draft fixture: %d %v", resp.StatusCode, err)
-	}
-	before := f.cursor
-	f.script("invented-recipe-field", []workspaceCheck{{"connectors_begin",
-		fmt.Sprintf(`{"recipe":%q,"target":"invented","auth":"bearer"}`, source), "reviewed declaration"}})
-	f.assertNoRequest(before)
-	testkit.Deny(t, recipeEvidence, true)
+}
+
+func TestConnectorReviewRefusesCredentialWithoutReviewedProbe(t *testing.T) {
+	t.Parallel()
+	testkit.Req(t, recipeEvidence)
+	f, digest := onboardingOwner(t, "missing-probe-"+Nonce)
+	client, run := connectorRunClient(t, f, digest)
+	const args = `{"recipe":"https://recipe-evidence-proof.mcp.hhub.invalid/mcp","target":"missing-probe","auth":"bearer"}`
+	_, err := invokeConnectorTool(t, client, run, digest, "connectors_begin", args)
+	testkit.Deny(t, recipeEvidence, herrors.CodeOf(err) == herrors.CodeForbidden)
+	f.assertNoRequest(f.cursor)
 }
 
 func refuseUnsupportedRecipeEvidence(t *testing.T, f *workspaceProof, digest string) {

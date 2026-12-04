@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -123,11 +122,6 @@ func (ad *tgAdapter) pollOnce(ctx context.Context, l *log.L) {
 	}
 }
 
-// secretRe matches a KEY=value-looking message body — intercepted
-// before it can become chat history (blueprint: the channel deletes
-// the provider copy and teaches the safe path).
-var secretRe = regexp.MustCompile(`(?m)^[A-Z_][A-Z0-9_]{1,}=[^\s]{4,}`)
-
 // normalizeUpdate maps the wire update onto the conversation key
 // (channel, peer, chat, topic). A forum thread and a direct-message
 // topic are different fields — the prefixes keep them apart.
@@ -149,11 +143,11 @@ func normalizeUpdate(u tgRawUpdate) tgUpdate {
 	out.ChatID = m.Chat.ID
 	out.Topic = messageTopic(m)
 	switch {
+	case containsChatSecret(m.Text) || containsChatSecret(m.Caption):
+		out.Kind = "secret"
 	case len(m.Photo) > 0:
 		big := largestPhoto(m)
 		out.Kind, out.FileID, out.FileSize, out.Text = "photo", big.FileID, big.FileSize, m.Caption
-	case m.Text != "" && secretRe.MatchString(m.Text):
-		out.Kind = "secret"
 	case m.Text != "":
 		out.Kind, out.Text = "text", m.Text
 	}

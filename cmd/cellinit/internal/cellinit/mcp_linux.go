@@ -29,7 +29,7 @@ func WorkerCommand(args []string) bool {
 	switch args[0] {
 	case "mcp", "cli":
 		return len(args) >= 2
-	case "cli-reviewed":
+	case "cli-reviewed", "mcp-reviewed":
 		return len(args) == 2
 	case "mcp-peer":
 		return len(args) >= 3 && validPeerCommand(args[1], wv1.PeerBinding{Credential: args[1]})
@@ -55,14 +55,20 @@ func WorkerHandler(token string, args []string, cancel context.CancelCauseFunc) 
 		return CLIHandler(token, args[1:])
 	case "cli-reviewed":
 		return reviewedCLIHandler(token, args[1], cancel)
+	case "mcp-reviewed":
+		var program wv1.MCPProgram
+		if len(args) != 2 || json.Unmarshal([]byte(args[1]), &program) != nil || !program.Valid() {
+			return nil, errors.New("invalid reviewed STDIO command")
+		}
+		return MCPHandler(token, program)
 	case "mcp-peer":
-		return MCPHandler(token, args[2:], wv1.PeerBinding{Credential: args[1]})
+		return MCPHandler(token, wv1.MCPProgram{Argv: args[2:], Peer: wv1.PeerBinding{Credential: args[1]}})
 	case "mcp-peer-url":
-		return MCPHandler(token, args[3:], wv1.PeerBinding{Credential: args[1], URL: args[2]})
+		return MCPHandler(token, wv1.MCPProgram{Argv: args[3:], Peer: wv1.PeerBinding{Credential: args[1], URL: args[2]}})
 	case "mcp-peer-file":
-		return MCPHandler(token, args[5:], peerFileBinding(args))
+		return MCPHandler(token, wv1.MCPProgram{Argv: args[5:], Peer: peerFileBinding(args)})
 	default:
-		return MCPHandler(token, args[1:], wv1.PeerBinding{})
+		return MCPHandler(token, wv1.MCPProgram{Argv: args[1:]})
 	}
 }
 
@@ -71,11 +77,11 @@ func peerFileBinding(args []string) wv1.PeerBinding {
 }
 
 // MCPHandler starts only the reviewed command passed by spawn-controller.
-func MCPHandler(token string, argv []string, peer wv1.PeerBinding) (http.Handler, error) {
-	if len(token) < 32 || len(argv) == 0 || !peer.Valid() {
+func MCPHandler(token string, program wv1.MCPProgram) (http.Handler, error) {
+	if len(token) < 32 || len(program.Argv) == 0 || !program.Peer.Valid() {
 		return nil, errors.New("missing MCP generation or command")
 	}
-	m := &mcpBridge{argv: argv, peer: peer, slot: make(chan struct{}, 1), seen: make(map[string]bool)}
+	m := &mcpBridge{program: program, slot: make(chan struct{}, 1), seen: make(map[string]bool)}
 	mux := http.NewServeMux()
 	mux.Handle("GET "+wv1.HealthPath, httpapi.Handle(token, health))
 	mux.Handle("POST "+wv1.MCPPath, httpapi.Handle(token, m.serve))
@@ -83,12 +89,11 @@ func MCPHandler(token string, argv []string, peer wv1.PeerBinding) (http.Handler
 }
 
 type mcpBridge struct {
-	slot   chan struct{}
-	argv   []string
-	peer   wv1.PeerBinding
-	mu     sync.Mutex
-	seen   map[string]bool
-	active bool
+	slot    chan struct{}
+	program wv1.MCPProgram
+	mu      sync.Mutex
+	seen    map[string]bool
+	active  bool
 }
 
 func (m *mcpBridge) reserve(key string) error {
@@ -132,7 +137,7 @@ func (m *mcpBridge) serve(w http.ResponseWriter, r *http.Request) error {
 	defer conn.Close() //nolint:errcheck // close upgraded connection after child exit
 	ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
 	defer cancel()
-	if m.peer.UsesProxy() {
+	if m.program.Peer.UsesProxy() {
 		closeBridge, err := connectorLoopback(ctx, r.Header.Get("Idempotency-Key"))
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "Connector worker bridge failed to start")
@@ -153,12 +158,12 @@ func (m *mcpBridge) serve(w http.ResponseWriter, r *http.Request) error {
 		fmt.Fprintln(os.Stderr, "MCP handshake flush failed")
 		return nil
 	}
-	runMCP(ctx, m.argv, rw.Reader, conn, m.peer)
+	runMCP(ctx, m.program, rw.Reader, conn)
 	return nil
 }
 
-func runMCP(ctx context.Context, argv []string, input io.Reader, output io.Writer, peer wv1.PeerBinding) {
-	cmd, err := mcpCommand(ctx, argv, peer)
+func runMCP(ctx context.Context, program wv1.MCPProgram, input io.Reader, output io.Writer) {
+	cmd, err := mcpCommand(ctx, program)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "MCP worker could not prepare its credential file")
 		return
@@ -196,19 +201,19 @@ func runMCP(ctx context.Context, argv []string, input io.Reader, output io.Write
 	}
 }
 
-func mcpCommand(ctx context.Context, argv []string, peer wv1.PeerBinding) (*exec.Cmd, error) {
-	pathEnv := "PATH=/usr/local/bin:/usr/bin:/bin"
-	// The catalog encodes OCI PATH as an env prefix. Some images have no env binary.
-	if len(argv) >= 3 && argv[0] == "/usr/bin/env" && strings.HasPrefix(argv[1], "PATH=") &&
-		argv[2] != "" && !strings.HasPrefix(argv[2], "-") && !strings.ContainsRune(argv[2], '=') {
-		pathEnv, argv = argv[1], argv[2:]
-	}
+func mcpCommand(ctx context.Context, program wv1.MCPProgram) (*exec.Cmd, error) {
+	argv, pathEnv := mcpPath(program.Argv)
+	peer := program.Peer
 	files := 0
 	if peer.FileEnv != "" {
 		files = 1
 	}
 	cmd := hardenedCommand(ctx, argv, files)
-	cmd.Env = []string{pathEnv, "HOME=/tmp", "TMPDIR=/tmp"}
+	env, err := wv1.MCPEnvironment(program.Environment, os.Environ())
+	if err != nil {
+		return nil, fmt.Errorf("read reviewed STDIO environment: %w", err)
+	}
+	cmd.Env = append([]string{pathEnv, "HOME=/tmp", "TMPDIR=/tmp"}, env...)
 	for _, field := range peer.Credentials() {
 		cmd.Env = append(cmd.Env, field+"=hhub-placeholder")
 	}
@@ -221,6 +226,16 @@ func mcpCommand(ctx context.Context, argv []string, peer wv1.PeerBinding) (*exec
 		}
 	}
 	return cmd, nil
+}
+
+func mcpPath(argv []string) ([]string, string) {
+	pathEnv := "PATH=/usr/local/bin:/usr/bin:/bin"
+	// The catalog encodes OCI PATH as an env prefix. Some images have no env binary.
+	if len(argv) >= 3 && argv[0] == "/usr/bin/env" && strings.HasPrefix(argv[1], "PATH=") &&
+		argv[2] != "" && !strings.HasPrefix(argv[2], "-") && !strings.ContainsRune(argv[2], '=') {
+		pathEnv, argv = argv[1], argv[2:]
+	}
+	return argv, pathEnv
 }
 
 func setConnectorPeerFile(cmd *exec.Cmd, peer wv1.PeerBinding, dir string) error {

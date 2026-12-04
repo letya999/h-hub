@@ -1,0 +1,6 @@
+# Recheck MCP inventory and limit STDIO environment
+Status: accepted (owner decision D8). Invariant `adr.mcp-inventory-admission.review-boundary` in the [proof register](../docs/proof.md).
+
+A connector call pins the complete approved MCP inventory. During the authenticated session, `notifications/tools/list_changed` invalidates the current reading and triggers a bounded reread. The same digest preserves admission. A different digest removes the connector from projection through `review-stale`. The review-stale state waits for an operator to review a revised recipe. The owner can remove the stale connector. An operator can request fresh inventory review from the saved recipe reference using an unused target. Approval pins a new recipe version. Notifications received while an admitted call is in flight are checked before its result is exposed.
+
+Local STDIO starts with the fixed platform defaults, reviewed placeholders and names explicitly selected from the pinned image environment. Spawn-controller masks remaining image variables, and cellinit constructs the child environment from the same selection. Host environment and broker material stay outside the child. [Progressive discovery](https://github.com/letya999/h-hub/issues/47) is separate.

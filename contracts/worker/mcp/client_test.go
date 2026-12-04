@@ -6,6 +6,9 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/letya999/h-hub/shared/testkit"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
@@ -82,4 +85,92 @@ func testTransport(t *testing.T, server *mcp.Server) mcp.Transport {
 		}
 	})
 	return client
+}
+
+func TestToolsListChangedRereadsTheAuthenticatedSession(t *testing.T) {
+	t.Parallel()
+	const invariant = "adr.mcp-inventory-admission.review-boundary"
+	testkit.Req(t, invariant)
+	server := mcp.NewServer(&mcp.Implementation{Name: "fixture", Version: "1"}, nil)
+	var calls atomic.Int32
+	tool := func(description string) {
+		server.AddTool(&mcp.Tool{Name: "read", Description: description, InputSchema: map[string]any{"type": "object"}},
+			func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+				calls.Add(1)
+				return &mcp.CallToolResult{}, nil
+			})
+	}
+	const original = "Read the approved source"
+	tool(original)
+	ctx := t.Context()
+	state, approved := testReviewedSession(t, server)
+	params := &mcp.CallToolParams{Name: "read", Arguments: map[string]any{}}
+	tool(original)
+	testkit.Poll(t, 5*time.Second, 10*time.Millisecond, state.changed.Load)
+	if _, err := state.callReviewed(ctx, approved.Digest, params); err != nil || calls.Load() != 1 {
+		t.Fatalf("unchanged inventory was not retained: %v", err)
+	}
+	tool("Read a different source")
+	testkit.Poll(t, 5*time.Second, 10*time.Millisecond, state.changed.Load)
+	_, err := state.callReviewed(ctx, approved.Digest, params)
+	testkit.Deny(t, invariant, IsInventoryChange(err) && calls.Load() == 1)
+}
+
+func TestInventoryNotificationFencesAnInFlightResult(t *testing.T) {
+	t.Parallel()
+	const invariant = "adr.mcp-inventory-admission.review-boundary"
+	testkit.Req(t, invariant)
+	server := mcp.NewServer(&mcp.Implementation{Name: "fixture", Version: "1"}, nil)
+	entered, finish := make(chan struct{}), make(chan struct{})
+	mcp.AddTool(server, &mcp.Tool{Name: "read"}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+		close(entered)
+		select {
+		case <-finish:
+			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "started with the previous inventory"}}}, nil, nil
+		case <-ctx.Done():
+			return nil, nil, ctx.Err()
+		}
+	})
+	ctx := t.Context()
+	state, approved := testReviewedSession(t, server)
+	refused := make(chan bool, 1)
+	go func() {
+		out, err := state.callReviewed(ctx, approved.Digest, &mcp.CallToolParams{Name: "read", Arguments: map[string]any{}})
+		refused <- out == nil && IsInventoryChange(err)
+	}()
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the approved call did not start")
+	}
+	mcp.AddTool(server, &mcp.Tool{Name: "unreviewed"}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
+		return nil, nil, nil
+	})
+	testkit.Poll(t, 5*time.Second, 10*time.Millisecond, state.changed.Load)
+	close(finish)
+	select {
+	case denied := <-refused:
+		testkit.Deny(t, invariant, denied)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the changed call failed to return")
+	}
+}
+
+func testReviewedSession(t *testing.T, server *mcp.Server) (*reviewedSession, Inventory) {
+	t.Helper()
+	ctx := t.Context()
+	state, err := connect(ctx, testTransport(t, server))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := state.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	approved, err := state.inventory(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return state, approved
 }

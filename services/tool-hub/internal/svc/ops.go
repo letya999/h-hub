@@ -59,9 +59,9 @@ func projectSpec(ctx context.Context, s *Server, space string, spec specView, sp
 			return p, err
 		}
 	}
-	p, err := project(spec)
+	p, err := spec.toolsCatalog().Project(spec.Tools, spec.granted())
 	if err != nil {
-		return thv1.ProjectionResp{}, err
+		return thv1.ProjectionResp{}, fmt.Errorf("project admitted tools: %w", err)
 	}
 	p.Digest = specDigest
 	if spec.catalog != nil {
@@ -84,13 +84,13 @@ func (s *Server) launchProjection(ctx context.Context, r thv1.ProjectionReq) (th
 	if digest != r.Digest {
 		return thv1.ProjectionResp{}, herrors.New(herrors.CodeStale, "err.stale")
 	}
-	p, err := project(spec)
+	p, err := spec.toolsCatalog().Project(spec.Tools, spec.granted())
 	if err != nil {
-		return thv1.ProjectionResp{}, err
+		return thv1.ProjectionResp{}, fmt.Errorf("project launch tools: %w", err)
 	}
 	p.Digest = digest
 	for _, item := range slices.Concat(p.Core, p.Extended) {
-		def, _ := spec.toolsCatalog().tool(item.Toolset, item.Name)
+		def, _ := spec.toolsCatalog().Lookup(item.Toolset, item.Name)
 		if def.Target != "" && !slices.Contains(p.ActiveConnectors, def.Target) {
 			p.ActiveConnectors = append(p.ActiveConnectors, def.Target)
 		}
@@ -101,7 +101,7 @@ func (s *Server) launchProjection(ctx context.Context, r thv1.ProjectionReq) (th
 			continue
 		}
 		for _, definition := range spec.toolsCatalog()[name].Tools {
-			p.Catalog = append(p.Catalog, toolInfo(name, definition))
+			p.Catalog = append(p.Catalog, definition.Info(name))
 		}
 	}
 	return p, nil

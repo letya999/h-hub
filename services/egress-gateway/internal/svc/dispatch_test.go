@@ -31,7 +31,7 @@ func TestReviewedDispatchRejectsChangedDestinationAndCall(t *testing.T) {
 		verified++
 		return ev1.ConnectorReadResp{Status: http.StatusOK}, nil
 	})
-	request := ev1.ConnectorReadReq{Access: ev1.ConnectorAccess{Origin: "https://example.com"}, Route: "/reviewed"}
+	request := ev1.ConnectorReadReq{Access: ev1.ConnectorAccess{ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationHTTPRead, Origin: "https://example.com"}}, Route: "/reviewed"}
 	opts := ev1.DispatchSigner{Key: signer, Now: time.Now}
 	if _, err := dispatchPeer(opts, boundary, nil).ConnectorRead(t.Context(), request, "approved-call"); err != nil {
 		t.Fatal(err)

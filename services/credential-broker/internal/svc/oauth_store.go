@@ -52,11 +52,11 @@ func (s connectorFormOps) recordConnectorForm(ctx context.Context, r cv1.OpenCon
 	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error { //nolint:wrapcheck // retain form and machine errors
 		b := r.Binding
 		res, err := tx.ExecContext(ctx, `INSERT INTO connector_forms
-			(request,owner,space,recipe,repository,telegram_user,telegram_bot,expires_at,browser_ticket,fields,oauth_profile,binding_plan,
-			 form_definition,form_key,form_loopback)
-		VALUES(?1,?2,?3,?4,?5,?6,0,?7,?8,?9,?10,?11,?12,?13,?14) ON CONFLICT(request) DO NOTHING`,
-			b.Request, b.Owner, b.Space, b.Recipe, b.Scope, r.UserID, r.ExpiresAt, record.ticket, b.Fields, profile, plan,
-			record.definition, record.key, r.Loopback)
+			(request,owner,space,recipe,credential_scope,principal,expires_at,fields,oauth_profile,binding_plan,
+			 form_definition,form_loopback)
+		VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12) ON CONFLICT(request) DO NOTHING`,
+			b.Request, b.Owner, b.Space, b.Recipe, b.Scope, r.Principal, r.ExpiresAt, b.Fields, profile, plan,
+			record.definition, r.Loopback)
 		if err != nil {
 			return fmt.Errorf("open credential form: %w", err)
 		}
@@ -67,15 +67,19 @@ func (s connectorFormOps) recordConnectorForm(ctx context.Context, r cv1.OpenCon
 		if created == 0 {
 			return nil
 		}
-		if err := connectorFormMachine.Create(ctx, tx, clock.System(), fsm.CreateReq{ID: b.Request, Initial: "open",
+		if _, err := tx.ExecContext(ctx, `INSERT INTO connector_intake(request,expires_at,browser_ticket,form_key)
+			VALUES(?1,?2,?3,?4)`, b.Request, r.ExpiresAt, record.ticket, record.key); err != nil {
+			return fmt.Errorf("open transient credential intake: %w", err)
+		}
+		initial := "unpaired"
+		if r.Loopback {
+			initial = "open"
+		}
+		if err := connectorFormMachine.Create(ctx, tx, clock.System(), fsm.CreateReq{ID: b.Request, Initial: initial,
 			Actor: actorOf(ctx), Deadline: time.Unix(r.ExpiresAt, 0)}); err != nil {
 			return fmt.Errorf("record opened credential intake: %w", err)
 		}
-		if len(profile) == 0 {
-			return nil
-		}
-		return oauthMachine.Create(ctx, tx, clock.System(), fsm.CreateReq{ID: b.Request, Initial: "paired",
-			Actor: actorOf(ctx), Deadline: time.Unix(r.ExpiresAt, 0)})
+		return nil
 	})
 }
 
@@ -83,10 +87,11 @@ func oauthStateHash(state string) string { return fmt.Sprintf("%x", sha256.Sum25
 
 func (s connectorOAuthOps) openOAuthLogin(f connectorForm) (oauth.Login, error) {
 	var login oauth.Login
-	raw, err := s.deps.Sealer.Open(oauthSealPurpose, f.binding.Request, f.oauthLogin)
+	raw, err := s.deps.Sealer.Open(oauthSealPurpose, f.attempt.id, f.oauthLogin)
 	if err != nil {
 		return login, fmt.Errorf("open OAuth login: %w", err)
 	}
+	defer clear(raw)
 	if err := json.Unmarshal(raw, &login); err != nil || login.Binding != f.binding {
 		return login, herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
@@ -94,17 +99,17 @@ func (s connectorOAuthOps) openOAuthLogin(f connectorForm) (oauth.Login, error) 
 }
 
 func (s connectorOAuthOps) saveOAuthLogin(ctx context.Context, f connectorForm, login oauth.Login) error {
-	blob, err := s.sealOAuth(oauthSealPurpose, f.binding.Request, login)
+	blob, err := s.sealOAuth(oauthSealPurpose, f.attempt.id, login)
 	if err != nil {
 		return err
 	}
 	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error { //nolint:wrapcheck // retain form and machine errors
 		now := s.deps.Now()
-		return oauthMachine.Transition(ctx, tx, oauthRequest(f, "registered", "broker", now), func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
-			res, err := tx.ExecContext(ctx, `UPDATE connector_forms SET oauth_login=?2, oauth_state_hash=?3
-				WHERE request=?1 AND expires_at>?4 AND EXISTS (
-					SELECT 1 FROM fsm_machines WHERE kind='connector-form' AND id=?1 AND state='open')`,
-				f.binding.Request, blob, oauthStateHash(login.State), now.Unix())
+		return f.attempt.transition(ctx, tx, intakeRequest(f, "registered", "broker", now), func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
+			res, err := tx.ExecContext(ctx, `UPDATE connector_code_attempts SET login=?2, state_hash=?3
+				WHERE id=?1 AND EXISTS (SELECT 1 FROM connector_intake i
+					WHERE i.request=connector_code_attempts.request AND i.expires_at>?4)`,
+				f.attempt.id, blob, oauthStateHash(login.State), now.Unix())
 			return connectorFormWrite(res, err)
 		})
 	})
@@ -117,11 +122,10 @@ func (s connectorOAuthOps) saveOAuthCredential(ctx context.Context, f connectorF
 	}
 	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error { //nolint:wrapcheck // retain form and machine errors
 		now := s.deps.Now()
-		event := "store"
-		if len(f.deviceLogin) != 0 {
-			event = "store-device"
-		}
-		return oauthMachine.Transition(ctx, tx, oauthRequest(f, event, "broker", now), func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
+		return f.attempt.transition(ctx, tx, intakeRequest(f, "finish", "broker", now), func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
+			if err := clearProviderAttempt(ctx, tx, f.attempt); err != nil {
+				return err
+			}
 			return submitConnectorFormTx(ctx, tx, f, blob, now)
 		})
 	})

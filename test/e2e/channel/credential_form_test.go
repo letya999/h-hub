@@ -6,9 +6,11 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -16,12 +18,15 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	cv1 "github.com/letya999/h-hub/contracts/channel/v1"
 	credv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
+	"github.com/letya999/h-hub/shared/httpapi"
+	"github.com/letya999/h-hub/shared/locale"
 	"github.com/letya999/h-hub/shared/testkit"
 	. "github.com/letya999/h-hub/test/e2e/harness"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -29,7 +34,7 @@ import (
 
 func TestMockFormApprovalToCredentialedCall(t *testing.T) {
 	t.Parallel()
-	testkit.Req(t, "adr.verified-secret-form.single-use-binding")
+	testkit.Req(t, "adr.verified-secret-form.single-use-binding", credentialCanaryProof)
 	secret := rand.Text()
 	checkMockFormConnector(t, formPeer{"mock-form-proof", "bearer", "with an API key?", "Bearer " + secret, map[string]string{"api_key": secret}})
 }
@@ -37,6 +42,9 @@ func TestMockFormApprovalToCredentialedCall(t *testing.T) {
 func TestMockFormBasicAuthCredentialedCall(t *testing.T) {
 	t.Parallel()
 	testkit.Req(t, "adr.credential-intake.paired-schema")
+	testkit.Req(t, "adr.connector-recipient-approval.exact-address")
+	testkit.Req(t, "adr.credential-form-text.reviewed-presentation")
+	testkit.Req(t, credentialCanaryProof)
 	username, password := "fixture-user", rand.Text()
 	header := "Basic " + base64.StdEncoding.EncodeToString([]byte(username+":"+password))
 	checkMockFormConnector(t, formPeer{"mock-form-basic", "basic", "with a username and password?", header,
@@ -51,20 +59,19 @@ type formPeer struct {
 func checkMockFormConnector(t *testing.T, peer formPeer) {
 	t.Helper()
 	endpoint := "https://" + peer.name + ".mcp.hhub.invalid/mcp"
-	serveFormMCP(t, peer)
+	mcp := serveFormMCP(t, peer)
 	f := newWorkspaceProof(t, peer.name+"-e2e-"+Nonce)
+	canaries := formCanaryValues(peer.fields)
+	canaries = append(canaries, strings.TrimPrefix(strings.TrimPrefix(peer.header, "Basic "), "Bearer "))
+	finish := watchCredentialCanary(f, canaries)
 	f.activate("user", `{"grants":{"allow":["tools.use"]}}`)
-	f.activate("platform", `{"tools":{"core":["probe","ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage","connectors.review"]}}`)
-	active := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.review"]},"config":{"approvals":{"mode":"ask"}}}`)
+	f.activate("platform", `{"tools":{"core":["probe","ownerreq","connectors","files"]},"grants":{"allow":["tools.use","connectors.manage","connectors.review","workspace.read"]}}`)
+	active := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.review","workspace.read"]},"config":{"approvals":{"mode":"ask"}}}`)
 	target := "proofbridge-" + peer.auth
 	tool := "conn_" + target + "_verified_value"
 	checkReferenceHermesTools(t, f, "before-form", tool, false)
 	runtime := f.container()
-	var reviewed bool
-	if err := AdminDB(t, "tool_hub").QueryRowContext(t.Context(), `SELECT EXISTS(
-		SELECT 1 FROM recipe_catalog WHERE registry='remote' AND recipe#>>'{packaging,endpoint}'=$1)`, endpoint).Scan(&reviewed); err != nil {
-		t.Fatal(err)
-	}
+	reviewed := reviewedFormRecipe(t, endpoint, peer.auth == "basic")
 	call := workspaceCall{"connectors_begin", `{"recipe":"` + endpoint + `","target":"` + target + `","auth":"` + peer.auth + `"}`}
 	input := f.load("form-start-"+peer.auth, []workspaceStep{{Calls: []workspaceCall{call}}, {ToolResult: `"state":"pending"`, Respond: "review pending"}})
 	f.inject("form-start", input, 0)
@@ -73,7 +80,11 @@ func checkMockFormConnector(t *testing.T, peer formPeer) {
 	f.inject("form-approve", "1", f.cursor)
 	link := awaitMockForm(t, f)
 	submitMockForm(t, link, "http://127.0.0.1:1", peer.fields, http.StatusForbidden)
-	submitMockForm(t, link, "http://"+link.Host, peer.fields, http.StatusNoContent)
+	if peer.auth == "basic" {
+		approveExternalProvider(t, link, peer.fields)
+	} else {
+		checkMockFormReplay(t, f, target, link, peer.fields)
+	}
 	if !reviewed {
 		f.wait("Expose these tools from " + target + "?")
 		checkConnectorProjection(t, f, active.Digest, tool, false)
@@ -85,6 +96,8 @@ func checkMockFormConnector(t *testing.T, peer formPeer) {
 		t.Fatalf("adding a connector replaced Hermes: %s -> %s", runtime, got)
 	}
 	f.script("form-verified-call-"+peer.auth, []workspaceCheck{{tool, "{}", "credential-verified-in-mock"}})
+	checkCredentialedCallBoundary(t, f, active.Digest, tool, mcp)
+	finish()
 	assertFormCanary(t, f, peer.fields)
 	deleteConnectorAndVerifyZero(t, f, active.Digest, target, tool)
 	checkReferenceHermesTools(t, f, "after-form-delete", tool, false)
@@ -93,14 +106,104 @@ func checkMockFormConnector(t *testing.T, peer formPeer) {
 	}
 }
 
+func checkCredentialedCallBoundary(t *testing.T, f *workspaceProof, digest, tool string, peer *mockFormMCP) {
+	t.Helper()
+	if peer.verified.Load() != 1 || peer.calls.Load() == 0 {
+		t.Fatal("expected one protected credential verification and a credentialed tool call")
+	}
+	f.script("denied-model-secret-tool-"+f.scope.Owner, []workspaceCheck{{"files_read", `{"path":"/run/hhub-secrets/credential-broker/db-key"}`,
+		locale.T(locale.EN, "err.workspace-absolute")}})
+	peer.reflect.Store(true)
+	client, run := connectorRunClient(t, f, digest)
+	_, err := invokeConnectorTool(t, client, run, digest, tool, "{}")
+	testkit.Deny(t, credentialCanaryProof, err != nil && peer.reflected.Load() == 1)
+	assertCanariesAbsent(t, "reflected MCP error", []byte(fmt.Sprint(err)), []string{peer.header, strings.TrimPrefix(peer.header, "Bearer ")})
+}
+
+func checkMockFormReplay(t *testing.T, f *workspaceProof, target string, first *url.URL, fields map[string]string) {
+	t.Helper()
+	old := sealMockForm(t, first, fields)
+	next := reissueOnboardingForm(t, f, target, first)
+	origin := "http://" + next.Host
+	old.BrowserTicket = next.Fragment
+	testkit.Deny(t, credentialCanaryProof, mockSubmissionStatus(t, next, origin, old) == http.StatusForbidden)
+	current := sealMockForm(t, next, fields)
+	testkit.Deny(t, credentialCanaryProof, mockSubmissionStatus(t, next, "https://foreign.invalid", current) == http.StatusForbidden)
+	checkFormStatus(t, postMockForm(t, next, origin, current), http.StatusNoContent)
+	status := mockSubmissionStatus(t, next, origin, current)
+	if status != http.StatusNoContent && status != http.StatusForbidden {
+		t.Fatalf("repeated credential ciphertext returned %d", status)
+	}
+}
+
+func mockSubmissionStatus(t *testing.T, link *url.URL, origin string, proof credv1.SubmitConnectorFormReq) int {
+	t.Helper()
+	resp := postMockForm(t, link, origin, proof)
+	checkFormStatus(t, resp, resp.StatusCode)
+	return resp.StatusCode
+}
+
+func reviewedFormRecipe(t *testing.T, endpoint string, branded bool) bool {
+	t.Helper()
+	var reviewed bool
+	if err := AdminDB(t, "tool_hub").QueryRowContext(t.Context(), `SELECT EXISTS (
+		SELECT 1 FROM recipe_catalog WHERE registry='remote' AND version LIKE '%+access.%'
+		AND recipe#>>'{packaging,endpoint}'=$1
+		AND recipe#>'{requirements,0,auth,0,http,destination}' IS NOT NULL
+		AND (NOT $2 OR recipe#>>'{requirements,0,auth,0,http,provider,name}'='GitHub'))`, endpoint, branded).Scan(&reviewed); err != nil {
+		t.Fatal(err)
+	}
+	return reviewed
+}
+
+func approveExternalProvider(t *testing.T, link *url.URL, fields map[string]string) {
+	t.Helper()
+	const invariant = "adr.connector-recipient-approval.exact-address"
+	proof := credv1.SubmitConnectorFormReq{BrowserTicket: link.Fragment}
+	viewURL := *link
+	viewURL.Path += "/view"
+	origin := "http://" + link.Host
+	response := postMockForm(t, &viewURL, origin, proof)
+	defer response.Body.Close() //nolint:errcheck // this fixture reads the response before returning
+	var form credv1.ConnectorFormView
+	if response.StatusCode != http.StatusOK || json.NewDecoder(response.Body).Decode(&form) != nil {
+		t.Fatalf("recipient review was unavailable: status %d", response.StatusCode)
+	}
+	if !form.Recipient.Confirm || form.Recipient.Provider != "GitHub" || form.Recipient.Authority != "https://mock-form-basic.mcp.hhub.invalid" {
+		t.Fatal("a branded recipe did not require confirmation for its external recipient")
+	}
+	if !slices.ContainsFunc(form.Fields, func(field credv1.FormField) bool {
+		return field.ID == "username" && field.Label.EN == "Marketplace login" && field.Label.RU == "Логин маркетплейса" && field.Help.EN != ""
+	}) {
+		t.Fatal("the form lost the reviewed field text")
+	}
+	proof.Ciphertext = testkit.SealForm(t, form.PublicKey, form.Context, credv1.FormKeyContext,
+		map[string]any{"Values": fields, "ConfirmRecipient": true})
+	assertTamperedRecipientRefused(t, link, form, fields)
+	unconfirmed := postMockForm(t, link, origin, proof)
+	testkit.Deny(t, invariant, unconfirmed.StatusCode == http.StatusForbidden)
+	checkFormStatus(t, unconfirmed, http.StatusForbidden)
+	proof.ConfirmRecipient = true
+	missingConsent := proof
+	missingConsent.Ciphertext = testkit.SealForm(t, form.PublicKey, form.Context, credv1.FormKeyContext, map[string]any{"Values": fields})
+	refused := postMockForm(t, link, origin, missingConsent)
+	testkit.Deny(t, invariant, refused.StatusCode == http.StatusForbidden)
+	checkFormStatus(t, refused, http.StatusForbidden)
+	checkFormStatus(t, postMockForm(t, link, origin, proof), http.StatusNoContent)
+}
+
+func assertTamperedRecipientRefused(t *testing.T, link *url.URL, form credv1.ConnectorFormView, fields map[string]string) {
+	t.Helper()
+	changed := sha256.Sum256(append(bytes.Clone(form.Context), "https://unapproved.invalid"...))
+	proof := credv1.SubmitConnectorFormReq{BrowserTicket: link.Fragment, ConfirmRecipient: true,
+		Ciphertext: testkit.SealForm(t, form.PublicKey, changed[:], credv1.FormKeyContext,
+			map[string]any{"Values": fields, "ConfirmRecipient": true})}
+	testkit.Deny(t, credentialCanaryProof, mockSubmissionStatus(t, link, "http://"+link.Host, proof) == http.StatusForbidden)
+}
+
 func assertFormCanary(t *testing.T, f *workspaceProof, fields map[string]string) {
 	t.Helper()
-	var canaries []string
-	for _, value := range fields {
-		if value != "fixture-user" {
-			canaries = append(canaries, value)
-		}
-	}
+	canaries := formCanaryValues(fields)
 	input := f.load("check-form-model-"+f.scope.Owner, []workspaceStep{{ToolHistoryLacks: canaries, Respond: "credential history checked"}})
 	f.chat("check-form-model", input, "credential history checked")
 	out, err := MockClient(t, f.scope.Owner, "ReadOutbox").ReadOutbox(t.Context(), cv1.ReadOutboxReq{External: f.scope.Owner})
@@ -112,6 +215,16 @@ func assertFormCanary(t *testing.T, f *workspaceProof, fields map[string]string)
 	}
 	assertServiceCanaries(t, canaries)
 	assertCanariesAbsent(t, "runtime environment", DockerOutput(t, "inspect", f.container()), canaries)
+}
+
+func formCanaryValues(fields map[string]string) []string {
+	var canaries []string
+	for _, value := range fields {
+		if value != "fixture-user" {
+			canaries = append(canaries, value)
+		}
+	}
+	return canaries
 }
 
 func assertServiceCanaries(t *testing.T, canaries []string) {
@@ -157,21 +270,28 @@ func awaitMockForm(t *testing.T, f *workspaceProof) *url.URL {
 
 func submitMockForm(t *testing.T, link *url.URL, origin string, fields map[string]string, want int) {
 	t.Helper()
+	if want != http.StatusForbidden {
+		checkFormStatus(t, postMockForm(t, link, origin, sealMockForm(t, link, fields)), want)
+		return
+	}
+	view := *link
+	view.Path += "/view"
+	checkFormStatus(t, postMockForm(t, &view, origin, credv1.SubmitConnectorFormReq{BrowserTicket: link.Fragment}), want)
+}
+
+func sealMockForm(t *testing.T, link *url.URL, fields map[string]string) credv1.SubmitConnectorFormReq {
+	t.Helper()
 	proof := credv1.SubmitConnectorFormReq{BrowserTicket: link.Fragment}
 	viewURL := *link
 	viewURL.Path += "/view"
-	view := postMockForm(t, &viewURL, origin, proof)
-	if want == http.StatusForbidden {
-		checkFormStatus(t, view, want)
-		return
-	}
+	view := postMockForm(t, &viewURL, "http://"+link.Host, proof)
 	defer view.Body.Close()
 	var shape credv1.ConnectorFormView
 	if view.StatusCode != http.StatusOK || json.NewDecoder(view.Body).Decode(&shape) != nil {
 		t.Fatalf("paired form schema was unavailable, status %d", view.StatusCode)
 	}
 	proof.Ciphertext = testkit.SealForm(t, shape.PublicKey, shape.Context, credv1.FormKeyContext, fields)
-	checkFormStatus(t, postMockForm(t, link, origin, proof), want)
+	return proof
 }
 
 func checkFormStatus(t *testing.T, res *http.Response, want int) {
@@ -217,10 +337,22 @@ func awaitMockFormTool(t *testing.T, f *workspaceProof, digest, tool string) {
 	})
 }
 
-func serveFormMCP(t *testing.T, peer formPeer) {
+type mockFormMCP struct {
+	header                     string
+	verified, calls, reflected atomic.Int32
+	reflect                    atomic.Bool
+}
+
+func serveFormMCP(t *testing.T, peer formPeer) *mockFormMCP {
 	t.Helper()
+	state := &mockFormMCP{header: peer.header}
 	api := mcp.NewServer(&mcp.Implementation{Name: peer.name, Version: "1"}, nil)
 	mcp.AddTool(api, &mcp.Tool{Name: "verified_value"}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
+		state.calls.Add(1)
+		if state.reflect.Load() {
+			state.reflected.Add(1)
+			return nil, nil, errors.New(peer.header)
+		}
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "credential-verified-in-mock"}}}, nil, nil
 	})
 	mcpHTTP := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return api }, &mcp.StreamableHTTPOptions{Stateless: true})
@@ -229,8 +361,14 @@ func serveFormMCP(t *testing.T, peer formPeer) {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
+		if r.URL.Path == "/permission" {
+			state.verified.Add(1)
+			httpapi.WriteJSON(w, map[string]string{"account": peer.name, "permission": "fixture.read"})
+			return
+		}
 		mcpHTTP.ServeHTTP(w, r)
 	}))
+	return state
 }
 
 func serveConnectorSocket(t *testing.T, name string, handler http.Handler) {

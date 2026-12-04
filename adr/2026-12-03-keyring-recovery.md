@@ -1,5 +1,4 @@
 # Recover keyring data and permissions together
-
 Status: accepted (owner decision, 2026-12-03). Invariant `adr.keyring-recovery.coherent-restore` in the [proof register](../docs/proof.md).
 
 The installer holds the recovery identity outside the installation backup. Provision `recipient`, `identity` and the trusted installation `operator.pub` in `HHUB_RECOVERY_DIR`. `just backup` consumes the recipient only, stages in bounded tmpfs and publishes a streaming age v1.3.1 bundle with an Ed25519 signature. It checkpoints catalog, grants and broker data while connector writers are paused. Keep the recovery identity and trusted public key with the operator.

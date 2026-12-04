@@ -25,7 +25,7 @@ func browserSession(r *http.Request) string {
 func setBrowserCookie(w http.ResponseWriter, req cv1.SubmitConnectorFormReq, expires int64) {
 	deadline := time.Unix(expires, 0)
 	http.SetCookie(w, &http.Cookie{Name: browserCookieName(req.Request), Value: req.BrowserSession,
-		Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode, Expires: deadline})
+		Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, Expires: deadline})
 }
 
 func formCSRF(request, token string) string {
@@ -52,7 +52,9 @@ func credentialFormActions(form cv1.ConnectorFormView) []string {
 		if s.Activation == "launch-failed" {
 			return []string{"retry-launch"}
 		}
-	case "pending", "uncertain":
+	case cv1.FormAwaitingDecision:
+		return []string{"retry-intake", "cancel"}
+	case "pending":
 		return []string{"cancel"}
 	case "open":
 		if !form.OAuth {
@@ -82,13 +84,14 @@ func applyFormAction(r *http.Request, req *cv1.SubmitConnectorFormReq) bool {
 	case "":
 		return req.Loopback
 	case "submit":
-		return !req.Cancel && !req.RetryLaunch
-	case "cancel", "retry-launch":
-		if len(req.Ciphertext) != 0 || req.AccountRef+req.ExternalRef != "" || req.Cancel || req.RetryLaunch {
+		return !req.Cancel && !req.RetryLaunch && !req.RetryIntake
+	case "cancel", "retry-launch", "retry-intake":
+		if len(req.Ciphertext) != 0 || req.AccountRef+req.ExternalRef != "" || req.Cancel || req.RetryLaunch || req.RetryIntake {
 			return false
 		}
 		req.Cancel = r.URL.Query().Get("action") == "cancel"
-		req.RetryLaunch = !req.Cancel
+		req.RetryLaunch = r.URL.Query().Get("action") == "retry-launch"
+		req.RetryIntake = r.URL.Query().Get("action") == "retry-intake"
 		return true
 	}
 	return false
@@ -97,7 +100,7 @@ func applyFormAction(r *http.Request, req *cv1.SubmitConnectorFormReq) bool {
 func readFormStatus(w http.ResponseWriter, r *http.Request, host string,
 	read func(context.Context, cv1.SubmitConnectorFormReq) (cv1.ConnectorFormView, error)) {
 	oauthBrowserHeaders(w)
-	req := cv1.SubmitConnectorFormReq{Request: r.PathValue("request"), BrowserSession: browserSession(r)}
+	req := cv1.SubmitConnectorFormReq{Request: r.PathValue("request"), BrowserSession: browserSession(r), StatusOnly: true}
 	if !strings.EqualFold(r.Host, host) || !cv1.ValidConnectorRequest(req.Request) || req.BrowserSession == "" {
 		w.WriteHeader(http.StatusForbidden)
 		return

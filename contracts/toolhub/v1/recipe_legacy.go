@@ -5,31 +5,30 @@ import (
 	"encoding/json"
 	"fmt"
 
-	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
+	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
+	"github.com/letya999/h-hub/shared/locale"
 )
 
 // legacyRecipe decodes already-approved revisions and in-flight owner decisions.
 type legacyRecipe struct {
-	Registry     string               `json:"registry"`
-	Name         string               `json:"name"`
-	Version      string               `json:"version"`
-	Description  string               `json:"description"`
-	Image        string               `json:"image"`
-	RemoteURL    string               `json:"remote_url"`
-	OAuth        *ev1.RemoteOAuth     `json:"oauth"`
-	Access       *ev1.ConnectorAccess `json:"access"`
-	PeerEnv      string               `json:"peer_env"`
-	PackageKey   string               `json:"package_key"`
-	Command      json.RawMessage      `json:"command"`
-	Executor     string               `json:"executor"`
-	Argv         []string             `json:"argv"`
-	WorkDir      string               `json:"work_dir"`
-	Inventory    string               `json:"inventory"`
-	Tools        map[string]string    `json:"tools"`
-	Hosts        []string             `json:"hosts"`
-	SecretFields []string             `json:"secret_fields"`
-	Credential   string               `json:"credential"`
-	Digest       string               `json:"digest"`
+	Registry     string            `json:"registry"`
+	Name         string            `json:"name"`
+	Version      string            `json:"version"`
+	Description  string            `json:"description"`
+	Image        string            `json:"image"`
+	RemoteURL    string            `json:"remote_url"`
+	PeerEnv      string            `json:"peer_env"`
+	PackageKey   string            `json:"package_key"`
+	Command      json.RawMessage   `json:"command"`
+	Executor     string            `json:"executor"`
+	Argv         []string          `json:"argv"`
+	WorkDir      string            `json:"work_dir"`
+	Inventory    string            `json:"inventory"`
+	Tools        map[string]string `json:"tools"`
+	Hosts        []string          `json:"hosts"`
+	SecretFields []string          `json:"secret_fields"`
+	Credential   string            `json:"credential"`
+	Digest       string            `json:"digest"`
 }
 
 func (r *Recipe) UnmarshalJSON(raw []byte) error {
@@ -56,13 +55,43 @@ func (r *Recipe) UnmarshalJSON(raw []byte) error {
 		if len(parsed.Launch.Retired) != 0 {
 			r.Transport = "retired:command"
 		}
-		return nil
+		return normalizeStoredFormText(r)
 	}
 	var old legacyRecipe
 	if err := decoder.Decode(&old); err != nil {
 		return fmt.Errorf("decode stored flat recipe: %w", err)
 	}
 	*r = old.structured()
+	return nil
+}
+
+func normalizeStoredFormText(r *Recipe) error {
+	for _, requirement := range r.Requirements {
+		for i := range requirement.Fields {
+			if err := normalizeStoredFieldText(&requirement.Fields[i]); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func normalizeStoredFieldText(f *RecipeField) error {
+	if f.LegacyLabelKey == "" {
+		return nil
+	}
+	if f.Label != (cv1.FormText{}) || f.Help != (cv1.FormText{}) {
+		return fmt.Errorf("stored credential field has conflicting presentation")
+	}
+	switch f.LegacyLabelKey {
+	case "form.credential.field":
+		f.Label = cv1.CredentialFieldLabel(f.ID)
+	case "form.token":
+		f.Label = cv1.FormText{EN: locale.T(locale.EN, f.LegacyLabelKey), RU: locale.T(locale.RU, f.LegacyLabelKey)}
+	default:
+		return fmt.Errorf("stored credential field has an unsupported label key")
+	}
+	f.LegacyLabelKey = ""
 	return nil
 }
 
@@ -97,15 +126,7 @@ func (old legacyRecipe) launch() (RecipePackaging, string) {
 
 func (old legacyRecipe) requirements() []RecipeRequirement {
 	var requirements []RecipeRequirement
-	if old.Access != nil {
-		req := HTTPRequirement(old.Access, old.PeerEnv)
-		req.Fields = RecipeFields(old.SecretFields)
-		requirements = append(requirements, req)
-	}
-	if old.OAuth != nil {
-		requirements = append(requirements, oauthRequirement(old.OAuth))
-	}
-	if old.Credential != "" || old.Access == nil && (len(old.SecretFields) != 0 || old.PeerEnv != "") {
+	if old.Credential != "" || len(old.SecretFields) != 0 || old.PeerEnv != "" {
 		req := RecipeRequirement{ID: "catalog", Fields: RecipeFields(old.SecretFields)}
 		if old.Credential != "" {
 			req.ID, req.Delivery = "builtin-cli", RecipeDelivery{Kind: "builtin-cli", Builtin: old.Credential}

@@ -2,6 +2,7 @@ package v1
 
 import (
 	"cmp"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -20,9 +21,8 @@ type ConnectorReview struct {
 	Source                  string
 	Recipe                  Recipe
 	Installed               bool
-	FormGroups              [][]string       `json:",omitempty"`
-	FormScreens             []cv1.FormScreen `json:",omitempty"`
-	Rotates                 string           `json:",omitempty"`
+	Rotates                 string      `json:",omitempty"`
+	Language                locale.Lang `json:",omitempty"`
 }
 
 func (r ConnectorReview) Scope() string {
@@ -36,6 +36,23 @@ func (r ConnectorReview) Scope() string {
 		return oauth.Scope()
 	}
 	return r.Recipe.Access().Scope()
+}
+
+func (r ConnectorReview) ReviewInventory(action, run, key string) (ConnectorReview, error) {
+	if action == "" {
+		return r, nil
+	}
+	executor := r.Recipe.Executor()
+	if action != "review" || run == "" || key == "" || executor != "mcp" && executor != "remote-mcp" {
+		return r, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+	}
+	recipe := &r.Recipe
+	digest := sha256.Sum256([]byte(run + "\x00" + key))
+	recipe.Version = recipe.Version[:min(150, len(recipe.Version))] + fmt.Sprintf("+review.%x", digest[:8])
+	recipe.Digest = ""
+	recipe.Inventory = RecipeInventory{}
+	r.Installed = false
+	return r, nil
 }
 
 func (r ConnectorReview) DiscoversOAuth() bool {
@@ -73,28 +90,25 @@ func ConnectorReviewGranted(r Recipe, installed bool, grants []string) bool {
 }
 
 func (r ConnectorReview) Preview(lang locale.Lang) (string, string, error) {
+	r.Language = lang
 	raw, err := json.Marshal(r.approval())
 	if err != nil || len(raw) > 4096 {
 		return "", "", herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	tools := strings.Join(slices.Sorted(maps.Keys(r.Recipe.Inventory.Tools)), ", ")
-	message := "tool.connector-image-review"
-	if r.Installed {
-		message = "tool.connector-approval"
-	}
-	if r.Recipe.Packaging.Endpoint != "" {
-		message = "tool.connector-peer-review"
-	}
-	if r.Prior != "" {
-		message = "tool.connector-inventory-review"
-	}
+	message := r.launchReviewMessage()
 	peer, issuer, scopes := r.Recipe.Packaging.Endpoint, "", ""
 	if access := r.Recipe.Access(); access != nil && r.Prior == "" {
 		message, peer = credentialReviewPrompt(access)
 	}
-	command := ""
+	command, probe := "", ""
 	if ssh := r.Recipe.Launch.SSH; ssh != nil {
-		message, command = "tool.ssh-command-review", fmt.Sprintf("%q", ssh.Launch.Argv)
+		argv, err := ssh.ProbeArgv()
+		if err != nil {
+			return "", "", herrors.New(herrors.CodeInvalid, "err.connector-proof")
+		}
+		message, peer = "tool.ssh-command-review", ssh.User+"@"+ssh.Address()
+		command, probe = fmt.Sprintf("%q", ssh.Launch.Argv), fmt.Sprintf("%q", argv)
 	}
 	if oauth := r.Recipe.OAuth(); oauth != nil && (r.Prior == "" || len(r.Recipe.Inventory.Tools) == 0) {
 		message, issuer = "tool.connector-oauth-review", oauth.Issuer
@@ -102,8 +116,51 @@ func (r ConnectorReview) Preview(lang locale.Lang) (string, string, error) {
 	}
 	prompt := locale.T(lang, message, "target", r.Target, "recipe", r.Recipe.Ref(), "image", r.Recipe.Packaging.Image,
 		"peer", peer, "tools", cmp.Or(tools, locale.T(lang, "tool.connector-probe-only")),
-		"fields", strings.Join(r.Recipe.CredentialFieldIDs(), ", "), "source", r.Source, "issuer", issuer, "scopes", scopes, "command", command)
-	return string(raw), prompt, nil
+		"fields", strings.Join(r.Recipe.CredentialFieldIDs(), ", "), "source", r.Source, "issuer", issuer, "scopes", scopes, "command", command, "probe", probe)
+	details, err := reviewedCredentialDetails(lang, r.Recipe)
+	if err != nil {
+		return "", "", err
+	}
+	return string(raw), prompt + details, nil
+}
+
+func reviewedCredentialDetails(lang locale.Lang, recipe Recipe) (string, error) {
+	text := reviewedFormText(recipe)
+	if access := recipe.Access(); access != nil && access.RemoteEndpoint != "" {
+		authority := cv1.RecipientAuthority(access.RemoteEndpoint)
+		if authority == "" {
+			return "", herrors.New(herrors.CodeInvalid, "err.connector-proof")
+		}
+		text = "\n" + locale.T(lang, "tool.credential-recipient", "authority", authority) + text
+	}
+	return text, nil
+}
+
+func (r ConnectorReview) launchReviewMessage() string {
+	switch {
+	case r.Prior != "":
+		return "tool.connector-inventory-review"
+	case r.Recipe.Packaging.Endpoint != "":
+		return "tool.connector-peer-review"
+	case r.Installed:
+		return "tool.connector-approval"
+	default:
+		return "tool.connector-image-review"
+	}
+}
+
+func reviewedFormText(recipe Recipe) string {
+	var text strings.Builder
+	for _, requirement := range recipe.Requirements {
+		for _, field := range requirement.Fields {
+			if field.Label == cv1.CredentialFieldLabel(field.ID) && field.Help == (cv1.FormText{}) {
+				continue
+			}
+			fmt.Fprintf(&text, "\n%s [EN] %s", field.ID, strings.TrimSpace(field.Label.EN+" "+field.Help.EN))
+			fmt.Fprintf(&text, "\n%s [RU] %s", field.ID, strings.TrimSpace(field.Label.RU+" "+field.Help.RU))
+		}
+	}
+	return text.String()
 }
 
 func (r ConnectorReview) approval() ConnectorReview {

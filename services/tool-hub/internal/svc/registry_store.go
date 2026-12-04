@@ -158,9 +158,9 @@ func installInitialSkill(ctx context.Context, tx *sql.Tx, space skillSpace, name
 }
 
 func newStoredSkill(name, origin string, tree skillTree) (storedSkill, error) {
-	entry, err := skillEntryFrom(name, tree, strings.HasPrefix(origin, "harness-"))
+	entry, err := thv1.InspectSkill(name, tree, strings.HasPrefix(origin, "harness-"))
 	entry.Origin = origin
-	return storedSkill{entry: entry, tree: tree}, err
+	return storedSkill{entry: entry, tree: tree}, err //nolint:wrapcheck // preserve package inspection errors
 }
 
 func saveSkillRevision(ctx context.Context, tx *sql.Tx, space skillSpace, item storedSkill) error {

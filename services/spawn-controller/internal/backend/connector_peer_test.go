@@ -15,6 +15,7 @@ import (
 	"time"
 
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
+	"github.com/letya999/h-hub/shared/testkit"
 )
 
 func TestWorkerPeerLaunchUsesDeclaredPlaceholder(t *testing.T) {
@@ -139,4 +140,23 @@ func TestWorkerReopensSameIntentWithImageEnvironment(t *testing.T) {
 	if err != nil || id != "existing-worker" {
 		t.Fatalf("existing generation could not be reused: %q %v", id, err)
 	}
+}
+
+func TestWorkerOnlySelectsReviewedImageEnvironment(t *testing.T) {
+	t.Parallel()
+	const invariant = "adr.mcp-inventory-admission.review-boundary"
+	testkit.Req(t, invariant)
+	oci := wv1.OCI{Executor: "mcp", Argv: []string{"/program"}, PeerEnv: "API_KEY", Environment: []string{"APP_REGION"}}
+	image := []string{"APP_REGION=fixture-region", "API_KEY=fixture-image-default", "HOST_FIXTURE=from-image", "PATH=/image"}
+	spec := createReq{Env: []string{"PATH=/usr/local/bin:/usr/bin:/bin"}}
+	if err := selectMCPEnvironment(&spec, oci, image, "/cellinit"); err != nil {
+		t.Fatal(err)
+	}
+	env := runtimeEnv(spec.Env, image)
+	want := []string{"PATH=/usr/local/bin:/usr/bin:/bin", "APP_REGION=fixture-region", "API_KEY", "HOST_FIXTURE"}
+	testkit.Deny(t, invariant, slices.Equal(env, want) && spec.Entrypoint[1] == "mcp-reviewed")
+	oci.Environment = []string{"API_KEY"}
+	testkit.Deny(t, invariant, selectMCPEnvironment(&spec, oci, image, "/cellinit") != nil)
+	oci.Environment = []string{"MISSING_KEY"}
+	testkit.Deny(t, invariant, selectMCPEnvironment(&spec, oci, image, "/cellinit") != nil)
 }

@@ -1,14 +1,19 @@
 package v1
 
 import (
+	"reflect"
 	"testing"
 
+	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
+	"github.com/letya999/h-hub/shared/locale"
+	"github.com/letya999/h-hub/shared/testkit"
 )
 
 func TestCredentialPlanSeparatesLaunchFromAccountCompatibility(t *testing.T) {
 	t.Parallel()
-	access := ev1.ConnectorAccess{RemoteEndpoint: "https://api.example/mcp", Headers: map[string]string{"Authorization": "token"}}
+	access := ev1.ConnectorAccess{ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationRemoteMCP, RemoteEndpoint: "https://api.example/mcp"},
+		ConnectorApplication: ev1.ConnectorApplication{Headers: map[string]string{"Authorization": "token"}}}
 	remote := Recipe{Transport: "streamable-http", Packaging: RecipePackaging{Kind: "remote", Endpoint: access.RemoteEndpoint},
 		Requirements: []RecipeRequirement{HTTPRequirement(&access, "")}}
 	local := remote
@@ -26,5 +31,20 @@ func TestCredentialPlanSeparatesLaunchFromAccountCompatibility(t *testing.T) {
 	local.Requirements = []RecipeRequirement{HTTPRequirement(&access, "TOKEN")}
 	if got := CredentialPlan(local, "connector-local"); got.Purpose == b.Purpose {
 		t.Fatal("a different credential schema reused the same account purpose")
+	}
+}
+
+func TestReviewRendersCredentialFormFromApprovedRecipe(t *testing.T) {
+	t.Parallel()
+	testkit.Req(t, "adr.credential-intake.paired-schema")
+	access := ev1.ConnectorAccess{ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationHTTPRead, Origin: "https://api.example"},
+		ConnectorApplication: ev1.ConnectorApplication{Headers: map[string]string{"Authorization": "token"}}}
+	requirement := HTTPRequirement(&access, "TOKEN")
+	review := ConnectorReview{Recipe: Recipe{Requirements: []RecipeRequirement{requirement}}}
+	delivery := review.FormDelivery(cv1.ConnectorBinding{Request: "fixture", Owner: "owner"}, "connector", "chat", 60, locale.EN)
+	definition := delivery.FormDefinition
+	if len(definition.Fields) != 1 || definition.Fields[0].ID != "token" ||
+		!reflect.DeepEqual(definition.Screens, definition.StandardScreens(false)) {
+		t.Fatal("form did not render the reviewed field and deterministic screens")
 	}
 }

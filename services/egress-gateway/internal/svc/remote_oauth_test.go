@@ -5,9 +5,11 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
@@ -25,29 +27,48 @@ func TestRemoteOAuthUsesOnlyTheReviewedPeerAndDropsReflectedTokens(t *testing.T)
 	testkit.Req(t, "adr.remote-mcp-oauth.approved-peer")
 	profile := oauthProviderFixture()
 	binding := cv1.ConnectorBinding{Request: "req-bound-connector", Recipe: "remote:provider@1", Owner: "owner", Space: "space", Scope: profile.Scope()}
-	req := ev1.RemoteReq{URL: profile.Resource, Authorization: &ev1.RemoteAuthorization{Profile: &profile, Binding: binding, Verify: true}}
-	if !validRemoteAuthorization(req) {
+	req := ev1.RemoteReq{URL: profile.Resource, Authorization: &ev1.RemoteAuthorization{Profile: &profile, Binding: binding}}
+	access, ok := reviewedRemoteAccess(req)
+	if !ok {
 		t.Fatal("exact reviewed profile was refused")
 	}
 	moved := req
 	moved.URL += "/changed"
-	testkit.Deny(t, "adr.remote-mcp-oauth.approved-peer", !validRemoteAuthorization(moved))
+	_, ok = reviewedRemoteAccess(moved)
+	testkit.Deny(t, "adr.remote-mcp-oauth.approved-peer", !ok)
 	const secret = "fixture.bearer.token"
 	fields := map[string]string{"value": secret}
 	server := fixtureRemoteReader(secret)
 	client := func(status int) *http.Client {
 		return remoteCredentialClient(t, server, req.URL, http.Header{"Authorization": {"Bearer " + secret}}, status)
 	}
-	probe, err := useAuthorizedRemote(t.Context(), req, client(http.StatusOK), fields)
+	probe, err := useAuthorizedRemote(t.Context(), req, client(http.StatusOK), access, fields)
 	if err != nil || probe.Inventory == "" {
 		t.Fatalf("authorized probe failed: %v", err)
 	}
-	if _, err := useAuthorizedRemote(t.Context(), req, client(http.StatusUnauthorized), fields); herrors.CodeOf(err) != herrors.CodeForbidden {
+	if _, err := useAuthorizedRemote(t.Context(), req, client(http.StatusUnauthorized), access, fields); herrors.CodeOf(err) != herrors.CodeForbidden {
 		t.Fatalf("authorization refusal was not classified: %v", err)
 	}
 	req.Authorization.Verify, req.Tool, req.Inventory = false, "read", probe.Inventory
-	if out, err := useAuthorizedRemote(t.Context(), req, client(http.StatusOK), fields); herrors.CodeOf(err) != herrors.CodeInvalid || len(out.Result) != 0 {
+	if out, err := useAuthorizedRemote(t.Context(), req, client(http.StatusOK), access, fields); herrors.CodeOf(err) != herrors.CodeInvalid || len(out.Result) != 0 {
 		t.Fatalf("reflected credential escaped the transport: %v", err)
+	}
+}
+
+func TestRemoteOAuthRefusesIncompatibleAccessBeforeLeasing(t *testing.T) {
+	t.Parallel()
+	const invariant = "adr.credential-application.typed-access"
+	testkit.Req(t, invariant)
+	for _, both := range []bool{false, true} {
+		profile := oauthProviderFixture()
+		binding := cv1.ConnectorBinding{Request: "req-bound-connector", Recipe: "remote:provider@1", Owner: "owner", Space: "space", Scope: profile.Scope()}
+		auth := &ev1.RemoteAuthorization{Profile: &profile, Binding: binding, Verify: true}
+		if both {
+			access := ev1.OAuthConnectorAccess(profile)
+			auth.Access = &access
+		}
+		_, err := (Credentials{}).remoteAuthorized(t.Context(), ev1.RemoteReq{URL: profile.Resource, Authorization: auth}, nil)
+		testkit.Deny(t, invariant, herrors.CodeOf(err) == herrors.CodeForbidden)
 	}
 }
 
@@ -61,31 +82,35 @@ func fixtureRemoteReader(text string) *mcp.Server {
 
 func remoteCredentialClient(t *testing.T, server *mcp.Server, endpoint string, headers http.Header, status int) *http.Client {
 	t.Helper()
-	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true})
-	return &http.Client{Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
-		if r.URL.String() != endpoint {
-			t.Error("MCP token left its reviewed endpoint or was not used")
-		}
-		w := httptest.NewRecorder()
+	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, nil)
+	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if presentCredentialHeaders(r.Header, headers) == 0 {
 			http.Error(w, "credential required", http.StatusUnauthorized)
-			resp := w.Result()
-			resp.Request = r
-			return resp, nil
+			return
 		}
 		for name, values := range headers {
 			if !reflect.DeepEqual(r.Header.Values(name), values) {
 				t.Errorf("required credential header %s was absent", name)
 			}
 		}
-		if status == http.StatusOK {
-			handler.ServeHTTP(w, r)
-		} else {
+		if status != http.StatusOK {
 			http.Error(w, "refused", status)
+			return
 		}
-		resp := w.Result()
-		resp.Request = r
-		return resp, nil
+		handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(peer.Close)
+	actual, err := url.Parse(peer.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &http.Client{Timeout: 3 * time.Second, Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.String() != endpoint {
+			t.Error("MCP token left its reviewed endpoint or was not used")
+		}
+		r = r.Clone(r.Context())
+		r.URL.Scheme, r.URL.Host, r.Host = actual.Scheme, actual.Host, actual.Host
+		return peer.Client().Transport.RoundTrip(r)
 	})}
 }
 

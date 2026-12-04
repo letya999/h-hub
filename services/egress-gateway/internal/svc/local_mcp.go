@@ -77,10 +77,14 @@ func readLocalCatalog(c CatalogRecipes, r ev1.CatalogReq, local LocalMCP) (ev1.C
 	if local[r.URL] == "" || r.Source+r.Endpoint != "" {
 		return ev1.CatalogRecord{}, herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
-	if r.Auth == "" && (c.logins[r.URL] != nil || cv1.ParseLoopbackOAuthEndpoint(r.URL) != nil) {
+	if r.Auth == "" {
 		return c.applyRemoteAccess(r, remoteCatalogRecord(r.URL))
 	}
-	return directRemote(r.URL, r.Auth)
+	record, err := directRemote(r.URL, r.Auth)
+	if err != nil {
+		return record, err
+	}
+	return c.applyRemoteAccess(r, record)
 }
 
 type localMCPTransport struct{ *http.Transport }

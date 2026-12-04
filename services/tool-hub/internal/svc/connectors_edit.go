@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
+	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 	"github.com/letya999/h-hub/services/tool-hub/internal/ownerreq"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
@@ -27,12 +29,19 @@ func proposeConnectorEdit(ctx context.Context, s *Server, c toolCall, in thv1.Co
 	if !editAllowed(conn, in.Action) {
 		return out, herrors.New(herrors.CodeConflict, "err.machine-state")
 	}
-	raw, err := json.Marshal(thv1.ConnectorEdit{ID: conn.id, Action: in.Action, Passport: c.specDigest, Prior: conn.request})
-	if err != nil {
-		return out, fmt.Errorf("encode connector edit: %w", err)
+	if in.Action == "retry" {
+		conn.attempt, err = latestConnectorAttempt(ctx, s.db, conn.id)
+		if err != nil {
+			return out, err
+		}
+		if conn.attempt.stage != "failed" || !conn.attempt.expires.After(s.deps.Now()) {
+			return out, herrors.ErrStale
+		}
 	}
-	p := ownerreq.ActionProposal{Durable: true, Group: connectorEditAction + conn.id + "/", Key: string(raw),
-		Prompt: locale.T(locale.FromCode(c.language), "tool.connector-"+in.Action, "target", conn.target)}
+	p, err := connectorEditProposal(conn, in.Action, c.specDigest, locale.FromCode(c.language))
+	if err != nil {
+		return out, err
+	}
 	approval, err := ownerreq.ApproveHumanAction(s.oreq, ctx, c.claims, p)
 	if err != nil {
 		return out, fmt.Errorf("approve connector edit: %w", err)
@@ -41,7 +50,27 @@ func proposeConnectorEdit(ctx context.Context, s *Server, c toolCall, in thv1.Co
 }
 
 func editAllowed(c connectorRow, action string) bool {
-	return thv1.ConnectorEditAllowed(action, c.state, c.repository != "", len(c.draft) > 0)
+	return thv1.ConnectorEditAllowed(action, c.state, c.credentialScope != "", len(c.draft) > 0)
+}
+
+func offerFreshCredentialForm(ctx context.Context, s *Server, a ownerreq.ApprovedAction, conn connectorRow, passport string) error {
+	proposal, err := connectorEditProposal(conn, "resend", passport, locale.FromCode(a.Language))
+	if err != nil {
+		return err
+	}
+	if err := ownerreq.FollowApproval(s.oreq, ctx, a, proposal); err != nil {
+		return fmt.Errorf("offer form reissue after browser refusal: %w", err)
+	}
+	return errCredentialRefused
+}
+
+func connectorEditProposal(conn connectorRow, action, passport string, lang locale.Lang) (ownerreq.ActionProposal, error) {
+	raw, err := json.Marshal(thv1.ConnectorEdit{ID: conn.id, Action: action, Passport: passport, Prior: conn.request, Revision: conn.attempt.id})
+	if err != nil {
+		return ownerreq.ActionProposal{}, fmt.Errorf("encode connector edit: %w", err)
+	}
+	return ownerreq.ActionProposal{Durable: true, Group: connectorEditAction + conn.id + "/", Key: string(raw),
+		Prompt: locale.T(lang, "tool.connector-"+action, "target", conn.target)}, nil
 }
 
 func applyConnectorEdit(ctx context.Context, s *Server, a ownerreq.ApprovedAction, raw string) (string, error) {
@@ -63,14 +92,28 @@ func applyConnectorEdit(ctx context.Context, s *Server, a ownerreq.ApprovedActio
 	if conn.owner != a.Owner || conn.space != a.Space {
 		return "channel.connector-refused", nil
 	}
+	if edit.Action == "retry" {
+		return retryApprovedConnector(ctx, s, conn, edit)
+	}
 	if conn.request == a.Request && conn.state == "live" {
 		return "channel.connector-ready", awaitConnectorCatalog(ctx, s.db, conn.id)
 	}
-	if !editAllowed(conn, edit.Action) || conn.request != edit.Prior && conn.request != a.Request {
+	if !editAllowed(conn, edit.Action) || !slices.Contains([]string{edit.Prior, a.Request}, conn.request) {
 		conn.request = a.Request
 		return "channel.connector-refused", closeConnectorSecret(ctx, s, conn)
 	}
 	return executeConnectorEdit(ctx, s, a, conn, edit)
+}
+
+func retryApprovedConnector(ctx context.Context, s *Server, conn connectorRow, edit thv1.ConnectorEdit) (string, error) {
+	if conn.request != edit.Prior || conn.state != "pending" {
+		return "channel.connector-refused", nil
+	}
+	_, err := retryConnectorAttempt(ctx, s, conn.id, edit.Revision)
+	if herrors.CodeOf(err) == herrors.CodeStale {
+		return "channel.connector-refused", nil
+	}
+	return "channel.connector-retrying", err
 }
 
 func executeConnectorEdit(ctx context.Context, s *Server, a ownerreq.ApprovedAction, conn connectorRow, edit thv1.ConnectorEdit) (string, error) {
@@ -85,27 +128,36 @@ func executeConnectorEdit(ctx context.Context, s *Server, a ownerreq.ApprovedAct
 	if edit.Action == "restart" {
 		return "channel.connector-restarted", restartConnector(ctx, s, conn, review, a.Request)
 	}
-	if review.Scope() == "" || conn.repository != review.Scope() {
+	if review.Scope() == "" || conn.credentialScope != review.Scope() {
 		return "channel.connector-refused", nil
 	}
-	if edit.Action == "resend" && conn.request != a.Request {
-		if err := reissueConnectorForm(ctx, s, conn, a.Request); err != nil {
-			return "", err
-		}
-		conn.request = a.Request
+	if edit.Action == "resend" {
+		return resumeReissuedForm(ctx, s, a, conn, review)
 	}
 	next := conn
 	next.request = a.Request
-	if err := awaitConnectorCredential(ctx, s, a, review, next); err != nil {
+	if err := awaitConnectorCredential(ctx, s, a, review, &next); err != nil {
 		if errors.Is(err, errCredentialRefused) {
 			return "channel.credential-refused", nil
 		}
 		return "", err
 	}
-	if edit.Action == "resend" {
-		return activateReviewedConnector(ctx, s, a, review, next)
-	}
 	return "channel.connector-rotated", switchConnectorCredential(ctx, s, conn, next.request, "rotate")
+}
+
+func resumeReissuedForm(ctx context.Context, s *Server, a ownerreq.ApprovedAction, conn connectorRow, review thv1.ConnectorReview) (string, error) {
+	if conn.request != a.Request {
+		if err := reissueConnectorForm(ctx, s, conn, a.Request); err != nil {
+			return "", err
+		}
+	}
+	next, err := reserveReviewedBuild(ctx, s, a, &review, func(lock wv1.PackageLock) (string, error) {
+		return buildConnectorPackage(ctx, s, lock)
+	})
+	if err != nil {
+		return "", err
+	}
+	return continueConnectorAttempt(ctx, s, a, review, next)
 }
 
 func reissueConnectorForm(ctx context.Context, s *Server, conn connectorRow, next string) error {

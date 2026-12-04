@@ -33,7 +33,8 @@ func DueEffects(ctx context.Context, db *sql.DB, schema string,
 func dueEffectsByKind(ctx context.Context, db *sql.DB, now time.Time, pass OutboxPass) ([]OutEffect, error) {
 	rows, err := db.QueryContext(ctx, `SELECT seq, kind, machine_id, topic, payload
 		FROM fsm.outbox
-		WHERE done_at IS NULL AND due_at <= $1 AND (kind=$2)=$4 ORDER BY seq LIMIT $3`, now, pass.Kind, pass.Limit, !pass.OtherKind)
+		WHERE done_at IS NULL AND due_at <= $1 AND (kind=$2)=$4 AND ($5='' OR topic<>$5) ORDER BY seq LIMIT $3`,
+		now, pass.Kind, pass.Limit, !pass.OtherKind, pass.SkipTopic)
 	return readEffects(rows, err)
 }
 

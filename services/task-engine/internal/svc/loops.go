@@ -169,6 +169,8 @@ func (lp *loopRunner) resolveWaiting(ctx context.Context, w waitingJob) error {
 		return lp.finishWaiting(ctx, w.id, "resume", "")
 	case "denied":
 		return lp.finishWaiting(ctx, w.id, "settle-fail", "owner denied the request")
+	case "failed":
+		return lp.finishWaiting(ctx, w.id, "settle-fail", res.Outcome)
 	case "expired":
 		return lp.finishWaiting(ctx, w.id, "expire", tv1.OwnerRequestExpired)
 	}

@@ -6,12 +6,12 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"time"
 
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
-	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/peertls"
 )
@@ -26,16 +26,22 @@ type Credentials struct {
 	PrivateSSH map[string]bool
 	WebSearch  ev1.WebSearchProvider
 	Peer       *peertls.Identity
+	FormHost   string
+}
+
+func (c Credentials) ownFormHost(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && c.FormHost != "" && cv1.FormHostname(u) == c.FormHost
 }
 
 func withConnectorLease[T any](ctx context.Context, c Credentials, ask cv1.AcquireConnectorReq,
 	use func(map[string]string) (T, error)) (T, error) {
-	return withBrokerLease(ctx, c, func(broker cv1.Client) (cv1.AcquireResp, error) {
+	return withBrokerLease(ctx, c, ask.Verify, func(broker cv1.Client) (cv1.AcquireResp, error) {
 		return broker.AcquireConnector(ctx, ask)
 	}, use)
 }
 
-func withBrokerLease[T any](ctx context.Context, c Credentials, acquire func(cv1.Client) (cv1.AcquireResp, error),
+func withBrokerLease[T any](ctx context.Context, c Credentials, verify bool, acquire func(cv1.Client) (cv1.AcquireResp, error),
 	use func(map[string]string) (T, error)) (T, error) {
 	var zero T
 	token, err := c.Tokens.Token(ctx, "credential-broker")
@@ -54,36 +60,57 @@ func withBrokerLease[T any](ctx context.Context, c Credentials, acquire func(cv1
 	result, callErr := use(lease.Fields)
 	settle, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
-	var observeErr error
 	if lease.Decision != "" {
-		observeErr = broker.ObserveConnectorUse(settle, cv1.ConnectorOutcomeReq{
-			Decision: lease.Decision, Result: connectorUseResult(result, callErr)})
+		err := broker.SettleConnectorUse(settle, cv1.ConnectorOutcomeReq{
+			Decision: lease.Decision, Result: connectorUseResult(result, callErr, verify)})
+		return result, errors.Join(callErr, err)
 	}
 	_, revokeErr := broker.Revoke(settle, cv1.RevokeReq{Lease: lease.Lease})
-	return result, errors.Join(callErr, observeErr, revokeErr)
+	return result, errors.Join(callErr, revokeErr)
 }
 
-func connectorUseResult[T any](result T, err error) string {
+func connectorUseResult[T any](result T, err error, verify bool) cv1.ConnectorOutcome {
 	if err != nil {
-		if herrors.CodeOf(err) == herrors.CodeForbidden {
-			return cv1.ConnectorRejected
-		}
-		return cv1.ConnectorUncertain
+		return ev1.CredentialOperationFailure(err)
 	}
 	switch out := any(result).(type) {
 	case ev1.ConnectorReadResp:
-		return observedConnectorResult(out.Status < 300)
+		if verify {
+			return ev1.CredentialVerification(out.Verification, nil)
+		}
+		return observedConnectorResult(out.Status >= 200 && out.Status < 300)
+	case ev1.RemoteResp:
+		if verify {
+			return ev1.CredentialVerification(out.Verification, nil)
+		}
 	case ev1.SSHResult:
+		if verify {
+			return ev1.CredentialVerification(out.Verification, nil)
+		}
 		return observedConnectorResult(out.ExitCode == 0)
+	}
+	if verify {
+		return cv1.ConnectorReviewRequired
 	}
 	return cv1.ConnectorSucceeded
 }
 
-func observedConnectorResult(ok bool) string {
+func observedConnectorResult(ok bool) cv1.ConnectorOutcome {
 	if ok {
 		return cv1.ConnectorSucceeded
 	}
 	return cv1.ConnectorRejected
+}
+
+func commandVerification(result ev1.SSHResult, err error, verify bool) (ev1.SSHResult, error) {
+	if err == nil && verify {
+		result.Verification = cv1.ConnectorRejected
+		if result.ExitCode == 0 {
+			result.Verification = cv1.ConnectorConfirmed
+		}
+		result.Stdout, result.Stderr = "", ""
+	}
+	return result, err
 }
 
 func ReviewedPrivateSSH(addresses []string) (map[string]bool, error) {

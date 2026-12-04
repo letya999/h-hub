@@ -125,12 +125,12 @@ func TestOAuthFormExpiryErasesUnspentLogin(t *testing.T) {
 	setOAuthFixture(t, s, func(*http.Request) { t.Error("expired login reached the provider") })
 	bind, callback := openPairedOAuthFixture(t, s)
 	now = now.Add(time.Minute)
-	n, err := oauthMachine.Sweep(t.Context(), s.db, now, 10, s.closeOAuthForm)
+	n, err := connectorFormMachine.Sweep(t.Context(), s.db, now, 10, clearConnectorIntake)
 	if err != nil || n != 1 {
 		t.Fatalf("OAuth deadline sweep: %d %v", n, err)
 	}
 	f, err := s.loadConnectorForm(t.Context(), bind.Request)
-	if err != nil || f.state != "rejected" || len(f.oauthLogin) != 0 || len(f.ticket) != 0 {
+	if err != nil || f.state != "expired" || f.attempt.id != "" || len(f.oauthLogin) != 0 || len(f.ticket) != 0 {
 		t.Fatalf("expired OAuth form retained data: %v", err)
 	}
 	if _, err := s.completeConnectorOAuth(t.Context(), callback); herrors.CodeOf(err) != herrors.CodeForbidden {
@@ -144,7 +144,7 @@ func openPairedOAuthFixture(t *testing.T, s connectorOAuthOps) (cv1.ConnectorBin
 	p := cv1.OAuthProfile{Resource: origin + "/mcp", Issuer: origin, Authorization: origin + "/authorize",
 		Token: origin + "/token", Registration: origin + "/register", IssuerInCallback: true}
 	b := cv1.ConnectorBinding{Request: "req-oauth-sqlcipher", Owner: "alice", Space: "a", Recipe: "remote:fixture@1", Scope: p.Scope()}
-	open := cv1.OpenConnectorFormReq{Binding: b, UserID: 42, Loopback: true,
+	open := cv1.OpenConnectorFormReq{Binding: b, Principal: connectorTestPrincipal, Loopback: true,
 		ExpiresAt: s.deps.Now().Add(time.Minute).Unix(), OAuth: &p, Callback: "http://127.0.0.1:18719" + ev1.OAuthCallbackRoute}
 	form, err := s.openConnectorForm(t.Context(), open)
 	if err != nil {

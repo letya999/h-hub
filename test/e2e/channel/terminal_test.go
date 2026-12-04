@@ -95,7 +95,7 @@ func denyTerminal(f *workspaceProof, tc terminalApprovalCase) {
 	f.inject(tc.mark+"-no", "2", f.cursor)
 	f.wait(locale.T(locale.EN, "channel.job-failed", "state", "failed"))
 	assertNoTerminalFile(f, tc.log, tc.mark+" ran after refusal")
-	verifyTerminalScenario(f.t, "ws_"+tc.mark+"_"+Nonce)
+	verifyTerminalScenario(f.t, workspaceScenarioID(tc.mark))
 }
 
 func approveTerminal(f *workspaceProof, tc terminalApprovalCase) {
@@ -112,7 +112,7 @@ func approveTerminal(f *workspaceProof, tc terminalApprovalCase) {
 	assertNoTerminalFile(f, tc.log, tc.mark+" ran before approval")
 	f.inject(tc.mark+"-yes", "1", f.cursor)
 	f.wait(tc.mark + " recorded")
-	verifyTerminalScenario(f.t, "ws_"+tc.mark+"_"+Nonce)
+	verifyTerminalScenario(f.t, workspaceScenarioID(tc.mark))
 	assertTerminalMarker(f, tc.log, "approved "+tc.mark)
 	replayTerminal(f, input, tc)
 	assertTerminalMarker(f, tc.log, "replayed "+tc.mark)

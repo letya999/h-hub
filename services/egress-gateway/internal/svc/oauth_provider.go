@@ -21,7 +21,7 @@ func (c Credentials) remoteOAuthProvider(ctx context.Context, r ev1.OAuthProvide
 	if !approvedOAuthProfile(r.Profile) {
 		return ev1.OAuthProviderResp{}, herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
-	return withBrokerLease(ctx, c, func(broker cv1.Client) (cv1.AcquireResp, error) {
+	return withBrokerLease(ctx, c, false, func(broker cv1.Client) (cv1.AcquireResp, error) {
 		return broker.Acquire(ctx, cv1.AcquireReq{Ref: r.Profile.ClientSecretRef})
 	}, func(fields map[string]string) (ev1.OAuthProviderResp, error) {
 		secret := fields["value"]

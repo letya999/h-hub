@@ -74,12 +74,3 @@ func recordAnswer(ctx context.Context, tx *sql.Tx, id, answer, by string) error 
 	}
 	return nil
 }
-
-func (s *Server) setDelivery(ctx context.Context, id, delivery string) error {
-	_, err := s.db.ExecContext(ctx,
-		`UPDATE owner_requests SET delivery_id=$2 WHERE id=$1`, id, delivery)
-	if err != nil {
-		return fmt.Errorf("request delivery: %w", err)
-	}
-	return nil
-}

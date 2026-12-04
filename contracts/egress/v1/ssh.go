@@ -28,6 +28,7 @@ type SSHCommand struct {
 	HostKey string              `json:"host_key"`
 	Tool    string              `json:"tool"`
 	Launch  wv1.CommandTemplate `json:"launch"`
+	Probe   json.RawMessage     `json:"probe"`
 }
 
 var (
@@ -58,8 +59,42 @@ func (c SSHCommand) PinnedHostKey() (ssh.PublicKey, []string, error) {
 
 func (c SSHCommand) Valid() bool {
 	_, _, err := c.PinnedHostKey()
-	return err == nil && hostname.MatchString(c.Host) && sshUser.MatchString(c.User) &&
-		c.Port > 0 && c.Port <= 65535 && sshTool.MatchString(c.Tool) && c.Launch.Validate() == nil
+	if err != nil || !hostname.MatchString(c.Host) || !sshUser.MatchString(c.User) ||
+		c.Port <= 0 || c.Port > 65535 || !sshTool.MatchString(c.Tool) || c.Launch.Validate() != nil {
+		return false
+	}
+	_, err = c.ProbeArgv()
+	return err == nil
+}
+
+func (c SSHCommand) ProbeArgv() ([]string, error) {
+	if _, err := canonicalCommandProbe(c.Probe); err != nil {
+		return nil, err
+	}
+	argv, err := c.Launch.Bind(c.Probe)
+	if err != nil {
+		return nil, fmt.Errorf("bind reviewed SSH verification: %w", err)
+	}
+	return argv, nil
+}
+
+func (c SSHCommand) MarshalJSON() ([]byte, error) {
+	type wire SSHCommand
+	var err error
+	c.Probe, err = canonicalCommandProbe(c.Probe)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := json.Marshal(wire(c))
+	if err != nil {
+		return nil, fmt.Errorf("encode SSH command: %w", err)
+	}
+	return raw, nil
+}
+
+func (c SSHCommand) CredentialAccess() ConnectorAccess {
+	return ConnectorAccess{ConnectorDestination: ConnectorDestination{Kind: DestinationSSH, SSH: &c},
+		ConnectorApplication: ConnectorApplication{SSHKey: SSHPrivateKeyField}, Verification: &ConnectorVerification{ExitZero: true}}
 }
 
 func (c SSHCommand) Scope() string {
@@ -82,14 +117,14 @@ func (r SSHRequest) ReviewedArgv() ([]string, error) {
 	if !r.Command.Valid() {
 		return nil, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
 	}
-	if !r.Binding.Valid() || r.Binding.Scope != r.Command.Scope() || r.Binding.Fields != SSHPrivateKeyField {
+	if !r.Command.CredentialAccess().Binds(r.Binding) {
 		return nil, herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
 	if r.Verify {
 		if len(r.Arguments) != 0 {
 			return nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 		}
-		return nil, nil
+		return r.Command.ProbeArgv()
 	}
 	argv, err := r.Command.Launch.Bind(r.Arguments)
 	if err != nil {
@@ -105,9 +140,10 @@ func (r SSHRequest) VerifyDispatch(key ed25519.PublicKey, now time.Time, call st
 }
 
 type SSHResult struct {
-	Stdout   string `json:"stdout"`
-	Stderr   string `json:"stderr"`
-	ExitCode int    `json:"exit_code"`
+	Stdout       string               `json:"stdout"`
+	Stderr       string               `json:"stderr"`
+	ExitCode     int                  `json:"exit_code"`
+	Verification cv1.ConnectorOutcome `json:",omitempty"`
 }
 
 func (c Client) SSHExec(ctx context.Context, r SSHRequest, key string) (SSHResult, error) {

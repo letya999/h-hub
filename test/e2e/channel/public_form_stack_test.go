@@ -246,9 +246,10 @@ func telegramTunnel(bot string) http.Handler {
 
 func startPublicIngress(t *testing.T, name, origin string) {
 	t.Helper()
-	image := strings.TrimSpace(string(DockerOutput(t, "inspect", "--format", "{{.Image}}", StackContainer("ingress-gateway"))))
-	DockerOutput(t, "run", "-d", "--name", name, "--network", StackName(),
-		"-v", StackVolume("keys-ingress-gateway")+":/etc/hhub:ro", "-e", "HHUB_SUB=ingress-gateway",
+	stock := StackContainer("ingress-gateway")
+	image := strings.TrimSpace(string(DockerOutput(t, "inspect", "--format", "{{.Image}}", stock)))
+	DockerOutput(t, "run", "-d", "--name", name, "--network", StackName(), "--pull", "never", "--memory", "96m", "--pids-limit", "64",
+		"--volumes-from", stock+":ro", "-e", "HHUB_SUB=ingress-gateway",
 		"-e", "HHUB_KEYS=/etc/hhub", "-e", "HHUB_ENDPOINTS="+EndpointEnv(), "-e", "HHUB_FORM_ORIGIN="+origin, image)
 	t.Cleanup(func() { DockerOutput(t, "rm", "-f", name) })
 	waitPublicService(t, name)
@@ -261,7 +262,8 @@ func (s *publicFormStack) startTelegram(t *testing.T, endpointTable, proxy strin
 	DockerOutput(t, "stop", stock)
 	t.Cleanup(func() { DockerOutput(t, "start", stock) })
 	DockerOutput(t, "create", "--name", s.channelContainer, "--network", StackName(), "--network-alias", "channel-hub",
-		"-v", StackVolume("keys-channel-hub")+":/etc/hhub:ro", "-e", "HHUB_SUB=channel-hub", "-e", "HHUB_KEYS=/etc/hhub",
+		"--pull", "never", "--memory", "128m", "--pids-limit", "64",
+		"--volumes-from", stock+":ro", "-e", "HHUB_SUB=channel-hub", "-e", "HHUB_KEYS=/etc/hhub",
 		"-e", "HHUB_DSN=postgres://channel_hub@postgres:5432/channel_hub?sslmode=disable",
 		"-e", "HHUB_ENDPOINTS="+endpointTable, "-e", "HHUB_FORM_ORIGIN="+s.origin,
 		"-e", "HTTPS_PROXY=http://"+proxy, "-e", "SSL_CERT_FILE=/tmp/telegram-test-ca.pem", image)

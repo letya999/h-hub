@@ -167,7 +167,7 @@ func verifiedRefreshFixture(t *testing.T) (connectorOAuthOps, cv1.ConnectorBindi
 	if _, err := s.completeConnectorOAuth(t.Context(), callback); err != nil {
 		t.Fatal(err)
 	}
-	settle := cv1.SettleConnectorFormReq{Binding: binding, Verified: true}
+	settle := cv1.SettleConnectorFormReq{Binding: binding, Outcome: cv1.ConnectorConfirmed}
 	if state, err := s.settleConnectorForm(t.Context(), settle); err != nil || state.State != "ready" {
 		t.Fatalf("settle verified access: %v", err)
 	}

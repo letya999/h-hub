@@ -15,19 +15,41 @@ import (
 )
 
 func validCredentialForm(r cv1.DeliverRequestReq) bool {
-	return r.Form != nil && r.Form.Valid() && r.Form.Owner == r.Owner && r.Request == cv1.CredentialFormPrefix+r.Form.Request &&
+	return r.Pairing == nil && r.AccountReview == nil && validFormAddressee(r) && r.Request == cv1.CredentialFormPrefix+r.Form.Request &&
 		(r.OAuth == nil || r.Form.Fields == "" && r.Form.Scope == r.OAuth.Scope())
 }
 
+func validFormAddressee(r cv1.DeliverRequestReq) bool {
+	return r.Form != nil && r.Form.Valid() && r.Form.Owner == r.Owner
+}
+
+func credentialTarget(t reqTarget, r cv1.DeliverRequestReq, telegramEnabled bool) (reqTarget, string, error) {
+	if r.Form == nil {
+		return t, "", nil
+	}
+	if t.channel == "telegram" {
+		if _, err := telegramFormUser(t, telegramEnabled); err != nil {
+			return t, "", err
+		}
+		t.external = t.chat
+	} else if r.Pairing != nil || r.AccountReview != nil {
+		return t, "", herrors.New(herrors.CodeForbidden, "err.request-addressee")
+	}
+	return t, r.Form.Space, nil
+}
+
 func (o *requestOps) prepareFormDelivery(ctx context.Context, tx *sql.Tx, t reqTarget, r *cv1.DeliverRequestReq) (string, error) {
-	if r.Kind != cv1.CredentialFormKind {
+	if r.Form == nil {
 		return "", nil
 	}
 	id, err := existingFormDelivery(ctx, tx, r.Request)
 	if id != "" || err != nil {
 		return id, err
 	}
-	return "", o.prepareCredentialForm(ctx, t, r)
+	if r.Kind == cv1.CredentialFormKind {
+		return "", o.prepareCredentialForm(ctx, t, r)
+	}
+	return "", nil
 }
 
 func (o *requestOps) prepareCredentialForm(ctx context.Context, t reqTarget, r *cv1.DeliverRequestReq) error {
@@ -36,19 +58,13 @@ func (o *requestOps) prepareCredentialForm(ctx context.Context, t reqTarget, r *
 		return herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	open := credv1.OpenConnectorFormReq{Binding: *r.Form, Plan: r.FormPlan, Definition: r.FormDefinition,
-		ExpiresAt: r.Deadline, Loopback: origin.Scheme == "http", OAuth: r.OAuth}
-	if t.channel != "telegram" && (t.channel != "mock" || t.external == "" || !open.Loopback) {
+		Principal: t.principal, ExpiresAt: r.Deadline, Loopback: origin.Scheme == "http", OAuth: r.OAuth}
+	if !credentialFormChannel(t, open.Loopback) {
 		return herrors.New(herrors.CodeForbidden, "err.request-addressee")
 	}
 	broker, err := o.brokerClient(ctx, o.deps.BrokerPeer)
 	if err != nil {
 		return err
-	}
-	if t.channel == "telegram" {
-		open.UserID, err = telegramFormUser(t, o.deps.TG != nil)
-		if err != nil {
-			return err
-		}
 	}
 	if r.OAuth != nil {
 		open.Callback = origin.JoinPath(credv1.ConnectorOAuthCallback).String()
@@ -57,16 +73,23 @@ func (o *requestOps) prepareCredentialForm(ctx context.Context, t reqTarget, r *
 	if err != nil {
 		return fmt.Errorf("open credential form: %w", err)
 	}
+	if form.ExpiresAt > 0 {
+		r.Deadline = form.ExpiresAt
+	}
 	describeCredentialForm(origin, r, form.BrowserTicket)
 	return nil
+}
+
+func credentialFormChannel(t reqTarget, loopback bool) bool {
+	if loopback {
+		return t.channel == "mock" && t.external != ""
+	}
+	return t.channel == "telegram"
 }
 
 func describeCredentialForm(origin *url.URL, r *cv1.DeliverRequestReq, ticket string) {
 	lang := locale.FromText(r.Prompt, locale.EN)
 	r.Options = credentialFormOptions(origin, lang, *r, ticket)
-	if origin.Scheme == "https" && ticket != "" {
-		r.Prompt += "\n\n" + locale.T(lang, "form.pair-code", "code", ticket)
-	}
 }
 
 func telegramFormUser(t reqTarget, enabled bool) (int64, error) {

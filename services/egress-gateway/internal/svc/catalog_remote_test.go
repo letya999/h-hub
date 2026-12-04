@@ -40,7 +40,8 @@ func TestCatalogSelectedRemoteKeepsItsOwnCredentialBinding(t *testing.T) {
 	selected, err := catalogRemote(base, entries, catalogMinimal)
 	want := base
 	want.Version, want.RemoteURL = selected.Version, catalogMinimal
-	want.Access = &ev1.ConnectorAccess{RemoteEndpoint: catalogMinimal, Headers: map[string]string{"X-Analytics-Key": "X-Analytics-Key"}}
+	want.Access = &ev1.ConnectorAccess{ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationRemoteMCP, RemoteEndpoint: catalogMinimal},
+		ConnectorApplication: ev1.ConnectorApplication{Headers: map[string]string{"X-Analytics-Key": "X-Analytics-Key"}}}
 	if err != nil || !reflect.DeepEqual(selected, want) {
 		t.Fatalf("selected endpoint lost its credential contract: %+v, %v", selected, err)
 	}

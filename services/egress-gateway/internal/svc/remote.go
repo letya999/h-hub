@@ -42,7 +42,7 @@ func directRemote(raw, auth string) (ev1.CatalogRecord, error) {
 	if auth == "" {
 		return out, nil
 	}
-	access := &ev1.ConnectorAccess{RemoteEndpoint: endpoint}
+	access := &ev1.ConnectorAccess{ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationRemoteMCP, RemoteEndpoint: endpoint}}
 	switch auth {
 	case "bearer":
 		access.Headers = map[string]string{"Authorization": "api_key"}
@@ -75,6 +75,9 @@ func (c Credentials) remoteMCP(ctx context.Context, r ev1.RemoteReq) (ev1.Remote
 }
 
 func (c Credentials) remoteClient(endpoint string) (*http.Client, error) {
+	if c.ownFormHost(endpoint) {
+		return nil, herrors.New(herrors.CodeForbidden, "err.tool-denied")
+	}
 	client := publicClient()
 	if localMCPAddress(endpoint) {
 		socket := c.Local[endpoint]
@@ -103,6 +106,9 @@ func useRemoteHeaders(ctx context.Context, r ev1.RemoteReq, client *http.Client,
 	}
 	res, err := mcptools.Call(ctx, transport, r.Inventory, &mcp.CallToolParams{Name: r.Tool, Arguments: r.Arguments})
 	if err != nil {
+		if mcptools.IsInventoryChange(err) {
+			return out, fmt.Errorf("review MCP inventory: %w", err)
+		}
 		if herrors.CodeOf(err) == herrors.CodeForbidden {
 			return out, herrors.New(herrors.CodeForbidden, "err.tool-denied")
 		}

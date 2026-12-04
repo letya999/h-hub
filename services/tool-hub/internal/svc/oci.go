@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"slices"
 	"time"
 
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
@@ -73,42 +72,25 @@ func resolveToolsetSpec(ctx context.Context, s *Server, in toolsetResolve) (spec
 
 func resolveOCI(ctx context.Context, s *Server, req sv1.ClaimWorkerReq, recipe *wv1.OCI, grants []string) (toolset, error) {
 	ts := toolset{Name: req.Profile, Executor: recipe.Executor}
-	names := slices.Sorted(maps.Keys(recipe.Tools))
-	names = slices.DeleteFunc(names, func(name string) bool {
-		return !slices.Contains(grants, recipe.Tools[name])
-	})
+	names := thv1.GrantedOCIWorkerTools(recipe, grants)
 	if len(names) == 0 {
 		return ts, nil
 	}
-	if recipe.Executor == "cli" {
-		ts.Tools = []toolDef{{Name: names[0], Capability: recipe.Tools[names[0]], Description: names[0],
-			Parameters: json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`)}}
-		return ts, nil
-	}
 	var found mcpv1.Inventory
-	err := useOCIWorker(ctx, s, req, thv1.ProjectionTimeout, func(w sv1.ClaimWorkerResp) error {
+	if recipe.Executor == "mcp" {
 		var err error
-		found, err = mcpv1.Probe(ctx, mcpv1.Worker{Slot: w.SocketSlot, Token: w.Token, Key: req.Key})
-		if err != nil {
-			return fmt.Errorf("probe selected OCI worker: %w", err)
+		if probeErr := useOCIWorker(ctx, s, req, thv1.ProjectionTimeout, func(w sv1.ClaimWorkerResp) error {
+			found, err = mcpv1.Probe(ctx, mcpv1.Worker{Slot: w.SocketSlot, Token: w.Token, Key: req.Key})
+			return err //nolint:wrapcheck // the inventory client labels failures
+		}); probeErr != nil {
+			return ts, probeErr
 		}
-		return nil
-	})
-	if err != nil || found.Digest != recipe.Inventory {
-		return ts, err
 	}
-	for _, name := range names {
-		tool := found.Tools[name]
-		if tool == nil {
-			return ts, errors.New("approved MCP tool missing from inventory")
-		}
-		params, err := json.Marshal(tool.InputSchema)
-		if err != nil {
-			return ts, fmt.Errorf("encode projected MCP schema: %w", err)
-		}
-		ts.Tools = append(ts.Tools, toolDef{Name: name, Description: tool.Description, Parameters: params, Capability: recipe.Tools[name]})
+	tools, err := thv1.ProjectOCIWorkerTools(recipe, names, found)
+	for _, tool := range tools {
+		ts.Tools = append(ts.Tools, toolDef{Name: tool.Name, Description: tool.Description, Parameters: tool.Schema, Capability: tool.Capability})
 	}
-	return ts, nil
+	return ts, err //nolint:wrapcheck // the projection codec labels invalid data
 }
 
 func useOCIWorker(ctx context.Context, s *Server, req sv1.ClaimWorkerReq, timeout time.Duration, use func(sv1.ClaimWorkerResp) error) error {

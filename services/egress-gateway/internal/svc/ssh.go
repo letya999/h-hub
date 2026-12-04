@@ -41,7 +41,8 @@ func (c Credentials) sshExec(ctx context.Context, r ev1.SSHRequest) (ev1.SSHResu
 	}
 	lease := cv1.AcquireConnectorReq{Binding: r.Binding, Verify: r.Verify, Destination: r.Command.Address(), Operation: r.Command.Tool}
 	return withConnectorLease(ctx, c, lease, func(fields map[string]string) (ev1.SSHResult, error) {
-		return c.runSSH(ctx, r.Command, argv, fields[ev1.SSHPrivateKeyField])
+		out, err := c.runSSH(ctx, r.Command, argv, fields[ev1.SSHPrivateKeyField])
+		return commandVerification(out, err, r.Verify)
 	})
 }
 
@@ -109,9 +110,6 @@ func runReviewedSSH(ctx context.Context, conn net.Conn, command ev1.SSHCommand, 
 		return ev1.SSHResult{}, herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
 	client := ssh.NewClient(secured, incoming, requests)
-	if len(argv) == 0 {
-		return ev1.SSHResult{}, nil
-	}
 	return sshCommandResult(client, argv, command.Launch.OutputBytes)
 }
 

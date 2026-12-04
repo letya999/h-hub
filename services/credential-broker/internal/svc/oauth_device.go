@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"time"
 
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
@@ -25,11 +26,16 @@ type deviceLogin struct {
 	Profile   cv1.OAuthProfile
 	Grant     ev1.DeviceGrant
 	ExpiresAt int64
+	Revision  int64
 }
 
 func (d deviceLogin) prompt() *cv1.DevicePrompt {
+	issuer, err := url.Parse(d.Profile.Issuer)
+	if err != nil || !d.Grant.Valid() || !d.Grant.AllowsPrompt(issuer) {
+		return nil
+	}
 	return &cv1.DevicePrompt{UserCode: d.Grant.UserCode, VerificationURI: d.Grant.VerificationURI,
-		VerificationURIComplete: d.Grant.VerificationURIComplete, ExpiresAt: d.ExpiresAt}
+		VerificationURIComplete: d.Grant.VerificationURIComplete, VerificationHost: issuer.Host, ExpiresAt: d.ExpiresAt}
 }
 
 func (s connectorDeviceOps) oauthFormSnapshot(ctx context.Context, f connectorForm, out cv1.ConnectorFormView) (cv1.ConnectorFormView, error) {
@@ -104,7 +110,7 @@ func (s connectorDeviceOps) requestDeviceGrant(ctx context.Context, f connectorF
 	if err := json.Unmarshal(f.oauthProfile, &config); err != nil || config.Profile.DeviceAuthorization == "" {
 		return deviceLogin{}, herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
-	login := deviceLogin{Binding: f.binding, Profile: config.Profile}
+	login := deviceLogin{Binding: f.binding, Profile: config.Profile, Revision: f.revision}
 	resp, err := s.callDeviceProvider(ctx, login, "device-start")
 	if err != nil {
 		return deviceLogin{}, err
@@ -113,6 +119,9 @@ func (s connectorDeviceOps) requestDeviceGrant(ctx context.Context, f connectorF
 		return deviceLogin{}, herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
 	login.Grant = *resp.Device
+	if login.prompt() == nil {
+		return deviceLogin{}, herrors.New(herrors.CodeForbidden, "err.forbidden")
+	}
 	login.ExpiresAt = min(f.expires, s.deps.Now().Unix()+resp.Device.ExpiresIn)
 	return login, nil
 }
@@ -125,7 +134,7 @@ func (s connectorDeviceOps) callDeviceProvider(ctx context.Context, login device
 	ctx, cancel := context.WithTimeout(ctx, deviceCallTimeout)
 	defer cancel()
 	req := ev1.OAuthProviderReq{Profile: login.Profile, ClientID: login.Profile.ClientID, Action: action, DeviceCode: login.Grant.DeviceCode}
-	out, err := client.OAuthProvider(ctx, req, login.Binding.Request+"-"+action)
+	out, err := client.OAuthProvider(ctx, req, fmt.Sprintf("%s-%s-%d", login.Binding.Request, action, login.Revision))
 	if err != nil {
 		return out, fmt.Errorf("authorize connector device: %w", err)
 	}
@@ -133,29 +142,29 @@ func (s connectorDeviceOps) callDeviceProvider(ctx context.Context, login device
 }
 
 func (s connectorDeviceOps) saveDeviceLogin(ctx context.Context, f connectorForm, login deviceLogin) error {
-	blob, err := s.sealOAuth(deviceSealPurpose, f.binding.Request, login)
+	blob, err := s.sealOAuth(deviceSealPurpose, f.attempt.id, login)
 	if err != nil {
 		return err
 	}
 	now := s.deps.Now()
 	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error { //nolint:wrapcheck // preserve the checked transition
-		return oauthMachine.Transition(ctx, tx, oauthRequest(f, "registered", "broker", now), func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
-			return connectorFormWrite(tx.ExecContext(ctx, `UPDATE connector_forms SET device_login=?2, device_next_poll=?3
-				WHERE request=?1 AND expires_at>?4 AND attempt_revision=?5 AND EXISTS (
-					SELECT 1 FROM fsm_machines WHERE kind='connector-form' AND id=?1 AND state='open')`,
-				f.binding.Request, blob, now.Unix()+login.Grant.Interval, now.Unix(), f.revision))
+		return f.attempt.transition(ctx, tx, intakeRequest(f, "registered", "broker", now), func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
+			return connectorFormWrite(tx.ExecContext(ctx, `UPDATE connector_device_attempts SET login=?2,next_poll=?3
+				WHERE id=?1 AND EXISTS (SELECT 1 FROM connector_intake i
+					WHERE i.request=connector_device_attempts.request AND i.expires_at>?4)`,
+				f.attempt.id, blob, now.Unix()+login.Grant.Interval, now.Unix()))
 		})
 	})
 }
 
 func (s connectorDeviceOps) openDeviceLogin(f connectorForm) (deviceLogin, error) {
 	var login deviceLogin
-	raw, err := s.deps.Sealer.Open(deviceSealPurpose, f.binding.Request, f.deviceLogin)
+	raw, err := s.deps.Sealer.Open(deviceSealPurpose, f.attempt.id, f.deviceLogin)
 	if err != nil {
 		return login, fmt.Errorf("open connector device authorization: %w", err)
 	}
 	defer clear(raw)
-	if json.Unmarshal(raw, &login) != nil || login.Binding != f.binding {
+	if json.Unmarshal(raw, &login) != nil || login.Binding != f.binding || login.prompt() == nil {
 		return login, herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
 	return login, nil
@@ -164,10 +173,13 @@ func (s connectorDeviceOps) openDeviceLogin(f connectorForm) (deviceLogin, error
 func (s connectorDeviceOps) renewDevice(ctx context.Context, f connectorForm) error {
 	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error { //nolint:wrapcheck // preserve the checked transition
 		now := s.deps.Now()
-		return oauthMachine.Transition(ctx, tx, oauthRequest(f, "renew-device", "broker", now), func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
-			return connectorFormWrite(tx.ExecContext(ctx, `UPDATE connector_forms SET device_login=NULL, device_next_poll=NULL, attempt_revision=attempt_revision+1
-				WHERE request=?1 AND expires_at>?2 AND attempt_revision=?3 AND EXISTS (
-					SELECT 1 FROM fsm_machines WHERE kind='connector-form' AND id=?1 AND state='open')`, f.binding.Request, now.Unix(), f.revision))
+		req := fsm.Request{ID: f.binding.Request, Event: "renew-device", Actor: "broker", At: now, DeadlineLimit: time.Unix(f.expires, 0)}
+		return connectorFormMachine.Transition(ctx, tx, req, func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
+			if err := replaceIntakeAttempt(ctx, tx, f); err != nil {
+				return err
+			}
+			return connectorFormWrite(tx.ExecContext(ctx, `UPDATE connector_forms SET attempt_revision=attempt_revision+1
+				WHERE request=?1 AND expires_at>?2 AND attempt_revision=?3`, f.binding.Request, now.Unix(), f.revision))
 		})
 	})
 }

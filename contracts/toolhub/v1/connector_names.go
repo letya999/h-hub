@@ -43,22 +43,31 @@ func ConnectorToolName(target, tool string) string {
 
 func (r Recipe) Compatible() bool {
 	executor := r.Executor()
-	if !r.validLaunch(executor) || !r.supportedRequirement() {
+	if !r.validLaunch(executor) || !r.supportedRequirement() || !validLaunchEnvironment(r, executor) {
 		return false
 	}
 	if access := r.Access(); access != nil {
 		return access.Valid() && r.compatibleAccess(executor, access)
 	}
 	if oauth := r.OAuth(); oauth != nil {
-		return executor == "remote-mcp" && r.Packaging.Endpoint == oauth.Resource
+		return executor == "remote-mcp" && r.Packaging.Endpoint == oauth.Resource && ev1.OAuthConnectorAccess(*oauth).Valid()
 	}
-	for _, host := range r.Launch.Hosts {
+	return loopbackRecipeHosts(r.Launch.Hosts)
+}
+
+func loopbackRecipeHosts(hosts []string) bool {
+	for _, host := range hosts {
 		h := strings.TrimPrefix(strings.ToLower(host), ".")
 		if h != "localhost" && h != "127.0.0.1" && h != "::1" {
 			return false
 		}
 	}
 	return true
+}
+
+func validLaunchEnvironment(r Recipe, executor string) bool {
+	return len(r.Launch.Environment) == 0 || executor == "mcp" &&
+		wv1.ValidMCPEnvironment(r.Launch.Environment, r.WorkerProfile().OCI.PeerBinding())
 }
 
 func (r Recipe) validLaunch(executor string) bool {
@@ -131,7 +140,7 @@ func validGitLaunch(r Recipe) bool {
 }
 
 func (r Recipe) compatibleAccess(executor string, access *ev1.ConnectorAccess) bool {
-	if access.Response != "" && r.Launch.CLI == nil {
+	if access.Kind == ev1.DestinationGit && r.Launch.CLI == nil {
 		return false
 	}
 	env := r.delivery().Environment

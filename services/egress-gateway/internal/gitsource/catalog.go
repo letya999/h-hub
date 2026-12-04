@@ -44,7 +44,7 @@ func Read(ctx context.Context, repository, revision string, declarations []ev1.D
 		return out, err
 	}
 	out = ev1.CatalogRecord{Source: "git", Name: repository, Version: commit, Provenance: source,
-		Tools: declaration.Tools, LaunchArgs: argv, PeerEnv: declaration.PeerEnv,
+		Tools: declaration.Tools, LaunchArgs: argv, LaunchEnv: declaration.Environment, PeerEnv: declaration.PeerEnv,
 		Git: reviewedBuild(declaration, commit), Access: declaredAccess(declaration)}
 	return out, nil
 }
@@ -119,7 +119,8 @@ func validGitDeclaration(d ev1.DeclaredAccess, pin string) bool {
 	if !reviewedGitBuild(d) {
 		return false
 	}
-	return reviewedGitAccess(d)
+	peer := wv1.PeerBinding{Credential: d.PeerEnv, URL: d.Access.PeerURLEnv, FileEnv: d.Access.PeerFileEnv}
+	return reviewedGitAccess(d) && wv1.ValidMCPEnvironment(d.Environment, peer)
 }
 
 func reviewedGitBuild(d ev1.DeclaredAccess) bool {

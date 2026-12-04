@@ -14,19 +14,23 @@
 <h1>{{.Title}}</h1>
 {{if not .Loopback}}
 <form id="pair">
-  <label for="pair-code">{{.PairLabel}}</label>
-  <input id="pair-code" type="password" autocomplete="off" required maxlength="64">
   <button type="submit">{{.Open}}</button>
 </form>
+<p id="pair-comparison" hidden>{{.PairLabel}} <strong id="pair-code"></strong></p>
 {{end}}
   <dl id="approved-details" hidden>
     <dt>{{.Recipient}}</dt><dd id="destination"></dd>
+    <dt id="provider-name-title" hidden>{{.ProviderName}}</dt><dd id="provider-name" hidden></dd>
     <dt>{{.Operation}}</dt><dd id="operation"></dd>
     <dt id="rights-title" hidden>{{.Rights}}</dt><dd id="rights" hidden></dd>
     <dt id="account-title" hidden>{{.AccountLabel}}</dt><dd id="verified-account" hidden></dd>
     <dt id="deadline-title" hidden>{{.Deadline}}</dt><dd id="deadline" hidden></dd>
   </dl>
 <form id="credential" hidden>
+  <div id="recipient-confirmation" hidden>
+    <p id="recipient-warning">{{.RecipientWarning}}</p>
+    <label id="recipient-confirmation-label">{{.ConfirmRecipient}}</label>
+  </div>
   <div id="accounts" hidden>
     <label for="account">{{.NewAccount}}</label>
     <select id="account"><option value="">{{.NewAccount}}</option></select>
@@ -52,7 +56,7 @@
 <script nonce="{{.Nonce}}">
   const config = {loopback: {{.Loopback}}, language: {{.Language}}, oauth: {{.OAuth}}, success: {{.Success}}, refused: {{.Refused}},
     received: {{.Received}}, verified: {{.Verified}}, unavailable: {{.Unavailable}}, skip: {{.Skip}},
-    waiting: {{.Waiting}}, newCode: {{.NewCode}}, uncertain: {{.Uncertain}}, replace: {{.Replace}}, retained: {{.Retained}},
+    waiting: {{.Waiting}}, newCode: {{.NewCode}}, uncertain: {{.Uncertain}}, retryLaunch: {{.RetryLaunch}}, retryCheck: {{.RetryCheck}}, retryLogin: {{.RetryLogin}}, replace: {{.Replace}}, retained: {{.Retained}},
     connected: {{.Connected}}, launchFailed: {{.LaunchFailed}}};
   {{template "form-script"}}
 </script>

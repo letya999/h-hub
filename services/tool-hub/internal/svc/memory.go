@@ -151,10 +151,10 @@ func currentMemoryRight(ctx context.Context, s *Server, space, tool string) (boo
 		return false, err
 	}
 	catalog := spec.toolsCatalog()
-	selected, err := catalog.selectedToolsets(spec.Tools)
+	selected, err := catalog.SelectedToolsets(spec.Tools)
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("select memory toolsets: %w", err)
 	}
-	allowed, _, _ := catalog.decideToolRights(selected, spec.granted(), "memory", tool)
+	allowed, _, _ := catalog.DecideToolRights(selected, spec.granted(), "memory", tool)
 	return allowed, nil
 }

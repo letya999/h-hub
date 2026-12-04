@@ -105,24 +105,25 @@ func TestCatalogCannotSelectAnInstallationSocket(t *testing.T) {
 
 func TestRemoteMCPUsesOnlyTheReviewedAPIKeyHeaders(t *testing.T) {
 	t.Parallel()
-	access := &ev1.ConnectorAccess{RemoteEndpoint: "https://fixture.example/mcp",
-		Headers: map[string]string{"Api-Key": "api_key", "Client-Id": "client"}}
+	access := &ev1.ConnectorAccess{ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationRemoteMCP, RemoteEndpoint: "https://fixture.example/mcp"},
+		ConnectorApplication: ev1.ConnectorApplication{Headers: map[string]string{"Api-Key": "api_key", "Client-Id": "client"}}}
 	b := cv1.ConnectorBinding{Request: "req-approved-mcp-key", Owner: "owner", Space: "space",
 		Recipe: "remote:fixture@1", Scope: access.Scope(), Fields: access.Fields()}
-	req := ev1.RemoteReq{URL: access.RemoteEndpoint, Authorization: &ev1.RemoteAuthorization{Access: access, Binding: b, Verify: true}}
-	if !validRemoteAuthorization(req) {
+	req := ev1.RemoteReq{URL: access.RemoteEndpoint, Authorization: &ev1.RemoteAuthorization{Access: access, Binding: b}}
+	plan, ok := reviewedRemoteAccess(req)
+	if !ok {
 		t.Fatal("approved API key binding was refused")
 	}
 	server := fixtureRemoteReader("test marker")
 	const key = "fixture-key-value"
 	const clientID = "fixture-client-id"
 	client := remoteCredentialClient(t, server, req.URL, http.Header{"Api-Key": {key}, "Client-Id": {clientID}}, http.StatusOK)
-	proof, err := useAuthorizedRemote(t.Context(), req, client, map[string]string{"api_key": key, "client": clientID})
+	proof, err := useAuthorizedRemote(t.Context(), req, client, plan, map[string]string{"api_key": key, "client": clientID})
 	if err != nil || len(proof.Schemas["read"]) == 0 {
 		t.Fatalf("approved API key was not verified at the peer: %v", err)
 	}
 	req.URL += "/other"
-	if validRemoteAuthorization(req) {
+	if _, ok := reviewedRemoteAccess(req); ok {
 		t.Fatal("request could change the credential recipient")
 	}
 }

@@ -24,7 +24,7 @@ func (s connectorCorrectionOps) correctConnectorForm(ctx context.Context, r cv1.
 		return f.status(s.deps.Now()), err
 	}
 	if !f.correctableField(r.Field) {
-		r.Outcome, r.Field, r.Verified = "review-required", "", false
+		r.Outcome, r.Field = cv1.ConnectorReviewRequired, ""
 		return s.settleConnectorForm(ctx, r)
 	}
 	staged, err := readSourcedConnectorAccess(s.connectorFormOps, ctx, f)
@@ -32,7 +32,7 @@ func (s connectorCorrectionOps) correctConnectorForm(ctx context.Context, r cv1.
 		return cv1.ConnectorFormState{}, err
 	}
 	if _, present := staged.fields[r.Field]; present {
-		r.Outcome, r.Field, r.Verified = "review-required", "", false
+		r.Outcome, r.Field = cv1.ConnectorReviewRequired, ""
 		return s.settleConnectorForm(ctx, r)
 	}
 	key, err := newFormKey(s.deps.Sealer, r.Binding.Request)
@@ -54,9 +54,15 @@ func (s connectorCorrectionOps) reopenConnectorForm(ctx context.Context, f conne
 		now := s.deps.Now()
 		req := fsm.Request{ID: f.binding.Request, Event: "needs-field", Actor: actorOf(ctx), At: now, DeadlineLimit: time.Unix(f.expires, 0)}
 		err := connectorFormMachine.Transition(ctx, tx, req, func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
-			return connectorFormWrite(tx.ExecContext(ctx, `UPDATE connector_forms SET form_key=?2,needed_field=?3,
-				received_fields=?4,verification_reason='needs-field',attempt_revision=attempt_revision+1
-				WHERE request=?1 AND attempt_revision=?5 AND expires_at>?6`, req.ID, key, field, received, f.revision, now.Unix()))
+			if err := replaceIntakeAttempt(ctx, tx, f); err != nil {
+				return err
+			}
+			if err := saveIntakeKey(ctx, tx, req.ID, key); err != nil {
+				return err
+			}
+			return connectorFormWrite(tx.ExecContext(ctx, `UPDATE connector_forms SET needed_field=?2,
+				received_fields=?3,verification_reason='needs-field',attempt_revision=attempt_revision+1
+				WHERE request=?1 AND attempt_revision=?4 AND expires_at>?5`, req.ID, field, received, f.revision, now.Unix()))
 		})
 		return cv1.ConnectorFormState{State: "open", Revision: f.revision + 1}, err //nolint:wrapcheck // transaction error is wrapped below
 	})

@@ -16,8 +16,8 @@ import (
 func TestBasicCredentialsStayAtTheReviewedPeer(t *testing.T) {
 	t.Parallel()
 	const user, password = "fixture-identity", "fixture:password"
-	access := ev1.ConnectorAccess{Origin: "https://analytics.example", Probe: "/me", Paths: []string{"/sources"},
-		Basic: &ev1.ConnectorBasic{Username: "login", Password: "password"}}
+	access := ev1.ConnectorAccess{ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationHTTPRead, Origin: "https://analytics.example", Paths: []string{"/sources"}},
+		ConnectorApplication: ev1.ConnectorApplication{Basic: &ev1.ConnectorBasic{Username: "login", Password: "password"}}}
 	binding := cv1.ConnectorBinding{Request: "req-basic-fixture", Owner: "alice", Space: "fixture", Recipe: "remote:analytics@1",
 		Scope: access.Scope(), Fields: "login,password"}
 	if !access.Binds(binding) {

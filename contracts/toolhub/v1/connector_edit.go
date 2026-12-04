@@ -6,7 +6,10 @@ import (
 	"strings"
 )
 
-type ConnectorEdit struct{ ID, Action, Passport, Prior string }
+type ConnectorEdit struct {
+	ID, Action, Passport, Prior string
+	Revision                    int64 `json:",omitempty"`
+}
 
 func DecodeConnectorEdit(raw string) (ConnectorEdit, error) {
 	var out ConnectorEdit
@@ -19,6 +22,8 @@ func DecodeConnectorEdit(raw string) (ConnectorEdit, error) {
 
 func ConnectorEditAllowed(action, state string, hasAccess, hasDraft bool) bool {
 	switch action {
+	case "retry":
+		return state == "pending"
 	case "resend":
 		return state == "pending" && hasAccess && hasDraft
 	case "rotate":

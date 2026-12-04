@@ -29,10 +29,14 @@ const labeledExpand = async (suite, key, label, info, length) =>
   (await hmac(key, concat(u16(length), utf8("HPKE-v1"), suite, utf8(label), info, Uint8Array.of(1)))).slice(0, length);
 
 async function sealFormFields(view, fields) {
+  const local = await crypto.subtle.generateKey({name: "ECDH", namedCurve: "P-256"}, false, ["deriveBits"]);
+  return to64(await sealWithEphemeral(local, from64(view.PublicKey), utf8("h-hub credential form v1"),
+    from64(view.Context), utf8(JSON.stringify(fields))));
+}
+
+async function sealWithEphemeral(local, recipient, info, aad, plaintext) {
   const ecdh = {name: "ECDH", namedCurve: "P-256"};
-  const recipient = from64(view.PublicKey);
   const remote = await crypto.subtle.importKey("raw", recipient, ecdh, false, []);
-  const local = await crypto.subtle.generateKey(ecdh, false, ["deriveBits"]);
   const enc = new Uint8Array(await crypto.subtle.exportKey("raw", local.publicKey));
   const dh = new Uint8Array(await crypto.subtle.deriveBits({name: "ECDH", public: remote}, local.privateKey, 256));
   const kem = concat(utf8("KEM"), u16(0x10));
@@ -40,12 +44,12 @@ async function sealFormFields(view, fields) {
   const shared = await labeledExpand(kem, prk, "shared_secret", concat(enc, recipient), 32);
   const suite = concat(utf8("HPKE"), u16(0x10), u16(1), u16(1));
   const pskHash = await labeledExtract(suite, new Uint8Array(), "psk_id_hash", new Uint8Array());
-  const infoHash = await labeledExtract(suite, new Uint8Array(), "info_hash", utf8("h-hub credential form v1"));
+  const infoHash = await labeledExtract(suite, new Uint8Array(), "info_hash", info);
   const context = concat(Uint8Array.of(0), pskHash, infoHash);
   const secret = await labeledExtract(suite, shared, "secret", new Uint8Array());
   const keyBytes = await labeledExpand(suite, secret, "key", context, 16);
   const iv = await labeledExpand(suite, secret, "base_nonce", context, 12);
   const key = await crypto.subtle.importKey("raw", keyBytes, "AES-GCM", false, ["encrypt"]);
-  const body = await crypto.subtle.encrypt({name: "AES-GCM", iv, additionalData: from64(view.Context)}, key, utf8(JSON.stringify(fields)));
-  return to64(concat(enc, new Uint8Array(body)));
+  const body = await crypto.subtle.encrypt({name: "AES-GCM", iv, additionalData: aad}, key, plaintext);
+  return concat(enc, new Uint8Array(body));
 }

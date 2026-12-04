@@ -209,8 +209,6 @@ services:
         ops: [GetRequestTurn]
       - to: memory-hub
         ops: [Stage, Publish, Recall, Remember]
-      - to: model-gateway
-        ops: [Complete]
       - to: egress-gateway
         ops: [ReadCatalog, ResolveImage, RemoteMCP, SSHExec, FileExec, ConnectorRead, WebSearch]
       - to: credential-broker
@@ -264,7 +262,7 @@ services:
       - to: model-gateway
         ops: [Usage, Routes]
       - to: credential-broker
-        ops: [Acquire, Revoke, OpenConnectorForm]
+        ops: [Acquire, Revoke, OpenConnectorForm, DecideConnectorBrowser, RejectConnectorAccount]
         credential_refs:
           - cred://builtin/platform/telegram-bot-token
       - to: tool-hub
@@ -320,7 +318,7 @@ services:
     mem: 64m
     cpu: 0.25
     pids: 128
-    env: [HHUB_SUB, HHUB_KEYS, HHUB_ENDPOINTS, HHUB_CATALOG_SOURCES, HHUB_EGRESS_PRIVATE_MCP, HHUB_EGRESS_LOCAL_MCP, HHUB_EGRESS_PRIVATE_SSH, HHUB_EGRESS_WEB_SEARCH]
+    env: [HHUB_SUB, HHUB_KEYS, HHUB_ENDPOINTS, HHUB_CATALOG_SOURCES, HHUB_EGRESS_PRIVATE_MCP, HHUB_EGRESS_LOCAL_MCP, HHUB_EGRESS_PRIVATE_SSH, HHUB_EGRESS_WEB_SEARCH, HHUB_FORM_ORIGIN]
     volumes:
       - name: keys-egress-gateway
         path: /etc/hhub

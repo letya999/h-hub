@@ -18,6 +18,7 @@ import (
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
+	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/testkit"
 	. "github.com/letya999/h-hub/test/e2e/harness"
 )
@@ -30,16 +31,18 @@ const gitPeerOrigin = "https://" + gitPeerHost + ".mcp.hhub.invalid"
 func TestReviewedCLIReadsGitThroughApprovedPeer(t *testing.T) {
 	t.Parallel()
 	testkit.Req(t, "adr.command-recipes.bounded-call", "sys.recipe-hosts", "adr.tool-egress.reviewed-peer",
-		"adr.oci-credential-egress.token-at-peer", "adr.credential-application.approved-recipient")
+		"adr.oci-credential-egress.token-at-peer", "adr.credential-application.approved-recipient", credentialCanaryProof)
 	want, upstream := startGitHTTPFixture(t)
 	user, secret := "fixture-"+rand.Text(), "hhub-secret-canary-"+rand.Text()
 	peer := serveGitPeer(t, upstream, user, secret)
+	f := newWorkspaceProof(t, gitPeerHost+"-"+Nonce)
+	finish := watchCredentialCanary(f, []string{secret})
 	ref := "command:git-http-" + Nonce + "@1"
 	draft := gitCLIRecipe()
 	if _, err := operatorPackageClient(t).RecipeImport(t.Context(), thv1.RecipeImportReq{Ref: ref, CLI: &draft}); err != nil {
 		t.Fatal(err)
 	}
-	f, digest := connectGitCLI(t, ref, map[string]string{"username": user, "password": secret})
+	digest := connectGitCLI(t, f, ref, map[string]string{"username": user, "password": secret})
 	const tool = "conn_gitproof_read_refs"
 	f.script("read-git-refs", []workspaceCheck{{tool, `{"repo":"reviewed"}`, want}})
 	observation := peer.seen.Load()
@@ -55,18 +58,40 @@ func TestReviewedCLIReadsGitThroughApprovedPeer(t *testing.T) {
 	testkit.Deny(t, "sys.recipe-hosts", peer.seen.Load() == observation)
 	testkit.Deny(t, "adr.tool-egress.reviewed-peer", !strings.Contains(string(raw), want))
 	testkit.Deny(t, "adr.oci-credential-egress.token-at-peer", !strings.Contains(string(raw), secret) && peer.seen.Load() == observation)
+	checkCredentialRedirectRefused(t, f, digest, peer)
+	observation = peer.seen.Load()
 	peer.reflect.Store(true)
 	raw, err = invokeConnectorTool(t, client, run, digest, tool, `{"repo":"reviewed"}`)
 	testkit.Deny(t, "adr.credential-application.approved-recipient", err == nil && json.Unmarshal(raw, &out) == nil &&
 		out.ExitCode != 0 && peer.seen.Load() > observation && !strings.Contains(string(raw), secret))
 	assertFormCanary(t, f, map[string]string{"password": secret})
+	finish()
+}
+
+func checkCredentialRedirectRefused(t *testing.T, f *workspaceProof, digest string, peer *gitCredentialPeer) {
+	t.Helper()
+	var other atomic.Int32
+	serveConnectorSocket(t, "recipe-evidence-proof", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		other.Add(1)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	before := peer.seen.Load()
+	peer.redirect.Store(true)
+	defer peer.redirect.Store(false)
+	client, run := connectorRunClient(t, f, digest)
+	raw, err := invokeConnectorTool(t, client, run, digest, "conn_gitproof_read_refs", `{"repo":"reviewed"}`)
+	var out wv1.ExecResp
+	if err != nil || json.Unmarshal(raw, &out) != nil || out.ExitCode == 0 || peer.seen.Load() <= before {
+		t.Fatal("the approved credential did not reach the redirect fixture and fail safely")
+	}
+	testkit.Deny(t, credentialCanaryProof, other.Load() == 0)
 }
 
 func gitCLIRecipe() thv1.CLIRecipe {
 	return thv1.CLIRecipe{Image: gitCLIImage, Tool: "read_refs", Environment: "GIT_AUTH",
-		Access: &ev1.ConnectorAccess{Origin: gitPeerOrigin, Probe: "/reviewed.git/info/refs",
-			Paths: []string{"/reviewed.git/info/refs", "/reviewed.git/HEAD"}, Response: ev1.GitRefsResponse,
-			PeerURLEnv: "GIT_PEER", Basic: &ev1.ConnectorBasic{Username: "username", Password: "password"}},
+		Access: &ev1.ConnectorAccess{ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationGit, Origin: gitPeerOrigin, Paths: []string{"/reviewed.git/info/refs", "/reviewed.git/HEAD"}, PeerURLEnv: "GIT_PEER"},
+			ConnectorApplication: ev1.ConnectorApplication{Basic: &ev1.ConnectorBasic{Username: "username", Password: "password"}},
+			Verification:         &ev1.ConnectorVerification{Path: "/reviewed.git/access", AccountKey: "account", PermissionKey: "permission", Permission: "git.read"}},
 		Launch: wv1.CommandTemplate{Argv: []string{"/bin/sh", "-ec", gitProofArgv, "git-proof", "{repo}"},
 			TimeoutMillis: 10000, OutputBytes: 2048,
 			Parameters: json.RawMessage(`{"type":"object","additionalProperties":false,"required":["repo"],"properties":{"repo":{"type":"string","enum":["reviewed","outside"]}}}`)}}
@@ -78,9 +103,8 @@ if grep -rsq 'hhub-secr[e]t-canary-' /tmp /var/tmp; then exit 92; fi
 export GIT_SMART_HTTP=0 GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1
 exec /usr/bin/git -c 'http.extraHeader=Host: unrelated.invalid' -c http.followRedirects=false ls-remote --exit-code "$GIT_PEER/$1.git" HEAD`
 
-func connectGitCLI(t *testing.T, ref string, fields map[string]string) (*workspaceProof, string) {
+func connectGitCLI(t *testing.T, f *workspaceProof, ref string, fields map[string]string) string {
 	t.Helper()
-	f := newWorkspaceProof(t, gitPeerHost+"-"+Nonce)
 	f.activate("user", `{"grants":{"allow":["tools.use"]}}`)
 	f.activate("platform", `{"tools":{"core":["ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage"]}}`)
 	p := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage"]}}`)
@@ -93,7 +117,7 @@ func connectGitCLI(t *testing.T, ref string, fields map[string]string) (*workspa
 	link := awaitMockForm(t, f)
 	submitMockForm(t, link, "http://"+link.Host, fields, http.StatusNoContent)
 	awaitMockFormTool(t, f, p.Digest, "conn_gitproof_read_refs")
-	return f, p.Digest
+	return p.Digest
 }
 
 func startGitHTTPFixture(t *testing.T) (string, *url.URL) {
@@ -119,8 +143,8 @@ git --git-dir=/srv/git/reviewed.git rev-parse HEAD`)
 }
 
 type gitCredentialPeer struct {
-	seen    atomic.Int32
-	reflect atomic.Bool
+	seen              atomic.Int32
+	reflect, redirect atomic.Bool
 }
 
 func serveGitPeer(t *testing.T, upstream *url.URL, username, secret string) *gitCredentialPeer {
@@ -135,10 +159,18 @@ func serveGitPeer(t *testing.T, upstream *url.URL, username, secret string) *git
 			return
 		}
 		peer.seen.Add(1)
+		if r.URL.Path == "/reviewed.git/access" {
+			httpapi.WriteJSON(w, map[string]string{"account": user, "permission": "git.read"})
+			return
+		}
 		if peer.reflect.Load() {
 			if _, err := fmt.Fprintf(w, "0000000000000000000000000000000000000000\trefs/heads/%s\n", secret); err != nil {
 				t.Error("write reflection fixture")
 			}
+			return
+		}
+		if peer.redirect.Load() {
+			http.Redirect(w, r, "https://recipe-evidence-proof.mcp.hhub.invalid/unapproved", http.StatusFound)
 			return
 		}
 		proxy.ServeHTTP(w, r)

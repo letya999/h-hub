@@ -3,6 +3,7 @@
 package channel
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/rand"
 	"crypto/tls"
@@ -42,8 +43,8 @@ func TestPublicTelegramFormReachesOnlyTheReviewedOCIPeer(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := publicFormUser(t, &stack.bot)
-	link, code := telegramFormOffer(t, f, stack, ref)
-	stack.submitInBrowser(t, link, code, map[string]string{"username": user, "password": secret})
+	link := telegramFormOffer(t, f, stack, ref)
+	stack.submitInBrowser(t, link, map[string]string{"username": user, "password": secret})
 	stack.refuseReplay(t, link, secret)
 	stack.bot.wait(t, "Connector connected.")
 	const tool = "conn_publicform_read_refs"
@@ -61,7 +62,7 @@ func TestPublicTelegramFormReachesOnlyTheReviewedOCIPeer(t *testing.T) {
 
 func publicFormUser(t *testing.T, bot *publicTelegram) *workspaceProof {
 	t.Helper()
-	owner := "public-form-" + Nonce
+	owner := "public-form-" + Nonce + "-" + strings.ToLower(rand.Text()[:6])
 	space, link := AddUser(t, owner)
 	bot.text("/start " + link)
 	bot.wait(t, "Account linked")
@@ -73,40 +74,56 @@ func publicFormUser(t *testing.T, bot *publicTelegram) *workspaceProof {
 	return f
 }
 
-func telegramFormOffer(t *testing.T, f *workspaceProof, stack *publicFormStack, ref string) (string, string) {
+func telegramFormOffer(t *testing.T, f *workspaceProof, stack *publicFormStack, ref string) string {
 	t.Helper()
-	input := f.load("approve-public-form", []workspaceStep{
+	input := f.load("pub-form-"+f.scope.Owner, []workspaceStep{
 		{Calls: []workspaceCall{{"connectors_begin", fmt.Sprintf(`{"recipe":%q,"target":"publicform"}`, ref)}}},
 		{ToolResult: `"state":"pending"`, Respond: "public form approval pending"},
 	})
 	stack.bot.text(input)
 	stack.bot.approve(t, stack.bot.wait(t, gitPeerOrigin))
-	offer := stack.bot.wait(t, "One-time form code:")
-	_, code, _ := strings.Cut(offer.Text, "One-time form code:")
-	code = strings.TrimSpace(code)
+	offer := stack.bot.wait(t, "Enter the credentials required by the approved connector.")
 	if len(offer.Keys.Rows) != 1 || len(offer.Keys.Rows[0]) != 1 {
 		t.Fatal("Telegram credential offer did not contain the form link")
 	}
 	link := offer.Keys.Rows[0][0].URL
 	pin, err := url.Parse(link)
-	if err != nil || code == "" || !strings.HasPrefix(link, stack.origin+"/connector-form/") ||
-		pin.Fragment != "" || strings.Contains(link, code) {
-		t.Fatal("public URL and pairing code were not delivered separately")
+	if err != nil || !strings.HasPrefix(link, stack.origin+"/connector-form/") || pin.Fragment != "" {
+		t.Fatal("public URL contained a browser ticket or left the trusted origin")
 	}
-	return link, code
+	return link
 }
 
-func (s *publicFormStack) submitInBrowser(t *testing.T, link, code string, fields map[string]string) {
+func (s *publicFormStack) submitInBrowser(t *testing.T, link string, fields map[string]string) {
 	t.Helper()
-	request, err := json.Marshal(map[string]any{"link": link, "code": code, "pin": s.pin, "fields": fields})
+	request, err := json.Marshal(map[string]any{"link": link, "pin": s.pin, "fields": fields})
 	if err != nil {
 		t.Fatal(err)
 	}
-	run := exec.CommandContext(t.Context(), "docker", "run", "--rm", "-i", "--network", StackName(),
+	run := exec.CommandContext(t.Context(), "docker", "run", "--rm", "--pull", "never", "-i", "--network", StackName(),
+		"--memory", "512m", "--pids-limit", "128",
 		"--entrypoint", "node", publicBrowserImage, "-e", publicFormBrowser)
 	run.Stdin = bytes.NewReader(request)
-	if out, err := run.CombinedOutput(); err != nil {
-		t.Fatalf("Chromium public form proof: %v (%s)", err, strings.TrimSpace(string(out)))
+	var stderr bytes.Buffer
+	run.Stderr = &stderr
+	stdout, err := run.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := run.Start(); err != nil {
+		t.Fatal(err)
+	}
+	code := bufio.NewScanner(stdout)
+	if !code.Scan() || len(code.Text()) != 6 {
+		if err := run.Wait(); err != nil {
+			t.Fatalf("Chromium comparison proof: %v (%s)", err, stderr.String())
+		}
+		t.Fatal("browser did not show a six-digit comparison")
+	}
+	proof := s.bot.wait(t, "Confirm only if it shows this code: "+code.Text())
+	s.bot.approve(t, proof)
+	if err := run.Wait(); err != nil {
+		t.Fatalf("Chromium public form proof: %v (%s)", err, stderr.String())
 	}
 }
 

@@ -30,7 +30,7 @@ func normalizedFormDefinition(r cv1.OpenConnectorFormReq) cv1.FormDefinition {
 	if len(definition.Fields) == 0 && r.OAuth == nil && !r.Plan.Valid() {
 		for _, id := range cv1.ConnectorFields(r.Binding.Fields) {
 			definition.Fields = append(definition.Fields, cv1.FormField{
-				ID: id, Kind: "text", Required: true, Sensitive: true, Max: 2048, LabelKey: "form.credential.field"})
+				ID: id, Kind: "text", Required: true, Sensitive: true, Max: 2048, Label: cv1.CredentialFieldLabel(id)})
 		}
 	}
 	if !definition.ValidGroups() {
@@ -46,9 +46,11 @@ func newFormRecord(sealer *seal.Seal, r cv1.OpenConnectorFormReq) (formRecord, e
 		return out, fmt.Errorf("encode credential form: %w", err)
 	}
 	out.definition = string(raw)
-	out.ticket, err = sealer.Seal(connectorTicketPurpose, r.Binding.Request, []byte(rand.Text()))
-	if err != nil {
-		return out, fmt.Errorf("seal form ticket: %w", err)
+	if r.Loopback {
+		out.ticket, err = sealer.Seal(connectorTicketPurpose, r.Binding.Request, []byte(rand.Text()))
+		if err != nil {
+			return out, fmt.Errorf("seal form ticket: %w", err)
+		}
 	}
 	if r.OAuth != nil {
 		return out, nil
@@ -72,16 +74,23 @@ func (s connectorFormOps) connectorFormView(ctx context.Context, r cv1.SubmitCon
 	if len(r.Ciphertext) != 0 || r.AccountRef+r.ExternalRef != "" || r.Cancel || r.RetryLaunch {
 		return out, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
-	read := s.pairedConnectorForm
-	if r.BrowserTicket != "" && r.BrowserSession != "" {
-		read = s.pairBrowserForm
+	return intakeBrowserView(ctx, s, r)
+}
+
+func intakeBrowserView(ctx context.Context, s connectorFormOps, r cv1.SubmitConnectorFormReq) (cv1.ConnectorFormView, error) {
+	if r.BeginBrowser || !r.Loopback && r.StatusOnly {
+		view, found, err := browserPairingView(ctx, s, r)
+		if found || err != nil {
+			return view, err
+		}
+		r.BeginBrowser = false
 	}
-	f, err := read(ctx, r)
+	f, err := s.pairedConnectorForm(ctx, r)
 	if err != nil {
-		return out, err
+		return cv1.ConnectorFormView{}, err
 	}
-	if f.state != "open" && r.BrowserSession == "" && !r.StatusOnly {
-		return out, herrors.New(herrors.CodeForbidden, "err.forbidden")
+	if !f.acceptsFields() && r.BrowserSession == "" && !r.StatusOnly {
+		return cv1.ConnectorFormView{}, herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
 	return formViewForState(ctx, s, f)
 }
@@ -89,14 +98,14 @@ func (s connectorFormOps) connectorFormView(ctx context.Context, r cv1.SubmitCon
 func formViewForState(ctx context.Context, s connectorFormOps, f connectorForm) (cv1.ConnectorFormView, error) {
 	out := cv1.ConnectorFormView{FormDefinition: f.definition, Destination: f.plan.Destination,
 		Operation: f.plan.Operation, OAuth: len(f.oauthProfile) != 0,
-		Snapshot: cv1.FormSnapshot{Step: "check", State: f.state, ExpiresAt: f.expires, PollAfterMS: 1500,
+		Snapshot: cv1.FormSnapshot{Step: "check", State: f.status(s.deps.Now()).State, ExpiresAt: f.expires, PollAfterMS: 1500,
 			Revision: f.revision, Needed: f.needed, Reason: f.reason}}
 	out.PriorAccount = ""
 	if f.plan.Capabilities != "" {
 		out.Rights = strings.Split(f.plan.Capabilities, ",")
 	}
-	if f.state == "ready" && len(f.version.account) >= 12 {
-		out.AccountLabel = f.version.account[len(f.version.account)-12:]
+	if f.state == "ready" {
+		out.AccountLabel = f.version.providerLabel
 	}
 	if f.received != "" {
 		out.Snapshot.Received = cv1.ConnectorFields(f.received)
@@ -104,8 +113,9 @@ func formViewForState(ctx context.Context, s connectorFormOps, f connectorForm) 
 	if len(out.Screens) == 0 && !out.ValidGroups() {
 		out.Screens = out.StandardScreens(out.OAuth)
 	}
-	if f.state != "open" {
-		return formActivationSnapshot(ctx, s, f, out)
+	out, progressErr := formActivationSnapshot(ctx, s, f, out)
+	if progressErr != nil || !f.acceptsFields() {
+		return out, progressErr
 	}
 	if out.OAuth {
 		return (connectorDeviceOps{connectorOAuthOps{s}}).oauthFormSnapshot(ctx, f, out)
@@ -121,14 +131,14 @@ func formViewForState(ctx context.Context, s connectorFormOps, f connectorForm) 
 }
 
 func formActivationSnapshot(ctx context.Context, s connectorFormOps, f connectorForm, out cv1.ConnectorFormView) (cv1.ConnectorFormView, error) {
-	if f.state != "ready" || s.deps.Progress == nil || !f.plan.Valid() {
+	if s.deps.Progress == nil || !f.plan.Valid() || f.definition.PriorAccount != "" && f.state != "ready" {
 		return out, nil
 	}
 	state, err := s.deps.Progress(ctx, cv1.FormProgressReq{Binding: f.bindingWithPlan()})
 	if err != nil {
 		return out, fmt.Errorf("read verified connector progress: %w", err)
 	}
-	out.Snapshot.Activation = state.State
+	out.Snapshot.Activation, out.Snapshot.Attempt = state.State, state.Attempt
 	return out, nil
 }
 
@@ -184,14 +194,15 @@ func decodeFormFields(definition cv1.FormDefinition, raw []byte) (map[string]str
 func decodeAttemptFields(f connectorForm, raw []byte) (map[string]string, error) {
 	definition := f.definition
 	var fields map[string]string
-	if slices.ContainsFunc(definition.Fields, func(f cv1.FormField) bool { return f.Mode == "probe" }) {
+	if definition.Recipient.Confirm || slices.ContainsFunc(definition.Fields, func(f cv1.FormField) bool { return f.Mode == "probe" }) {
 		var envelope struct {
-			Values  map[string]string
-			Skipped []string
+			Values           map[string]string
+			Skipped          []string
+			ConfirmRecipient bool
 		}
 		d := json.NewDecoder(bytes.NewReader(raw))
 		d.DisallowUnknownFields()
-		if d.Decode(&envelope) != nil || d.Decode(new(any)) != io.EOF ||
+		if d.Decode(&envelope) != nil || d.Decode(new(any)) != io.EOF || !definition.Recipient.AllowsSubmission(envelope.ConfirmRecipient) ||
 			!formDecisionsWithRetained(f, envelope.Values, envelope.Skipped) {
 			return nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 		}

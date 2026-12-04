@@ -4,24 +4,29 @@
   tools: [getWorkspaces, getWorkspace]
   peer_env: POSTMAN_API_KEY
   access:
-    origin: https://api.postman.com
-    probe: /me
-    paths: [/workspaces, /workspaces/*]
-    query_keys: [createdBy, cursor, elementId, elementType, include, limit, type]
-    peer_url_env: POSTMAN_API_BASE_URL
-    headers:
-      X-Api-Key: POSTMAN_API_KEY
+    destination:
+      kind: http-read
+      origin: https://api.postman.com
+      paths: [/workspaces, /workspaces/*]
+      query_keys: [createdBy, cursor, elementId, elementType, include, limit, type]
+      peer_url_env: POSTMAN_API_BASE_URL
+    application:
+      headers:
+        X-Api-Key: POSTMAN_API_KEY
 - source: https://codeload.github.com/octocat/hello-world/tar.gz/7fd1a60b01f91b314f59955a4e4d4e80d8edf11d
   pin: 39a4b97b9d108782fa7466b07160a2c9227a7da07725ad4110c41be6014e4160
   tools: [source]
   peer_env: SOURCE_TOKEN
   access:
-    origin: https://git-onboarding.mcp.hhub.invalid
-    probe: /permission
-    paths: [/data]
-    peer_url_env: SOURCE_PEER
-    headers: {Authorization: api_key}
+    destination:
+      kind: http-read
+      origin: https://git-onboarding.mcp.hhub.invalid
+      paths: [/data]
+      peer_url_env: SOURCE_PEER
+    application:
+      headers: {Authorization: api_key}
     verification:
+      path: /permission
       account_key: account
       permission_key: permission
       permission: source.read
@@ -42,6 +47,31 @@
           result=json.load(urllib.request.urlopen(os.environ["SOURCE_PEER"]+"/data",timeout=4))
           v={"content":[{"type":"text","text":open("README").read().strip()+" "+result["value"]}]}
         print(json.dumps({"jsonrpc":"2.0","id":r["id"],"result":v}),flush=True)
+- source: https://mock-form-proof.mcp.hhub.invalid/mcp
+  access:
+    destination:
+      kind: remote-mcp
+      remote_endpoint: https://mock-form-proof.mcp.hhub.invalid/mcp
+    application:
+      headers: {Authorization: api_key}
+    verification: &mock-proof
+      path: /permission
+      account_key: account
+      permission_key: permission
+      permission: fixture.read
+- source: https://mock-form-basic.mcp.hhub.invalid/mcp
+  access:
+    destination:
+      kind: remote-mcp
+      remote_endpoint: https://mock-form-basic.mcp.hhub.invalid/mcp
+    application:
+      basic: {username: username, password: password}
+    provider: {name: GitHub, hosts: [api.github.com]}
+    field_text:
+      username:
+        label: {en: "Marketplace login", ru: "Логин маркетплейса"}
+        help: {en: "Use the login for this read-only connection", ru: "Укажите логин для подключения с правом чтения"}
+    verification: *mock-proof
 - source: https://oauth-proof.mcp.hhub.invalid/mcp
   oauth: &oauth-proof
     resource: https://oauth-proof.mcp.hhub.invalid/mcp

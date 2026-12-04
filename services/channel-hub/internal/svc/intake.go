@@ -41,6 +41,10 @@ func (s *Server) inject(ctx context.Context, r cv1.InjectReq) (cv1.InjectResp, e
 	if err := operatorScope(ctx, r.External, "Inject"); err != nil {
 		return cv1.InjectResp{}, err
 	}
+	kind := "text"
+	if containsChatSecret(r.Text) {
+		kind, r.Text = "secret", ""
+	}
 	id, err := randomID("in-")
 	if err != nil {
 		return cv1.InjectResp{}, err
@@ -50,12 +54,12 @@ func (s *Server) inject(ctx context.Context, r cv1.InjectReq) (cv1.InjectResp, e
 		return cv1.InjectResp{}, fmt.Errorf("intake begin: %w", err)
 	}
 	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
-	inserted, err := insertUpdate(ctx, tx, id, r)
+	inserted, err := insertUpdate(ctx, tx, id, r, kind)
 	if err != nil {
 		return cv1.InjectResp{}, err
 	}
 	if !inserted {
-		return s.existingUpdate(ctx, tx, r)
+		return s.existingUpdate(ctx, tx, r, kind)
 	}
 	if err := s.intake.Create(ctx, tx, clock{s.deps.Now}, fsm.CreateReq{ID: id, Initial: "queued", Actor: "mock"}); err != nil {
 		return cv1.InjectResp{}, fmt.Errorf("intake create: %w", err)
@@ -70,10 +74,10 @@ func (s *Server) inject(ctx context.Context, r cv1.InjectReq) (cv1.InjectResp, e
 	return cv1.InjectResp{ID: id}, nil
 }
 
-func insertUpdate(ctx context.Context, tx *sql.Tx, id string, r cv1.InjectReq) (bool, error) {
-	res, err := tx.ExecContext(ctx, `INSERT INTO inbound_updates(id,channel,update_id,external_id,body,payload)
-		VALUES($1,'mock',$2,$3,$4,$5) ON CONFLICT(channel,update_id) DO NOTHING`,
-		id, r.UpdateID, r.External, r.Text, mockReplyPayload(r.ReplyTo))
+func insertUpdate(ctx context.Context, tx *sql.Tx, id string, r cv1.InjectReq, kind string) (bool, error) {
+	res, err := tx.ExecContext(ctx, `INSERT INTO inbound_updates(id,channel,update_id,external_id,body,payload,kind)
+		VALUES($1,'mock',$2,$3,$4,$5,$6) ON CONFLICT(channel,update_id) DO NOTHING`,
+		id, r.UpdateID, r.External, r.Text, mockReplyPayload(r.ReplyTo), kind)
 	if err != nil {
 		return false, fmt.Errorf("intake insert: %w", err)
 	}
@@ -84,13 +88,13 @@ func insertUpdate(ctx context.Context, tx *sql.Tx, id string, r cv1.InjectReq) (
 	return n > 0, nil
 }
 
-func (s *Server) existingUpdate(ctx context.Context, tx *sql.Tx, r cv1.InjectReq) (cv1.InjectResp, error) {
-	var id, external, body, payload string
-	if err := tx.QueryRowContext(ctx, `SELECT id,external_id,body,payload FROM inbound_updates
-		WHERE channel='mock' AND update_id=$1`, r.UpdateID).Scan(&id, &external, &body, &payload); err != nil {
+func (s *Server) existingUpdate(ctx context.Context, tx *sql.Tx, r cv1.InjectReq, kind string) (cv1.InjectResp, error) {
+	var id, external, body, payload, savedKind string
+	if err := tx.QueryRowContext(ctx, `SELECT id,external_id,body,payload,kind FROM inbound_updates
+		WHERE channel='mock' AND update_id=$1`, r.UpdateID).Scan(&id, &external, &body, &payload, &savedKind); err != nil {
 		return cv1.InjectResp{}, fmt.Errorf("existing update: %w", err)
 	}
-	if external != r.External || body != r.Text || payload != mockReplyPayload(r.ReplyTo) {
+	if external != r.External || savedKind != kind || body != r.Text || payload != mockReplyPayload(r.ReplyTo) {
 		return cv1.InjectResp{}, herrors.New(herrors.CodeConflict, "err.conflict")
 	}
 	return cv1.InjectResp{ID: id}, nil

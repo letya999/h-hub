@@ -3,14 +3,17 @@
 package cellinit
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"testing"
 
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
+	"github.com/letya999/h-hub/shared/testkit"
 )
 
 func TestMain(m *testing.M) {
@@ -27,6 +30,13 @@ func TestMain(m *testing.M) {
 			os.Exit(1)
 		}
 		fmt.Print("checked child credential transport")
+		os.Exit(0)
+	}
+	if len(os.Args) == 2 && os.Args[1] == "inspect-mcp-env" {
+		if err := inspectMCPEnvironment(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
 		os.Exit(0)
 	}
 	os.Exit(m.Run())
@@ -88,7 +98,7 @@ func TestMCPImagePathDoesNotRequireEnvBinary(t *testing.T) {
 	if !WorkerCommand([]string{"mcp-peer-url", peer.Credential, peer.URL, "/server/mcp"}) {
 		t.Fatal("worker refused multiple reviewed placeholders")
 	}
-	cmd, err := mcpCommand(t.Context(), args, peer)
+	cmd, err := mcpCommand(t.Context(), wv1.MCPProgram{Argv: args, Peer: peer})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -153,4 +163,35 @@ func openFixtureWorkdir(t *testing.T) *os.File {
 		}
 	})
 	return f
+}
+
+func TestMCPChildEnvironmentReadsOnlyApprovedNames(t *testing.T) {
+	t.Parallel()
+	const invariant = "adr.mcp-inventory-admission.review-boundary"
+	testkit.Req(t, invariant)
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	probe := exec.CommandContext(t.Context(), exe, "inspect-mcp-env")
+	probe.Env = []string{"APP_REGION=fixture-region", "HOST_FIXTURE=environment-from-test", "API_KEY=opaque-image-default"}
+	out, err := probe.CombinedOutput()
+	testkit.Deny(t, invariant, err == nil && string(out) == "checked isolated STDIO environment")
+}
+
+func inspectMCPEnvironment() error {
+	program := wv1.MCPProgram{Environment: []string{"APP_REGION"}, Peer: wv1.PeerBinding{Credential: "API_KEY"},
+		Argv: []string{"/bin/sh", "-ec", `test "$APP_REGION" = fixture-region
+			test -z "${HOST_FIXTURE+x}"
+			test "$API_KEY" = hhub-placeholder
+			printf 'checked isolated STDIO environment'`}}
+	cmd, err := mcpCommand(context.Background(), program)
+	if err != nil {
+		return err
+	}
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("run hardened STDIO probe: %w", err)
+	}
+	return nil
 }

@@ -25,7 +25,7 @@ func (c Credentials) connectorRead(ctx context.Context, r ev1.ConnectorReadReq) 
 	}
 	lease := cv1.AcquireConnectorReq{Binding: r.Binding, Verify: r.Verify, Destination: r.Access.Origin, Operation: "GET", Route: route}
 	return withConnectorLease(ctx, c, lease, func(fields map[string]string) (ev1.ConnectorReadResp, error) {
-		if r.Verify && r.Access.Verification != nil {
+		if r.Verify {
 			return verifyReviewedAccess(ctx, client, r.Access, fields)
 		}
 		return readReviewedAccess(ctx, client, r.Access, connectorRead{route: route, query: query}, fields)
@@ -33,6 +33,9 @@ func (c Credentials) connectorRead(ctx context.Context, r ev1.ConnectorReadReq) 
 }
 
 func (c Credentials) connectorReadClient(origin string) *http.Client {
+	if c.ownFormHost(origin) {
+		return nil
+	}
 	const route = "/mcp"
 	endpoint := strings.TrimSuffix(origin, "/") + route
 	if !localMCPAddress(endpoint) {
@@ -56,7 +59,7 @@ func readReviewedAccess(ctx context.Context, client *http.Client, access ev1.Con
 		return ev1.ConnectorReadResp{}, err
 	}
 	headers.Set("Accept", access.ResponseMediaType())
-	call.origin, call.headers, call.projection = access.Origin, headers, access.Response
+	call.origin, call.headers, call.projection = access.Origin, headers, access.Projection()
 	return readConnectorPeer(ctx, client, call, values)
 }
 

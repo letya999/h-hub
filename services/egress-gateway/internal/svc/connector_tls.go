@@ -13,35 +13,31 @@ import (
 )
 
 func clientWithConnectorTLS(client *http.Client, profile ev1.ConnectorTLS, fields map[string]string) (*http.Client, error) {
+	cert, err := connectorCertificate(profile, fields)
+	if err != nil {
+		return nil, herrors.New(herrors.CodeForbidden, "err.tool-denied")
+	}
+	return connectorTLSClient(client, profile, []tls.Certificate{cert})
+}
+
+func connectorTLSClient(client *http.Client, profile ev1.ConnectorTLS, certs []tls.Certificate) (*http.Client, error) {
 	transport, ok := client.Transport.(*http.Transport)
 	if !ok || transport.DialTLSContext != nil {
 		return nil, herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
-	config, err := connectorTLSConfig(profile, fields)
+	roots, err := connectorRoots(profile.ServerCA)
 	if err != nil {
 		return nil, herrors.New(herrors.CodeForbidden, "err.tool-denied")
+	}
+	config := &tls.Config{MinVersion: tls.VersionTLS13, Certificates: certs, RootCAs: roots}
+	if profile.RequireHybrid {
+		config.CurvePreferences = []tls.CurveID{tls.X25519MLKEM768}
 	}
 	copy := *client
 	copy.Transport = &http.Transport{DialContext: transport.DialContext, TLSHandshakeTimeout: transport.TLSHandshakeTimeout,
 		TLSClientConfig: config, DisableKeepAlives: true}
 	copy.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	return &copy, nil
-}
-
-func connectorTLSConfig(p ev1.ConnectorTLS, fields map[string]string) (*tls.Config, error) {
-	cert, err := connectorCertificate(p, fields)
-	if err != nil {
-		return nil, err
-	}
-	roots, err := connectorRoots(p.ServerCA)
-	if err != nil {
-		return nil, err
-	}
-	config := &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{cert}, RootCAs: roots}
-	if p.RequireHybrid {
-		config.CurvePreferences = []tls.CurveID{tls.X25519MLKEM768}
-	}
-	return config, nil
 }
 
 func connectorRoots(encoded string) (*x509.CertPool, error) {

@@ -124,7 +124,6 @@ func openServer(ctx context.Context, cfg config.C, db *sql.DB, l *log.L, peer *p
 		ChannelURL:          cfg.ChannelURL,
 		TaskURL:             cfg.TaskURL,
 		MemoryURL:           cfg.MemoryURL,
-		ModelURL:            cfg.ModelURL,
 		EgressURL:           cfg.EgressURL,
 		ReviewedAccess:      cfg.ReviewedAccess,
 		BrokerURL:           cfg.BrokerURL,

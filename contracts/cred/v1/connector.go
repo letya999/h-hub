@@ -19,6 +19,11 @@ type ConnectorBinding struct {
 
 var connectorRequest = regexp.MustCompile(`^[a-zA-Z0-9-]{12,96}$`)
 var connectorField = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{0,63}$`)
+var connectorPrincipal = regexp.MustCompile(`^cp-[a-f0-9]{32}$`)
+
+type Principal string
+
+func (p Principal) Valid() bool { return connectorPrincipal.MatchString(string(p)) }
 
 func ValidConnectorRequest(s string) bool { return connectorRequest.MatchString(s) }
 
@@ -50,7 +55,7 @@ func ConnectorFields(raw string) []string {
 type OpenConnectorFormReq struct {
 	Binding    ConnectorBinding
 	Plan       ConnectorBindingPlan `json:",omitzero"`
-	UserID     int64
+	Principal  Principal            `json:",omitempty"`
 	ExpiresAt  int64
 	Loopback   bool
 	OAuth      *OAuthProfile  `json:",omitempty"`
@@ -58,37 +63,47 @@ type OpenConnectorFormReq struct {
 	Definition FormDefinition `json:",omitzero"`
 }
 
+const FormAwaitingDecision = "awaiting-decision"
+
 type SubmitConnectorFormReq struct {
-	Request        string `json:",omitempty"`
-	BrowserTicket  string
-	Loopback       bool   `json:",omitempty"`
-	AccountRef     string `json:",omitempty"`
-	ExternalRef    string `json:",omitempty"`
-	Ciphertext     []byte `json:",omitempty"`
-	BrowserSession string `json:",omitempty"`
-	StatusOnly     bool   `json:",omitempty"`
-	Cancel         bool   `json:",omitempty"`
-	RetryLaunch    bool   `json:",omitempty"`
-	Revision       int64  `json:",omitempty"`
+	Request            string `json:",omitempty"`
+	BrowserTicket      string
+	Loopback           bool   `json:",omitempty"`
+	AccountRef         string `json:",omitempty"`
+	ExternalRef        string `json:",omitempty"`
+	Ciphertext         []byte `json:",omitempty"`
+	BrowserSession     string `json:",omitempty"`
+	BeginBrowser       bool   `json:",omitempty"`
+	StatusOnly         bool   `json:",omitempty"`
+	Cancel             bool   `json:",omitempty"`
+	RetryIntake        bool   `json:",omitempty"`
+	RetryLaunch        bool   `json:",omitempty"`
+	ConfirmRecipient   bool   `json:",omitempty"`
+	Revision           int64  `json:",omitempty"`
+	ActivationRevision int64  `json:",omitempty"`
 }
 
 type OpenConnectorFormResp struct {
 	State, BrowserTicket string
+	ExpiresAt            int64
 }
 
 type ConnectorFormState struct {
-	State    string
-	Request  string `json:",omitempty"`
-	Revision int64  `json:",omitempty"`
+	State         string
+	Request       string                    `json:",omitempty"`
+	Revision      int64                     `json:",omitempty"`
+	Pairing       *BrowserPairing           `json:",omitempty"`
+	AccountReview *FirstAccountReview       `json:",omitempty"`
+	Attempt       *ConnectorAttemptProgress `json:",omitempty"`
 }
 
 type SettleConnectorFormReq struct {
-	Binding  ConnectorBinding
-	Verified bool
-	Revision int64  `json:",omitempty"`
-	Outcome  string `json:",omitempty"`
-	Field    string `json:",omitempty"`
-	Account  string `json:",omitempty"`
+	Binding      ConnectorBinding
+	Revision     int64 `json:",omitempty"`
+	Outcome      ConnectorOutcome
+	Field        string `json:",omitempty"`
+	Account      string `json:",omitempty"`
+	AccountLabel string `json:",omitempty"`
 }
 
 type AcquireConnectorReq struct {

@@ -19,16 +19,12 @@ func TestConnectorCorrectionRetainsOnlyVerifiedAttemptFields(t *testing.T) {
 	s := connectorFormTestBroker(t)
 	b := cv1.ConnectorBinding{Request: "req-correction-test", Owner: "alice", Space: "space", Recipe: "source", Fields: "token,workspace"}
 	def := cv1.FormDefinition{Fields: []cv1.FormField{
-		{ID: "token", Kind: "text", Required: true, Sensitive: true, Max: 100, LabelKey: "form.credential.field"},
-		{ID: "workspace", Kind: "text", Mode: "probe", SourceRule: "required", Max: 100, LabelKey: "form.credential.field"},
+		{ID: "token", Kind: "text", Required: true, Sensitive: true, Max: 100, Label: cv1.CredentialFieldLabel("token")},
+		{ID: "workspace", Kind: "text", Mode: "probe", SourceRule: "required", Max: 100, Label: cv1.CredentialFieldLabel("workspace")},
 	}}
 	ctx := t.Context()
-	open, err := s.openConnectorForm(ctx, cv1.OpenConnectorFormReq{Binding: b, UserID: 42,
+	proof := openConfirmedBrowser(t, s, cv1.OpenConnectorFormReq{Binding: b, Principal: connectorTestPrincipal,
 		ExpiresAt: s.deps.Now().Add(time.Minute).Unix(), Definition: def})
-	if err != nil {
-		t.Fatal(err)
-	}
-	proof := cv1.SubmitConnectorFormReq{Request: b.Request, BrowserTicket: open.BrowserTicket, BrowserSession: rand.Text()}
 	view, err := s.connectorFormView(ctx, proof)
 	if err != nil {
 		t.Fatal(err)
@@ -36,9 +32,8 @@ func TestConnectorCorrectionRetainsOnlyVerifiedAttemptFields(t *testing.T) {
 	other := proof
 	other.BrowserSession = rand.Text()
 	if _, err := s.connectorFormView(ctx, other); herrors.CodeOf(err) != herrors.CodeForbidden {
-		t.Fatal("a second browser paired with the spent ticket")
+		t.Fatal("a second browser read the confirmed form")
 	}
-	proof.BrowserTicket = ""
 	value := rand.Text()
 	cipher := testkit.SealForm(t, view.PublicKey, view.Context, cv1.FormKeyContext, map[string]any{
 		"Values": map[string]string{"token": value}, "Skipped": []string{"workspace"},
@@ -47,6 +42,9 @@ func TestConnectorCorrectionRetainsOnlyVerifiedAttemptFields(t *testing.T) {
 	verify := cv1.SettleConnectorFormReq{Binding: b, Outcome: "needs-field", Field: "workspace"}
 	if state, err := s.settleConnectorForm(ctx, verify); err != nil || state.Revision != 1 || state.State != "open" {
 		t.Fatalf("known field did not reopen the attempt: %+v %v", state, err)
+	}
+	if saved, err := s.loadConnectorForm(ctx, b.Request); err != nil || saved.state != connectorCorrectionState || saved.version.id == "" {
+		t.Fatalf("correction did not retain its explicit state and staged candidate: %+v %v", saved.state, err)
 	}
 	checkFormCorrection(t, s, proof, verify, value, cipher)
 }
@@ -76,7 +74,7 @@ func checkFormCorrection(t *testing.T, s connectorFormOps, proof cv1.SubmitConne
 	})
 	checkFormSubmission(t, s, proof, cipher)
 	binding := verify.Binding
-	if state, err := s.settleConnectorForm(ctx, cv1.SettleConnectorFormReq{Binding: binding, Verified: true}); err != nil || state.State != "pending" {
+	if state, err := s.settleConnectorForm(ctx, cv1.SettleConnectorFormReq{Binding: binding, Outcome: cv1.ConnectorConfirmed}); err != nil || state.State != "pending" {
 		t.Fatalf("stale verification published new values: %+v %v", state, err)
 	}
 	res, err := s.acquireConnector(ctx, cv1.AcquireConnectorReq{Binding: binding, Verify: true})

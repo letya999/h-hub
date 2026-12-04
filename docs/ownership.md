@@ -1,9 +1,6 @@
 # Ownership
 
-The service headings name the owner. Built entries describe the code.
-Target entries describe an approved placement.
-Retired entries account for historical migration names in their original
-database. Writable replacements belong to the owner listed in built rows.
+The service headings name the owner. Built entries describe current code and target entries describe approved placement. Retired entries name historical migrations in their original database. Built rows name the owners of writable replacements.
 
 ## Service edges
 
@@ -91,7 +88,7 @@ Edge zone · Postgres. Receive, render and deliver channel-specific messages.
 
 | Status | Kind | Items |
 |---|---|---|
-| built | table | `deliveries`, `inbound_updates`, `mock_outbox`, `mock_threads`, `request_links`, `tg_offsets` |
+| built | table | `credential_principals`, `deliveries`, `inbound_updates`, `mock_outbox`, `mock_threads`, `request_links`, `tg_offsets` |
 | built | table | `tg_status`, `tg_threads` |
 | built | volume | `keys-channel-hub` |
 | built | contract | `channel` |
@@ -104,14 +101,14 @@ Agent zone · Postgres. Admit calls and own their durable tool state.
 - Single intended admission owner, invoked toolsets and receipts. Embeds the toolsets and platform skills.
 - Owns durable workspace paths, immutable revision files, selections and the runtime skill view. The database retains a predecessor content column today.
 - The connector catalog feeds each harness turn's admitted tool list. Harness-runtime owns live Hermes registration and spawn-controller renders the effective tools passport.
-- Owns owner_request, terminal-call, terminal-session and connector machines, plus terminal output, approval and replay receipts.
+- Owns owner_request, terminal-call, terminal-session and connector-attempt machines, plus terminal output, approval and replay receipts.
 - Owns connector slots, resource verification journal and catalog import. Effects include execute-terminal-once, connector-finalize, connector-refresh-catalog and owner-request delivery and retraction.
 - Boundary. Spawn-controller mounts content and manages worker lifecycle. Credential-broker holds secret values. Memory-hub is the vault owner.
-- Target. Own normalized recipe facts, immutable recipes and their review. Enforce per-tool capabilities. Remove transfer state and duplicate rights checks in S4.
+- Owns normalized recipe facts, immutable recipes and their review. Per-tool capabilities and removal of transfer state and duplicate rights checks remain S4 targets.
 
 | Status | Kind | Items |
 |---|---|---|
-| built | table | `connector_journal`, `connector_resources`, `connector_slots`, `connector_zero_receipts`, `connectors`, `owner_requests` |
+| built | table | `connector_attempts`, `connector_journal`, `connector_resources`, `connector_slots`, `connector_zero_receipts`, `connectors`, `owner_requests` |
 | built | table | `projection_cache`, `receipts`, `recipe_catalog`, `skill_change_receipts`, `skill_choices`, `skill_imports`, `memory_run_taint` |
 | built | table | `skill_registry_cutover`, `skill_revisions`, `skill_selections`, `skill_session_catalogs`, `skill_sources`, `terminal_calls` |
 | built | table | `terminal_sessions` |
@@ -142,17 +139,17 @@ Secret zone · SQLCipher. Hold secrets and issue short-lived leases.
 
 - Credential versions, audit events, boot metadata and skill credential bindings. Resolves and revokes scoped leases.
 - Boundary. Tool-hub admits tools and spawn-controller supervises work. Neither owns raw credential storage.
-- Own verified forms, scoped leases, connector accounts, bindings and versions. The broker configures source resolution and owns the optional Secret Service data and socket volumes.
+- Owns paired intake and the paste, Authorization Code and Device Flow attempts, plus scoped leases, accounts, bindings and versions. The broker configures source resolution and owns the optional Secret Service data and socket volumes.
 
 | Status | Kind | Items |
 |---|---|---|
-| built | table | `audit_events`, `connector_accounts`, `connector_bindings`, `connector_forms`, `connector_versions`, `credentials`, `fsm_history`, `fsm_machines`, `fsm_outbox`, `issue_decisions`, `meta`, `outcomes`, `skill_bindings`, `versions` |
-| retired | table | `connector_forms_next` |
+| built | table | `audit_events`, `connector_accounts`, `connector_bindings`, `connector_code_attempts`, `connector_device_attempts`, `connector_forms`, `connector_intake`, `connector_paste_attempts`, `connector_versions`, `credentials`, `fsm_history`, `fsm_machines`, `fsm_outbox`, `issue_decisions`, `meta`, `outcomes`, `skill_bindings`, `versions` |
+| retired | table | `connector_forms_next`, `outcomes_next` |
 | built | volume | `broker-data`, `keys-credential-broker` |
 | built | contract | `cred` |
 | built | operation | `cred.Acquire`, `cred.AcquireSkill`, `cred.BindSkill`, `cred.ListConnections`, `cred.Revoke`, `cred.SetSecret` |
 | built | operation | `cred.SetSkillCredential`, `cred.Snapshot` |
-| built | operation | `cred.OpenConnectorForm`, `cred.ConnectorFormView`, `cred.ConnectorFormAccounts`, `cred.SubmitConnectorForm`, `cred.ConnectorFormState`, `cred.SettleConnectorForm`, `cred.AcquireConnector`, `cred.ObserveConnectorUse`, `cred.ForgetConnectorCredential`, `cred.RetireConnectorForm` |
+| built | operation | `cred.OpenConnectorForm`, `cred.ConnectorFormView`, `cred.ConnectorFormAccounts`, `cred.DecideConnectorBrowser`, `cred.RejectConnectorAccount`, `cred.SubmitConnectorForm`, `cred.ConnectorFormState`, `cred.SettleConnectorForm`, `cred.AcquireConnector`, `cred.ObserveConnectorUse`, `cred.ForgetConnectorCredential`, `cred.RetireConnectorForm` |
 | built | operation | `cred.StartConnectorOAuth`, `cred.CompleteConnectorOAuth` |
 
 ## harness-runtime
@@ -210,12 +207,6 @@ Installation binary. Distribute per-service keys and descriptor-derived endpoint
 | Status | Kind | Items |
 |---|---|---|
 | built | binary | `keydist` |
-
-## test-dockerd
-
-Test infrastructure. Isolated daemon and socket used by Docker boundary tests.
-
-- The terminal e2e runner owns its fixture and removes its anonymous volumes on exit.
 
 ## cliproxy
 
@@ -294,6 +285,7 @@ Repository governance and proof.
 - Every service-to-service call needs a declared operation, a scoped token, a timeout and an idempotency key.
 - Space containers have no database access. The worker socket volume is a narrow exception to the no-shared-volume rule, because workers run with network none.
 - Zones are control, agent, edge, secret, egress and space. A transport route grants no service rights.
+- The terminal e2e runner owns its per-run fixture and removes its containers and anonymous volumes on exit.
 
 ## Concepts
 

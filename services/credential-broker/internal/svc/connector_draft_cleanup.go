@@ -16,16 +16,13 @@ const deleteKeyringDraft = "delete-keyring-draft"
 const managedDraftSource = `SELECT a.source FROM connector_versions v JOIN connector_accounts a ON a.id=v.account
 	WHERE v.id=?1 AND v.source_item=v.id AND v.source_mode='managed' AND a.source<>'sqlcipher'`
 
-func hasManagedDraft(ctx context.Context, tx *sql.Tx, id string) (bool, error) {
-	var source string
-	err := tx.QueryRowContext(ctx, managedDraftSource, id).Scan(&source)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
+func queueManagedDraftDeletion(ctx context.Context, tx *sql.Tx, id string) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO fsm_outbox (kind,machine_id,topic)
+		SELECT 'credential-version',?1,?2 WHERE EXISTS (`+managedDraftSource+`)`, id, deleteKeyringDraft)
 	if err != nil {
-		return false, fmt.Errorf("find managed draft: %w", err)
+		return fmt.Errorf("queue managed draft deletion: %w", err)
 	}
-	return true, nil
+	return nil
 }
 
 type draftDeletion struct {
