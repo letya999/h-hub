@@ -12,6 +12,7 @@ import (
 type OutboxPass struct {
 	Now       func() time.Time
 	Kind      string
+	SkipTopic string
 	OtherKind bool
 	Limit     int
 	Retry     time.Duration

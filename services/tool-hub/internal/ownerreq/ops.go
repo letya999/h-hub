@@ -46,10 +46,9 @@ func callerOf(ctx context.Context) (caller, error) {
 }
 
 func (s *Server) createRequest(ctx context.Context, r orv1.CreateReq) (orv1.CreateResp, error) {
-	var out orv1.CreateResp
 	c, err := callerOf(ctx)
 	if err != nil {
-		return out, err
+		return orv1.CreateResp{}, err
 	}
 	return s.create(ctx, c, r)
 }
@@ -59,22 +58,19 @@ func CreateRunRequest(s *Server, ctx context.Context, claims idv1.RunClaims, r o
 	return s.create(ctx, caller{run: true, claims: claims}, r)
 }
 
-// The run proves its addressee and BindRequest adds its conversation.
 func addressee(c caller, r orv1.CreateReq) (request, error) {
-	rec := request{kind: r.Kind, prompt: r.Prompt, options: r.Options}
+	rec := request{kind: r.Kind, prompt: r.Prompt, options: r.Options, action: c.action}
 	if c.run {
 		if r.Kind == orv1.KindApproval && c.action == "" {
 			return rec, herrors.New(herrors.CodeForbidden, "err.request-kind")
 		}
 		rec.owner, rec.space = c.claims.Owner, c.claims.Space
 		rec.job, rec.run = c.claims.Job, c.claims.Run
-		rec.action = c.action
 		return rec, nil
 	}
 	rec.owner, rec.space = r.Owner, r.Space
 	rec.channel, rec.external, rec.chat, rec.topic = r.Channel, r.External, r.Chat, r.Topic
 	rec.conv = r.Conversation
-	rec.action = c.action
 	if rec.owner == "" || rec.space == "" ||
 		(rec.conv == "" && (rec.channel == "" || rec.external == "")) {
 		return rec, herrors.New(herrors.CodeInvalid, "err.invalid-arg"). //nolint:wrapcheck // shared error form
@@ -112,7 +108,6 @@ func (s *Server) create(ctx context.Context, c caller, r orv1.CreateReq) (orv1.C
 	return s.commitRequest(ctx, rec, mode, now, c)
 }
 
-// Run requests watch their job even if the runtime never reports the request ID.
 func (s *Server) commitRequest(ctx context.Context, rec request, mode string, now time.Time, c caller) (orv1.CreateResp, error) {
 	return store.Transaction(ctx, s.db, func(tx *sql.Tx) (orv1.CreateResp, error) { //nolint:wrapcheck // preserve typed refusals from the request transaction
 		var out orv1.CreateResp
@@ -205,7 +200,6 @@ func bindLocked(ctx context.Context, tx *sql.Tx, r orv1.BindReq, now time.Time) 
 	return orv1.BindResp{Request: r.Request, State: "pending"}, nil
 }
 
-// Auto-approval records the mode as the actor and never arms human delivery.
 func (s *Server) autoAnswer(ctx context.Context, tx *sql.Tx, rec request, mode string, now time.Time) error {
 	hook := func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
 		return recordAnswer(ctx, tx, rec.id, "yes", "mode:"+mode)
@@ -254,18 +248,19 @@ func (s *Server) answerRequest(ctx context.Context, r orv1.AnswerReq) (orv1.Answ
 		return out, fmt.Errorf("canonical answer: %w", err)
 	}
 	transition := fsm.Request{ID: rec.id, Event: event, Actor: r.Channel + "/" + r.External}
+	state := "answered"
+	if event == "deny" {
+		state = "denied"
+	}
 	if rec.durable() && answer == "yes" {
-		transition.Effects = []fsm.Effect{{Topic: "apply-approved-action", Payload: []byte(rec.id)}}
+		transition.Event, state = "approve", "applying"
+		transition.Effects = []fsm.Effect{{Topic: approvedEffect, Payload: []byte(rec.id)}}
 	}
 	err = s.closeRequest(ctx, transition, func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
 		return s.recordHumanAnswer(ctx, tx, rec, answer, transition.Actor)
 	})
 	if err != nil {
 		return s.answerConflict(ctx, rec, err)
-	}
-	state := "answered"
-	if event == "deny" {
-		state = "denied"
 	}
 	return orv1.AnswerResp{Request: r.Request, State: state}, nil
 }
@@ -316,7 +311,6 @@ func (s *Server) getRequest(ctx context.Context, r orv1.GetReq) (orv1.GetResp, e
 		Deadline: rec.deadline.Unix()}, nil
 }
 
-// loadFresh reconciles a pending request before a read, answer or delivery.
 func (s *Server) loadFresh(ctx context.Context, id string) (request, error) {
 	rec, err := s.load(ctx, id)
 	if err != nil || rec.state != "pending" {
@@ -357,6 +351,13 @@ func (s *Server) closeRequest(ctx context.Context, r fsm.Request, hook fsm.Hook)
 }
 
 func retractOnFinal(ctx context.Context, tx *sql.Tx, ch fsm.Change) error {
+	if ch.From == "applying" {
+		if _, err := tx.ExecContext(ctx, `UPDATE fsm.outbox SET done_at=now()
+			WHERE kind=$1 AND machine_id=$2 AND topic=$3 AND done_at IS NULL`, requestMachineKind, ch.ID, approvedEffect); err != nil {
+			return fmt.Errorf("expire approved effect: %w", err)
+		}
+		return nil
+	}
 	return armEffect(ctx, tx, ch.ID, "retract-request")
 }
 

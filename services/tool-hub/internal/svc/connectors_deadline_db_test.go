@@ -12,6 +12,8 @@ import (
 
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
+	orv1 "github.com/letya999/h-hub/contracts/ownerreq/v1"
+	tv1 "github.com/letya999/h-hub/contracts/task/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	"github.com/letya999/h-hub/services/tool-hub/internal/ownerreq"
 	herrors "github.com/letya999/h-hub/shared/errors"
@@ -168,8 +170,8 @@ func TestConnectorTargetHasOnePendingApproval(t *testing.T) {
 func TestConnectorApprovalBindsRecipeAndInventory(t *testing.T) {
 	t.Parallel()
 	ctx, db := toolDB(t)
-	requests := ownerreq.New(db, ownerreq.Deps{Now: time.Now, Mode: connectorApprovalMode{}}, nil)
 	claims := idv1.RunClaims{Owner: "owner", Space: rand.Text(), Job: "job", Run: "run"}
+	requests := connectorReviewRequests(db, claims.Owner)
 	review := thv1.ConnectorReview{Target: "clock", Passport: "current",
 		Recipe: thv1.Recipe{Registry: "toolhive", Name: "clock", Version: "1", Transport: "stdio",
 			Packaging: thv1.RecipePackaging{Kind: "oci", Image: "image@first"}, Inventory: thv1.RecipeInventory{Digest: "tools-first"}}}
@@ -180,9 +182,11 @@ func TestConnectorApprovalBindsRecipeAndInventory(t *testing.T) {
 	review.Recipe.Inventory.Digest = "tools-changed"
 	assertCompetingConnectorReview(t, requests, claims, review)
 	review.Recipe.Packaging.Image = "image@changed"
-	recordYesApproval(t, db, first)
-	if _, err := db.ExecContext(ctx, "UPDATE owner_requests SET action_used_at=now() WHERE id=$1", first); err != nil {
-		t.Fatal(err)
+	answer, err := requests.Handlers().AnswerRequest(ctx, orv1.AnswerReq{
+		Request: first, Channel: "mock", External: "owner", Answer: "yes",
+	})
+	if err != nil || answer.State != "applying" {
+		t.Fatalf("durable approval did not start: %+v %v", answer, err)
 	}
 	rival := claims
 	rival.Job = "other-job"
@@ -191,6 +195,15 @@ func TestConnectorApprovalBindsRecipeAndInventory(t *testing.T) {
 	if _, err := connectorSlot(ctx, s.db, claims.Owner, claims.Space, review.Target); herrors.CodeOf(err) != herrors.CodeNotFound {
 		t.Fatalf("preview created a runnable connector: %v", err)
 	}
+}
+
+func connectorReviewRequests(db *sql.DB, owner string) *ownerreq.Server {
+	return ownerreq.New(db, ownerreq.Deps{Now: time.Now, Mode: connectorApprovalMode{},
+		ResolveOwner: func(context.Context, string, string) (string, error) { return owner, nil },
+		RequestTurn: func(context.Context, tv1.RequestTurnReq) (tv1.RequestTurnResp, error) {
+			return tv1.RequestTurnResp{Deadline: time.Now().Add(time.Minute).Unix()}, nil
+		},
+	}, nil)
 }
 
 func assertCompetingConnectorReview(t *testing.T, requests *ownerreq.Server, claims idv1.RunClaims, review thv1.ConnectorReview) {

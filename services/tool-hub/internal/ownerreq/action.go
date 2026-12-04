@@ -83,7 +83,7 @@ func resolveApproval(ctx context.Context, tx *sql.Tx, c caller, now time.Time) (
 		COALESCE(floor(extract(epoch FROM m.deadline_at)),0)::bigint FROM owner_requests q
 		JOIN fsm.machines m ON m.id=q.id AND m.kind='owner_request'
 		WHERE q.owner=$1 AND q.space=$2 AND (m.state='pending' OR
-		($6 AND (q.job=$7 OR (m.state='answered' AND q.answer='yes' AND q.action_result=''))) OR (m.state='answered' AND m.updated_at>$5
+		($6 AND (q.job=$7 OR m.state='applying')) OR (m.state='answered' AND m.updated_at>$5
 		AND q.action_used_at IS NULL AND q.answer='yes' AND q.answered_by NOT LIKE 'mode:%'))
 		AND (q.action_key=$3 OR ($4 AND starts_with(q.action_key,$3)))
 		ORDER BY m.state,q.id LIMIT 1 FOR UPDATE OF m`, c.claims.Owner, c.claims.Space, key, c.group != "",

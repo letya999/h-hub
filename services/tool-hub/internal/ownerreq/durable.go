@@ -2,18 +2,19 @@ package ownerreq
 
 import (
 	"context"
-	"errors"
+	"database/sql"
 	"fmt"
 	"strings"
 	"time"
 
 	orv1 "github.com/letya999/h-hub/contracts/ownerreq/v1"
+	"github.com/letya999/h-hub/shared/fsm"
 	"github.com/letya999/h-hub/shared/locale"
 )
 
 const durablePrefix = "durable/"
 
-var ErrAwaitingExternalInput = errors.New("approved action awaits external input")
+var ErrAwaitingExternalInput = fsm.ErrEffectWaiting
 
 type ApprovedAction struct {
 	Request, Owner, Space, Job, Key, Conversation, Language string
@@ -22,7 +23,7 @@ type ApprovedAction struct {
 
 func (r request) durable() bool { return strings.HasPrefix(r.action, durablePrefix) }
 func (r request) replaysAnswer() bool {
-	return r.durable() && (r.state == "answered" || r.state == "denied")
+	return r.durable() && r.state != "pending" && r.state != "expired"
 }
 
 func (r request) answerResponse() orv1.AnswerResp {
@@ -30,40 +31,42 @@ func (r request) answerResponse() orv1.AnswerResp {
 }
 
 func (r request) jobOutcome() (string, string) {
-	if !r.durable() || r.state != "answered" {
-		return r.state, ""
+	if r.state == "failed" || r.actionResult == "channel.owner-action-failed" {
+		r.state, r.actionResult = "failed", "channel.owner-action-failed"
 	}
 	if r.actionResult == "" {
-		return "pending", ""
+		return r.state, ""
 	}
 	return r.state, locale.T(locale.FromText(r.prompt, locale.EN), r.actionResult)
 }
 
-func (s *Server) applyApprovedAction(ctx context.Context, id string) (bool, error) {
+func (s *Server) applyApprovedAction(ctx context.Context, id string) (string, error) {
 	r, err := s.load(ctx, id)
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	key, ok := strings.CutPrefix(r.action, durablePrefix)
-	if !ok || r.state != "answered" || r.answer != "yes" || !r.usedAt.Valid || s.deps.ApprovedAction == nil {
-		return false, fmt.Errorf("invalid approved action binding")
+	if !ok || r.state != "applying" || r.answer != "yes" || !r.usedAt.Valid || s.deps.ApprovedAction == nil {
+		return "", fmt.Errorf("invalid approved action binding")
 	}
-	if r.actionResult != "" {
-		return true, nil
-	}
-	result, err := s.deps.ApprovedAction(ctx, ApprovedAction{Request: id, Owner: r.owner, Space: r.space, Job: r.job, Key: key, Conversation: r.conv,
+	return s.deps.ApprovedAction(ctx, ApprovedAction{Request: id, Owner: r.owner, Space: r.space, Job: r.job, Key: key, Conversation: r.conv,
 		AcceptedAt: r.usedAt.Time, Language: string(locale.FromText(r.prompt, locale.EN))})
-	if errors.Is(err, ErrAwaitingExternalInput) {
-		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("apply approved action: %w", err)
-	}
+}
+
+func (s *Server) settleApprovedAction(ctx context.Context, tx *sql.Tx, id, result string) error {
+	event := "finish"
 	if result == "" {
-		return false, fmt.Errorf("approved action did not return an outcome")
+		event = "fail"
 	}
-	if _, err := s.db.ExecContext(ctx, `UPDATE owner_requests SET action_result=$2 WHERE id=$1 AND action_result=''`, id, result); err != nil {
-		return false, fmt.Errorf("save durable outcome: %w", err)
+	err := s.m.Transition(ctx, tx, fsm.Request{ID: id, Event: event, Actor: requestMachineKind, At: s.deps.Now()},
+		func(ctx context.Context, tx *sql.Tx, ch fsm.Change) error {
+			if _, err := tx.ExecContext(ctx, `UPDATE owner_requests SET action_result=$2 WHERE id=$1`, ch.ID, result); err != nil {
+				return fmt.Errorf("save approved outcome: %w", err)
+			}
+			return nil
+		})
+	if err != nil {
+		return fmt.Errorf("settle approved action: %w", err)
 	}
-	return true, nil
+	return nil
 }
