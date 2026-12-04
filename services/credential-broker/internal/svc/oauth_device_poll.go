@@ -13,18 +13,12 @@ import (
 )
 
 func (s connectorDeviceOps) pollDeviceAuthorizations(ctx context.Context) {
-	ticker := time.NewTicker(time.Second)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			if err := s.pollDeviceAuthorization(ctx); err != nil && ctx.Err() == nil {
-				s.l.Error(ctx, "process connector device authorization", err)
-			}
+	s.intake.Run(ctx, s.deps.Now, func(ctx context.Context) (time.Time, error) {
+		if err := s.pollDeviceAuthorization(ctx); err != nil {
+			return time.Time{}, err
 		}
-	}
+		return sqliteWorkTime(ctx, s.db, "SELECT min(d.next_poll) "+deviceSchedule, s.deps.Now().Unix())
+	}, func(err error) { s.l.Error(ctx, "connector device schedule", err) })
 }
 
 func (s connectorDeviceOps) pollDeviceAuthorization(ctx context.Context) error {
@@ -32,6 +26,7 @@ func (s connectorDeviceOps) pollDeviceAuthorization(ctx context.Context) error {
 	if err != nil || f.binding.Request == "" {
 		return err
 	}
+	defer s.intake.Signal()
 	login, err := s.openDeviceLogin(f)
 	if err != nil {
 		return errors.Join(err, s.failOAuth(ctx, f))
@@ -70,15 +65,17 @@ func (s connectorDeviceOps) settleDevicePoll(ctx context.Context, f connectorFor
 	return s.storeDevicePoll(ctx, f, login, min(login.ExpiresAt, now+login.Grant.Interval))
 }
 
+const deviceSchedule = `FROM connector_device_attempts d
+	JOIN connector_intake i ON i.request=d.request AND i.method='device'
+	JOIN fsm_machines m ON m.kind='connector-form' AND m.id=i.request AND m.state='open'
+	JOIN fsm_machines o ON o.kind='connector-intake-device' AND o.id=d.id AND o.state IN ('waiting','polling')
+	WHERE i.expires_at>?1 AND d.next_poll IS NOT NULL`
+
 func (s connectorDeviceOps) claimDevicePoll(ctx context.Context) (connectorForm, error) {
 	return store.Transaction(ctx, s.db, func(tx *sql.Tx) (connectorForm, error) { //nolint:wrapcheck // preserve the durable claim result
 		var id, state string
 		now := s.deps.Now()
-		err := tx.QueryRowContext(ctx, `SELECT i.request,o.state FROM connector_device_attempts d
-			JOIN connector_intake i ON i.request=d.request AND i.method='device'
-			JOIN fsm_machines m ON m.kind='connector-form' AND m.id=i.request AND m.state='open'
-			JOIN fsm_machines o ON o.kind='connector-intake-device' AND o.id=d.id AND o.state IN ('waiting','polling')
-			WHERE d.next_poll<=?1 AND i.expires_at>?1 ORDER BY d.next_poll LIMIT 1`,
+		err := tx.QueryRowContext(ctx, `SELECT i.request,o.state `+deviceSchedule+` AND d.next_poll<=?1 ORDER BY d.next_poll LIMIT 1`,
 			now.Unix()).Scan(&id, &state)
 		if errors.Is(err, sql.ErrNoRows) {
 			return connectorForm{}, nil
@@ -93,7 +90,7 @@ func (s connectorDeviceOps) claimDevicePoll(ctx context.Context) (connectorForm,
 		if state == "polling" {
 			return connectorForm{}, markOAuthUncertainTx(ctx, tx, f, now)
 		}
-		return f, f.attempt.transition(ctx, tx, intakeRequest(f, "poll", "broker", now),
+		return f, claimOAuthEffect(ctx, tx, intakeProtocols["device"].machine, intakeRequest(f, "poll", "broker", now),
 			func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
 				// A lost process waits past its bounded call before another poll.
 				return connectorFormWrite(tx.ExecContext(ctx, "UPDATE connector_device_attempts SET next_poll=?2 WHERE id=?1",

@@ -189,11 +189,8 @@ func eraseConnectorDraft(ctx context.Context, tx *sql.Tx, ch fsm.Change) error {
 	return queueManagedDraftDeletion(ctx, tx, ch.ID)
 }
 
-func expireCredentialCandidates(ctx context.Context, s *Server, now time.Time) {
-	if _, err := credentialVersionMachine.Sweep(ctx, s.db, now, 16, eraseConnectorDraft); err != nil {
-		s.l.Error(ctx, "expire credential version", err)
-	}
-	if _, err := credentialBindingMachine.Sweep(ctx, s.db, now, 16, nil); err != nil {
-		s.l.Error(ctx, "expire credential binding", err)
-	}
+func expireCredentialCandidates(ctx context.Context, s *Server, now time.Time) error {
+	_, versionErr := credentialVersionMachine.Sweep(ctx, s.db, now, 16, eraseConnectorDraft)
+	_, bindingErr := credentialBindingMachine.Sweep(ctx, s.db, now, 16, nil)
+	return errors.Join(versionErr, bindingErr)
 }

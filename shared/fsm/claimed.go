@@ -19,6 +19,7 @@ type ClaimLane struct {
 	Lease              time.Duration
 	MaxAttempts        int
 	Now                func() time.Time
+	Wake               *Wake
 }
 
 type ClaimedAction struct {
@@ -36,18 +37,23 @@ type effectClaim struct {
 // RunClaimLane may run in a fixed pool. Claim expiry makes unfinished work
 // available after a process stops.
 func RunClaimLane(ctx context.Context, db *sql.DB, lane ClaimLane, h ClaimedAction, l *log.L) {
-	tick := time.NewTicker(250 * time.Millisecond)
-	defer tick.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-			if err := dispatchClaim(ctx, db, lane, h, l); err != nil && ctx.Err() == nil {
-				l.Error(ctx, "claimed outbox", err, "topic", lane.Topic)
-			}
+	lane.Wake.Run(ctx, lane.Now, func(ctx context.Context) (time.Time, error) {
+		if err := dispatchClaim(ctx, db, lane, h, l); err != nil {
+			return time.Time{}, err
 		}
+		return nextClaim(ctx, db, lane)
+	}, func(err error) { l.Error(ctx, "claimed outbox", err, "topic", lane.Topic) })
+}
+
+func nextClaim(ctx context.Context, db *sql.DB, lane ClaimLane) (time.Time, error) {
+	var next sql.NullTime
+	if err := db.QueryRowContext(ctx, `SELECT min(o.due_at) FROM fsm.outbox o JOIN fsm.machines m
+		ON m.kind=o.kind AND m.id=o.machine_id
+		WHERE o.kind=$1 AND o.topic=$2 AND m.state=$3 AND o.done_at IS NULL AND m.deadline_at>$4`,
+		lane.Kind, lane.Topic, lane.State, lane.Now()).Scan(&next); err != nil {
+		return time.Time{}, fmt.Errorf("read next claimed effect: %w", err)
 	}
+	return next.Time, nil
 }
 
 func claimEffect(ctx context.Context, db *sql.DB, lane ClaimLane, now time.Time) (effectClaim, error) {

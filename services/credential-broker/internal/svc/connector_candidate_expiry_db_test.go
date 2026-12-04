@@ -27,10 +27,14 @@ func TestCredentialCandidatesExpireIndependentlyOfForm(t *testing.T) {
 	writing := expiryForm(t, s, "writing")
 	seedWritingCandidate(t, s, writing.Request)
 
-	expireCredentialCandidates(t.Context(), s.Server, now.Add(2*time.Minute))
+	if err := expireCredentialCandidates(t.Context(), s.Server, now.Add(2*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
 	assertExpiredCandidate(t, s, staged.Request, 0)
 	assertExpiredCandidate(t, s, writing.Request, 1)
-	expireCredentialCandidates(t.Context(), s.Server, now.Add(3*time.Minute))
+	if err := expireCredentialCandidates(t.Context(), s.Server, now.Add(3*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
 	assertExpiredCandidate(t, s, writing.Request, 1)
 }
 

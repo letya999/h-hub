@@ -40,6 +40,7 @@ type Server struct {
 	m    *fsm.Machine
 	deps Deps
 	l    *log.L
+	wake fsm.Wake
 }
 
 func New(db *sql.DB, deps Deps, l *log.L) *Server {

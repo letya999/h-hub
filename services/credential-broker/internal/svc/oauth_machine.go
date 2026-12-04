@@ -87,28 +87,5 @@ func (s connectorOAuthOps) failOAuth(ctx context.Context, f connectorForm) error
 
 func (s *Server) SweepConnectorIntake(ctx context.Context) {
 	go (connectorDeviceOps{connectorOAuthOps{connectorFormOps{s}}}).pollDeviceAuthorizations(ctx)
-	ticker := time.NewTicker(30 * time.Second)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			now := s.deps.Now()
-			ops := connectorOAuthOps{connectorFormOps{s}}
-			if _, err := oauthMachine.Sweep(ctx, s.db, now, 16, ops.closeOAuthForm); err != nil {
-				s.l.Error(ctx, "expire connector OAuth", err)
-			}
-			if _, err := connectorFormMachine.Sweep(ctx, s.db, now, 16, clearConnectorIntake); err != nil {
-				s.l.Error(ctx, "expire connector intake", err)
-			}
-			expireCredentialCandidates(ctx, s, now)
-			if err := s.sweepConnectorOutcomes(ctx); err != nil {
-				s.l.Error(ctx, "expire connector outcomes", err)
-			}
-			if err := sweepKeyringDrafts(ctx, s); err != nil {
-				s.l.Error(ctx, "clean discarded keyring drafts", err)
-			}
-		}
-	}
+	s.intake.Run(ctx, s.deps.Now, s.runIntakeDeadlines, func(err error) { s.l.Error(ctx, "credential intake schedule", err) })
 }

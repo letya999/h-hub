@@ -109,6 +109,7 @@ func (s *Server) create(ctx context.Context, c caller, r orv1.CreateReq) (orv1.C
 }
 
 func (s *Server) commitRequest(ctx context.Context, rec request, mode string, now time.Time, c caller) (orv1.CreateResp, error) {
+	defer s.wake.Signal()
 	return store.Transaction(ctx, s.db, func(tx *sql.Tx) (orv1.CreateResp, error) { //nolint:wrapcheck // preserve typed refusals from the request transaction
 		var out orv1.CreateResp
 		existing, handled, err := resolveApproval(ctx, tx, c, now)
@@ -340,6 +341,7 @@ func alreadyClosed(err error) bool {
 }
 
 func (s *Server) closeRequest(ctx context.Context, r fsm.Request, hook fsm.Hook) error {
+	defer s.wake.Signal()
 	r.At = s.deps.Now()
 	r.Effects = append(r.Effects, fsm.Effect{Topic: "retract-request", Payload: []byte(r.ID)})
 	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error { //nolint:wrapcheck // preserve the CAS conflict and shared request error
