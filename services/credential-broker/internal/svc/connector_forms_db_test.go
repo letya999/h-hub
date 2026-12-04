@@ -214,7 +214,7 @@ func assertActivatedCredentialScope(t *testing.T, s connectorFormOps, b cv1.Conn
 	if _, err := s.acquireConnector(ctx, cv1.AcquireConnectorReq{Binding: b}); herrors.CodeOf(err) != herrors.CodeForbidden {
 		t.Fatal("pending credential was usable before provider verification")
 	}
-	if state, err := s.settleConnectorForm(ctx, cv1.SettleConnectorFormReq{Binding: b, Verified: true}); err != nil || state.State != "ready" {
+	if state, err := s.settleConnectorForm(ctx, cv1.SettleConnectorFormReq{Binding: b, Outcome: cv1.ConnectorConfirmed}); err != nil || state.State != "ready" {
 		t.Fatalf("activate credential: %s %v", state.State, err)
 	}
 	other := b

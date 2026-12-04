@@ -83,9 +83,14 @@ func (r ConnectorReview) Preview(lang locale.Lang) (string, string, error) {
 	if access := r.Recipe.Access(); access != nil && r.Prior == "" {
 		message, peer = credentialReviewPrompt(access)
 	}
-	command := ""
+	command, probe := "", ""
 	if ssh := r.Recipe.Launch.SSH; ssh != nil {
-		message, command = "tool.ssh-command-review", fmt.Sprintf("%q", ssh.Launch.Argv)
+		argv, err := ssh.ProbeArgv()
+		if err != nil {
+			return "", "", herrors.New(herrors.CodeInvalid, "err.connector-proof")
+		}
+		message, peer = "tool.ssh-command-review", ssh.User+"@"+ssh.Address()
+		command, probe = fmt.Sprintf("%q", ssh.Launch.Argv), fmt.Sprintf("%q", argv)
 	}
 	if oauth := r.Recipe.OAuth(); oauth != nil && (r.Prior == "" || len(r.Recipe.Inventory.Tools) == 0) {
 		message, issuer = "tool.connector-oauth-review", oauth.Issuer
@@ -93,16 +98,24 @@ func (r ConnectorReview) Preview(lang locale.Lang) (string, string, error) {
 	}
 	prompt := locale.T(lang, message, "target", r.Target, "recipe", r.Recipe.Ref(), "image", r.Recipe.Packaging.Image,
 		"peer", peer, "tools", cmp.Or(tools, locale.T(lang, "tool.connector-probe-only")),
-		"fields", strings.Join(r.Recipe.CredentialFieldIDs(), ", "), "source", r.Source, "issuer", issuer, "scopes", scopes, "command", command)
-	if access := r.Recipe.Access(); access != nil && access.RemoteEndpoint != "" {
+		"fields", strings.Join(r.Recipe.CredentialFieldIDs(), ", "), "source", r.Source, "issuer", issuer, "scopes", scopes, "command", command, "probe", probe)
+	details, err := reviewedCredentialDetails(lang, r.Recipe)
+	if err != nil {
+		return "", "", err
+	}
+	return string(raw), prompt + details, nil
+}
+
+func reviewedCredentialDetails(lang locale.Lang, recipe Recipe) (string, error) {
+	text := reviewedFormText(recipe)
+	if access := recipe.Access(); access != nil && access.RemoteEndpoint != "" {
 		authority := cv1.RecipientAuthority(access.RemoteEndpoint)
 		if authority == "" {
-			return "", "", herrors.New(herrors.CodeInvalid, "err.connector-proof")
+			return "", herrors.New(herrors.CodeInvalid, "err.connector-proof")
 		}
-		prompt += "\n" + locale.T(lang, "tool.credential-recipient", "authority", authority)
+		text = "\n" + locale.T(lang, "tool.credential-recipient", "authority", authority) + text
 	}
-	prompt += reviewedFormText(r.Recipe)
-	return string(raw), prompt, nil
+	return text, nil
 }
 
 func (r ConnectorReview) launchReviewMessage() string {

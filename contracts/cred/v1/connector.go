@@ -89,9 +89,8 @@ type ConnectorFormState struct {
 
 type SettleConnectorFormReq struct {
 	Binding      ConnectorBinding
-	Verified     bool
-	Revision     int64  `json:",omitempty"`
-	Outcome      string `json:",omitempty"`
+	Revision     int64 `json:",omitempty"`
+	Outcome      ConnectorOutcome
 	Field        string `json:",omitempty"`
 	Account      string `json:",omitempty"`
 	AccountLabel string `json:",omitempty"`

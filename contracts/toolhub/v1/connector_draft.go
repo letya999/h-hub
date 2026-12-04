@@ -219,6 +219,12 @@ func (r Recipe) VerifyCredential(ctx context.Context, client ev1.Client, binding
 }
 
 func HasReviewedVerification(r Recipe) bool {
+	if ssh := r.Launch.SSH; ssh != nil {
+		return ssh.Valid()
+	}
+	if file := r.Launch.File; file != nil {
+		return file.Valid()
+	}
 	if access := r.Access(); access != nil {
 		return access.Verification != nil && ev1.ConnectorRoute(access.Probe)
 	}
@@ -228,60 +234,30 @@ func HasReviewedVerification(r Recipe) bool {
 	return true
 }
 
-func credentialVerdict(verified bool, outcome string, err error) cv1.SettleConnectorFormReq {
-	if err != nil {
-		switch herrors.CodeOf(err) {
-		case herrors.CodeUnavailable:
-			outcome = "unavailable"
-		case herrors.CodeForbidden:
-			outcome = "rejected"
-		case herrors.CodeInvalid:
-			outcome = "review-required"
-		default:
-			outcome = "uncertain"
-		}
-	}
-	return cv1.SettleConnectorFormReq{Verified: verified && err == nil, Outcome: outcome}
-}
-
-func peerCredentialVerdict(outcome, account, field, label string, err error) cv1.SettleConnectorFormReq {
-	if outcome == "" || outcome == "confirmed" && account == "" {
-		outcome = "review-required"
-	}
-	result := credentialVerdict(outcome == "confirmed", outcome, err)
-	result.Account, result.Field, result.AccountLabel = account, field, label
-	return result
-}
-
 func verifyCredential(ctx context.Context, r Recipe, client ev1.Client, binding cv1.ConnectorBinding, key string) cv1.SettleConnectorFormReq {
 	if !HasReviewedVerification(r) {
-		return cv1.SettleConnectorFormReq{Outcome: "review-required"}
+		return cv1.SettleConnectorFormReq{Outcome: cv1.ConnectorReviewRequired}
 	}
 	if file := r.Launch.File; file != nil {
 		out, err := client.FileExec(ctx, ev1.FileExecReq{Binding: binding, Command: *file, Verify: true}, key)
-		return credentialVerdict(out.ExitCode == 0, "", err)
+		return cv1.SettleConnectorFormReq{Outcome: ev1.CredentialVerification(out.Verification, err)}
 	}
 	if ssh := r.Launch.SSH; ssh != nil {
 		out, err := client.SSHExec(ctx, ev1.SSHRequest{Binding: binding, Command: *ssh, Verify: true}, key)
-		return credentialVerdict(out.ExitCode == 0, "", err)
+		return cv1.SettleConnectorFormReq{Outcome: ev1.CredentialVerification(out.Verification, err)}
 	}
 	if auth := r.RemoteAuthorization(binding, true); auth != nil {
 		out, err := client.RemoteMCP(ctx, ev1.RemoteReq{URL: r.Packaging.Endpoint, SSE: r.Launch.SSE, Authorization: auth}, key)
-		return peerCredentialVerdict(out.Verification, out.Account, out.NeededField, out.AccountLabel, err)
+		return cv1.SettleConnectorFormReq{Outcome: ev1.CredentialVerification(out.Verification, err),
+			Account: out.Account, Field: out.NeededField, AccountLabel: out.AccountLabel}
 	}
 	access := r.Access()
 	if access == nil || !r.supportedRequirement() {
-		return cv1.SettleConnectorFormReq{Outcome: "review-required"}
+		return cv1.SettleConnectorFormReq{Outcome: cv1.ConnectorReviewRequired}
 	}
-	res, err := client.ConnectorRead(ctx, ev1.ConnectorReadReq{Binding: binding, Access: *access, Verify: true}, key)
-	if err == nil && retryableProbeStatus(res.Status) {
-		err = herrors.New(herrors.CodeUnavailable, "err.unavailable")
-	}
-	return peerCredentialVerdict(res.Verification, res.Account, res.NeededField, res.AccountLabel, err)
-}
-
-func retryableProbeStatus(status int) bool {
-	return status >= 500 || status == 429 || status >= 300 && status < 400
+	out, err := client.ConnectorRead(ctx, ev1.ConnectorReadReq{Binding: binding, Access: *access, Verify: true}, key)
+	return cv1.SettleConnectorFormReq{Outcome: ev1.CredentialVerification(out.Verification, err),
+		Account: out.Account, Field: out.NeededField, AccountLabel: out.AccountLabel}
 }
 
 func ProbeRemoteRecipe(ctx context.Context, r Recipe, client ev1.Client, binding cv1.ConnectorBinding, key string) (ev1.RemoteResp, error) {

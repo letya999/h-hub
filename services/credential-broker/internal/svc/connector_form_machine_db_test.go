@@ -50,7 +50,7 @@ func TestConnectorFormLifecycleMigratesAndExpires(t *testing.T) {
 	}
 	_, err = ops.acquireConnector(t.Context(), cv1.AcquireConnectorReq{Binding: pending, Verify: true})
 	testkit.Deny(t, "adr.credential-lifecycle.auditable-replay", herrors.CodeOf(err) == herrors.CodeForbidden)
-	if _, err := ops.settleConnectorForm(t.Context(), cv1.SettleConnectorFormReq{Binding: ready}); herrors.CodeOf(err) != herrors.CodeConflict {
+	if _, err := ops.settleConnectorForm(t.Context(), cv1.SettleConnectorFormReq{Binding: ready, Outcome: cv1.ConnectorRejected}); herrors.CodeOf(err) != herrors.CodeConflict {
 		t.Fatal("a late failed verification revoked a published credential")
 	}
 	assertRevokedBindingPreservesAccount(t, ops, ready)

@@ -8,7 +8,9 @@ import (
 	"time"
 
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
+	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/store"
+	"github.com/letya999/h-hub/shared/testkit"
 )
 
 func TestOIDCSubjectMustMatchReviewedPermissionAccount(t *testing.T) {
@@ -23,7 +25,12 @@ func TestOIDCSubjectMustMatchReviewedPermissionAccount(t *testing.T) {
 			t.Fatal(err)
 		}
 		stageVerifiedOIDCSubject(t, s, b)
-		verdict := cv1.SettleConnectorFormReq{Binding: b, Verified: true, Outcome: "confirmed", Account: cv1.ProviderAccount("expected-subject")}
+		testkit.Req(t, "adr.credential-verdict.typed-result")
+		for _, outcome := range []cv1.ConnectorOutcome{"", cv1.ConnectorSucceeded, "authenticated"} {
+			_, err := s.settleConnectorForm(t.Context(), cv1.SettleConnectorFormReq{Binding: b, Outcome: outcome})
+			testkit.Deny(t, "adr.credential-verdict.typed-result", herrors.CodeOf(err) == herrors.CodeInvalid)
+		}
+		verdict := cv1.SettleConnectorFormReq{Binding: b, Outcome: cv1.ConnectorConfirmed, Account: cv1.ProviderAccount("expected-subject")}
 		want := "ready"
 		if wrong {
 			verdict.Account, want = cv1.ProviderAccount("other-subject"), "rejected"

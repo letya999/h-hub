@@ -25,7 +25,7 @@ func TestSecretServiceDeletesDiscardedDrafts(t *testing.T) {
 	closed, browser := stageKeyringDraft(t, p, client, "request-keyring-cancel-draft")
 	expired, _ := stageKeyringDraft(t, p, client, "request-keyring-expire-draft")
 	kept, _ := stageKeyringDraft(t, p, client, "request-keyring-published-draft")
-	if state, err := p.s.settleConnectorForm(ctx, cv1.SettleConnectorFormReq{Binding: kept.binding, Verified: true}); err != nil || state.State != "ready" {
+	if state, err := p.s.settleConnectorForm(ctx, cv1.SettleConnectorFormReq{Binding: kept.binding, Outcome: cv1.ConnectorConfirmed}); err != nil || state.State != "ready" {
 		t.Fatalf("publish the surviving version: %s %v", state.State, err)
 	}
 	browser.Cancel, browser.Ciphertext = true, nil

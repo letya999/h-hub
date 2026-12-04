@@ -349,11 +349,12 @@ func (r ConnectorReadReq) ReviewedRead() (route, query string, ok bool) {
 }
 
 type ConnectorReadResp struct {
-	Status                    int
-	Body                      json.RawMessage `json:",omitempty"`
-	GitRefs                   string          `json:",omitempty"`
-	Verification, NeededField string          `json:",omitempty"`
-	Account, AccountLabel     string          `json:",omitempty"`
+	Status                int
+	Body                  json.RawMessage      `json:",omitempty"`
+	GitRefs               string               `json:",omitempty"`
+	Verification          cv1.ConnectorOutcome `json:",omitempty"`
+	NeededField           string               `json:",omitempty"`
+	Account, AccountLabel string               `json:",omitempty"`
 }
 
 func (c Client) ConnectorRead(ctx context.Context, r ConnectorReadReq, key string) (ConnectorReadResp, error) {

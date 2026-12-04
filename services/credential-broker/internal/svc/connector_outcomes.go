@@ -25,20 +25,24 @@ var connectorIssueMachine = mustConnectorMachine(fsm.Spec{
 })
 
 func (s *Server) observeConnectorUse(ctx context.Context, r cv1.ConnectorOutcomeReq) (cv1.RevokeResp, error) {
-	if !cv1.ValidConnectorRequest(r.Decision) || !cv1.ValidConnectorOutcome(r.Result) {
+	if !cv1.ValidConnectorRequest(r.Decision) || r.Result != cv1.ConnectorSucceeded && !r.Result.IsVerification() {
 		return cv1.RevokeResp{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	actor, now := actorOf(ctx), s.deps.Now()
 	err := store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		var exists bool
+		var mode string
 		err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM outcomes WHERE decision=?1
-			AND COALESCE(NULLIF(verification,''),result)=?3)
-			FROM issue_decisions WHERE id=?1 AND consumer=?2`, r.Decision, actor, r.Result).Scan(&exists)
+			AND COALESCE(NULLIF(verification,''),result)=?3),mode
+			FROM issue_decisions WHERE id=?1 AND consumer=?2`, r.Decision, actor, r.Result).Scan(&exists, &mode)
 		if errors.Is(err, sql.ErrNoRows) {
 			return herrors.New(herrors.CodeForbidden, "err.forbidden")
 		}
 		if err != nil {
 			return fmt.Errorf("find connector issuance receipt: %w", err)
+		}
+		if r.Result == cv1.ConnectorConfirmed && mode != "verify" || r.Result == cv1.ConnectorSucceeded && mode != "call" {
+			return herrors.New(herrors.CodeForbidden, "err.forbidden")
 		}
 		if exists {
 			return nil
@@ -65,9 +69,11 @@ func settleConnectorOutcome(ctx context.Context, tx *sql.Tx, r cv1.ConnectorOutc
 	return nil
 }
 
-func recordConnectorOutcome(ctx context.Context, tx *sql.Tx, ch fsm.Change, result string, at time.Time) error {
-	detail := ""
+func recordConnectorOutcome(ctx context.Context, tx *sql.Tx, ch fsm.Change, result cv1.ConnectorOutcome, at time.Time) error {
+	var detail cv1.ConnectorOutcome
 	switch result {
+	case cv1.ConnectorConfirmed:
+		result, detail = cv1.ConnectorSucceeded, result
 	case cv1.ConnectorUnavailable, cv1.ConnectorReviewRequired, cv1.ConnectorNeedsField, cv1.ConnectorInsufficientRights:
 		result, detail = cv1.ConnectorRejected, result
 	}

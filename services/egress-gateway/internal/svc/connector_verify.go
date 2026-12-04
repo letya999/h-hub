@@ -19,22 +19,22 @@ func verifyReviewedAccess(ctx context.Context, client *http.Client, access ev1.C
 	if access.MTLS == nil {
 		anonymous, err := readConnectorPeer(ctx, client, call, nil)
 		if err != nil && anonymous.Status != http.StatusOK {
-			out.Verification = "unavailable"
+			out.Verification = cv1.ConnectorUnavailable
 			return out, nil
 		}
 		if anonymous.Status != http.StatusUnauthorized && anonymous.Status != http.StatusForbidden {
-			out.Verification = "review-required"
+			out.Verification = cv1.ConnectorReviewRequired
 			return out, nil
 		}
 	}
 	bound, err := connectorSecurityClient(client, access, fields)
 	if err != nil {
-		out.Verification = "rejected"
+		out.Verification = cv1.ConnectorRejected
 		return out, nil
 	}
 	headers, secrets, err := connectorCredentialHeaders(access, fields)
 	if err != nil {
-		out.Verification = "rejected"
+		out.Verification = cv1.ConnectorRejected
 		return out, nil
 	}
 	headers.Set("Accept", "application/json")
@@ -46,7 +46,7 @@ func verifyReviewedAccess(ctx context.Context, client *http.Client, access ev1.C
 
 func checkReviewedPermission(ctx context.Context, client *http.Client, call connectorRead, policy *ev1.ConnectorVerification,
 	fields map[string]string) (ev1.ConnectorReadResp, error) {
-	out := ev1.ConnectorReadResp{Verification: "uncertain"}
+	out := ev1.ConnectorReadResp{Verification: cv1.ConnectorUncertain}
 	resp, err := requestConnectorPeer(ctx, client, call)
 	if err != nil {
 		return out, nil
@@ -59,24 +59,24 @@ func checkReviewedPermission(ctx context.Context, client *http.Client, call conn
 	case http.StatusBadRequest, http.StatusUnprocessableEntity:
 		needed := resp.Header.Get(policy.MissingFieldHeader)
 		if needed != "" && fields[needed] == "" && policy.MayOmit(needed) {
-			out.Verification, out.NeededField = "needs-field", needed
+			out.Verification, out.NeededField = cv1.ConnectorNeedsField, needed
 		} else {
-			out.Verification = "review-required"
+			out.Verification = cv1.ConnectorReviewRequired
 		}
 	case http.StatusUnauthorized:
-		out.Verification = "rejected"
+		out.Verification = cv1.ConnectorRejected
 	case http.StatusForbidden:
-		out.Verification = "insufficient-rights"
+		out.Verification = cv1.ConnectorInsufficientRights
 	default:
-		out.Verification = "unavailable"
+		out.Verification = cv1.ConnectorUnavailable
 	}
 	return out, nil
 }
 
-func verifiedPermissionBody(resp *http.Response, policy *ev1.ConnectorVerification) (string, string, string) {
+func verifiedPermissionBody(resp *http.Response, policy *ev1.ConnectorVerification) (cv1.ConnectorOutcome, string, string) {
 	raw, err := readConnectorBody(resp.Body)
 	if err != nil {
-		return "uncertain", "", ""
+		return cv1.ConnectorUncertain, "", ""
 	}
 	defer clear(raw)
 	var proof map[string]json.RawMessage
@@ -84,12 +84,12 @@ func verifiedPermissionBody(resp *http.Response, policy *ev1.ConnectorVerificati
 	if json.Unmarshal(raw, &proof) != nil ||
 		json.Unmarshal(proof[policy.AccountKey], &account) != nil || account == "" ||
 		json.Unmarshal(proof[policy.PermissionKey], &permission) != nil || permission != policy.Permission {
-		return "insufficient-rights", "", ""
+		return cv1.ConnectorInsufficientRights, "", ""
 	}
 	if proof := cv1.ProviderAccount(account); proof != "" {
-		return "confirmed", proof, account
+		return cv1.ConnectorConfirmed, proof, account
 	}
-	return "insufficient-rights", "", ""
+	return cv1.ConnectorInsufficientRights, "", ""
 }
 
 func providerAccountLabel(account string, secrets []string) string {

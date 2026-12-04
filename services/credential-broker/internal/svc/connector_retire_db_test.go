@@ -35,7 +35,7 @@ func TestRetiredFormImmediatelyRefusesPairedBrowser(t *testing.T) {
 	proof.Ciphertext = cipher
 	_, err = s.submitConnectorForm(ctx, proof)
 	testkit.Deny(t, "adr.credential-intake.attempt-revision", herrors.CodeOf(err) == herrors.CodeForbidden)
-	if state, err := s.settleConnectorForm(ctx, cv1.SettleConnectorFormReq{Binding: b, Verified: true}); err != nil || state.State != "rejected" {
+	if state, err := s.settleConnectorForm(ctx, cv1.SettleConnectorFormReq{Binding: b, Outcome: cv1.ConnectorConfirmed}); err != nil || state.State != "rejected" {
 		t.Fatalf("late success changed retired form: %s %v", state.State, err)
 	}
 }

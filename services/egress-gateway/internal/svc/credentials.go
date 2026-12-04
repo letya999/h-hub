@@ -12,7 +12,6 @@ import (
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
-	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/peertls"
 )
@@ -70,54 +69,48 @@ func withBrokerLease[T any](ctx context.Context, c Credentials, verify bool, acq
 	return result, errors.Join(callErr, observeErr, revokeErr)
 }
 
-func connectorUseResult[T any](result T, err error, verify bool) string {
+func connectorUseResult[T any](result T, err error, verify bool) cv1.ConnectorOutcome {
 	if err != nil {
-		return connectorUseFailure(err)
+		return ev1.CredentialOperationFailure(err)
 	}
 	switch out := any(result).(type) {
 	case ev1.ConnectorReadResp:
-		if verify || out.Verification != "" {
-			return recordedVerification(out.Verification)
+		if verify {
+			return ev1.CredentialVerification(out.Verification, nil)
 		}
 		return observedConnectorResult(out.Status >= 200 && out.Status < 300)
 	case ev1.RemoteResp:
-		if verify || out.Verification != "" {
-			return recordedVerification(out.Verification)
+		if verify {
+			return ev1.CredentialVerification(out.Verification, nil)
 		}
 	case ev1.SSHResult:
+		if verify {
+			return ev1.CredentialVerification(out.Verification, nil)
+		}
 		return observedConnectorResult(out.ExitCode == 0)
+	}
+	if verify {
+		return cv1.ConnectorReviewRequired
 	}
 	return cv1.ConnectorSucceeded
 }
 
-func connectorUseFailure(err error) string {
-	switch herrors.CodeOf(err) {
-	case herrors.CodeForbidden:
-		return cv1.ConnectorRejected
-	case herrors.CodeUnavailable:
-		return cv1.ConnectorUnavailable
-	case herrors.CodeInvalid:
-		return cv1.ConnectorReviewRequired
-	default:
-		return cv1.ConnectorUncertain
-	}
-}
-
-func recordedVerification(result string) string {
-	if result == "confirmed" {
-		return cv1.ConnectorSucceeded
-	}
-	if result != cv1.ConnectorSucceeded && cv1.ValidConnectorOutcome(result) {
-		return result
-	}
-	return cv1.ConnectorReviewRequired
-}
-
-func observedConnectorResult(ok bool) string {
+func observedConnectorResult(ok bool) cv1.ConnectorOutcome {
 	if ok {
 		return cv1.ConnectorSucceeded
 	}
 	return cv1.ConnectorRejected
+}
+
+func commandVerification(result ev1.SSHResult, err error, verify bool) (ev1.SSHResult, error) {
+	if err == nil && verify {
+		result.Verification = cv1.ConnectorRejected
+		if result.ExitCode == 0 {
+			result.Verification = cv1.ConnectorConfirmed
+		}
+		result.Stdout, result.Stderr = "", ""
+	}
+	return result, err
 }
 
 func ReviewedPrivateSSH(addresses []string) (map[string]bool, error) {

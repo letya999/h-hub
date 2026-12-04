@@ -24,7 +24,7 @@ func (s connectorCorrectionOps) correctConnectorForm(ctx context.Context, r cv1.
 		return f.status(s.deps.Now()), err
 	}
 	if !f.correctableField(r.Field) {
-		r.Outcome, r.Field, r.Verified = "review-required", "", false
+		r.Outcome, r.Field = cv1.ConnectorReviewRequired, ""
 		return s.settleConnectorForm(ctx, r)
 	}
 	staged, err := readSourcedConnectorAccess(s.connectorFormOps, ctx, f)
@@ -32,7 +32,7 @@ func (s connectorCorrectionOps) correctConnectorForm(ctx context.Context, r cv1.
 		return cv1.ConnectorFormState{}, err
 	}
 	if _, present := staged.fields[r.Field]; present {
-		r.Outcome, r.Field, r.Verified = "review-required", "", false
+		r.Outcome, r.Field = cv1.ConnectorReviewRequired, ""
 		return s.settleConnectorForm(ctx, r)
 	}
 	key, err := newFormKey(s.deps.Sealer, r.Binding.Request)

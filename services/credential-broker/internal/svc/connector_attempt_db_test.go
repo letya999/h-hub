@@ -71,7 +71,7 @@ func checkFormCorrection(t *testing.T, s connectorFormOps, proof cv1.SubmitConne
 	})
 	checkFormSubmission(t, s, proof, cipher)
 	binding := verify.Binding
-	if state, err := s.settleConnectorForm(ctx, cv1.SettleConnectorFormReq{Binding: binding, Verified: true}); err != nil || state.State != "pending" {
+	if state, err := s.settleConnectorForm(ctx, cv1.SettleConnectorFormReq{Binding: binding, Outcome: cv1.ConnectorConfirmed}); err != nil || state.State != "pending" {
 		t.Fatalf("stale verification published new values: %+v %v", state, err)
 	}
 	res, err := s.acquireConnector(ctx, cv1.AcquireConnectorReq{Binding: binding, Verify: true})

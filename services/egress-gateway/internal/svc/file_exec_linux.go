@@ -55,7 +55,8 @@ func (c Credentials) fileExec(ctx context.Context, r ev1.FileExecReq) (ev1.SSHRe
 	}
 	lease := cv1.AcquireConnectorReq{Binding: r.Binding, Verify: r.Verify, Destination: r.Command.Recipient(), Operation: r.Command.Tool}
 	return withConnectorLease(ctx, c, lease, func(fields map[string]string) (ev1.SSHResult, error) {
-		return runFileExecutor(ctx, r.Command, bin, argv, fields)
+		out, err := runFileExecutor(ctx, r.Command, bin, argv, fields)
+		return commandVerification(out, err, r.Verify)
 	})
 }
 

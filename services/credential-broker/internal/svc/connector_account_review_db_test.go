@@ -53,7 +53,7 @@ func publishFirstAccount(t *testing.T, s connectorFormOps, b cv1.ConnectorBindin
 	sealBrokerForm(t, s, &proof, map[string]string{"api_key": material})
 	checkFormSubmission(t, s, proof, proof.Ciphertext)
 	state, err := s.settleConnectorForm(t.Context(), cv1.SettleConnectorFormReq{
-		Binding: b, Verified: true, Account: cv1.ProviderAccount(handle), AccountLabel: handle,
+		Binding: b, Outcome: cv1.ConnectorConfirmed, Account: cv1.ProviderAccount(handle), AccountLabel: handle,
 	})
 	if err != nil || state.AccountReview == nil || state.AccountReview.Label != handle {
 		t.Fatalf("verification did not return the provider account for private review: %v", err)

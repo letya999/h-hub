@@ -147,7 +147,7 @@ Secret zone · SQLCipher. Hold secrets and issue short-lived leases.
 | Status | Kind | Items |
 |---|---|---|
 | built | table | `audit_events`, `connector_accounts`, `connector_bindings`, `connector_forms`, `connector_versions`, `credentials`, `fsm_history`, `fsm_machines`, `fsm_outbox`, `issue_decisions`, `meta`, `outcomes`, `skill_bindings`, `versions` |
-| retired | table | `connector_forms_next` |
+| retired | table | `connector_forms_next`, `outcomes_next` |
 | built | volume | `broker-data`, `keys-credential-broker` |
 | built | contract | `cred` |
 | built | operation | `cred.Acquire`, `cred.AcquireSkill`, `cred.BindSkill`, `cred.ListConnections`, `cred.Revoke`, `cred.SetSecret` |

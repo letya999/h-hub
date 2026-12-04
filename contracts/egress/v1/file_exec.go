@@ -71,22 +71,30 @@ func (c FileCommand) Scope() string {
 // MarshalJSON makes the probe stable across JSONB round trips.
 func (c FileCommand) MarshalJSON() ([]byte, error) {
 	type wire FileCommand
-	decoder := json.NewDecoder(bytes.NewReader(c.Probe))
-	decoder.UseNumber()
-	var probe map[string]any
-	if !json.Valid(c.Probe) || decoder.Decode(&probe) != nil || probe == nil {
-		return nil, fmt.Errorf("invalid trusted command probe")
-	}
 	var err error
-	c.Probe, err = json.Marshal(probe)
+	c.Probe, err = canonicalCommandProbe(c.Probe)
 	if err != nil {
-		return nil, fmt.Errorf("encode trusted command probe: %w", err)
+		return nil, err
 	}
 	raw, err := json.Marshal(wire(c))
 	if err != nil {
 		return nil, fmt.Errorf("encode trusted command: %w", err)
 	}
 	return raw, nil
+}
+
+func canonicalCommandProbe(raw json.RawMessage) (json.RawMessage, error) {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	var probe map[string]any
+	if !json.Valid(raw) || decoder.Decode(&probe) != nil || probe == nil {
+		return nil, fmt.Errorf("invalid command probe")
+	}
+	canonical, err := json.Marshal(probe)
+	if err != nil {
+		return nil, fmt.Errorf("encode command probe: %w", err)
+	}
+	return canonical, nil
 }
 
 type FileExecReq struct {

@@ -87,7 +87,8 @@ func sshFixture(t *testing.T) (ev1.SSHCommand, string) {
 	public, private := sshProofKey(t)
 	name := "hhub-ssh-proof-" + Nonce
 	DockerOutput(t, "run", "--detach", "--rm", "--name", name, "--network", StackName(),
-		"--network-alias", "ssh-proof", "--env", "USER_NAME=proof", "--env", "LISTEN_PORT=2222",
+		"--network-alias", "ssh-proof", "--cpus", "0.5", "--memory", "128m", "--pids-limit", "128",
+		"--env", "USER_NAME=proof", "--env", "LISTEN_PORT=2222",
 		"--env", "PASSWORD_ACCESS=false", "--env", "PUBLIC_KEY="+public, sshFixtureImage)
 	t.Cleanup(func() { DockerOutput(t, "stop", name) })
 	var pin string
@@ -100,7 +101,7 @@ func sshFixture(t *testing.T) (ev1.SSHCommand, string) {
 		pin = strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key)))
 		return true
 	})
-	return ev1.SSHCommand{Host: "ssh-proof", Port: 2222, User: "proof", HostKey: pin, Tool: "read_label",
+	return ev1.SSHCommand{Host: "ssh-proof", Port: 2222, User: "proof", HostKey: pin, Tool: "read_label", Probe: json.RawMessage(`{"label":"probe"}`),
 		Launch: wv1.CommandTemplate{Argv: []string{"/bin/echo", "{label}"}, TimeoutMillis: 8000, OutputBytes: 1024,
 			Parameters: json.RawMessage(`{"type":"object","additionalProperties":false,"required":["label"],"properties":{"label":{"type":"string","pattern":"^[a-z ]+$"}}}`)}}, private
 }

@@ -257,7 +257,10 @@ func validConnectorValue(value string) bool {
 }
 
 func (s connectorFormOps) settleConnectorForm(ctx context.Context, r cv1.SettleConnectorFormReq) (cv1.ConnectorFormState, error) {
-	if r.Outcome == "needs-field" {
+	if !r.Outcome.IsVerification() {
+		return cv1.ConnectorFormState{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+	}
+	if r.Outcome == cv1.ConnectorNeedsField {
 		return (connectorCorrectionOps{s}).correctConnectorForm(ctx, r)
 	}
 	out, err := store.Transaction(ctx, s.db, func(tx *sql.Tx) (cv1.ConnectorFormState, error) {
@@ -269,17 +272,14 @@ func (s connectorFormOps) settleConnectorForm(ctx context.Context, r cv1.SettleC
 			return f.status(s.deps.Now()), nil
 		}
 		now := s.deps.Now()
-		if !r.Verified || f.status(now).State != "pending" {
+		if r.Outcome != cv1.ConnectorConfirmed || f.status(now).State != "pending" {
 			return settleVerificationOutcome(ctx, tx, f, r, now)
 		}
 		ok, err := checkProviderAccount(s, ctx, tx, f, r)
 		if err != nil {
 			return cv1.ConnectorFormState{}, err
 		}
-		if !ok {
-			r.Verified, r.Outcome = false, "account-mismatch"
-		}
-		return settleVerificationOutcome(ctx, tx, f, r, now)
+		return settleAccountConfirmation(ctx, tx, f, ok, now)
 	})
 	if err != nil {
 		return out, fmt.Errorf("record credential verification: %w", err)
@@ -290,26 +290,40 @@ func (s connectorFormOps) settleConnectorForm(ctx context.Context, r cv1.SettleC
 	return out, nil
 }
 
+func settleAccountConfirmation(ctx context.Context, tx *sql.Tx, f connectorForm, match bool, now time.Time) (cv1.ConnectorFormState, error) {
+	reason := string(cv1.ConnectorConfirmed)
+	if !match {
+		reason = "account-mismatch"
+	}
+	if err := recordVerificationReason(ctx, tx, f.binding.Request, reason); err != nil {
+		return cv1.ConnectorFormState{}, err
+	}
+	return settleConnectorIntake(ctx, tx, f, match, now)
+}
+
 func settleVerificationOutcome(ctx context.Context, tx *sql.Tx, f connectorForm, r cv1.SettleConnectorFormReq, now time.Time) (cv1.ConnectorFormState, error) {
-	if r.Outcome == "" {
-		return settleConnectorIntake(ctx, tx, f, r.Verified, now)
+	if f.state == "ready" && r.Outcome == cv1.ConnectorRejected {
+		return cv1.ConnectorFormState{}, herrors.New(herrors.CodeConflict, "err.stale")
 	}
 	if f.state != "pending" {
 		return f.status(now), nil
 	}
-	res, err := tx.ExecContext(ctx, "UPDATE connector_forms SET verification_reason=?2 WHERE request=?1", r.Binding.Request, r.Outcome)
-	if err := connectorFormWrite(res, err); err != nil {
+	if err := recordVerificationReason(ctx, tx, r.Binding.Request, string(r.Outcome)); err != nil {
 		return cv1.ConnectorFormState{}, err
 	}
 	switch r.Outcome {
-	case "unavailable":
+	case cv1.ConnectorUnavailable:
 		return f.status(now), nil
-	case "uncertain":
+	case cv1.ConnectorUncertain:
 		req := fsm.Request{ID: f.binding.Request, Event: "unknown", Actor: actorOf(ctx), At: now, DeadlineLimit: time.Unix(f.expires, 0)}
 		return cv1.ConnectorFormState{State: "uncertain", Revision: f.revision}, connectorFormMachine.Transition(ctx, tx, req, nil) //nolint:wrapcheck // the settlement transaction wraps the error
 	default:
-		return settleConnectorIntake(ctx, tx, f, r.Verified, now)
+		return settleConnectorIntake(ctx, tx, f, r.Outcome == cv1.ConnectorConfirmed, now)
 	}
+}
+
+func recordVerificationReason(ctx context.Context, tx *sql.Tx, request, reason string) error {
+	return connectorFormWrite(tx.ExecContext(ctx, "UPDATE connector_forms SET verification_reason=?2 WHERE request=?1", request, reason))
 }
 
 func settleConnectorIntake(ctx context.Context, tx *sql.Tx, f connectorForm, verified bool, now time.Time) (cv1.ConnectorFormState, error) {

@@ -73,11 +73,11 @@ type RemoteResp struct {
 	Inventory    string
 	Schemas      map[string]json.RawMessage
 	Result       json.RawMessage
-	OAuth        *RemoteOAuth `json:",omitempty"`
-	Verification string       `json:",omitempty"`
-	NeededField  string       `json:",omitempty"`
-	Account      string       `json:",omitempty"`
-	AccountLabel string       `json:",omitempty"`
+	OAuth        *RemoteOAuth         `json:",omitempty"`
+	Verification cv1.ConnectorOutcome `json:",omitempty"`
+	NeededField  string               `json:",omitempty"`
+	Account      string               `json:",omitempty"`
+	AccountLabel string               `json:",omitempty"`
 }
 
 // RemoteOAuth is verified discovery metadata. It contains no credentials.

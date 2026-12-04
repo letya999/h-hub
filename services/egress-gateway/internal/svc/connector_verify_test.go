@@ -22,14 +22,16 @@ func TestReviewedVerificationRejectsAnonymousAndInsufficientRights(t *testing.T)
 		},
 	}
 	for _, tc := range []struct {
-		name, want, body  string
+		name, body        string
+		want              cv1.ConnectorOutcome
 		challenge, status int
 	}{
-		{"confirmed", "confirmed", `{"account":"fixture","permission":"read"}`, 401, 200},
-		{"scope", "insufficient-rights", `{"account":"fixture","permission":"login"}`, 401, 200},
-		{"anonymous", "review-required", `{"account":"anonymous","permission":"read"}`, 200, 200},
-		{"needs-known-field", "needs-field", "", 401, 422},
-		{"needs-originally-optional-field", "needs-field", "", 401, 422},
+		{"confirmed", `{"account":"fixture","permission":"read"}`, "confirmed", 401, 200},
+		{"scope", `{"account":"fixture","permission":"login"}`, "insufficient-rights", 401, 200},
+		{"missing-account", `{"permission":"read"}`, "insufficient-rights", 401, 200},
+		{"anonymous", `{"account":"anonymous","permission":"read"}`, "review-required", 200, 200},
+		{"needs-known-field", "", "needs-field", 401, 422},
+		{"needs-originally-optional-field", "", "needs-field", 401, 422},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -53,12 +55,8 @@ func TestReviewedVerificationRejectsAnonymousAndInsufficientRights(t *testing.T)
 	}
 }
 
-func assertVerificationAudit(t *testing.T, out ev1.ConnectorReadResp, verdict string) {
+func assertVerificationAudit(t *testing.T, out ev1.ConnectorReadResp, want cv1.ConnectorOutcome) {
 	t.Helper()
-	want := verdict
-	if verdict == "confirmed" {
-		want = cv1.ConnectorSucceeded
-	}
 	if got := connectorUseResult(out, nil, true); got != want {
 		t.Errorf("verification audit recorded %q, want %q", got, want)
 	}

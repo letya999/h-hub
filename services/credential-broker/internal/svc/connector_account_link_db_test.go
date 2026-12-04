@@ -108,7 +108,7 @@ func activateAccountForm(t *testing.T, s connectorFormOps, b cv1.ConnectorBindin
 	if err != nil || state.State != "pending" {
 		t.Fatalf("stage account binding: %s %v", state.State, err)
 	}
-	if state, err := s.settleConnectorForm(t.Context(), cv1.SettleConnectorFormReq{Binding: b, Verified: true, Account: account}); err != nil || state.State != "ready" {
+	if state, err := s.settleConnectorForm(t.Context(), cv1.SettleConnectorFormReq{Binding: b, Outcome: cv1.ConnectorConfirmed, Account: account}); err != nil || state.State != "ready" {
 		t.Fatalf("publish account binding: %s %v", state.State, err)
 	}
 }
@@ -118,7 +118,7 @@ func assertMismatchedAccountRejected(t *testing.T, s connectorFormOps, b cv1.Con
 	if state, err := s.submitConnectorForm(t.Context(), form); err != nil || state.State != "pending" {
 		t.Fatalf("stage selected account: %s %v", state.State, err)
 	}
-	verdict := cv1.SettleConnectorFormReq{Binding: b, Verified: true, Account: cv1.ProviderAccount("different-owner")}
+	verdict := cv1.SettleConnectorFormReq{Binding: b, Outcome: cv1.ConnectorConfirmed, Account: cv1.ProviderAccount("different-owner")}
 	if state, err := s.settleConnectorForm(t.Context(), verdict); err != nil || state.State != "rejected" {
 		t.Fatalf("wrong provider account was accepted: %s %v", state.State, err)
 	}

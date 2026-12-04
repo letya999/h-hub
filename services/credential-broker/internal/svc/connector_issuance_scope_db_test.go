@@ -50,6 +50,15 @@ func TestConnectorLeaseChecksUseAndCurrentGrant(t *testing.T) {
 
 func connectorIssueFixture(t *testing.T) (connectorFormOps, cv1.AcquireConnectorReq, string) {
 	t.Helper()
+	s, req, secret := stagedConnectorIssueFixture(t)
+	if out, err := s.settleConnectorForm(t.Context(), cv1.SettleConnectorFormReq{Binding: req.Binding, Outcome: cv1.ConnectorConfirmed}); err != nil || out.State != "ready" {
+		t.Fatalf("publish fixture account: %s %v", out.State, err)
+	}
+	return s, req, secret
+}
+
+func stagedConnectorIssueFixture(t *testing.T) (connectorFormOps, cv1.AcquireConnectorReq, string) {
+	t.Helper()
 	s := connectorFormTestBroker(t)
 	b := cv1.ConnectorBinding{Request: "request-approved-lease", Owner: "alice", Space: "space-a",
 		Recipe: "remote:fixture@1", Scope: "approved-use", Fields: "api_key", Capability: "connectors.manage"}
@@ -60,7 +69,9 @@ func connectorIssueFixture(t *testing.T) (connectorFormOps, cv1.AcquireConnector
 	input := openAccountForm(t, s, b, p)
 	secret := rand.Text()
 	sealBrokerForm(t, s, &input, map[string]string{"api_key": secret})
-	activateAccountForm(t, s, b, input, "")
+	if out, err := s.submitConnectorForm(t.Context(), input); err != nil || out.State != "pending" {
+		t.Fatalf("stage fixture account: %s %v", out.State, err)
+	}
 	return s, cv1.AcquireConnectorReq{Binding: b, Destination: p.Destination, Operation: p.Operation, Route: "read"}, secret
 }
 

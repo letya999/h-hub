@@ -7,19 +7,22 @@ import (
 	"github.com/letya999/h-hub/shared/httpapi"
 )
 
+type ConnectorOutcome string
+
 const (
-	ConnectorSucceeded          = "succeeded"
-	ConnectorRejected           = "rejected"
-	ConnectorUncertain          = "uncertain"
-	ConnectorUnavailable        = "unavailable"
-	ConnectorReviewRequired     = "review-required"
-	ConnectorNeedsField         = "needs-field"
-	ConnectorInsufficientRights = "insufficient-rights"
+	ConnectorSucceeded          ConnectorOutcome = "succeeded"
+	ConnectorConfirmed          ConnectorOutcome = "confirmed"
+	ConnectorRejected           ConnectorOutcome = "rejected"
+	ConnectorUncertain          ConnectorOutcome = "uncertain"
+	ConnectorUnavailable        ConnectorOutcome = "unavailable"
+	ConnectorReviewRequired     ConnectorOutcome = "review-required"
+	ConnectorNeedsField         ConnectorOutcome = "needs-field"
+	ConnectorInsufficientRights ConnectorOutcome = "insufficient-rights"
 )
 
-func ValidConnectorOutcome(result string) bool {
-	switch result {
-	case ConnectorSucceeded, ConnectorRejected, ConnectorUncertain, ConnectorUnavailable,
+func (o ConnectorOutcome) IsVerification() bool {
+	switch o {
+	case ConnectorConfirmed, ConnectorRejected, ConnectorUncertain, ConnectorUnavailable,
 		ConnectorReviewRequired, ConnectorNeedsField, ConnectorInsufficientRights:
 		return true
 	default:
@@ -28,7 +31,8 @@ func ValidConnectorOutcome(result string) bool {
 }
 
 type ConnectorOutcomeReq struct {
-	Decision, Result string
+	Decision string
+	Result   ConnectorOutcome
 }
 
 func ConnectorOutcomeOp(observe func(context.Context, ConnectorOutcomeReq) (RevokeResp, error)) httpapi.Handler {
