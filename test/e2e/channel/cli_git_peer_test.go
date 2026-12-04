@@ -18,6 +18,7 @@ import (
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
+	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/testkit"
 	. "github.com/letya999/h-hub/test/e2e/harness"
 )
@@ -64,9 +65,10 @@ func TestReviewedCLIReadsGitThroughApprovedPeer(t *testing.T) {
 
 func gitCLIRecipe() thv1.CLIRecipe {
 	return thv1.CLIRecipe{Image: gitCLIImage, Tool: "read_refs", Environment: "GIT_AUTH",
-		Access: &ev1.ConnectorAccess{Origin: gitPeerOrigin, Probe: "/reviewed.git/info/refs",
+		Access: &ev1.ConnectorAccess{Origin: gitPeerOrigin, Probe: "/reviewed.git/access",
 			Paths: []string{"/reviewed.git/info/refs", "/reviewed.git/HEAD"}, Response: ev1.GitRefsResponse,
-			PeerURLEnv: "GIT_PEER", Basic: &ev1.ConnectorBasic{Username: "username", Password: "password"}},
+			Verification: &ev1.ConnectorVerification{AccountKey: "account", PermissionKey: "permission", Permission: "git.read"},
+			PeerURLEnv:   "GIT_PEER", Basic: &ev1.ConnectorBasic{Username: "username", Password: "password"}},
 		Launch: wv1.CommandTemplate{Argv: []string{"/bin/sh", "-ec", gitProofArgv, "git-proof", "{repo}"},
 			TimeoutMillis: 10000, OutputBytes: 2048,
 			Parameters: json.RawMessage(`{"type":"object","additionalProperties":false,"required":["repo"],"properties":{"repo":{"type":"string","enum":["reviewed","outside"]}}}`)}}
@@ -135,6 +137,10 @@ func serveGitPeer(t *testing.T, upstream *url.URL, username, secret string) *git
 			return
 		}
 		peer.seen.Add(1)
+		if r.URL.Path == "/reviewed.git/access" {
+			httpapi.WriteJSON(w, map[string]string{"account": user, "permission": "git.read"})
+			return
+		}
 		if peer.reflect.Load() {
 			if _, err := fmt.Fprintf(w, "0000000000000000000000000000000000000000\trefs/heads/%s\n", secret); err != nil {
 				t.Error("write reflection fixture")

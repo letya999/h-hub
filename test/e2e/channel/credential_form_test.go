@@ -22,6 +22,7 @@ import (
 	cv1 "github.com/letya999/h-hub/contracts/channel/v1"
 	credv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
+	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/testkit"
 	. "github.com/letya999/h-hub/test/e2e/harness"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -60,11 +61,7 @@ func checkMockFormConnector(t *testing.T, peer formPeer) {
 	tool := "conn_" + target + "_verified_value"
 	checkReferenceHermesTools(t, f, "before-form", tool, false)
 	runtime := f.container()
-	var reviewed bool
-	if err := AdminDB(t, "tool_hub").QueryRowContext(t.Context(), `SELECT EXISTS(
-		SELECT 1 FROM recipe_catalog WHERE registry='remote' AND recipe#>>'{packaging,endpoint}'=$1)`, endpoint).Scan(&reviewed); err != nil {
-		t.Fatal(err)
-	}
+	reviewed := reviewedFormRecipe(t, endpoint)
 	call := workspaceCall{"connectors_begin", `{"recipe":"` + endpoint + `","target":"` + target + `","auth":"` + peer.auth + `"}`}
 	input := f.load("form-start-"+peer.auth, []workspaceStep{{Calls: []workspaceCall{call}}, {ToolResult: `"state":"pending"`, Respond: "review pending"}})
 	f.inject("form-start", input, 0)
@@ -91,6 +88,17 @@ func checkMockFormConnector(t *testing.T, peer formPeer) {
 	if got := f.container(); got != runtime {
 		t.Fatalf("removing a connector replaced Hermes: %s -> %s", runtime, got)
 	}
+}
+
+func reviewedFormRecipe(t *testing.T, endpoint string) bool {
+	t.Helper()
+	var reviewed bool
+	if err := AdminDB(t, "tool_hub").QueryRowContext(t.Context(), `SELECT EXISTS (
+		SELECT 1 FROM recipe_catalog WHERE registry='remote' AND version LIKE '%+access.%'
+		AND recipe#>>'{packaging,endpoint}'=$1)`, endpoint).Scan(&reviewed); err != nil {
+		t.Fatal(err)
+	}
+	return reviewed
 }
 
 func assertFormCanary(t *testing.T, f *workspaceProof, fields map[string]string) {
@@ -227,6 +235,10 @@ func serveFormMCP(t *testing.T, peer formPeer) {
 	serveConnectorSocket(t, peer.name, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != peer.header {
 			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if r.URL.Path == "/permission" {
+			httpapi.WriteJSON(w, map[string]string{"account": peer.name, "permission": "fixture.read"})
 			return
 		}
 		mcpHTTP.ServeHTTP(w, r)

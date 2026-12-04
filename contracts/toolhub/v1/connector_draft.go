@@ -218,6 +218,16 @@ func (r Recipe) VerifyCredential(ctx context.Context, client ev1.Client, binding
 	return result
 }
 
+func HasReviewedVerification(r Recipe) bool {
+	if access := r.Access(); access != nil {
+		return access.Verification != nil && ev1.ConnectorRoute(access.Probe)
+	}
+	if oauth := r.OAuth(); oauth != nil {
+		return oauth.VerifyPermission != "" && ev1.ConnectorRoute(oauth.VerifyPath)
+	}
+	return true
+}
+
 func credentialVerdict(verified bool, outcome string, err error) cv1.SettleConnectorFormReq {
 	if err != nil {
 		switch herrors.CodeOf(err) {
@@ -234,7 +244,19 @@ func credentialVerdict(verified bool, outcome string, err error) cv1.SettleConne
 	return cv1.SettleConnectorFormReq{Verified: verified && err == nil, Outcome: outcome}
 }
 
+func peerCredentialVerdict(outcome, account, field string, err error) cv1.SettleConnectorFormReq {
+	if outcome == "" || outcome == "confirmed" && account == "" {
+		outcome = "review-required"
+	}
+	result := credentialVerdict(outcome == "confirmed", outcome, err)
+	result.Account, result.Field = account, field
+	return result
+}
+
 func verifyCredential(ctx context.Context, r Recipe, client ev1.Client, binding cv1.ConnectorBinding, key string) cv1.SettleConnectorFormReq {
+	if !HasReviewedVerification(r) {
+		return cv1.SettleConnectorFormReq{Outcome: "review-required"}
+	}
 	if file := r.Launch.File; file != nil {
 		out, err := client.FileExec(ctx, ev1.FileExecReq{Binding: binding, Command: *file, Verify: true}, key)
 		return credentialVerdict(out.ExitCode == 0, "", err)
@@ -245,9 +267,7 @@ func verifyCredential(ctx context.Context, r Recipe, client ev1.Client, binding 
 	}
 	if auth := r.RemoteAuthorization(binding, true); auth != nil {
 		out, err := client.RemoteMCP(ctx, ev1.RemoteReq{URL: r.Packaging.Endpoint, SSE: r.Launch.SSE, Authorization: auth}, key)
-		verdict := credentialVerdict(out.Verification == "" || out.Verification == "confirmed", out.Verification, err)
-		verdict.Account = out.Account
-		return verdict
+		return peerCredentialVerdict(out.Verification, out.Account, out.NeededField, err)
 	}
 	access := r.Access()
 	if access == nil || !r.supportedRequirement() {
@@ -257,10 +277,7 @@ func verifyCredential(ctx context.Context, r Recipe, client ev1.Client, binding 
 	if err == nil && retryableProbeStatus(res.Status) {
 		err = herrors.New(herrors.CodeUnavailable, "err.unavailable")
 	}
-	if res.Verification != "" {
-		return cv1.SettleConnectorFormReq{Verified: res.Verification == "confirmed", Outcome: res.Verification, Field: res.NeededField, Account: res.Account}
-	}
-	return credentialVerdict(res.Status == 200, "", err)
+	return peerCredentialVerdict(res.Verification, res.Account, res.NeededField, err)
 }
 
 func retryableProbeStatus(status int) bool {

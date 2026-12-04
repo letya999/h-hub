@@ -109,7 +109,7 @@ func TestRemoteMCPUsesOnlyTheReviewedAPIKeyHeaders(t *testing.T) {
 		Headers: map[string]string{"Api-Key": "api_key", "Client-Id": "client"}}
 	b := cv1.ConnectorBinding{Request: "req-approved-mcp-key", Owner: "owner", Space: "space",
 		Recipe: "remote:fixture@1", Scope: access.Scope(), Fields: access.Fields()}
-	req := ev1.RemoteReq{URL: access.RemoteEndpoint, Authorization: &ev1.RemoteAuthorization{Access: access, Binding: b, Verify: true}}
+	req := ev1.RemoteReq{URL: access.RemoteEndpoint, Authorization: &ev1.RemoteAuthorization{Access: access, Binding: b}}
 	if !validRemoteAuthorization(req) {
 		t.Fatal("approved API key binding was refused")
 	}

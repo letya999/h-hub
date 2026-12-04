@@ -52,7 +52,7 @@ func (a ConnectorAccess) validVerification() bool {
 	if v == nil {
 		return true
 	}
-	return a.Response+a.RemoteEndpoint == "" && v.valid() && a.validSkippableFields(slices.Concat(v.Skippable, v.Optional)) && a.validSourceRules()
+	return v.valid() && a.validSkippableFields(slices.Concat(v.Skippable, v.Optional)) && a.validSourceRules()
 }
 
 func (v ConnectorVerification) valid() bool {
@@ -112,17 +112,35 @@ func (a ConnectorAccess) Valid() bool {
 }
 
 func (a ConnectorAccess) validRemote() bool {
-	return a.Origin+a.Probe+a.Prefix+a.PeerURLEnv+a.PeerFileEnv+a.PeerJSONKey == "" &&
+	probe := a.Probe == "" && a.Verification == nil || a.Verification != nil && ConnectorRoute(a.Probe)
+	return probe && a.Origin+a.Prefix+a.PeerURLEnv+a.PeerFileEnv+a.PeerJSONKey == "" &&
 		len(a.Paths)+len(a.QueryKeys) == 0 && a.Response == "" && validCredentialEndpoint(a.RemoteEndpoint) && a.validFixedHeaders()
 }
 
+// RemoteVerification uses the reviewed operation on the MCP endpoint's origin.
+func (a ConnectorAccess) RemoteVerification() (ConnectorAccess, bool) {
+	if a.RemoteEndpoint == "" || a.Verification == nil || !a.Valid() {
+		return ConnectorAccess{}, false
+	}
+	endpoint, err := url.Parse(a.RemoteEndpoint)
+	if err != nil {
+		return ConnectorAccess{}, false
+	}
+	a.Origin = endpoint.Scheme + "://" + endpoint.Host
+	return a, true
+}
+
 func (a ConnectorAccess) validGitResponse() bool {
-	if a.Response != GitRefsResponse || !strings.HasSuffix(a.Probe, "/info/refs") {
+	if a.Response != GitRefsResponse || len(a.Paths) != 2 || len(a.QueryKeys) != 0 {
 		return false
 	}
-	base := strings.TrimSuffix(a.Probe, "/info/refs")
-	return base != "" && slices.Contains(a.Paths, a.Probe) && slices.Contains(a.Paths, base+"/HEAD") &&
-		len(a.Paths) == 2 && len(a.QueryKeys) == 0
+	i := slices.IndexFunc(a.Paths, func(path string) bool { return strings.HasSuffix(path, "/info/refs") })
+	if i < 0 {
+		return false
+	}
+	refs := a.Paths[i]
+	base := strings.TrimSuffix(refs, "/info/refs")
+	return base != "" && a.Paths[1-i] == base+"/HEAD" && (a.Verification != nil || a.Probe == refs)
 }
 
 func (a ConnectorAccess) validFixedHeaders() bool {

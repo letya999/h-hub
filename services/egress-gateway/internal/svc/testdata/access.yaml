@@ -42,6 +42,21 @@
           result=json.load(urllib.request.urlopen(os.environ["SOURCE_PEER"]+"/data",timeout=4))
           v={"content":[{"type":"text","text":open("README").read().strip()+" "+result["value"]}]}
         print(json.dumps({"jsonrpc":"2.0","id":r["id"],"result":v}),flush=True)
+- source: https://mock-form-proof.mcp.hhub.invalid/mcp
+  access:
+    remote_endpoint: https://mock-form-proof.mcp.hhub.invalid/mcp
+    probe: /permission
+    headers: {Authorization: api_key}
+    verification: &mock-proof
+      account_key: account
+      permission_key: permission
+      permission: fixture.read
+- source: https://mock-form-basic.mcp.hhub.invalid/mcp
+  access:
+    remote_endpoint: https://mock-form-basic.mcp.hhub.invalid/mcp
+    probe: /permission
+    basic: {username: username, password: password}
+    verification: *mock-proof
 - source: https://oauth-proof.mcp.hhub.invalid/mcp
   oauth: &oauth-proof
     resource: https://oauth-proof.mcp.hhub.invalid/mcp

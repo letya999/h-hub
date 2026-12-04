@@ -16,7 +16,7 @@ import (
 func (c Credentials) connectorRead(ctx context.Context, r ev1.ConnectorReadReq) (ev1.ConnectorReadResp, error) {
 	var out ev1.ConnectorReadResp
 	route, query, ok := r.ReviewedRead()
-	if !ok {
+	if !ok || r.Verify && r.Access.Verification == nil {
 		return out, herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
 	client := c.connectorReadClient(r.Access.Origin)
@@ -25,7 +25,7 @@ func (c Credentials) connectorRead(ctx context.Context, r ev1.ConnectorReadReq) 
 	}
 	lease := cv1.AcquireConnectorReq{Binding: r.Binding, Verify: r.Verify, Destination: r.Access.Origin, Operation: "GET", Route: route}
 	return withConnectorLease(ctx, c, lease, func(fields map[string]string) (ev1.ConnectorReadResp, error) {
-		if r.Verify && r.Access.Verification != nil {
+		if r.Verify {
 			return verifyReviewedAccess(ctx, client, r.Access, fields)
 		}
 		return readReviewedAccess(ctx, client, r.Access, connectorRead{route: route, query: query}, fields)

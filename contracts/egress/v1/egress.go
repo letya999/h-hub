@@ -75,6 +75,7 @@ type RemoteResp struct {
 	Result       json.RawMessage
 	OAuth        *RemoteOAuth `json:",omitempty"`
 	Verification string       `json:",omitempty"`
+	NeededField  string       `json:",omitempty"`
 	Account      string       `json:",omitempty"`
 }
 

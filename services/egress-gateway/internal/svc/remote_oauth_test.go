@@ -25,7 +25,7 @@ func TestRemoteOAuthUsesOnlyTheReviewedPeerAndDropsReflectedTokens(t *testing.T)
 	testkit.Req(t, "adr.remote-mcp-oauth.approved-peer")
 	profile := oauthProviderFixture()
 	binding := cv1.ConnectorBinding{Request: "req-bound-connector", Recipe: "remote:provider@1", Owner: "owner", Space: "space", Scope: profile.Scope()}
-	req := ev1.RemoteReq{URL: profile.Resource, Authorization: &ev1.RemoteAuthorization{Profile: &profile, Binding: binding, Verify: true}}
+	req := ev1.RemoteReq{URL: profile.Resource, Authorization: &ev1.RemoteAuthorization{Profile: &profile, Binding: binding}}
 	if !validRemoteAuthorization(req) {
 		t.Fatal("exact reviewed profile was refused")
 	}

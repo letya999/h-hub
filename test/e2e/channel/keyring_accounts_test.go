@@ -56,11 +56,7 @@ type accountOffer struct {
 
 func accountFormOffer(t *testing.T, f *workspaceProof, target, endpoint string) accountOffer {
 	t.Helper()
-	out := accountOffer{target: target}
-	if err := AdminDB(t, "tool_hub").QueryRowContext(t.Context(), `SELECT EXISTS(
-		SELECT 1 FROM recipe_catalog WHERE registry='remote' AND recipe#>>'{packaging,endpoint}'=$1)`, endpoint).Scan(&out.reviewed); err != nil {
-		t.Fatal(err)
-	}
+	out := accountOffer{target: target, reviewed: reviewedFormRecipe(t, endpoint)}
 	call := workspaceCall{"connectors_begin", fmt.Sprintf(`{"recipe":%q,"target":%q,"auth":"bearer"}`, endpoint, target)}
 	tag := "connect-account-" + target
 	input := f.load(tag, []workspaceStep{{Calls: []workspaceCall{call}}, {ToolResult: `"state":"pending"`, Respond: "review pending"}})

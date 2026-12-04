@@ -99,6 +99,9 @@ func reviewRights(ctx context.Context, s *Server, owner, space string, review *t
 	if !review.Recipe.Compatible() {
 		return spec, herrors.New(herrors.CodeForbidden, "err.connector-launch-config")
 	}
+	if !thv1.HasReviewedVerification(review.Recipe) {
+		return spec, herrors.New(herrors.CodeForbidden, "err.connector-proof")
+	}
 	if !thv1.ConnectorReviewGranted(review.Recipe, review.Installed, spec.Grants.Allow) {
 		return spec, herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}

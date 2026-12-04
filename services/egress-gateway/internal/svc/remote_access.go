@@ -19,9 +19,10 @@ func validRemoteAuthorization(r ev1.RemoteReq) bool {
 		return false
 	}
 	if a.Access != nil {
-		return a.Profile == nil && a.Access.RemoteEndpoint == r.URL && a.Access.Binds(a.Binding)
+		return a.Profile == nil && a.Access.RemoteEndpoint == r.URL && a.Access.Binds(a.Binding) &&
+			(!a.Verify || a.Access.Verification != nil)
 	}
-	return oauthAuthorizesEndpoint(a.Profile, a.Binding, r.URL)
+	return oauthAuthorizesEndpoint(a.Profile, a.Binding, r.URL) && (!a.Verify || a.Profile.VerifyPath != "")
 }
 
 func oauthAuthorizesEndpoint(p *ev1.RemoteOAuth, b cv1.ConnectorBinding, endpoint string) bool {
@@ -42,10 +43,17 @@ func (c Credentials) remoteAuthorized(ctx context.Context, r ev1.RemoteReq, clie
 }
 
 func useAuthorizedRemote(ctx context.Context, r ev1.RemoteReq, client *http.Client, fields map[string]string) (ev1.RemoteResp, error) {
-	if profile := r.Authorization.Profile; r.Authorization.Verify && profile != nil && profile.VerifyPath != "" {
+	if !r.Authorization.Verify {
+		return useRemoteCredential(ctx, r, client, fields)
+	}
+	if profile := r.Authorization.Profile; profile != nil {
 		return verifyRemoteOAuth(ctx, client, *profile, fields)
 	}
-	return useRemoteCredential(ctx, r, client, fields)
+	access, ok := r.Authorization.Access.RemoteVerification()
+	if !ok {
+		return ev1.RemoteResp{}, herrors.New(herrors.CodeForbidden, "err.connector-verification-required")
+	}
+	return verifyRemotePermission(ctx, client, access, fields)
 }
 
 func verifyRemoteOAuth(ctx context.Context, client *http.Client, profile ev1.RemoteOAuth, fields map[string]string) (ev1.RemoteResp, error) {
@@ -56,17 +64,18 @@ func verifyRemoteOAuth(ctx context.Context, client *http.Client, profile ev1.Rem
 	access := ev1.ConnectorAccess{Origin: endpoint.Scheme + "://" + endpoint.Host, Probe: profile.VerifyPath,
 		Headers:      map[string]string{"Authorization": "value"},
 		Verification: &ev1.ConnectorVerification{AccountKey: "account", PermissionKey: "permission", Permission: profile.VerifyPermission}}
+	return verifyRemotePermission(ctx, client, access, fields)
+}
+
+func verifyRemotePermission(ctx context.Context, client *http.Client, access ev1.ConnectorAccess, fields map[string]string) (ev1.RemoteResp, error) {
 	result, err := verifyReviewedAccess(ctx, client, access, fields)
-	return ev1.RemoteResp{Verification: result.Verification, Account: result.Account}, err
+	return ev1.RemoteResp{Verification: result.Verification, Account: result.Account, NeededField: result.NeededField}, err
 }
 
 func useRemoteCredential(ctx context.Context, r ev1.RemoteReq, client *http.Client, fields map[string]string) (ev1.RemoteResp, error) {
 	access := ev1.ConnectorAccess{Headers: map[string]string{"Authorization": "value"}}
 	if reviewed := r.Authorization.Access; reviewed != nil {
 		access = *reviewed
-	}
-	if err := requireProtectedMCP(ctx, r, client, access); err != nil {
-		return ev1.RemoteResp{}, err
 	}
 	client, err := connectorSecurityClient(client, access, fields)
 	if err != nil {
@@ -89,21 +98,6 @@ func useRemoteCredential(ctx context.Context, r ev1.RemoteReq, client *http.Clie
 		return ev1.RemoteResp{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	return out, nil
-}
-
-func requireProtectedMCP(ctx context.Context, r ev1.RemoteReq, client *http.Client, access ev1.ConnectorAccess) error {
-	if !r.Authorization.Verify || access.MTLS != nil {
-		return nil
-	}
-	withoutCredential := *client
-	_, err := useRemoteHeaders(ctx, r, &withoutCredential, nil)
-	if err == nil {
-		return herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
-	}
-	if herrors.CodeOf(err) != herrors.CodeForbidden {
-		return herrors.New(herrors.CodeUnavailable, "err.unavailable")
-	}
-	return nil
 }
 
 func reflectsCredential(raw []byte, secret string) bool {
