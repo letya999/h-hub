@@ -133,6 +133,9 @@ func (c CatalogRecipes) readCatalog(ctx context.Context, r ev1.CatalogReq) (ev1.
 func (c CatalogRecipes) readPublishedCatalog(ctx context.Context, link, choice string) (ev1.CatalogRecord, error) {
 	source, endpoint, err := catalogEntry(link)
 	if err != nil {
+		if source == "docker" {
+			return ev1.CatalogRecord{}, herrors.Wrap(herrors.CodeInvalid, "err.connector-source", err)
+		}
 		return directRemote(link, "")
 	}
 	if source == "docker" {

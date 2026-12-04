@@ -17,9 +17,13 @@ const dockerCatalogRoot = "https://hub.docker.com/mcp/server/"
 const dockerCatalogLimit = 8 << 20
 
 var dockerCatalogPath = regexp.MustCompile(`^/mcp/server/([a-z0-9]+(?:-[a-z0-9]+)*)(?:/(?:overview|tools|config))?/?$`)
+var dockerHubMCPPath = regexp.MustCompile(`^/r/mcp/([a-z0-9]+(?:-[a-z0-9]+)*)/?$`)
 
 func dockerCatalogLink(path string) (string, error) {
 	match := dockerCatalogPath.FindStringSubmatch(path)
+	if match == nil {
+		match = dockerHubMCPPath.FindStringSubmatch(path)
+	}
 	if match == nil || len(match[1]) > 80 {
 		return "", fmt.Errorf("an exact Docker MCP catalog entry is required")
 	}
@@ -122,8 +126,14 @@ func (c CatalogRecipes) parseDockerCatalog(ctx context.Context, source string, r
 	}
 	record, err := dockerImageRecord(source, choice, *entry)
 	server := entry.Snapshot.Server
-	if err != nil || len(server.Secrets) == 0 {
+	if err != nil {
 		return record, err
+	}
+	if server.needsLaunchConfiguration() {
+		return dockerBridgeRecord(record, server)
+	}
+	if len(server.Secrets) == 0 {
+		return record, nil
 	}
 	return c.readDockerAccess(ctx, record, server)
 }
@@ -140,9 +150,6 @@ func dockerRemoteRecord(source, choice string, entry dockerCatalogEntry) (ev1.Ca
 func dockerImageRecord(source, choice string, entry dockerCatalogEntry) (ev1.CatalogRecord, error) {
 	s := entry.Snapshot.Server
 	if choice != "" || entry.Type != "image" || s.Type != "server" || entry.Image != s.Image {
-		return ev1.CatalogRecord{}, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
-	}
-	if s.needsLaunchConfiguration() {
 		return ev1.CatalogRecord{}, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
 	}
 	ref := s.Image
@@ -163,9 +170,40 @@ func dockerImageRecord(source, choice string, entry dockerCatalogEntry) (ev1.Cat
 }
 
 func (s dockerCatalogServer) needsLaunchConfiguration() bool {
-	fields := len(s.Command) + len(s.AllowHosts) + len(s.Volumes) + len(s.Env) + len(s.Config) +
-		len(s.OAuth) + len(s.User) + len(s.Remote.URL)
-	return fields != 0 || s.LongLived
+	return len(s.launchDeclarations()) != 0
+}
+
+// launchDeclarations names the declarations that make an entry need launch
+// configuration, in a stable order, so a refusal can say which ones blocked it.
+func (s dockerCatalogServer) launchDeclarations() []string {
+	counted := []struct {
+		name  string
+		count int
+	}{
+		{"command", len(s.Command)}, {"allowHosts", len(s.AllowHosts)}, {"volumes", len(s.Volumes)},
+		{"env", len(s.Env)}, {"config", len(s.Config)}, {"oauth", len(s.OAuth)},
+		{"user", len(s.User)}, {"remote", len(s.Remote.URL)},
+	}
+	out := make([]string, 0, len(counted)+1)
+	for _, field := range counted {
+		if field.count != 0 {
+			out = append(out, field.name)
+		}
+	}
+	if s.LongLived {
+		out = append(out, "longLived")
+	}
+	return out
+}
+
+// dockerBridgeRecord answers an entry whose launch declarations have no
+// reviewed path on this installation. The refusal names them instead of
+// hiding every case behind one message.
+func dockerBridgeRecord(_ ev1.CatalogRecord, s dockerCatalogServer) (ev1.CatalogRecord, error) {
+	declared := s.launchDeclarations()
+	err := herrors.New(herrors.CodeInvalid, "err.connector-launch-fields")
+	err.Args = map[string]any{"fields": strings.Join(declared[:min(8, len(declared))], ", ")}
+	return ev1.CatalogRecord{}, err
 }
 
 func (c CatalogRecipes) readDockerAccess(ctx context.Context, record ev1.CatalogRecord, server dockerCatalogServer) (ev1.CatalogRecord, error) {
