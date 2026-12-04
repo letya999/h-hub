@@ -41,8 +41,7 @@ type scriptStore struct {
 	byID map[string]*scenario
 }
 type model struct {
-	scripts        *scriptStore
-	draftOverrides sync.Map
+	scripts *scriptStore
 }
 
 func newScriptStore() *scriptStore { return &scriptStore{byID: map[string]*scenario{}} }

@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 
-	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/locale"
@@ -20,9 +19,7 @@ type ConnectorReview struct {
 	Source                  string
 	Recipe                  Recipe
 	Installed               bool
-	FormGroups              [][]string       `json:",omitempty"`
-	FormScreens             []cv1.FormScreen `json:",omitempty"`
-	Rotates                 string           `json:",omitempty"`
+	Rotates                 string `json:",omitempty"`
 }
 
 func (r ConnectorReview) Scope() string {

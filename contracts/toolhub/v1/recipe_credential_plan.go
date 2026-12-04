@@ -43,8 +43,8 @@ func (r ConnectorReview) FormDelivery(b cv1.ConnectorBinding, connector, convers
 	if oauth != nil {
 		key = "channel.connector-oauth-form"
 	}
-	definition := CredentialFormDefinition(r.Recipe, r.FormGroups)
-	definition.Screens = r.FormScreens
+	definition := CredentialFormDefinition(r.Recipe, nil)
+	definition.Screens = definition.StandardScreens(oauth != nil)
 	if definition.AccountProof {
 		definition.PriorAccount = r.Rotates
 	}

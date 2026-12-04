@@ -36,9 +36,6 @@ func beginReviewedConnector(ctx context.Context, s *Server, c toolCall, review t
 	if herrors.CodeOf(err) != herrors.CodeNotFound {
 		return out, err
 	}
-	if err := thv1.ComposePendingConnectorDraft(ctx, c.claims.Run, review, completeConnectorModel); err != nil {
-		return out, fmt.Errorf("compose reviewed connector draft: %w", err)
-	}
 	return requestExternalReview(ctx, s, c, review)
 }
 

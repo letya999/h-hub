@@ -20,7 +20,6 @@ import (
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
 	mv1 "github.com/letya999/h-hub/contracts/memory/v1"
-	modv1 "github.com/letya999/h-hub/contracts/model/v1"
 	orv1 "github.com/letya999/h-hub/contracts/ownerreq/v1"
 	tv1 "github.com/letya999/h-hub/contracts/task/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
@@ -46,7 +45,6 @@ type Deps struct {
 	ChannelURL          string
 	TaskURL             string
 	MemoryURL           string
-	ModelURL            string
 	EgressURL           string
 	ReviewedAccess      []ev1.DeclaredAccess
 	BrokerURL           string
@@ -192,9 +190,6 @@ func (s *Server) Loops(ctx context.Context, l *log.L) {
 
 func (s *Server) opErr(w http.ResponseWriter, r *http.Request,
 	name string, op httpapi.Handler) error {
-	if name == "Invoke" {
-		r = modv1.ForwardRun(r, s.deps.ModelURL)
-	}
 	if err := op(w, r); err != nil {
 		if s.l != nil {
 			s.l.Error(r.Context(), "op "+name, err)

@@ -10,7 +10,6 @@ import (
 	"time"
 
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
-	mv1 "github.com/letya999/h-hub/contracts/model/v1"
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	"github.com/letya999/h-hub/services/tool-hub/internal/ownerreq"
@@ -61,7 +60,6 @@ func beginExternalConnector(ctx context.Context, s *Server, c toolCall, args thv
 
 func requestExternalReview(ctx context.Context, s *Server, c toolCall, review thv1.ConnectorReview) (thv1.BeginConnectorResult, error) {
 	var out thv1.BeginConnectorResult
-	review.FormScreens = thv1.ComposeCredentialFormLayout(ctx, c.claims.Run, thv1.CredentialFormDefinition(review.Recipe, nil), completeConnectorModel)
 	p, err := externalProposal(locale.FromCode(c.language), review)
 	if err != nil {
 		return out, err
@@ -72,14 +70,6 @@ func requestExternalReview(ctx context.Context, s *Server, c toolCall, review th
 	}
 	return thv1.BeginConnectorResult{State: approval.State, Request: approval.Request, Deadline: approval.Deadline,
 		Source: review.Source, Durable: true}, nil
-}
-
-func completeConnectorModel(ctx context.Context, req mv1.CompleteReq) (mv1.CompleteResp, error) {
-	model, ok := mv1.ForwardedRun(ctx)
-	if !ok {
-		return mv1.CompleteResp{}, herrors.New(herrors.CodeForbidden, "err.tool-denied")
-	}
-	return model.Complete(ctx, req) //nolint:wrapcheck // the model client labels its error
 }
 
 func externalProposal(lang locale.Lang, in thv1.ConnectorReview) (ownerreq.ActionProposal, error) {

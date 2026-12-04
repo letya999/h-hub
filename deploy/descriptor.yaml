@@ -224,8 +224,6 @@ services:
         ops: [GetRequestTurn]
       - to: memory-hub
         ops: [Stage, Publish, Recall, Remember]
-      - to: model-gateway
-        ops: [Complete]
       - to: egress-gateway
         ops: [ReadCatalog, ResolveImage, RemoteMCP, SSHExec, FileExec, ConnectorRead, WebSearch]
       - to: credential-broker
