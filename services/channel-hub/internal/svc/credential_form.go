@@ -23,6 +23,21 @@ func validFormAddressee(r cv1.DeliverRequestReq) bool {
 	return r.Form != nil && r.Form.Valid() && r.Form.Owner == r.Owner
 }
 
+func credentialTarget(t reqTarget, r cv1.DeliverRequestReq, telegramEnabled bool) (reqTarget, string, error) {
+	if r.Form == nil {
+		return t, "", nil
+	}
+	if t.channel == "telegram" {
+		if _, err := telegramFormUser(t, telegramEnabled); err != nil {
+			return t, "", err
+		}
+		t.external = t.chat
+	} else if r.Pairing != nil || r.AccountReview != nil {
+		return t, "", herrors.New(herrors.CodeForbidden, "err.request-addressee")
+	}
+	return t, r.Form.Space, nil
+}
+
 func (o *requestOps) prepareFormDelivery(ctx context.Context, tx *sql.Tx, t reqTarget, r *cv1.DeliverRequestReq) (string, error) {
 	if r.Form == nil {
 		return "", nil
@@ -43,19 +58,13 @@ func (o *requestOps) prepareCredentialForm(ctx context.Context, t reqTarget, r *
 		return herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	open := credv1.OpenConnectorFormReq{Binding: *r.Form, Plan: r.FormPlan, Definition: r.FormDefinition,
-		ExpiresAt: r.Deadline, Loopback: origin.Scheme == "http", OAuth: r.OAuth}
+		Principal: t.principal, ExpiresAt: r.Deadline, Loopback: origin.Scheme == "http", OAuth: r.OAuth}
 	if !credentialFormChannel(t, open.Loopback) {
 		return herrors.New(herrors.CodeForbidden, "err.request-addressee")
 	}
 	broker, err := o.brokerClient(ctx, o.deps.BrokerPeer)
 	if err != nil {
 		return err
-	}
-	if t.channel == "telegram" {
-		open.UserID, err = telegramFormUser(t, o.deps.TG != nil)
-		if err != nil {
-			return err
-		}
 	}
 	if r.OAuth != nil {
 		open.Callback = origin.JoinPath(credv1.ConnectorOAuthCallback).String()

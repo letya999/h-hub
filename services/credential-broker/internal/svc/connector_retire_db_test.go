@@ -18,7 +18,7 @@ func TestRetiredFormImmediatelyRefusesPairedBrowser(t *testing.T) {
 	s := connectorFormTestBroker(t)
 	ctx := t.Context()
 	b := cv1.ConnectorBinding{Request: "request-retired-browser", Owner: "owner", Space: "space", Recipe: "fixture", Fields: "api_key"}
-	proof := openConfirmedBrowser(t, s, cv1.OpenConnectorFormReq{Binding: b, UserID: 42, ExpiresAt: s.deps.Now().Add(time.Minute).Unix()})
+	proof := openConfirmedBrowser(t, s, cv1.OpenConnectorFormReq{Binding: b, Principal: connectorTestPrincipal, ExpiresAt: s.deps.Now().Add(time.Minute).Unix()})
 	view, err := s.connectorFormView(ctx, proof)
 	if err != nil {
 		t.Fatal(err)
@@ -45,7 +45,7 @@ func TestBrowserPairingBlocksAndRequiresFreshFormAfterTwelveFailures(t *testing.
 	s := connectorFormTestBroker(t)
 	ctx := t.Context()
 	b := cv1.ConnectorBinding{Request: "request-blocked-browser", Owner: "owner", Space: "space", Recipe: "fixture", Fields: "api_key"}
-	form := cv1.OpenConnectorFormReq{Binding: b, UserID: 42, ExpiresAt: s.deps.Now().Add(time.Minute).Unix()}
+	form := cv1.OpenConnectorFormReq{Binding: b, Principal: connectorTestPrincipal, ExpiresAt: s.deps.Now().Add(time.Minute).Unix()}
 	proof, decision := startBrowserComparison(t, s, form)
 	foreign := cv1.SubmitConnectorFormReq{Request: b.Request, BeginBrowser: true, BrowserSession: rand.Text()}
 	for range 13 {

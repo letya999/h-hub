@@ -19,6 +19,11 @@ type ConnectorBinding struct {
 
 var connectorRequest = regexp.MustCompile(`^[a-zA-Z0-9-]{12,96}$`)
 var connectorField = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{0,63}$`)
+var connectorPrincipal = regexp.MustCompile(`^cp-[a-f0-9]{32}$`)
+
+type Principal string
+
+func (p Principal) Valid() bool { return connectorPrincipal.MatchString(string(p)) }
 
 func ValidConnectorRequest(s string) bool { return connectorRequest.MatchString(s) }
 
@@ -50,7 +55,7 @@ func ConnectorFields(raw string) []string {
 type OpenConnectorFormReq struct {
 	Binding    ConnectorBinding
 	Plan       ConnectorBindingPlan `json:",omitzero"`
-	UserID     int64
+	Principal  Principal            `json:",omitempty"`
 	ExpiresAt  int64
 	Loopback   bool
 	OAuth      *OAuthProfile  `json:",omitempty"`

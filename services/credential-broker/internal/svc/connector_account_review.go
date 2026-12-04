@@ -50,7 +50,7 @@ func rejectConnectorAccount(ctx context.Context, s connectorFormOps, r cv1.Rejec
 
 func (f connectorForm) permitsFirstAccountRejection(r cv1.RejectConnectorAccountReq, now time.Time) bool {
 	review := firstAccountReview(f, now)
-	return review != nil && review.ID == r.Review && r.UserID > 0 && f.user == r.UserID && f.binding.Owner == r.Owner && f.binding.Space == r.Space
+	return review != nil && review.ID == r.Review && r.Principal.Valid() && f.principal == r.Principal && f.binding.Owner == r.Owner && f.binding.Space == r.Space
 }
 
 func eraseRejectedFirstAccount(ctx context.Context, tx *sql.Tx, f connectorForm, now time.Time) error {

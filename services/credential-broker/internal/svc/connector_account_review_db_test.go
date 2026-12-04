@@ -26,9 +26,9 @@ func TestRejectFirstAccountDiscardsItsVersionAndKeepsOtherAccount(t *testing.T) 
 	publishFirstAccount(t, s, keep, keepSecret, "existing-provider-user")
 	checked := publishFirstAccount(t, s, newBinding, rand.Text(), "different-provider-user")
 	req := cv1.RejectConnectorAccountReq{Request: newBinding.Request, Owner: newBinding.Owner, Space: newBinding.Space,
-		UserID: 42, Review: checked.ID}
+		Principal: connectorTestPrincipal, Review: checked.ID}
 	foreign := req
-	foreign.UserID++
+	foreign.Principal = "cp-00000000000000000000000000000002"
 	_, err := rejectConnectorAccount(ctx, s, foreign)
 	testkit.Deny(t, accountRollbackProof, herrors.CodeOf(err) == herrors.CodeForbidden)
 	version, err := s.loadConnectorForm(ctx, newBinding.Request)
@@ -49,7 +49,7 @@ func TestRejectFirstAccountDiscardsItsVersionAndKeepsOtherAccount(t *testing.T) 
 
 func publishFirstAccount(t *testing.T, s connectorFormOps, b cv1.ConnectorBinding, material, handle string) *cv1.FirstAccountReview {
 	t.Helper()
-	proof := openConfirmedBrowser(t, s, cv1.OpenConnectorFormReq{Binding: b, UserID: 42, ExpiresAt: s.deps.Now().Add(time.Minute).Unix()})
+	proof := openConfirmedBrowser(t, s, cv1.OpenConnectorFormReq{Binding: b, Principal: connectorTestPrincipal, ExpiresAt: s.deps.Now().Add(time.Minute).Unix()})
 	sealBrokerForm(t, s, &proof, map[string]string{"api_key": material})
 	checkFormSubmission(t, s, proof, proof.Ciphertext)
 	state, err := s.settleConnectorForm(t.Context(), cv1.SettleConnectorFormReq{

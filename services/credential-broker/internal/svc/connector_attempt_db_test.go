@@ -23,7 +23,7 @@ func TestConnectorCorrectionRetainsOnlyVerifiedAttemptFields(t *testing.T) {
 		{ID: "workspace", Kind: "text", Mode: "probe", SourceRule: "required", Max: 100, Label: cv1.CredentialFieldLabel("workspace")},
 	}}
 	ctx := t.Context()
-	proof := openConfirmedBrowser(t, s, cv1.OpenConnectorFormReq{Binding: b, UserID: 42,
+	proof := openConfirmedBrowser(t, s, cv1.OpenConnectorFormReq{Binding: b, Principal: connectorTestPrincipal,
 		ExpiresAt: s.deps.Now().Add(time.Minute).Unix(), Definition: def})
 	view, err := s.connectorFormView(ctx, proof)
 	if err != nil {

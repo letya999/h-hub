@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	cv1 "github.com/letya999/h-hub/contracts/channel/v1"
+	credv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	orv1 "github.com/letya999/h-hub/contracts/ownerreq/v1"
 	tv1 "github.com/letya999/h-hub/contracts/task/v1"
 	"github.com/letya999/h-hub/shared/auth"
@@ -34,6 +35,7 @@ type requestOps struct{ *Server }
 // handle, telegram on the (chat, topic) conversation key.
 type reqTarget struct {
 	channel, external, chat, topic string
+	principal                      credv1.Principal
 }
 
 // deliverRequest admits one owner request: resolves its channel
@@ -48,20 +50,18 @@ func (o *requestOps) deliverRequest(ctx context.Context, r cv1.DeliverRequestReq
 	if err != nil {
 		return cv1.DeliverRequestResp{}, err
 	}
-	if r.Pairing != nil || r.AccountReview != nil {
-		if _, err := telegramFormUser(t, t.channel == "telegram" && o.deps.TG != nil); err != nil {
-			return cv1.DeliverRequestResp{}, err
-		}
-	}
-	space := ""
-	if r.Form != nil {
-		space = r.Form.Space
-		if t.channel == "telegram" {
-			t.external = t.chat
-		}
+	t, space, err := credentialTarget(t, r, o.deps.TG != nil)
+	if err != nil {
+		return cv1.DeliverRequestResp{}, err
 	}
 	if err := o.verifyAddressee(ctx, t, r.Owner, space); err != nil {
 		return cv1.DeliverRequestResp{}, err
+	}
+	if r.Kind == cv1.CredentialFormKind && t.channel == "telegram" {
+		t.principal, err = registerCredentialPrincipal(ctx, o.db, r.Owner, space, t)
+		if err != nil {
+			return cv1.DeliverRequestResp{}, err
+		}
 	}
 	return o.commitRequestDelivery(ctx, t, r)
 }

@@ -39,7 +39,7 @@ func TestMockDeliversAnOwnerBoundLoopbackForm(t *testing.T) {
 	broker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var got credv1.OpenConnectorFormReq
 		if r.URL.Path != "/v1/OpenConnectorForm" || json.NewDecoder(r.Body).Decode(&got) != nil ||
-			!got.Loopback || got.UserID != 0 || got.Binding != bind {
+			!got.Loopback || got.Principal != "" || got.Binding != bind {
 			t.Error("mock requested the wrong form or tried to acquire a Telegram token")
 			w.WriteHeader(http.StatusBadRequest)
 			return
@@ -119,14 +119,16 @@ func TestPublicCredentialOfferSendsOnlyTheLinkToLinkedTelegramUser(t *testing.T)
 	t.Parallel()
 	testkit.Req(t, "adr.ingress-ownership.paired-form")
 	const code = "one-time-fixture-code"
+	principals := make(chan credv1.Principal, 1)
 	broker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var opened credv1.OpenConnectorFormReq
 		if r.URL.Path != "/v1/OpenConnectorForm" || json.NewDecoder(r.Body).Decode(&opened) != nil ||
-			opened.Loopback || opened.UserID != 480637186 || opened.Binding.Space != "space-t1" {
+			opened.Loopback || !opened.Principal.Valid() || opened.Binding.Space != "space-t1" {
 			t.Error("public pairing was issued to the wrong audience")
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
+		principals <- opened.Principal
 		httpapi.WriteJSON(w, credv1.OpenConnectorFormResp{State: "unpaired", BrowserTicket: code})
 	}))
 	t.Cleanup(broker.Close)
@@ -144,6 +146,26 @@ func TestPublicCredentialOfferSendsOnlyTheLinkToLinkedTelegramUser(t *testing.T)
 	out, err := ops.deliverRequest(t.Context(), req)
 	if err != nil {
 		t.Fatal(err)
+	}
+	ctx := t.Context()
+	var got credv1.Principal
+	select {
+	case got = <-principals:
+	default:
+		t.Fatal("broker did not receive the channel principal")
+	}
+	target := reqTarget{channel: req.Channel, external: req.Chat}
+	if again, err := registerCredentialPrincipal(ctx, s.db, b.Owner, b.Space, target); err != nil || again != got {
+		t.Fatalf("replayed channel address changed its principal: %v", err)
+	}
+	answer := inputRow{channel: req.Channel, external: req.Chat}
+	link := linkRow{owner: b.Owner, credentialSpace: b.Space}
+	if principal, err := credentialPrincipal(ctx, s.db, answer, link); err != nil || principal != got {
+		t.Fatalf("channel could not recover its issued principal: %v", err)
+	}
+	link.credentialSpace = "space-foreign"
+	if principal, err := credentialPrincipal(ctx, s.db, answer, link); err != nil || principal != "" {
+		t.Fatalf("foreign space resolved the private chat principal: %v", err)
 	}
 	var body, options string
 	err = s.db.QueryRowContext(t.Context(), `SELECT d.body,l.options::text FROM deliveries d

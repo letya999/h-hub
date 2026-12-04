@@ -18,7 +18,7 @@ func (r FirstAccountReview) Valid() bool {
 
 type RejectConnectorAccountReq struct {
 	Request, Owner, Space, Review string
-	UserID                        int64
+	Principal                     Principal
 }
 
 func RejectConnectorAccountOp(apply func(context.Context, RejectConnectorAccountReq) (ConnectorFormState, error)) httpapi.Handler {

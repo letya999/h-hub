@@ -214,5 +214,5 @@ func (s connectorFormOps) decideConnectorBrowser(ctx context.Context, r cv1.Brow
 func (f connectorForm) matchesBrowserDecision(r cv1.BrowserPairDecision, now time.Time) bool {
 	pair := f.browserPairing()
 	return r.Pairing.Valid() && pair != nil && *pair == r.Pairing && !f.loopback && f.expires > now.Unix() &&
-		f.user == r.UserID && r.UserID > 0 && f.binding.Owner == r.Owner && f.binding.Space == r.Space
+		f.principal == r.Principal && r.Principal.Valid() && f.binding.Owner == r.Owner && f.binding.Space == r.Space
 }

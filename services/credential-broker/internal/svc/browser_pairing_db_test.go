@@ -13,12 +13,14 @@ import (
 	"github.com/letya999/h-hub/shared/testkit"
 )
 
+const connectorTestPrincipal = "cp-00000000000000000000000000000001"
+
 func TestKeyringRecoveryDiscardsPendingBrowserCandidate(t *testing.T) {
 	t.Parallel()
 	s := connectorFormTestBroker(t)
 	ctx := t.Context()
 	b := cv1.ConnectorBinding{Request: "req-restore-browser", Owner: "alice", Space: "space-a", Recipe: "fixture", Fields: "token"}
-	form := cv1.OpenConnectorFormReq{Binding: b, UserID: 42, ExpiresAt: s.deps.Now().Add(time.Minute).Unix()}
+	form := cv1.OpenConnectorFormReq{Binding: b, Principal: connectorTestPrincipal, ExpiresAt: s.deps.Now().Add(time.Minute).Unix()}
 	proof, decision := startBrowserComparison(t, s, form)
 	requests, err := recoveryRequests(ctx, s.db)
 	if err != nil || !slices.Contains(requests, b.Request) {
@@ -42,10 +44,10 @@ func TestPublicBrowserNeedsMatchingPrivateChatDecision(t *testing.T) {
 	s := connectorFormTestBroker(t)
 	ctx := t.Context()
 	b := cv1.ConnectorBinding{Request: "req-browser-decision", Owner: "alice", Space: "space-a", Recipe: "recipe", Fields: "api_key"}
-	form := cv1.OpenConnectorFormReq{Binding: b, UserID: 42, ExpiresAt: s.deps.Now().Add(time.Minute).Unix()}
+	form := cv1.OpenConnectorFormReq{Binding: b, Principal: connectorTestPrincipal, ExpiresAt: s.deps.Now().Add(time.Minute).Unix()}
 	proof, approved := startBrowserComparison(t, s, form)
 	foreign := approved
-	foreign.UserID++
+	foreign.Principal = "cp-00000000000000000000000000000002"
 	_, err := s.decideConnectorBrowser(ctx, foreign)
 	testkit.Deny(t, invariant, herrors.CodeOf(err) == herrors.CodeForbidden)
 	foreign = approved
@@ -81,7 +83,7 @@ func startBrowserComparison(t *testing.T, s connectorFormOps, form cv1.OpenConne
 	if err != nil || state.Pairing == nil || state.Pairing.Code() != out.PairingCode {
 		t.Fatalf("chat and browser received different comparison codes: %v", err)
 	}
-	return proof, cv1.BrowserPairDecision{Request: b.Request, Owner: b.Owner, Space: b.Space, UserID: form.UserID, Pairing: *state.Pairing, Confirm: true}
+	return proof, cv1.BrowserPairDecision{Request: b.Request, Owner: b.Owner, Space: b.Space, Principal: form.Principal, Pairing: *state.Pairing, Confirm: true}
 }
 
 func openConfirmedBrowser(t *testing.T, s connectorFormOps, form cv1.OpenConnectorFormReq) cv1.SubmitConnectorFormReq {

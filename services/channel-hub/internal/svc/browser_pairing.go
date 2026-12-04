@@ -25,22 +25,28 @@ func matchesCredentialPrompt(r cv1.DeliverRequestReq, request string, expires in
 	return validFormAddressee(r) && r.OAuth == nil && r.Deadline == expires && r.Request == request && len(r.Options) == options
 }
 
-func credentialChatUser(r inputRow, l linkRow, space string) (int64, bool) {
+func credentialChatUser(r inputRow, l linkRow, space string) bool {
 	user, err := strconv.ParseInt(r.external, 10, 64)
-	return user, err == nil && user > 0 && l.open && space == l.credentialSpace && r.channel == "telegram" &&
+	return err == nil && user > 0 && l.open && space == l.credentialSpace && r.channel == "telegram" &&
 		r.kind == "answer" && r.external == r.chat && r.topic == ""
 }
 
 func (o *requestOps) answerCredentialPrompt(ctx context.Context, r inputRow, l linkRow, space string, choice int) error {
-	user, ok := credentialChatUser(r, l, space)
-	if !ok {
+	if !credentialChatUser(r, l, space) {
+		return o.refuseClosed(ctx, r, l.language(r))
+	}
+	principal, err := credentialPrincipal(ctx, o.db, r, l)
+	if err != nil {
+		return err
+	}
+	if !principal.Valid() {
 		return o.refuseClosed(ctx, r, l.language(r))
 	}
 	broker, err := o.brokerClient(ctx, o.deps.BrokerPeer)
 	if err != nil {
 		return err
 	}
-	key, err := applyCredentialChatDecision(ctx, broker, l, user, choice)
+	key, err := applyCredentialChatDecision(ctx, broker, l, principal, choice)
 	if herrors.CodeOf(err) == herrors.CodeForbidden || herrors.CodeOf(err) == herrors.CodeConflict {
 		return o.refuseClosed(ctx, r, l.language(r))
 	}
@@ -50,10 +56,10 @@ func (o *requestOps) answerCredentialPrompt(ctx context.Context, r inputRow, l l
 	return o.completeAnswer(ctx, r, l, key)
 }
 
-func applyCredentialChatDecision(ctx context.Context, broker *credv1.Client, l linkRow, user int64, choice int) (string, error) {
+func applyCredentialChatDecision(ctx context.Context, broker *credv1.Client, l linkRow, principal credv1.Principal, choice int) (string, error) {
 	if id, ok := strings.CutPrefix(l.request, cv1.FirstAccountReviewPrefix); ok && choice == 1 {
 		if err := broker.RejectConnectorAccount(ctx, credv1.RejectConnectorAccountReq{
-			Request: l.credentialRequest, Owner: l.owner, Space: l.credentialSpace, UserID: user, Review: id,
+			Request: l.credentialRequest, Owner: l.owner, Space: l.credentialSpace, Principal: principal, Review: id,
 		}); err != nil {
 			return "", fmt.Errorf("reject account from private chat: %w", err)
 		}
@@ -64,7 +70,7 @@ func applyCredentialChatDecision(ctx context.Context, broker *credv1.Client, l l
 		return "", herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
 	if _, err := broker.DecideConnectorBrowser(ctx, credv1.BrowserPairDecision{
-		Request: l.credentialRequest, Owner: l.owner, Space: l.credentialSpace, UserID: user, Confirm: choice == 1,
+		Request: l.credentialRequest, Owner: l.owner, Space: l.credentialSpace, Principal: principal, Confirm: choice == 1,
 		Pairing: credv1.BrowserPairing{ID: id, ExpiresAt: l.deadline},
 	}); err != nil {
 		return "", fmt.Errorf("confirm or refuse browser from private chat: %w", err)

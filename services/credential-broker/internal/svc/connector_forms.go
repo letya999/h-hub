@@ -23,7 +23,8 @@ const connectorSealPurpose = "connector-user-credential"
 type connectorForm struct {
 	binding                  cv1.ConnectorBinding
 	plan                     cv1.ConnectorBindingPlan
-	user, expires            int64
+	principal                cv1.Principal
+	expires                  int64
 	state                    string
 	version                  connectorVersion
 	oauthProfile, oauthLogin []byte
@@ -64,7 +65,7 @@ func (s connectorFormOps) loadConnectorForm(ctx context.Context, request string)
 func readConnectorForm(ctx context.Context, db connectorFormReader, request string) (connectorForm, error) {
 	f := connectorForm{binding: cv1.ConnectorBinding{Request: request}}
 	var plan, definition string
-	err := db.QueryRowContext(ctx, `SELECT f.owner,f.space,f.recipe,f.repository,f.fields,f.telegram_user,coalesce(i.expires_at,f.expires_at),
+	err := db.QueryRowContext(ctx, `SELECT f.owner,f.space,f.recipe,f.repository,f.fields,f.principal,coalesce(i.expires_at,f.expires_at),
 		m.state,i.browser_ticket,f.oauth_profile,co.login,f.binding_plan,f.form_definition,i.form_key,f.form_loopback,f.recovery_disposition,
 		i.browser_session,f.browser_receipt,coalesce(i.pair_failures,0),d.login,f.attempt_revision,f.needed_field,f.received_fields,f.verification_reason,
 		coalesce(i.method,''),coalesce(p.id,co.id,d.id,''),
@@ -85,7 +86,7 @@ func readConnectorForm(ctx context.Context, db connectorFormReader, request stri
 			AND (version.state IN ('writing','staged') AND m.state IN ('open','pending','awaiting-decision') OR version.state='published' AND v.id=a.active_version)
 		WHERE f.request=$1`,
 		request).Scan(&f.binding.Owner, &f.binding.Space, &f.binding.Recipe,
-		&f.binding.Scope, &f.binding.Fields, &f.user, &f.expires, &f.state, &f.ticket, &f.oauthProfile, &f.oauthLogin,
+		&f.binding.Scope, &f.binding.Fields, &f.principal, &f.expires, &f.state, &f.ticket, &f.oauthProfile, &f.oauthLogin,
 		&plan, &definition, &f.formKey, &f.loopback, &f.recovery, &f.browserSession, &f.receipt, &f.pairFailures, &f.deviceLogin,
 		&f.revision, &f.needed, &f.received, &f.reason, &f.attempt.method, &f.attempt.id,
 		&f.version.id, &f.version.account, &f.version.sealContext, &f.version.material, &f.version.active,
@@ -136,9 +137,9 @@ func (s connectorFormOps) openConnectorForm(ctx context.Context, r cv1.OpenConne
 }
 
 func validConnectorFormOpening(r cv1.OpenConnectorFormReq, now time.Time) bool {
-	telegram := r.UserID > 0
-	privateBrowser := r.Loopback && r.UserID == 0
-	return r.Binding.Valid() && (telegram || privateBrowser) &&
+	publicBrowser := r.Principal.Valid()
+	privateBrowser := r.Loopback && r.Principal == ""
+	return r.Binding.Valid() && (publicBrowser || privateBrowser) &&
 		normalizedFormDefinition(r).Valid(r.Binding, r.OAuth != nil) &&
 		r.Definition.Recipient.Valid(r.Plan.Destination) &&
 		(r.Plan == (cv1.ConnectorBindingPlan{}) || r.Plan.Valid()) &&
@@ -146,7 +147,7 @@ func validConnectorFormOpening(r cv1.OpenConnectorFormReq, now time.Time) bool {
 }
 
 func (f connectorForm) matchesOpen(r cv1.OpenConnectorFormReq, profile []byte) bool {
-	return f.binding.EqualIntake(r.Binding) && f.plan == r.Plan && f.user == r.UserID && f.loopback == r.Loopback &&
+	return f.binding.EqualIntake(r.Binding) && f.plan == r.Plan && f.principal == r.Principal && f.loopback == r.Loopback &&
 		bytes.Equal(f.oauthProfile, profile) && slices.Equal(f.definition.Fields, r.Definition.Fields) &&
 		f.definition.AccountProof == r.Definition.AccountProof && f.definition.PriorAccount == r.Definition.PriorAccount &&
 		f.definition.Recipient == r.Definition.Recipient
@@ -451,8 +452,8 @@ func (s connectorFormOps) forgetConnectorCredential(ctx context.Context, binding
 func recordClosedConnectorIntake(ctx context.Context, tx *sql.Tx, b cv1.ConnectorBinding) error {
 	// A deletion can precede form delivery, so reserve the identifier as closed.
 	if _, err := tx.ExecContext(ctx, `INSERT INTO connector_forms
-		(request,owner,space,recipe,repository,telegram_user,telegram_bot,expires_at,fields)
-		VALUES(?1,?2,?3,?4,?5,0,0,0,?6)`, b.Request, b.Owner, b.Space, b.Recipe, b.Scope, b.Fields); err != nil {
+		(request,owner,space,recipe,repository,expires_at,fields)
+		VALUES(?1,?2,?3,?4,?5,0,?6)`, b.Request, b.Owner, b.Space, b.Recipe, b.Scope, b.Fields); err != nil {
 		return fmt.Errorf("write closed credential intake: %w", err)
 	}
 	if err := connectorFormMachine.Create(ctx, tx, clock.System(), fsm.CreateReq{

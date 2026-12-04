@@ -144,7 +144,7 @@ func openPairedOAuthFixture(t *testing.T, s connectorOAuthOps) (cv1.ConnectorBin
 	p := cv1.OAuthProfile{Resource: origin + "/mcp", Issuer: origin, Authorization: origin + "/authorize",
 		Token: origin + "/token", Registration: origin + "/register", IssuerInCallback: true}
 	b := cv1.ConnectorBinding{Request: "req-oauth-sqlcipher", Owner: "alice", Space: "a", Recipe: "remote:fixture@1", Scope: p.Scope()}
-	open := cv1.OpenConnectorFormReq{Binding: b, UserID: 42, Loopback: true,
+	open := cv1.OpenConnectorFormReq{Binding: b, Principal: connectorTestPrincipal, Loopback: true,
 		ExpiresAt: s.deps.Now().Add(time.Minute).Unix(), OAuth: &p, Callback: "http://127.0.0.1:18719" + ev1.OAuthCallbackRoute}
 	form, err := s.openConnectorForm(t.Context(), open)
 	if err != nil {

@@ -69,7 +69,7 @@ func TestLoopbackConnectorFormRequiresApprovalTicket(t *testing.T) {
 	t.Parallel()
 	s := connectorFormTestBroker(t)
 	b := cv1.ConnectorBinding{Request: "req-loopback-demo", Owner: "alice", Space: "space-a", Recipe: "recipe", Scope: "example/private"}
-	open := cv1.OpenConnectorFormReq{Binding: b, UserID: 42, Loopback: true,
+	open := cv1.OpenConnectorFormReq{Binding: b, Principal: connectorTestPrincipal, Loopback: true,
 		ExpiresAt: s.deps.Now().Add(time.Minute).Unix()}
 	form, err := s.openConnectorForm(t.Context(), open)
 	if err != nil || form.BrowserTicket == "" {
@@ -99,7 +99,7 @@ func TestConnectorDeletionClosesUndeliveredForm(t *testing.T) {
 	if _, err := s.forgetConnectorCredential(ctx, b); err != nil {
 		t.Fatal(err)
 	}
-	open := cv1.OpenConnectorFormReq{Binding: b, UserID: 42, Loopback: true,
+	open := cv1.OpenConnectorFormReq{Binding: b, Principal: connectorTestPrincipal, Loopback: true,
 		ExpiresAt: s.deps.Now().Add(time.Minute).Unix()}
 	if form, err := s.openConnectorForm(ctx, open); herrors.CodeOf(err) != herrors.CodeConflict || form.BrowserTicket != "" {
 		t.Fatalf("late form delivery opened a deleted request: %v", err)
@@ -142,7 +142,7 @@ func TestConnectorFormUsesDeclaredFields(t *testing.T) {
 	s := connectorFormTestBroker(t)
 	ctx := t.Context()
 	b := cv1.ConnectorBinding{Request: "req-two-field-form", Owner: "alice", Space: "space-a", Recipe: "recipe", Fields: "client_id,key"}
-	form, err := s.openConnectorForm(ctx, cv1.OpenConnectorFormReq{Binding: b, UserID: 42, Loopback: true,
+	form, err := s.openConnectorForm(ctx, cv1.OpenConnectorFormReq{Binding: b, Principal: connectorTestPrincipal, Loopback: true,
 		ExpiresAt: s.deps.Now().Add(time.Minute).Unix()})
 	if err != nil {
 		t.Fatal(err)
@@ -170,7 +170,7 @@ func TestCredentialEnvelopeBindsPairingSchemaAndDeadline(t *testing.T) {
 	s.deps.Now = func() time.Time { return now }
 	const request = "req-public-envelope"
 	b := cv1.ConnectorBinding{Request: request, Owner: "alice", Space: "a", Recipe: "source", Fields: "api_key"}
-	open := cv1.OpenConnectorFormReq{Binding: b, UserID: 42, ExpiresAt: now.Add(time.Minute).Unix()}
+	open := cv1.OpenConnectorFormReq{Binding: b, Principal: connectorTestPrincipal, ExpiresAt: now.Add(time.Minute).Unix()}
 	in := openConfirmedBrowser(t, s, open)
 	view, err := s.connectorFormView(t.Context(), in)
 	if err != nil {
@@ -202,7 +202,7 @@ func TestCredentialEnvelopeRejectsChangedFormText(t *testing.T) {
 	s := connectorFormTestBroker(t)
 	ctx := t.Context()
 	b := cv1.ConnectorBinding{Request: "req-approved-text", Owner: "alice", Space: "a", Recipe: "recipe", Fields: "api_key"}
-	form := cv1.OpenConnectorFormReq{Binding: b, UserID: 42, ExpiresAt: s.deps.Now().Add(time.Minute).Unix()}
+	form := cv1.OpenConnectorFormReq{Binding: b, Principal: connectorTestPrincipal, ExpiresAt: s.deps.Now().Add(time.Minute).Unix()}
 	in := openConfirmedBrowser(t, s, form)
 	view, err := s.connectorFormView(ctx, in)
 	if err != nil {

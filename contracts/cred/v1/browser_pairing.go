@@ -33,7 +33,7 @@ func (p BrowserPairing) Code() string {
 type BrowserPairDecision struct {
 	Request, Owner, Space string
 	Pairing               BrowserPairing
-	UserID                int64
+	Principal             Principal
 	Confirm               bool
 }
 
