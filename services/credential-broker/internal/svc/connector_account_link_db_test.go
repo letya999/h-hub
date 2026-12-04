@@ -94,7 +94,7 @@ func openAccountForm(t *testing.T, s connectorFormOps, b cv1.ConnectorBinding, p
 	form, err := s.openConnectorForm(t.Context(), cv1.OpenConnectorFormReq{
 		Binding: b, Plan: plan, Loopback: true, ExpiresAt: s.deps.Now().Add(time.Minute).Unix(),
 		Definition: cv1.FormDefinition{Fields: []cv1.FormField{{ID: "api_key", Kind: "text", Max: 2048,
-			Required: true, Sensitive: true, LabelKey: "form.credential.field"}}},
+			Required: true, Sensitive: true, Label: cv1.CredentialFieldLabel("api_key")}}},
 	})
 	if err != nil || form.BrowserTicket == "" {
 		t.Fatalf("open account intake: %v", err)

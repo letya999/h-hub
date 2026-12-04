@@ -12,11 +12,13 @@ import (
 
 	channelv1 "github.com/letya999/h-hub/contracts/channel/v1"
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
+	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	"github.com/letya999/h-hub/shared/locale"
 )
 
 func CredentialFormDefinition(r Recipe, groups [][]string) cv1.FormDefinition {
-	out := cv1.FormDefinition{Groups: groups, AccountProof: r.Access() != nil && r.Access().Verification != nil}
+	out := cv1.FormDefinition{Groups: groups, AccountProof: r.Access() != nil && r.Access().Verification != nil,
+		Recipient: credentialFormRecipient(r.Access())}
 	if oauth := r.OAuth(); oauth != nil {
 		out.AccountProof = oauth.VerifyPath != "" || oauth.JWKS != ""
 		out.Methods = []string{"authorization-code"}
@@ -26,13 +28,26 @@ func CredentialFormDefinition(r Recipe, groups [][]string) cv1.FormDefinition {
 	}
 	for _, requirement := range r.Requirements {
 		for _, field := range requirement.Fields {
-			out.Fields = append(out.Fields, cv1.FormField{ID: field.ID, Kind: field.Kind, LabelKey: field.LabelKey,
+			out.Fields = append(out.Fields, cv1.FormField{ID: field.ID, Kind: field.Kind, Label: field.Label, Help: field.Help,
 				Required: field.Required, Sensitive: field.Sensitive, Max: field.Max,
 				Mode: field.Mode, SourceRule: field.SourceRule, Provenance: field.Provenance})
 		}
 	}
 	if !out.ValidGroups() {
 		out.Groups = nil
+	}
+	return out
+}
+
+func credentialFormRecipient(access *ev1.ConnectorAccess) cv1.FormRecipient {
+	if access == nil || access.RemoteEndpoint == "" {
+		return cv1.FormRecipient{}
+	}
+	out := cv1.FormRecipient{Authority: cv1.RecipientAuthority(access.RemoteEndpoint)}
+	if provider := access.Provider; provider != nil {
+		out.Provider = provider.Name
+		u, err := url.Parse(access.RemoteEndpoint)
+		out.Confirm = err != nil || !slices.Contains(provider.Hosts, cv1.FormHostname(u))
 	}
 	return out
 }
@@ -83,7 +98,7 @@ func CredentialPlan(r Recipe, connector string) cv1.ConnectorBindingPlan {
 	fields := make([]RecipeField, len(requirement.Fields))
 	copy(fields, requirement.Fields)
 	for i := range fields {
-		fields[i].LabelKey = ""
+		fields[i].Label, fields[i].Help = cv1.FormText{}, cv1.FormText{}
 	}
 	shape, err := json.Marshal(struct {
 		Kind   string

@@ -30,7 +30,7 @@ func normalizedFormDefinition(r cv1.OpenConnectorFormReq) cv1.FormDefinition {
 	if len(definition.Fields) == 0 && r.OAuth == nil && !r.Plan.Valid() {
 		for _, id := range cv1.ConnectorFields(r.Binding.Fields) {
 			definition.Fields = append(definition.Fields, cv1.FormField{
-				ID: id, Kind: "text", Required: true, Sensitive: true, Max: 2048, LabelKey: "form.credential.field"})
+				ID: id, Kind: "text", Required: true, Sensitive: true, Max: 2048, Label: cv1.CredentialFieldLabel(id)})
 		}
 	}
 	if !definition.ValidGroups() {
@@ -193,14 +193,15 @@ func decodeFormFields(definition cv1.FormDefinition, raw []byte) (map[string]str
 func decodeAttemptFields(f connectorForm, raw []byte) (map[string]string, error) {
 	definition := f.definition
 	var fields map[string]string
-	if slices.ContainsFunc(definition.Fields, func(f cv1.FormField) bool { return f.Mode == "probe" }) {
+	if definition.Recipient.Confirm || slices.ContainsFunc(definition.Fields, func(f cv1.FormField) bool { return f.Mode == "probe" }) {
 		var envelope struct {
-			Values  map[string]string
-			Skipped []string
+			Values           map[string]string
+			Skipped          []string
+			ConfirmRecipient bool
 		}
 		d := json.NewDecoder(bytes.NewReader(raw))
 		d.DisallowUnknownFields()
-		if d.Decode(&envelope) != nil || d.Decode(new(any)) != io.EOF ||
+		if d.Decode(&envelope) != nil || d.Decode(new(any)) != io.EOF || !definition.Recipient.AllowsSubmission(envelope.ConfirmRecipient) ||
 			!formDecisionsWithRetained(f, envelope.Values, envelope.Skipped) {
 			return nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 		}

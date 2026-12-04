@@ -19,8 +19,8 @@ func TestConnectorCorrectionRetainsOnlyVerifiedAttemptFields(t *testing.T) {
 	s := connectorFormTestBroker(t)
 	b := cv1.ConnectorBinding{Request: "req-correction-test", Owner: "alice", Space: "space", Recipe: "source", Fields: "token,workspace"}
 	def := cv1.FormDefinition{Fields: []cv1.FormField{
-		{ID: "token", Kind: "text", Required: true, Sensitive: true, Max: 100, LabelKey: "form.credential.field"},
-		{ID: "workspace", Kind: "text", Mode: "probe", SourceRule: "required", Max: 100, LabelKey: "form.credential.field"},
+		{ID: "token", Kind: "text", Required: true, Sensitive: true, Max: 100, Label: cv1.CredentialFieldLabel("token")},
+		{ID: "workspace", Kind: "text", Mode: "probe", SourceRule: "required", Max: 100, Label: cv1.CredentialFieldLabel("workspace")},
 	}}
 	ctx := t.Context()
 	proof := openConfirmedBrowser(t, s, cv1.OpenConnectorFormReq{Binding: b, UserID: 42,

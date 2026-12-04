@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 )
@@ -56,15 +57,17 @@ type RecipeAuth struct {
 }
 
 type RecipeField struct {
-	ID         string `json:"id"`
-	Kind       string `json:"kind"`
-	Required   bool   `json:"required"`
-	Sensitive  bool   `json:"sensitive"`
-	Max        int    `json:"max"`
-	LabelKey   string `json:"label_key" yaml:"label_key"`
-	Mode       string `json:"mode,omitempty"`
-	SourceRule string `json:"source_rule,omitempty"`
-	Provenance string `json:"provenance,omitempty"`
+	ID             string       `json:"id"`
+	Kind           string       `json:"kind"`
+	Required       bool         `json:"required"`
+	Sensitive      bool         `json:"sensitive"`
+	Max            int          `json:"max"`
+	Label          cv1.FormText `json:"label,omitzero" yaml:"label"`
+	Help           cv1.FormText `json:"help,omitzero" yaml:"help,omitempty"`
+	LegacyLabelKey string       `json:"label_key,omitempty" yaml:"-"`
+	Mode           string       `json:"mode,omitempty"`
+	SourceRule     string       `json:"source_rule,omitempty"`
+	Provenance     string       `json:"provenance,omitempty"`
 }
 
 type RecipeDelivery struct {
@@ -175,6 +178,9 @@ func httpRecipeFields(access *ev1.ConnectorAccess) []RecipeField {
 		if v := access.Verification; v != nil {
 			setReviewedField(&fields[i], v)
 		}
+		if text, ok := access.FieldText[fields[i].ID]; ok {
+			fields[i].Label, fields[i].Help = text.Label, text.Help
+		}
 	}
 	return fields
 }
@@ -197,7 +203,7 @@ func RecipeFields(names []string) []RecipeField {
 	}
 	fields := make([]RecipeField, len(names))
 	for i, name := range names {
-		fields[i] = RecipeField{ID: name, Kind: "text", Required: true, Sensitive: true, Max: 2048, LabelKey: "form.credential.field"}
+		fields[i] = RecipeField{ID: name, Kind: "text", Required: true, Sensitive: true, Max: 2048, Label: cv1.CredentialFieldLabel(name)}
 	}
 	return fields
 }
@@ -218,21 +224,40 @@ func (r Recipe) supportedRequirement() bool {
 	got := r.Requirements[0]
 	switch {
 	case r.Access() != nil:
-		return reflect.DeepEqual(got, HTTPRequirement(r.Access(), got.Delivery.Environment))
+		return matchesRequirement(got, HTTPRequirement(r.Access(), got.Delivery.Environment))
 	case r.OAuth() != nil:
-		return reflect.DeepEqual(got, oauthRequirement(r.OAuth()))
+		return matchesRequirement(got, oauthRequirement(r.OAuth()))
 	default:
-		return r.Registry == "operator" && r.Executor() == "cli" && got.Delivery.Kind == "builtin-cli" && got.Delivery.Builtin != ""
+		return r.Registry == "operator" && r.Executor() == "cli" && got.Delivery.Kind == "builtin-cli" && got.Delivery.Builtin != "" && validRecipeFormText(got.Fields)
 	}
 }
 
 func soleRequirementMatches(requirements []RecipeRequirement, expected RecipeRequirement) bool {
-	return len(requirements) == 1 && reflect.DeepEqual(requirements[0], expected)
+	return len(requirements) == 1 && matchesRequirement(requirements[0], expected)
+}
+
+func matchesRequirement(got, expected RecipeRequirement) bool {
+	if len(got.Fields) != len(expected.Fields) || !validRecipeFormText(got.Fields) {
+		return false
+	}
+	for i, field := range got.Fields {
+		expected.Fields[i].Label, expected.Fields[i].Help = field.Label, field.Help
+	}
+	return reflect.DeepEqual(got, expected)
+}
+
+func validRecipeFormText(fields []RecipeField) bool {
+	for _, field := range fields {
+		if field.LegacyLabelKey != "" || !cv1.ValidFormText(field.Label, field.Help) {
+			return false
+		}
+	}
+	return true
 }
 
 func sshRequirement(command ev1.SSHCommand) RecipeRequirement {
 	return RecipeRequirement{ID: "ssh", Scope: command.Scope(),
 		Recipient: RecipeRecipient{Destination: command.Address(), Operation: command.Tool},
 		Auth:      []RecipeAuth{{Kind: "signature"}}, Delivery: RecipeDelivery{Kind: "signer"},
-		Fields: []RecipeField{{ID: ev1.SSHPrivateKeyField, Kind: "bytes", Required: true, Sensitive: true, Max: 1536, LabelKey: "form.credential.field"}}}
+		Fields: []RecipeField{{ID: ev1.SSHPrivateKeyField, Kind: "bytes", Required: true, Sensitive: true, Max: 1536, Label: cv1.CredentialFieldLabel(ev1.SSHPrivateKeyField)}}}
 }

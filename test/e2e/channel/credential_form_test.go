@@ -38,6 +38,8 @@ func TestMockFormApprovalToCredentialedCall(t *testing.T) {
 func TestMockFormBasicAuthCredentialedCall(t *testing.T) {
 	t.Parallel()
 	testkit.Req(t, "adr.credential-intake.paired-schema")
+	testkit.Req(t, "adr.connector-recipient-approval.exact-address")
+	testkit.Req(t, "adr.credential-form-text.reviewed-presentation")
 	username, password := "fixture-user", rand.Text()
 	header := "Basic " + base64.StdEncoding.EncodeToString([]byte(username+":"+password))
 	checkMockFormConnector(t, formPeer{"mock-form-basic", "basic", "with a username and password?", header,
@@ -61,7 +63,7 @@ func checkMockFormConnector(t *testing.T, peer formPeer) {
 	tool := "conn_" + target + "_verified_value"
 	checkReferenceHermesTools(t, f, "before-form", tool, false)
 	runtime := f.container()
-	reviewed := reviewedFormRecipe(t, endpoint)
+	reviewed := reviewedFormRecipe(t, endpoint, peer.auth == "basic")
 	call := workspaceCall{"connectors_begin", `{"recipe":"` + endpoint + `","target":"` + target + `","auth":"` + peer.auth + `"}`}
 	input := f.load("form-start-"+peer.auth, []workspaceStep{{Calls: []workspaceCall{call}}, {ToolResult: `"state":"pending"`, Respond: "review pending"}})
 	f.inject("form-start", input, 0)
@@ -70,7 +72,11 @@ func checkMockFormConnector(t *testing.T, peer formPeer) {
 	f.inject("form-approve", "1", f.cursor)
 	link := awaitMockForm(t, f)
 	submitMockForm(t, link, "http://127.0.0.1:1", peer.fields, http.StatusForbidden)
-	submitMockForm(t, link, "http://"+link.Host, peer.fields, http.StatusNoContent)
+	if peer.auth == "basic" {
+		approveExternalProvider(t, link, peer.fields)
+	} else {
+		submitMockForm(t, link, "http://"+link.Host, peer.fields, http.StatusNoContent)
+	}
 	if !reviewed {
 		f.wait("Expose these tools from " + target + "?")
 		checkConnectorProjection(t, f, active.Digest, tool, false)
@@ -90,15 +96,51 @@ func checkMockFormConnector(t *testing.T, peer formPeer) {
 	}
 }
 
-func reviewedFormRecipe(t *testing.T, endpoint string) bool {
+func reviewedFormRecipe(t *testing.T, endpoint string, branded bool) bool {
 	t.Helper()
 	var reviewed bool
 	if err := AdminDB(t, "tool_hub").QueryRowContext(t.Context(), `SELECT EXISTS (
 		SELECT 1 FROM recipe_catalog WHERE registry='remote' AND version LIKE '%+access.%'
-		AND recipe#>>'{packaging,endpoint}'=$1)`, endpoint).Scan(&reviewed); err != nil {
+		AND recipe#>>'{packaging,endpoint}'=$1
+		AND (NOT $2 OR recipe#>>'{requirements,0,auth,0,http,provider,name}'='GitHub'))`, endpoint, branded).Scan(&reviewed); err != nil {
 		t.Fatal(err)
 	}
 	return reviewed
+}
+
+func approveExternalProvider(t *testing.T, link *url.URL, fields map[string]string) {
+	t.Helper()
+	const invariant = "adr.connector-recipient-approval.exact-address"
+	proof := credv1.SubmitConnectorFormReq{BrowserTicket: link.Fragment}
+	viewURL := *link
+	viewURL.Path += "/view"
+	origin := "http://" + link.Host
+	response := postMockForm(t, &viewURL, origin, proof)
+	defer response.Body.Close() //nolint:errcheck // this fixture reads the response before returning
+	var form credv1.ConnectorFormView
+	if response.StatusCode != http.StatusOK || json.NewDecoder(response.Body).Decode(&form) != nil {
+		t.Fatalf("recipient review was unavailable: status %d", response.StatusCode)
+	}
+	if !form.Recipient.Confirm || form.Recipient.Provider != "GitHub" || form.Recipient.Authority != "https://mock-form-basic.mcp.hhub.invalid" {
+		t.Fatal("a branded recipe did not require confirmation for its external recipient")
+	}
+	if !slices.ContainsFunc(form.Fields, func(field credv1.FormField) bool {
+		return field.ID == "username" && field.Label.EN == "Marketplace login" && field.Label.RU == "Логин маркетплейса" && field.Help.EN != ""
+	}) {
+		t.Fatal("the form lost the reviewed field text")
+	}
+	proof.Ciphertext = testkit.SealForm(t, form.PublicKey, form.Context, credv1.FormKeyContext,
+		map[string]any{"Values": fields, "ConfirmRecipient": true})
+	unconfirmed := postMockForm(t, link, origin, proof)
+	testkit.Deny(t, invariant, unconfirmed.StatusCode == http.StatusForbidden)
+	checkFormStatus(t, unconfirmed, http.StatusForbidden)
+	proof.ConfirmRecipient = true
+	missingConsent := proof
+	missingConsent.Ciphertext = testkit.SealForm(t, form.PublicKey, form.Context, credv1.FormKeyContext, map[string]any{"Values": fields})
+	refused := postMockForm(t, link, origin, missingConsent)
+	testkit.Deny(t, invariant, refused.StatusCode == http.StatusForbidden)
+	checkFormStatus(t, refused, http.StatusForbidden)
+	checkFormStatus(t, postMockForm(t, link, origin, proof), http.StatusNoContent)
 }
 
 func assertFormCanary(t *testing.T, f *workspaceProof, fields map[string]string) {

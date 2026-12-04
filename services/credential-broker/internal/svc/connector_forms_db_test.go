@@ -179,6 +179,35 @@ func TestCredentialEnvelopeBindsPairingSchemaAndDeadline(t *testing.T) {
 	testkit.Deny(t, "adr.credential-intake.paired-schema", herrors.CodeOf(err) == herrors.CodeForbidden)
 }
 
+func TestCredentialEnvelopeRejectsChangedFormText(t *testing.T) {
+	t.Parallel()
+	const invariant = "adr.credential-form-text.reviewed-presentation"
+	testkit.Req(t, invariant)
+	s := connectorFormTestBroker(t)
+	ctx := t.Context()
+	b := cv1.ConnectorBinding{Request: "req-approved-text", Owner: "alice", Space: "a", Recipe: "recipe", Fields: "api_key"}
+	form := cv1.OpenConnectorFormReq{Binding: b, UserID: 42, ExpiresAt: s.deps.Now().Add(time.Minute).Unix()}
+	in := openConfirmedBrowser(t, s, form)
+	view, err := s.connectorFormView(ctx, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := view.FormDefinition
+	changed.Fields[0].Label.RU = "Ключ другого получателя"
+	aad, err := cv1.FormAttemptContext(b, form.Plan, changed, view.Snapshot.Revision)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fields := map[string]string{"api_key": rand.Text()}
+	in.Ciphertext = testkit.SealForm(t, view.PublicKey, aad, cv1.FormKeyContext, fields)
+	_, err = s.submitConnectorForm(ctx, in)
+	testkit.Deny(t, invariant, herrors.CodeOf(err) == herrors.CodeForbidden)
+	in.Ciphertext = testkit.SealForm(t, view.PublicKey, view.Context, cv1.FormKeyContext, fields)
+	if out, err := s.submitConnectorForm(ctx, in); err != nil || out.State != "pending" {
+		t.Fatalf("the original reviewed text no longer admits the submission: %s %v", out.State, err)
+	}
+}
+
 func assertActivatedCredentialScope(t *testing.T, s connectorFormOps, b cv1.ConnectorBinding, token string) {
 	t.Helper()
 	ctx := t.Context()

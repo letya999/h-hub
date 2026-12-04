@@ -20,12 +20,17 @@
 {{end}}
   <dl id="approved-details" hidden>
     <dt>{{.Recipient}}</dt><dd id="destination"></dd>
+    <dt id="provider-name-title" hidden>{{.ProviderName}}</dt><dd id="provider-name" hidden></dd>
     <dt>{{.Operation}}</dt><dd id="operation"></dd>
     <dt id="rights-title" hidden>{{.Rights}}</dt><dd id="rights" hidden></dd>
     <dt id="account-title" hidden>{{.AccountLabel}}</dt><dd id="verified-account" hidden></dd>
     <dt id="deadline-title" hidden>{{.Deadline}}</dt><dd id="deadline" hidden></dd>
   </dl>
 <form id="credential" hidden>
+  <div id="recipient-confirmation" hidden>
+    <p id="recipient-warning">{{.RecipientWarning}}</p>
+    <label id="recipient-confirmation-label">{{.ConfirmRecipient}}</label>
+  </div>
   <div id="accounts" hidden>
     <label for="account">{{.NewAccount}}</label>
     <select id="account"><option value="">{{.NewAccount}}</option></select>

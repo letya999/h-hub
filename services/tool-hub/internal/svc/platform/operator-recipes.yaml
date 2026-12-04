@@ -15,7 +15,7 @@ recipes:
     requirements:
       - id: builtin-cli
         fields:
-          - {id: GITLAB_TOKEN, kind: text, required: true, sensitive: true, max: 2048, label_key: form.credential.field}
+          - {id: GITLAB_TOKEN, kind: text, required: true, sensitive: true, max: 2048, label: {en: "Credential field GITLAB_TOKEN", ru: "Поле доступа GITLAB_TOKEN"}}
         delivery: {kind: builtin-cli, builtin: cred://builtin/platform/cli-gitlab}
   - registry: operator
     name: reference-time

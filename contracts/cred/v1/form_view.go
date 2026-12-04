@@ -13,7 +13,8 @@ const FormKeyContext = "h-hub credential form v1"
 
 // FormField comes from the approved recipe, never from the presentation.
 type FormField struct {
-	ID, Kind, LabelKey  string
+	ID, Kind            string
+	Label, Help         FormText `json:",omitzero"`
 	Required, Sensitive bool
 	Max                 int
 	Mode, SourceRule    string `json:",omitempty"`
@@ -24,9 +25,27 @@ type FormDefinition struct {
 	AccountProof bool   `json:",omitempty"`
 	PriorAccount string `json:",omitempty"`
 	Fields       []FormField
-	Groups       [][]string   `json:",omitempty"`
-	Screens      []FormScreen `json:",omitempty"`
-	Methods      []string     `json:",omitempty"`
+	Groups       [][]string    `json:",omitempty"`
+	Screens      []FormScreen  `json:",omitempty"`
+	Methods      []string      `json:",omitempty"`
+	Recipient    FormRecipient `json:",omitzero"`
+}
+
+type FormRecipient struct {
+	Authority, Provider string
+	Confirm             bool
+}
+
+func (r FormRecipient) Valid(destination string) bool {
+	if r == (FormRecipient{}) {
+		return true
+	}
+	return r.Authority != "" && r.Authority == RecipientAuthority(destination) &&
+		(r.Provider == "" && !r.Confirm || ValidProviderLabel(r.Provider))
+}
+
+func (r FormRecipient) AllowsSubmission(confirmed bool) bool {
+	return !r.Confirm || confirmed
 }
 
 type ConnectorFormView struct {
@@ -86,7 +105,7 @@ func (f FormField) valid() bool {
 		slices.Contains([]string{"text", "json", "bytes"}, f.Kind) &&
 		slices.Contains([]string{"", "required", "optional", "probe"}, f.Mode) &&
 		slices.Contains([]string{"", "required", "optional"}, f.SourceRule) && len(f.Provenance) <= 240 &&
-		slices.Contains([]string{"form.credential.field", "form.token"}, f.LabelKey)
+		ValidFormText(f.Label, f.Help)
 }
 
 func (f FormDefinition) ValidGroups() bool {
@@ -108,11 +127,12 @@ func (f FormDefinition) ValidGroups() bool {
 
 func FormSubmissionContext(b ConnectorBinding, p ConnectorBindingPlan, f FormDefinition) ([]byte, error) {
 	raw, err := json.Marshal(struct {
-		Action  string
-		Binding ConnectorBinding
-		Plan    ConnectorBindingPlan
-		Fields  []FormField
-	}{"submit", b, p, f.Fields})
+		Action    string
+		Binding   ConnectorBinding
+		Plan      ConnectorBindingPlan
+		Fields    []FormField
+		Recipient FormRecipient `json:",omitzero"`
+	}{"submit", b, p, f.Fields, f.Recipient})
 	if err != nil {
 		return nil, fmt.Errorf("encode form context: %w", err)
 	}

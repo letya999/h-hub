@@ -47,6 +47,14 @@ function renderFields(definition) {
       label.htmlFor = input.id;
       label.textContent = definition.Labels[id];
       block.append(label, input);
+      const description = definition.Help?.[id];
+      if (description) {
+        const help = document.createElement("small");
+        help.id = input.id + "-help";
+        help.textContent = description;
+        input.setAttribute("aria-describedby", help.id);
+        block.append(help);
+      }
       if (definition.Snapshot.Received?.includes(id)) addRetained(block, input);
       else if (id !== definition.Snapshot.Needed && field.Mode === "probe") block.append(skipControl(id, input));
     }
@@ -121,6 +129,7 @@ async function applySnapshot(current) {
     return;
   }
   showApprovedDetails(current);
+  renderRecipientConfirmation(state === "open" && Boolean(current.Recipient?.Confirm));
   const actions = current.Snapshot.Actions || [];
   const activation = current.Snapshot.Activation;
   retryLaunch.hidden = !actions.includes("retry-launch");
@@ -151,14 +160,28 @@ async function applySnapshot(current) {
   if (!current.Snapshot.Needed) await loadAccounts();
 }
 
+function renderRecipientConfirmation(required) {
+  document.querySelector("#confirm-recipient")?.remove();
+  const warning = document.querySelector("#recipient-confirmation");
+  warning.hidden = !required;
+  if (!required) return;
+  const input = document.createElement("input");
+  input.id = "confirm-recipient";
+  input.type = "checkbox";
+  input.required = true;
+  input.setAttribute("aria-describedby", "recipient-warning");
+  warning.querySelector("label").prepend(input);
+}
+
 function showApprovedDetails(current) {
   document.querySelector("#approved-details").hidden = false;
-  document.querySelector("#destination").textContent = current.Destination;
+  document.querySelector("#destination").textContent = current.Recipient?.Authority || current.Destination;
   document.querySelector("#operation").textContent = current.Operation;
   const rights = current.Rights?.join(", ") || "";
   const accountLabel = current.AccountLabel || "";
   const deadline = current.Snapshot.ExpiresAt ? new Date(current.Snapshot.ExpiresAt * 1000).toLocaleString(config.language) : "";
-  for (const [id, title, text] of [["rights", "rights-title", rights], ["verified-account", "account-title", accountLabel], ["deadline", "deadline-title", deadline]]) {
+  for (const [id, title, text] of [["provider-name", "provider-name-title", current.Recipient?.Provider || ""],
+    ["rights", "rights-title", rights], ["verified-account", "account-title", accountLabel], ["deadline", "deadline-title", deadline]]) {
     const field = document.getElementById(id);
     field.textContent = text;
     field.hidden = document.getElementById(title).hidden = text === "";
@@ -275,7 +298,10 @@ account.addEventListener("change", () => {
 loginMode.addEventListener("change", () => { submit.disabled = !view.Snapshot.Actions?.includes(loginMode.value); });
 
 async function credentialPayload() {
-  if (account.value) return {AccountRef: account.value};
+  const confirmed = document.querySelector("#confirm-recipient")?.checked === true;
+  const requiresConfirmation = Boolean(view.Recipient?.Confirm);
+  if (requiresConfirmation && !confirmed) throw new Error();
+  if (account.value) return {AccountRef: account.value, ConfirmRecipient: confirmed};
   const values = Object.create(null);
   const skipped = [];
   for (const field of view.Fields) {
@@ -291,8 +317,9 @@ async function credentialPayload() {
     if (!file && value && new TextEncoder().encode(value).length > field.Max) throw new Error();
     if (value || input.required) values[field.ID] = value;
   }
-  const payload = view.Fields.some(field => field.Mode === "probe") ? {Values: values, Skipped: skipped} : values;
-  return {Ciphertext: await sealFormFields(view, payload)};
+  const envelope = requiresConfirmation || view.Fields.some(field => field.Mode === "probe");
+  const payload = envelope ? {Values: values, Skipped: skipped, ConfirmRecipient: confirmed} : values;
+  return {Ciphertext: await sealFormFields(view, payload), ConfirmRecipient: confirmed};
 }
 
 form.addEventListener("submit", async (event) => {

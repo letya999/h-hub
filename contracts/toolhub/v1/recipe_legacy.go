@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 
+	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
+	"github.com/letya999/h-hub/shared/locale"
 )
 
 // legacyRecipe decodes already-approved revisions and in-flight owner decisions.
@@ -56,13 +58,43 @@ func (r *Recipe) UnmarshalJSON(raw []byte) error {
 		if len(parsed.Launch.Retired) != 0 {
 			r.Transport = "retired:command"
 		}
-		return nil
+		return normalizeStoredFormText(r)
 	}
 	var old legacyRecipe
 	if err := decoder.Decode(&old); err != nil {
 		return fmt.Errorf("decode stored flat recipe: %w", err)
 	}
 	*r = old.structured()
+	return nil
+}
+
+func normalizeStoredFormText(r *Recipe) error {
+	for _, requirement := range r.Requirements {
+		for i := range requirement.Fields {
+			if err := normalizeStoredFieldText(&requirement.Fields[i]); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func normalizeStoredFieldText(f *RecipeField) error {
+	if f.LegacyLabelKey == "" {
+		return nil
+	}
+	if f.Label != (cv1.FormText{}) || f.Help != (cv1.FormText{}) {
+		return fmt.Errorf("stored credential field has conflicting presentation")
+	}
+	switch f.LegacyLabelKey {
+	case "form.credential.field":
+		f.Label = cv1.CredentialFieldLabel(f.ID)
+	case "form.token":
+		f.Label = cv1.FormText{EN: locale.T(locale.EN, f.LegacyLabelKey), RU: locale.T(locale.RU, f.LegacyLabelKey)}
+	default:
+		return fmt.Errorf("stored credential field has an unsupported label key")
+	}
+	f.LegacyLabelKey = ""
 	return nil
 }
 

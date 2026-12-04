@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/locale"
@@ -19,7 +20,8 @@ type ConnectorReview struct {
 	Source                  string
 	Recipe                  Recipe
 	Installed               bool
-	Rotates                 string `json:",omitempty"`
+	Rotates                 string      `json:",omitempty"`
+	Language                locale.Lang `json:",omitempty"`
 }
 
 func (r ConnectorReview) Scope() string {
@@ -70,21 +72,13 @@ func ConnectorReviewGranted(r Recipe, installed bool, grants []string) bool {
 }
 
 func (r ConnectorReview) Preview(lang locale.Lang) (string, string, error) {
+	r.Language = lang
 	raw, err := json.Marshal(r.approval())
 	if err != nil || len(raw) > 4096 {
 		return "", "", herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	tools := strings.Join(slices.Sorted(maps.Keys(r.Recipe.Inventory.Tools)), ", ")
-	message := "tool.connector-image-review"
-	if r.Installed {
-		message = "tool.connector-approval"
-	}
-	if r.Recipe.Packaging.Endpoint != "" {
-		message = "tool.connector-peer-review"
-	}
-	if r.Prior != "" {
-		message = "tool.connector-inventory-review"
-	}
+	message := r.launchReviewMessage()
 	peer, issuer, scopes := r.Recipe.Packaging.Endpoint, "", ""
 	if access := r.Recipe.Access(); access != nil && r.Prior == "" {
 		message, peer = credentialReviewPrompt(access)
@@ -100,7 +94,42 @@ func (r ConnectorReview) Preview(lang locale.Lang) (string, string, error) {
 	prompt := locale.T(lang, message, "target", r.Target, "recipe", r.Recipe.Ref(), "image", r.Recipe.Packaging.Image,
 		"peer", peer, "tools", cmp.Or(tools, locale.T(lang, "tool.connector-probe-only")),
 		"fields", strings.Join(r.Recipe.CredentialFieldIDs(), ", "), "source", r.Source, "issuer", issuer, "scopes", scopes, "command", command)
+	if access := r.Recipe.Access(); access != nil && access.RemoteEndpoint != "" {
+		authority := cv1.RecipientAuthority(access.RemoteEndpoint)
+		if authority == "" {
+			return "", "", herrors.New(herrors.CodeInvalid, "err.connector-proof")
+		}
+		prompt += "\n" + locale.T(lang, "tool.credential-recipient", "authority", authority)
+	}
+	prompt += reviewedFormText(r.Recipe)
 	return string(raw), prompt, nil
+}
+
+func (r ConnectorReview) launchReviewMessage() string {
+	switch {
+	case r.Prior != "":
+		return "tool.connector-inventory-review"
+	case r.Recipe.Packaging.Endpoint != "":
+		return "tool.connector-peer-review"
+	case r.Installed:
+		return "tool.connector-approval"
+	default:
+		return "tool.connector-image-review"
+	}
+}
+
+func reviewedFormText(recipe Recipe) string {
+	var text strings.Builder
+	for _, requirement := range recipe.Requirements {
+		for _, field := range requirement.Fields {
+			if field.Label == cv1.CredentialFieldLabel(field.ID) && field.Help == (cv1.FormText{}) {
+				continue
+			}
+			fmt.Fprintf(&text, "\n%s [EN] %s", field.ID, strings.TrimSpace(field.Label.EN+" "+field.Help.EN))
+			fmt.Fprintf(&text, "\n%s [RU] %s", field.ID, strings.TrimSpace(field.Label.RU+" "+field.Help.RU))
+		}
+	}
+	return text.String()
 }
 
 func (r ConnectorReview) approval() ConnectorReview {

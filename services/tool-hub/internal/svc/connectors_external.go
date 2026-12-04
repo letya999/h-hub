@@ -60,14 +60,13 @@ func beginExternalConnector(ctx context.Context, s *Server, c toolCall, args thv
 }
 
 func requestExternalReview(ctx context.Context, s *Server, c toolCall, review thv1.ConnectorReview) (thv1.BeginConnectorResult, error) {
-	var out thv1.BeginConnectorResult
 	p, err := externalProposal(locale.FromCode(c.language), review)
 	if err != nil {
-		return out, err
+		return thv1.BeginConnectorResult{}, err
 	}
 	approval, err := ownerreq.ApproveHumanAction(s.oreq, ctx, c.claims, p)
 	if err != nil {
-		return out, fmt.Errorf("request connector review: %w", err)
+		return thv1.BeginConnectorResult{}, fmt.Errorf("request connector review: %w", err)
 	}
 	return thv1.BeginConnectorResult{State: approval.State, Request: approval.Request, Deadline: approval.Deadline,
 		Source: review.Source, Durable: true}, nil
@@ -123,6 +122,7 @@ func applyApprovedToolAction(ctx context.Context, s *Server, a ownerreq.Approved
 	if err != nil {
 		return "", fmt.Errorf("read approved connector review: %w", err)
 	}
+	a.Language = cmp.Or(string(review.Language), a.Language)
 	result, err := connectReviewedImage(ctx, s, a, &review)
 	if errors.Is(err, errCredentialRefused) {
 		return "channel.credential-refused", nil

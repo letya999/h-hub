@@ -56,6 +56,11 @@
     remote_endpoint: https://mock-form-basic.mcp.hhub.invalid/mcp
     probe: /permission
     basic: {username: username, password: password}
+    provider: {name: GitHub, hosts: [api.github.com]}
+    field_text:
+      username:
+        label: {en: "Marketplace login", ru: "Логин маркетплейса"}
+        help: {en: "Use the login for this read-only connection", ru: "Укажите логин для подключения с правом чтения"}
     verification: *mock-proof
 - source: https://oauth-proof.mcp.hhub.invalid/mcp
   oauth: &oauth-proof

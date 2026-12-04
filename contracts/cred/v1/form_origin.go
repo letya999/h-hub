@@ -2,6 +2,7 @@ package v1
 
 import (
 	"fmt"
+	"net"
 	"net/netip"
 	"net/url"
 	"slices"
@@ -36,4 +37,22 @@ func FormHostname(u *url.URL) string {
 		return ""
 	}
 	return strings.ToLower(ascii)
+}
+
+// RecipientAuthority renders the same canonical host for approval and intake.
+func RecipientAuthority(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil || u.User != nil || u.Opaque != "" || !slices.Contains([]string{"http", "https"}, u.Scheme) {
+		return ""
+	}
+	host := FormHostname(u)
+	if host == "" {
+		return ""
+	}
+	if port := u.Port(); port != "" {
+		host = net.JoinHostPort(host, port)
+	} else if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+	return u.Scheme + "://" + host
 }

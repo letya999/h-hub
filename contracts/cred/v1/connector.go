@@ -59,18 +59,19 @@ type OpenConnectorFormReq struct {
 }
 
 type SubmitConnectorFormReq struct {
-	Request        string `json:",omitempty"`
-	BrowserTicket  string
-	Loopback       bool   `json:",omitempty"`
-	AccountRef     string `json:",omitempty"`
-	ExternalRef    string `json:",omitempty"`
-	Ciphertext     []byte `json:",omitempty"`
-	BrowserSession string `json:",omitempty"`
-	BeginBrowser   bool   `json:",omitempty"`
-	StatusOnly     bool   `json:",omitempty"`
-	Cancel         bool   `json:",omitempty"`
-	RetryLaunch    bool   `json:",omitempty"`
-	Revision       int64  `json:",omitempty"`
+	Request          string `json:",omitempty"`
+	BrowserTicket    string
+	Loopback         bool   `json:",omitempty"`
+	AccountRef       string `json:",omitempty"`
+	ExternalRef      string `json:",omitempty"`
+	Ciphertext       []byte `json:",omitempty"`
+	BrowserSession   string `json:",omitempty"`
+	BeginBrowser     bool   `json:",omitempty"`
+	StatusOnly       bool   `json:",omitempty"`
+	Cancel           bool   `json:",omitempty"`
+	RetryLaunch      bool   `json:",omitempty"`
+	ConfirmRecipient bool   `json:",omitempty"`
+	Revision         int64  `json:",omitempty"`
 }
 
 type OpenConnectorFormResp struct {

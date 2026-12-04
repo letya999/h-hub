@@ -56,7 +56,7 @@ type accountOffer struct {
 
 func accountFormOffer(t *testing.T, f *workspaceProof, target, endpoint string) accountOffer {
 	t.Helper()
-	out := accountOffer{target: target, reviewed: reviewedFormRecipe(t, endpoint)}
+	out := accountOffer{target: target, reviewed: reviewedFormRecipe(t, endpoint, false)}
 	call := workspaceCall{"connectors_begin", fmt.Sprintf(`{"recipe":%q,"target":%q,"auth":"bearer"}`, endpoint, target)}
 	tag := "connect-account-" + target
 	input := f.load(tag, []workspaceStep{{Calls: []workspaceCall{call}}, {ToolResult: `"state":"pending"`, Respond: "review pending"}})

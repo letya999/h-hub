@@ -19,22 +19,49 @@ import (
 // ConnectorAccess describes either a reviewed read-only API surface or the
 // exact remote MCP endpoint and headers that may receive a credential.
 type ConnectorAccess struct {
-	Origin         string                 `json:"origin"`
-	Probe          string                 `json:"probe"`
-	Prefix         string                 `json:"prefix,omitempty"`
-	Paths          []string               `json:"paths"`
-	QueryKeys      []string               `json:"query_keys,omitempty" yaml:"query_keys,omitempty"`
-	Headers        map[string]string      `json:"headers"`
-	FixedHeaders   map[string]bool        `json:"fixed_headers,omitempty" yaml:"fixed_headers,omitempty"`
-	Basic          *ConnectorBasic        `json:"basic,omitempty" yaml:"basic,omitempty"`
-	RemoteEndpoint string                 `json:"remote_endpoint,omitempty" yaml:"remote_endpoint,omitempty"`
-	PeerURLEnv     string                 `json:"peer_url_env,omitempty" yaml:"peer_url_env,omitempty"`
-	PeerFileEnv    string                 `json:"peer_file_env,omitempty" yaml:"peer_file_env,omitempty"`
-	PeerJSONKey    string                 `json:"peer_json_key,omitempty" yaml:"peer_json_key,omitempty"`
-	Response       string                 `json:"response,omitempty" yaml:"response,omitempty"`
-	MTLS           *ConnectorTLS          `json:"mtls,omitempty" yaml:"mtls,omitempty"`
-	Signature      *ConnectorSignature    `json:"signature,omitempty" yaml:"signature,omitempty"`
-	Verification   *ConnectorVerification `json:"verification,omitempty" yaml:"verification,omitempty"`
+	Origin         string                        `json:"origin"`
+	Probe          string                        `json:"probe"`
+	Prefix         string                        `json:"prefix,omitempty"`
+	Paths          []string                      `json:"paths"`
+	QueryKeys      []string                      `json:"query_keys,omitempty" yaml:"query_keys,omitempty"`
+	Headers        map[string]string             `json:"headers"`
+	FixedHeaders   map[string]bool               `json:"fixed_headers,omitempty" yaml:"fixed_headers,omitempty"`
+	Basic          *ConnectorBasic               `json:"basic,omitempty" yaml:"basic,omitempty"`
+	RemoteEndpoint string                        `json:"remote_endpoint,omitempty" yaml:"remote_endpoint,omitempty"`
+	PeerURLEnv     string                        `json:"peer_url_env,omitempty" yaml:"peer_url_env,omitempty"`
+	PeerFileEnv    string                        `json:"peer_file_env,omitempty" yaml:"peer_file_env,omitempty"`
+	PeerJSONKey    string                        `json:"peer_json_key,omitempty" yaml:"peer_json_key,omitempty"`
+	Response       string                        `json:"response,omitempty" yaml:"response,omitempty"`
+	MTLS           *ConnectorTLS                 `json:"mtls,omitempty" yaml:"mtls,omitempty"`
+	Signature      *ConnectorSignature           `json:"signature,omitempty" yaml:"signature,omitempty"`
+	Verification   *ConnectorVerification        `json:"verification,omitempty" yaml:"verification,omitempty"`
+	Provider       *ConnectorProvider            `json:"provider,omitempty" yaml:"provider,omitempty"`
+	FieldText      map[string]ConnectorFieldText `json:"field_text,omitempty" yaml:"field_text,omitempty"`
+}
+
+type ConnectorFieldText struct {
+	Label cv1.FormText `json:"label" yaml:"label"`
+	Help  cv1.FormText `json:"help,omitzero" yaml:"help,omitempty"`
+}
+
+type ConnectorProvider struct {
+	Name  string   `json:"name" yaml:"name"`
+	Hosts []string `json:"hosts" yaml:"hosts"`
+}
+
+func (p *ConnectorProvider) valid() bool {
+	if p == nil {
+		return true
+	}
+	if !cv1.ValidProviderLabel(p.Name) {
+		return false
+	}
+	for _, host := range p.Hosts {
+		if strings.ContainsAny(host, "/:@?#") || cv1.RecipientAuthority("https://"+host) != "https://"+host {
+			return false
+		}
+	}
+	return true
 }
 
 type ConnectorVerification struct {
@@ -101,19 +128,33 @@ func (a ConnectorAccess) ResponseMediaType() string {
 
 func (a ConnectorAccess) Valid() bool {
 	fields := a.Fields()
-	if fields == "" || cv1.ConnectorFields(fields) == nil || !a.validVerification() {
+	if fields == "" || cv1.ConnectorFields(fields) == nil || !a.validVerification() || !validConnectorFieldText(a) {
 		return false
 	}
 	if a.RemoteEndpoint != "" {
 		return a.validRemote()
 	}
-	return ConnectorOrigin(a.Origin) && ConnectorRoute(a.Probe) && a.validPaths() && a.validQueryKeys() &&
+	return validLocalConnectorAccess(a)
+}
+
+func validLocalConnectorAccess(a ConnectorAccess) bool {
+	return a.Provider == nil && ConnectorOrigin(a.Origin) && ConnectorRoute(a.Probe) && a.validPaths() && a.validQueryKeys() &&
 		a.validLocalPeer() && len(a.FixedHeaders) == 0 && (a.Response == "" || a.validGitResponse())
+}
+
+func validConnectorFieldText(a ConnectorAccess) bool {
+	fields := cv1.ConnectorFields(a.Fields())
+	for id, text := range a.FieldText {
+		if !slices.Contains(fields, id) || !cv1.ValidFormText(text.Label, text.Help) {
+			return false
+		}
+	}
+	return true
 }
 
 func (a ConnectorAccess) validRemote() bool {
 	probe := a.Probe == "" && a.Verification == nil || a.Verification != nil && ConnectorRoute(a.Probe)
-	return probe && a.Origin+a.Prefix+a.PeerURLEnv+a.PeerFileEnv+a.PeerJSONKey == "" &&
+	return probe && a.Provider.valid() && a.Origin+a.Prefix+a.PeerURLEnv+a.PeerFileEnv+a.PeerJSONKey == "" &&
 		len(a.Paths)+len(a.QueryKeys) == 0 && a.Response == "" && validCredentialEndpoint(a.RemoteEndpoint) && a.validFixedHeaders()
 }
 

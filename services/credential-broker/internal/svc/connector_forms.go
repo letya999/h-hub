@@ -131,6 +131,7 @@ func validConnectorFormOpening(r cv1.OpenConnectorFormReq, now time.Time) bool {
 	privateBrowser := r.Loopback && r.UserID == 0
 	return r.Binding.Valid() && (telegram || privateBrowser) &&
 		normalizedFormDefinition(r).Valid(r.Binding, r.OAuth != nil) &&
+		r.Definition.Recipient.Valid(r.Plan.Destination) &&
 		(r.Plan == (cv1.ConnectorBindingPlan{}) || r.Plan.Valid()) &&
 		r.ExpiresAt > now.Unix() && r.ExpiresAt <= now.Add(10*time.Minute).Unix()
 }
@@ -138,7 +139,8 @@ func validConnectorFormOpening(r cv1.OpenConnectorFormReq, now time.Time) bool {
 func (f connectorForm) matchesOpen(r cv1.OpenConnectorFormReq, profile []byte) bool {
 	return f.binding.EqualIntake(r.Binding) && f.plan == r.Plan && f.user == r.UserID && f.loopback == r.Loopback &&
 		bytes.Equal(f.oauthProfile, profile) && slices.Equal(f.definition.Fields, r.Definition.Fields) &&
-		f.definition.AccountProof == r.Definition.AccountProof && f.definition.PriorAccount == r.Definition.PriorAccount
+		f.definition.AccountProof == r.Definition.AccountProof && f.definition.PriorAccount == r.Definition.PriorAccount &&
+		f.definition.Recipient == r.Definition.Recipient
 }
 
 func (f connectorForm) status(now time.Time) cv1.ConnectorFormState {
@@ -185,7 +187,7 @@ func (s connectorFormOps) submitConnectorForm(ctx context.Context, r cv1.SubmitC
 	if err != nil {
 		return out, err
 	}
-	if len(f.oauthProfile) != 0 {
+	if len(f.oauthProfile) != 0 || !f.definition.Recipient.AllowsSubmission(r.ConfirmRecipient) {
 		return out, herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
 	if r.Revision != f.revision || f.needed != "" && r.ExternalRef+r.AccountRef != "" {

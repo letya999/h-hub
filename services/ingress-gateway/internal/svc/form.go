@@ -139,6 +139,8 @@ func renderForm(w http.ResponseWriter, r *http.Request, loopback bool) {
 		"RetryLaunch": locale.T(lang, "form.retry-launch"),
 		"Rights":      locale.T(lang, "form.rights"), "AccountLabel": locale.T(lang, "form.account-verified"),
 		"Deadline": locale.T(lang, "form.deadline"), "Resume": locale.T(lang, "form.resume"),
+		"ProviderName": locale.T(lang, "form.provider-name"), "RecipientWarning": locale.T(lang, "form.recipient-warning"),
+		"ConfirmRecipient": locale.T(lang, "form.confirm-recipient"),
 	}); err != nil {
 		return // The client closed the response.
 	}
@@ -175,8 +177,12 @@ func writeFormView(w http.ResponseWriter, r *http.Request, req cv1.SubmitConnect
 	}
 	lang := locale.FromCode(r.URL.Query().Get("lang"))
 	labels := make(map[string]string, len(out.Fields))
+	help := make(map[string]string)
 	for _, field := range out.Fields {
-		labels[field.ID] = locale.T(lang, field.LabelKey, "field", field.ID)
+		labels[field.ID] = field.Label.In(lang)
+		if text := field.Help.In(lang); text != "" {
+			help[field.ID] = text
+		}
 	}
 	if paired {
 		setBrowserCookie(w, req, out.Snapshot.ExpiresAt)
@@ -185,10 +191,11 @@ func writeFormView(w http.ResponseWriter, r *http.Request, req cv1.SubmitConnect
 	httpapi.WriteJSON(w, struct {
 		cv1.ConnectorFormView
 		Labels map[string]string
-		CSRF   string `json:",omitempty"`
-		QR     string `json:",omitempty"`
-		Reason string `json:",omitempty"`
-	}{out, labels, formCSRF(req.Request, req.BrowserSession), deviceQR(out.Snapshot.Device), formReason(lang, out)})
+		Help   map[string]string `json:",omitempty"`
+		CSRF   string            `json:",omitempty"`
+		QR     string            `json:",omitempty"`
+		Reason string            `json:",omitempty"`
+	}{out, labels, help, formCSRF(req.Request, req.BrowserSession), deviceQR(out.Snapshot.Device), formReason(lang, out)})
 }
 
 func formReason(lang locale.Lang, form cv1.ConnectorFormView) string {
@@ -256,6 +263,7 @@ func readFormSubmission(w http.ResponseWriter, r *http.Request, origin string) (
 		Ciphertext                             []byte
 		Cancel                                 bool
 		RetryLaunch                            bool
+		ConfirmRecipient                       bool
 		Revision                               int64
 	}
 	if err := decoder.Decode(&input); err != nil || decoder.Decode(new(any)) != io.EOF {
@@ -266,7 +274,8 @@ func readFormSubmission(w http.ResponseWriter, r *http.Request, origin string) (
 	}
 	return cv1.SubmitConnectorFormReq{Request: r.PathValue("request"), Loopback: strings.HasPrefix(origin, "http://"),
 		BrowserTicket: input.BrowserTicket, AccountRef: input.AccountRef, ExternalRef: input.ExternalRef,
-		Ciphertext: input.Ciphertext, Cancel: input.Cancel, RetryLaunch: input.RetryLaunch, Revision: input.Revision}, 0
+		Ciphertext: input.Ciphertext, Cancel: input.Cancel, RetryLaunch: input.RetryLaunch, Revision: input.Revision,
+		ConfirmRecipient: input.ConfirmRecipient}, 0
 }
 
 func formSubmissionStatus(err error) int {
