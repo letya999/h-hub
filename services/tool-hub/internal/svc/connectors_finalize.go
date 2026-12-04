@@ -43,9 +43,12 @@ func pruneConnectorHistory(ctx context.Context, db *sql.DB, before time.Time) er
 				SELECT 1 FROM owner_requests r WHERE r.id=o.machine_id
 				AND (r.id=c.request_id OR strpos(r.action_key,c.id)>0)))))
 		ORDER BY m.updated_at,c.id LIMIT 128 FOR UPDATE OF m SKIP LOCKED
-	), history AS (DELETE FROM fsm.history WHERE kind='connector' AND id IN (SELECT id FROM settled)),
+	), attempts AS (SELECT id::text AS id FROM connector_attempts WHERE connector IN (SELECT id FROM settled)),
+	history AS (DELETE FROM fsm.history WHERE (kind='connector' AND id IN (SELECT id FROM settled))
+		OR (kind='connector-attempt' AND id IN (SELECT id FROM attempts))),
 	effects AS (DELETE FROM fsm.outbox WHERE kind='connector' AND machine_id IN (SELECT id FROM settled)),
-	machines AS (DELETE FROM fsm.machines WHERE kind='connector' AND id IN (SELECT id FROM settled))
+	machines AS (DELETE FROM fsm.machines WHERE (kind='connector' AND id IN (SELECT id FROM settled))
+		OR (kind='connector-attempt' AND id IN (SELECT id FROM attempts)))
 	DELETE FROM connectors WHERE id IN (SELECT id FROM settled)`, before)
 	if err != nil {
 		return fmt.Errorf("prune settled connector history: %w", err)
@@ -56,6 +59,9 @@ func pruneConnectorHistory(ctx context.Context, db *sql.DB, before time.Time) er
 func runConnectorFinalizerPass(s *Server, ctx context.Context, l *log.L) {
 	if _, err := connectorMachine().Sweep(ctx, s.db, s.deps.Now(), 16, connectorDeadlineHook); err != nil {
 		l.Error(ctx, "connector sweep", err)
+	}
+	if _, err := attemptMachine.Sweep(ctx, s.db, s.deps.Now(), 16, expireConnectorAttempt); err != nil {
+		l.Error(ctx, "connector attempt sweep", err)
 	}
 	pass := fsm.OutboxPass{Now: s.deps.Now, Kind: connectorKind, Limit: 16, Retry: time.Second}
 	fsm.DispatchOutbox(ctx, s.db, pass, fsm.ApplyEffect(func(ctx context.Context, effect fsm.OutEffect) error {

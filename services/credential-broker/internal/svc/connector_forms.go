@@ -250,7 +250,7 @@ func retryBrowserConnector(s connectorFormOps, ctx context.Context, r cv1.Submit
 	if f.state != "ready" || f.revision != r.Revision || r.Cancel || len(r.Ciphertext) != 0 || r.AccountRef+r.ExternalRef != "" || s.deps.Progress == nil {
 		return cv1.ConnectorFormState{}, herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
-	return s.deps.Progress(ctx, cv1.FormProgressReq{Binding: f.bindingWithPlan(), Retry: true})
+	return s.deps.Progress(ctx, cv1.FormProgressReq{Binding: f.bindingWithPlan(), Retry: true, Revision: r.ActivationRevision})
 }
 
 func (f connectorForm) bindingWithPlan() cv1.ConnectorBinding {

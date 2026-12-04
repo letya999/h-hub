@@ -64,13 +64,14 @@ type FormSnapshot struct {
 	Step, State string
 	ExpiresAt   int64
 	PollAfterMS int
-	Device      *DevicePrompt `json:",omitempty"`
-	Reason      string        `json:",omitempty"`
-	Revision    int64         `json:",omitempty"`
-	Needed      string        `json:",omitempty"`
-	Received    []string      `json:",omitempty"`
-	Activation  string        `json:",omitempty"`
-	Actions     []string      `json:",omitempty"`
+	Device      *DevicePrompt             `json:",omitempty"`
+	Reason      string                    `json:",omitempty"`
+	Revision    int64                     `json:",omitempty"`
+	Needed      string                    `json:",omitempty"`
+	Received    []string                  `json:",omitempty"`
+	Activation  string                    `json:",omitempty"`
+	Actions     []string                  `json:",omitempty"`
+	Attempt     *ConnectorAttemptProgress `json:",omitempty"`
 }
 
 func (f FormDefinition) Valid(binding ConnectorBinding, oauth bool) bool {

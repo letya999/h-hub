@@ -109,14 +109,14 @@ toolsets:
           additionalProperties: false
           properties: {}
       - name: connectors_edit
-        description: Reissue the form for a pending connector, rotate an active credential, or restart a connector from its reviewed recipe.
+        description: Retry a failed attempt, reissue a pending form, rotate an active credential, or restart a live connector.
         capability: connectors.manage
         parameters:
           type: object
           additionalProperties: false
           properties:
             target: {type: string}
-            action: {type: string, enum: [resend, rotate, restart]}
+            action: {type: string, enum: [retry, resend, rotate, restart]}
           required: [target, action]
       - name: connectors_delete
         description: Request removal of one current connector. If pending, tell the user to press Yes on the confirmation message. Use connectors_list for current state. Report removal only after confirmation and cleanup.

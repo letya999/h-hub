@@ -61,20 +61,21 @@ type OpenConnectorFormReq struct {
 const FormAwaitingDecision = "awaiting-decision"
 
 type SubmitConnectorFormReq struct {
-	Request          string `json:",omitempty"`
-	BrowserTicket    string
-	Loopback         bool   `json:",omitempty"`
-	AccountRef       string `json:",omitempty"`
-	ExternalRef      string `json:",omitempty"`
-	Ciphertext       []byte `json:",omitempty"`
-	BrowserSession   string `json:",omitempty"`
-	BeginBrowser     bool   `json:",omitempty"`
-	StatusOnly       bool   `json:",omitempty"`
-	Cancel           bool   `json:",omitempty"`
-	RetryIntake      bool   `json:",omitempty"`
-	RetryLaunch      bool   `json:",omitempty"`
-	ConfirmRecipient bool   `json:",omitempty"`
-	Revision         int64  `json:",omitempty"`
+	Request            string `json:",omitempty"`
+	BrowserTicket      string
+	Loopback           bool   `json:",omitempty"`
+	AccountRef         string `json:",omitempty"`
+	ExternalRef        string `json:",omitempty"`
+	Ciphertext         []byte `json:",omitempty"`
+	BrowserSession     string `json:",omitempty"`
+	BeginBrowser       bool   `json:",omitempty"`
+	StatusOnly         bool   `json:",omitempty"`
+	Cancel             bool   `json:",omitempty"`
+	RetryIntake        bool   `json:",omitempty"`
+	RetryLaunch        bool   `json:",omitempty"`
+	ConfirmRecipient   bool   `json:",omitempty"`
+	Revision           int64  `json:",omitempty"`
+	ActivationRevision int64  `json:",omitempty"`
 }
 
 type OpenConnectorFormResp struct {
@@ -84,10 +85,11 @@ type OpenConnectorFormResp struct {
 
 type ConnectorFormState struct {
 	State         string
-	Request       string              `json:",omitempty"`
-	Revision      int64               `json:",omitempty"`
-	Pairing       *BrowserPairing     `json:",omitempty"`
-	AccountReview *FirstAccountReview `json:",omitempty"`
+	Request       string                    `json:",omitempty"`
+	Revision      int64                     `json:",omitempty"`
+	Pairing       *BrowserPairing           `json:",omitempty"`
+	AccountReview *FirstAccountReview       `json:",omitempty"`
+	Attempt       *ConnectorAttemptProgress `json:",omitempty"`
 }
 
 type SettleConnectorFormReq struct {

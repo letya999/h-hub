@@ -51,9 +51,9 @@ func connectorBroker(ctx context.Context, s *Server) (cv1.Client, error) {
 	return cv1.Client{T: cv1.HTTP{C: wire}}, nil
 }
 
-func awaitConnectorCredential(ctx context.Context, s *Server, a ownerreq.ApprovedAction, review thv1.ConnectorReview, conn connectorRow) error {
-	binding := connectorBinding(conn)
-	state, err := connectorCredentialState(ctx, s, review, binding)
+func awaitConnectorCredential(ctx context.Context, s *Server, a ownerreq.ApprovedAction, review thv1.ConnectorReview, conn *connectorRow) error {
+	binding := connectorBinding(*conn)
+	state, err := connectorCredentialState(ctx, s, review, binding, &conn.attempt)
 	if err != nil {
 		return err
 	}
@@ -63,16 +63,16 @@ func awaitConnectorCredential(ctx context.Context, s *Server, a ownerreq.Approve
 	case "pairing":
 		return deliverCredentialForm(ctx, s, thv1.BrowserConfirmationDelivery(binding, state.Pairing, a.Conversation, locale.FromCode(a.Language)))
 	case "pair-blocked":
-		return offerFreshCredentialForm(ctx, s, a, conn, review.Passport)
+		return offerFreshCredentialForm(ctx, s, a, *conn, review.Passport)
 	case "unpaired", "open":
-		return sendConnectorForm(ctx, s, a, conn, review)
+		return sendConnectorForm(ctx, s, a, *conn, review)
 	case "ready":
 		if state.AccountReview != nil {
 			return deliverCredentialForm(ctx, s, thv1.FirstAccountDelivery(binding, state.AccountReview, a.Conversation, locale.FromCode(a.Language)))
 		}
 		return nil
 	}
-	if err := closeConnectorSecret(ctx, s, conn); err != nil {
+	if err := closeConnectorSecret(ctx, s, *conn); err != nil {
 		return err
 	}
 	return errCredentialRefused
@@ -92,17 +92,20 @@ func deliverCredentialForm(ctx context.Context, s *Server, delivery channelv1.De
 	return ownerreq.ErrAwaitingExternalInput
 }
 
-func connectorCredentialState(ctx context.Context, s *Server, review thv1.ConnectorReview, binding cv1.ConnectorBinding) (cv1.ConnectorFormState, error) {
+func connectorCredentialState(ctx context.Context, s *Server, review thv1.ConnectorReview, binding cv1.ConnectorBinding, attempt *connectorAttempt) (cv1.ConnectorFormState, error) {
 	broker, err := connectorBroker(ctx, s)
 	if err != nil {
 		return cv1.ConnectorFormState{}, err
 	}
 	state, err := broker.ConnectorFormState(ctx, binding)
 	if herrors.CodeOf(err) == herrors.CodeNotFound {
-		return cv1.ConnectorFormState{State: "open"}, nil
+		state.State, err = "open", nil
 	}
 	if err != nil {
 		return state, fmt.Errorf("get connector credential state: %w", err)
+	}
+	if err := checkpointCredentialAttempt(ctx, s, attempt, state.State); err != nil {
+		return state, err
 	}
 	if state.State != "pending" {
 		return state, nil
@@ -118,7 +121,7 @@ func connectorCredentialState(ctx context.Context, s *Server, review thv1.Connec
 	if state, err = broker.SettleConnectorForm(ctx, result); err != nil {
 		return state, fmt.Errorf("settle connector credential verification: %w", err)
 	}
-	return state, nil
+	return state, checkpointCredentialAttempt(ctx, s, attempt, state.State)
 }
 
 func sendConnectorForm(ctx context.Context, s *Server, a ownerreq.ApprovedAction, conn connectorRow, review thv1.ConnectorReview) error {

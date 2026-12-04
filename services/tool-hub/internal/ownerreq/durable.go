@@ -18,7 +18,8 @@ var ErrAwaitingExternalInput = fsm.ErrEffectWaiting
 
 type ApprovedAction struct {
 	Request, Owner, Space, Job, Key, Conversation, Language string
-	AcceptedAt                                              time.Time
+	AcceptedAt, Deadline                                    time.Time
+	LastClaim                                               bool
 }
 
 func (r request) durable() bool { return strings.HasPrefix(r.action, durablePrefix) }
@@ -40,7 +41,7 @@ func (r request) jobOutcome() (string, string) {
 	return r.state, locale.T(locale.FromText(r.prompt, locale.EN), r.actionResult)
 }
 
-func (s *Server) applyApprovedAction(ctx context.Context, id string) (string, error) {
+func (s *Server) applyApprovedAction(ctx context.Context, id string, last bool) (string, error) {
 	r, err := s.load(ctx, id)
 	if err != nil {
 		return "", err
@@ -50,7 +51,7 @@ func (s *Server) applyApprovedAction(ctx context.Context, id string) (string, er
 		return "", fmt.Errorf("invalid approved action binding")
 	}
 	return s.deps.ApprovedAction(ctx, ApprovedAction{Request: id, Owner: r.owner, Space: r.space, Job: r.job, Key: key, Conversation: r.conv,
-		AcceptedAt: r.usedAt.Time, Language: string(locale.FromText(r.prompt, locale.EN))})
+		AcceptedAt: r.usedAt.Time, Deadline: r.deadline, LastClaim: last, Language: string(locale.FromText(r.prompt, locale.EN))})
 }
 
 func (s *Server) settleApprovedAction(ctx context.Context, tx *sql.Tx, id, result string) error {

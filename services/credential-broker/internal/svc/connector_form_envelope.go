@@ -113,8 +113,9 @@ func formViewForState(ctx context.Context, s connectorFormOps, f connectorForm) 
 	if len(out.Screens) == 0 && !out.ValidGroups() {
 		out.Screens = out.StandardScreens(out.OAuth)
 	}
-	if f.state != "open" {
-		return formActivationSnapshot(ctx, s, f, out)
+	out, progressErr := formActivationSnapshot(ctx, s, f, out)
+	if progressErr != nil || f.state != "open" {
+		return out, progressErr
 	}
 	if out.OAuth {
 		return (connectorDeviceOps{connectorOAuthOps{s}}).oauthFormSnapshot(ctx, f, out)
@@ -130,14 +131,14 @@ func formViewForState(ctx context.Context, s connectorFormOps, f connectorForm) 
 }
 
 func formActivationSnapshot(ctx context.Context, s connectorFormOps, f connectorForm, out cv1.ConnectorFormView) (cv1.ConnectorFormView, error) {
-	if f.state != "ready" || s.deps.Progress == nil || !f.plan.Valid() {
+	if s.deps.Progress == nil || !f.plan.Valid() || f.definition.PriorAccount != "" && f.state != "ready" {
 		return out, nil
 	}
 	state, err := s.deps.Progress(ctx, cv1.FormProgressReq{Binding: f.bindingWithPlan()})
 	if err != nil {
 		return out, fmt.Errorf("read verified connector progress: %w", err)
 	}
-	out.Snapshot.Activation = state.State
+	out.Snapshot.Activation, out.Snapshot.Attempt = state.State, state.Attempt
 	return out, nil
 }
 

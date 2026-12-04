@@ -111,7 +111,7 @@ Agent zone · Postgres. Admit calls and own their durable tool state.
 
 | Status | Kind | Items |
 |---|---|---|
-| built | table | `connector_journal`, `connector_resources`, `connector_slots`, `connector_zero_receipts`, `connectors`, `owner_requests` |
+| built | table | `connector_attempts`, `connector_journal`, `connector_resources`, `connector_slots`, `connector_zero_receipts`, `connectors`, `owner_requests` |
 | built | table | `projection_cache`, `receipts`, `recipe_catalog`, `skill_change_receipts`, `skill_choices`, `skill_imports`, `memory_run_taint` |
 | built | table | `skill_registry_cutover`, `skill_revisions`, `skill_selections`, `skill_session_catalogs`, `skill_sources`, `terminal_calls` |
 | built | table | `terminal_sessions` |

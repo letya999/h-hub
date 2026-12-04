@@ -27,10 +27,6 @@ func connectorMachine() *fsm.Machine {
 			{From: "pending", Event: "review-oauth", To: "pending"},
 			{From: "pending", Event: "reissue", To: "pending"},
 			{From: "pending", Event: "fail", To: "failed"},
-			{From: "pending", Event: "launch-failed", To: "launch-failed"},
-			{From: "launch-failed", Event: "retry-launch", To: "pending"},
-			{From: "launch-failed", Event: "expire", To: "expired"},
-			{From: "launch-failed", Event: "delete", To: "deleting"},
 			{From: "pending", Event: "expire", To: "expired"},
 			{From: "pending", Event: "delete", To: "deleting"},
 			{From: "live", Event: "delete", To: "deleting"},
@@ -40,9 +36,8 @@ func connectorMachine() *fsm.Machine {
 			{From: "deleting", Event: "complete", To: "gone"},
 		},
 		Deadlines: map[string]fsm.Deadline{
-			"pending":       {Event: "expire", Actor: "connector", TTL: 20 * time.Minute},
-			"launch-failed": {Event: "expire", Actor: "owner", TTL: 4 * time.Minute},
-			"deleting":      {Event: "recheck", Actor: "finalizer", TTL: time.Minute},
+			"pending":  {Event: "expire", Actor: "connector", TTL: 20 * time.Minute},
+			"deleting": {Event: "recheck", Actor: "finalizer", TTL: time.Minute},
 		},
 	})
 	if err != nil {
@@ -59,7 +54,10 @@ type connectorRow struct {
 	schemas                                []byte
 	draft                                  []byte
 	state                                  string
+	attempt                                connectorAttempt
 }
+
+func (c connectorRow) probeKey() string { return "connector-probe-" + c.id + "-" + c.attempt.key() }
 
 func scanConnector(row store.RowScanner) (connectorRow, error) {
 	var c connectorRow
@@ -93,13 +91,13 @@ type connectorCreate struct {
 	request                   string
 	repository, fields        string
 	draft                     []byte
-	now                       time.Time
+	now, deadline             time.Time
 }
 
 func createConnector(ctx context.Context, db *sql.DB, m *fsm.Machine, in connectorCreate) (connectorRow, error) {
 	id := "conn-" + strings.ToLower(rand.Text())
 	return store.Transaction(ctx, db, func(tx *sql.Tx) (connectorRow, error) { //nolint:wrapcheck // preserve typed connector refusals
-		if err := m.Create(ctx, tx, hubClock{func() time.Time { return in.now }}, fsm.CreateReq{ID: id, Initial: "pending", Actor: "connector"}); err != nil {
+		if err := m.Create(ctx, tx, hubClock{func() time.Time { return in.now }}, fsm.CreateReq{ID: id, Initial: "pending", Actor: "connector", Deadline: in.deadline}); err != nil {
 			return connectorRow{}, fmt.Errorf("connector machine: %w", err)
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO connectors(id,owner,space,target,recipe_key,request_id,repository,credential_fields,draft) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
@@ -125,24 +123,22 @@ func connectorJournalTx(ctx context.Context, tx *sql.Tx, id, entry string) error
 	return nil
 }
 
-func failConnector(ctx context.Context, db *sql.DB, conn connectorRow) error {
-	return store.ExecTransaction(ctx, db, func(tx *sql.Tx) error { //nolint:wrapcheck // preserve typed connector refusals
-		req := fsm.Request{ID: conn.id, Event: "fail", Actor: "probe"}
-		if conn.repository != "" {
-			req.Effects = []fsm.Effect{{Topic: connectorRetireAccess, Payload: []byte(conn.request)}}
+func failConnector(ctx context.Context, tx *sql.Tx, conn connectorRow) error {
+	req := fsm.Request{ID: conn.id, Event: "fail", Actor: "probe"}
+	if conn.repository != "" {
+		req.Effects = []fsm.Effect{{Topic: connectorRetireAccess, Payload: []byte(conn.request)}}
+	}
+	return connectorMachine().Transition(ctx, tx, req, func(ctx context.Context, tx *sql.Tx, ch fsm.Change) error { //nolint:wrapcheck // preserve the FSM refusal
+		var id string
+		err := tx.QueryRowContext(ctx, `DELETE FROM connector_slots WHERE connector=$1
+			AND EXISTS (SELECT 1 FROM connectors WHERE id=$1 AND request_id=$2) RETURNING connector`, ch.ID, conn.request).Scan(&id)
+		if errors.Is(err, sql.ErrNoRows) {
+			return herrors.ErrStale
 		}
-		if err := connectorMachine().Transition(ctx, tx, req, nil); err != nil {
-			return fmt.Errorf("connector fail transition: %w", err)
-		}
-		res, err := tx.ExecContext(ctx, `DELETE FROM connector_slots WHERE connector=$1
-			AND EXISTS (SELECT 1 FROM connectors WHERE id=$1 AND request_id=$2)`, conn.id, conn.request)
 		if err != nil {
 			return fmt.Errorf("release failed connector slot: %w", err)
 		}
-		if n, err := res.RowsAffected(); err != nil || n != 1 {
-			return herrors.ErrStale
-		}
-		return connectorJournalTx(ctx, tx, conn.id, "probe_failed")
+		return connectorJournalTx(ctx, tx, ch.ID, "probe_failed")
 	})
 }
 

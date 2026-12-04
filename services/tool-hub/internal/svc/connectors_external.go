@@ -3,6 +3,7 @@ package svc
 import (
 	"cmp"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +16,7 @@ import (
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 	"github.com/letya999/h-hub/services/tool-hub/internal/ownerreq"
 	herrors "github.com/letya999/h-hub/shared/errors"
+	"github.com/letya999/h-hub/shared/fsm"
 	"github.com/letya999/h-hub/shared/locale"
 )
 
@@ -154,48 +156,68 @@ func connectReviewedImage(ctx context.Context, s *Server, a ownerreq.ApprovedAct
 		return "", err
 	}
 	if conn.state == "live" {
-		return thv1.ConnectorReadyMessage(spec.Tools, conn.target), awaitConnectorCatalog(ctx, s.db, conn.id)
+		return finishConnectorAttempt(ctx, s, conn, thv1.ConnectorReadyMessage(spec.Tools, conn.target))
 	}
-	if conn.state == "launch-failed" {
-		return "", ownerreq.ErrAwaitingExternalInput
+	if !review.DiscoversOAuth() {
+		return continueConnectorAttempt(ctx, s, a, *review, conn)
 	}
-	if review.DiscoversOAuth() {
-		draft, err := thv1.DecodeRecipe(conn.draft)
-		if err != nil {
-			return "", fmt.Errorf("read remote connector draft: %w", err)
-		}
-		if draft.OAuth() != nil {
-			return followConnectorOAuth(ctx, s, a, *review, draft)
-		}
+	draft, err := thv1.DecodeRecipe(conn.draft)
+	if err != nil {
+		return "", fmt.Errorf("read remote connector draft: %w", err)
+	}
+	if draft.OAuth() == nil {
+		return continueConnectorAttempt(ctx, s, a, *review, conn)
+	}
+	if conn.attempt.stage == "awaiting-review" {
+		return "channel.connector-oauth-review", nil
+	}
+	outcome, err := followConnectorOAuth(ctx, s, a, *review, draft)
+	return awaitAttemptReview(ctx, s, &conn.attempt, outcome, err)
+}
+
+func continueConnectorAttempt(ctx context.Context, s *Server, a ownerreq.ApprovedAction, review thv1.ConnectorReview, conn connectorRow) (string, error) {
+	if conn.attempt.stage == "awaiting-review" {
+		return "channel.connector-review-tools", nil
 	}
 	if review.Scope() != "" {
-		if err := awaitConnectorCredential(ctx, s, a, *review, conn); err != nil {
+		err := awaitConnectorCredential(ctx, s, a, review, &conn)
+		if errors.Is(err, errCredentialRefused) {
+			return "channel.credential-refused", stepConnectorAttempt(ctx, s, &conn.attempt, attemptStep{event: "cancel", next: "cancelled"})
+		}
+		if err != nil {
 			return "", err
 		}
 	}
-	return activateReviewedConnector(ctx, s, a, *review, conn)
+	return activateReviewedConnector(ctx, s, a, review, conn)
 }
 
 func activateReviewedConnector(ctx context.Context, s *Server, a ownerreq.ApprovedAction, review thv1.ConnectorReview, conn connectorRow) (string, error) {
+	if err := checkpointCredentialAttempt(ctx, s, &conn.attempt, "ready"); err != nil {
+		return "", err
+	}
 	probe, err := probeConnector(ctx, s, conn, review.Recipe, review.Passport)
 	if err != nil {
 		var discovered *connectorOAuth
 		if errors.As(err, &discovered) && !review.Installed && discovered.profile.Registration != "" {
-			return stageConnectorOAuth(ctx, s, a, review, discovered.profile)
+			outcome, err := stageConnectorOAuth(ctx, s, a, review, discovered.profile)
+			return awaitAttemptReview(ctx, s, &conn.attempt, outcome, err)
 		}
 		s.l.Error(ctx, "reviewed connector probe failed", err)
-		return retainFailedLaunch(ctx, s, conn)
+		return "", pauseFailedAttempt(ctx, s, &conn.attempt)
 	}
 	spec, err := reviewRights(ctx, s, conn.owner, conn.space, &review)
 	switch herrors.CodeOf(err) {
 	case herrors.CodeForbidden, herrors.CodeStale, herrors.CodeNotFound:
-		return "channel.connector-refused", failConnector(ctx, s.db, conn)
+		return "channel.connector-refused", stepConnectorAttempt(ctx, s, &conn.attempt,
+			attemptStep{event: "cancel", next: "cancelled", save: func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
+				return failConnector(ctx, tx, conn)
+			}})
 	}
 	if err != nil {
 		return "", err
 	}
 	if len(review.Recipe.Inventory.Tools) == 0 {
-		return "channel.connector-review-tools", reviewDiscoveredTools(ctx, s, a, review, probe)
+		return awaitAttemptReview(ctx, s, &conn.attempt, "channel.connector-review-tools", reviewDiscoveredTools(ctx, s, a, review, probe))
 	}
 	recipe := review.Recipe
 	recipe.Inventory.Digest = probe.Inventory
@@ -207,7 +229,7 @@ func activateReviewedConnector(ctx context.Context, s *Server, a ownerreq.Approv
 	if err := persistConnectorActivation(ctx, s, probe); err != nil {
 		return "", err
 	}
-	return thv1.ConnectorReadyMessage(spec.Tools, conn.target), awaitConnectorCatalog(ctx, s.db, conn.id)
+	return finishConnectorAttempt(ctx, s, conn, thv1.ConnectorReadyMessage(spec.Tools, conn.target))
 }
 
 func reviewedSlot(ctx context.Context, s *Server, a ownerreq.ApprovedAction, review thv1.ConnectorReview) (connectorRow, error) {
@@ -221,13 +243,13 @@ func reviewedSlot(ctx context.Context, s *Server, a ownerreq.ApprovedAction, rev
 		}
 		conn, err = createConnector(ctx, s.db, connectorMachine(), connectorCreate{owner: a.Owner, space: a.Space,
 			target: review.Target, key: key, request: a.Request, repository: review.Scope(),
-			fields: strings.Join(review.Recipe.CredentialFieldIDs(), ","), draft: draft, now: s.deps.Now()})
+			fields: strings.Join(review.Recipe.CredentialFieldIDs(), ","), draft: draft, now: s.deps.Now(), deadline: a.Deadline})
 	}
 	if err != nil {
 		return conn, err
 	}
 	if conn.key != key || conn.request != cmp.Or(review.Prior, a.Request) ||
-		(conn.state != "pending" && conn.state != "live" && conn.state != "launch-failed") {
+		(conn.state != "pending" && conn.state != "live") {
 		return conn, herrors.New(herrors.CodeConflict, "err.stale")
 	}
 	return authorizeConnectorOAuth(ctx, s, conn, review)
@@ -250,7 +272,7 @@ func probeRemoteConnector(ctx context.Context, s *Server, conn connectorRow, rec
 	if err != nil {
 		return connectorActivation{}, err
 	}
-	key := "connector-probe-" + conn.id
+	key := conn.probeKey()
 	probe, err := thv1.ProbeRemoteRecipe(ctx, recipe, client, connectorBinding(conn), key)
 	if err != nil {
 		return connectorActivation{}, fmt.Errorf("probe remote connector: %w", err)

@@ -22,7 +22,7 @@ type ClaimLane struct {
 }
 
 type ClaimedAction struct {
-	Run    func(context.Context, string) (string, error)
+	Run    func(context.Context, string, bool) (string, error)
 	Settle func(context.Context, *sql.Tx, string, string) error
 }
 
@@ -80,7 +80,7 @@ func dispatchClaim(ctx context.Context, db *sql.DB, lane ClaimLane, h ClaimedAct
 		return settleClaim(ctx, db, c, "", h)
 	}
 	work, cancel := context.WithTimeout(ctx, c.until.Sub(lane.Now()))
-	outcome, err := h.Run(work, c.id)
+	outcome, err := h.Run(work, c.id, c.attempts == lane.MaxAttempts)
 	if err == nil {
 		err = work.Err()
 	}

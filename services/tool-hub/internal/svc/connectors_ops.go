@@ -108,7 +108,9 @@ func listConnectors(ctx context.Context, s *Server, req thv1.ListConnectorsReq) 
 }
 
 func connectorList(ctx context.Context, s *Server, owner, space string, includeHistory bool) ([]thv1.ConnectorInfo, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT c.id,c.target,c.recipe_key,m.state,c.inventory,z.connector IS NOT NULL
+	rows, err := s.db.QueryContext(ctx, `SELECT c.id,c.target,c.recipe_key,m.state,c.inventory,z.connector IS NOT NULL,
+		COALESCE((SELECT am.state FROM connector_attempts a JOIN fsm.machines am ON am.kind='connector-attempt'
+			AND am.id=a.id::text WHERE a.connector=c.id ORDER BY a.id DESC LIMIT 1),'')
 		FROM connectors c JOIN fsm.machines m ON m.kind='connector' AND m.id=c.id
 		LEFT JOIN connector_zero_receipts z ON z.connector=c.id
 		WHERE c.owner=$1 AND c.space=$2 AND ($3 OR EXISTS (
@@ -120,7 +122,7 @@ func connectorList(ctx context.Context, s *Server, owner, space string, includeH
 	}
 	return store.CollectRows(rows, []thv1.ConnectorInfo{}, func(row store.RowScanner) (thv1.ConnectorInfo, error) { //nolint:wrapcheck // CollectRows supplies database context.
 		var item thv1.ConnectorInfo
-		err := row.Scan(&item.ID, &item.Target, &item.Recipe, &item.State, &item.Inventory, &item.Receipt)
+		err := row.Scan(&item.ID, &item.Target, &item.Recipe, &item.State, &item.Inventory, &item.Receipt, &item.Attempt)
 		return item, err //nolint:wrapcheck // CollectRows wraps the scan error.
 	})
 }

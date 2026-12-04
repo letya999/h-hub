@@ -19,6 +19,7 @@ import (
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
 	"github.com/letya999/h-hub/shared/locale"
+	"github.com/letya999/h-hub/shared/store"
 )
 
 func TestConnectorOAuthScopeRequiresExactApproval(t *testing.T) {
@@ -80,7 +81,7 @@ func TestConnectorListShowsCurrentSlot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := failConnector(ctx, db, first); err != nil {
+	if err := store.ExecTransaction(ctx, db, func(tx *sql.Tx) error { return failConnector(ctx, tx, first) }); err != nil {
 		t.Fatal(err)
 	}
 	in.request = "second"
@@ -120,7 +121,7 @@ func TestConnectorHistoryRetentionKeepsUnfinishedWork(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := failConnector(ctx, db, conn); err != nil {
+		if err := store.ExecTransaction(ctx, db, func(tx *sql.Tx) error { return failConnector(ctx, tx, conn) }); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := db.ExecContext(ctx, `UPDATE fsm.machines SET updated_at=$2 WHERE kind='connector' AND id=$1`, conn.id, now.Add(-31*24*time.Hour)); err != nil {

@@ -372,7 +372,7 @@ retryLaunch.addEventListener("click", async () => {
   statusGeneration++;
   try {
     const action = view.Snapshot.Actions.includes("retry-intake") ? "retry-intake" : "retry-launch";
-    if (!(await callForm("?action=" + action)).ok) throw new Error();
+    if (!(await callForm("?action=" + action, {ActivationRevision: view.Snapshot.Attempt?.Revision})).ok) throw new Error();
     await refreshStatus(true);
   } catch {
     statusText.textContent = config.unavailable;

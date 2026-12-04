@@ -34,7 +34,7 @@ owner verifies zero remaining resources. Never ask the user to paste secret
 values into chat; operator secret values belong in credential-broker through
 `hubctl secret set`.
 
-Use `connectors_edit` with `resend` when a pending connector needs a new
+Use `connectors_edit` with `retry` after a failed attempt, `resend` when a pending connector needs a new
 form, `rotate` to replace the access of an active connector, or `restart`
 to check and restart its existing launch. State which action was requested
 and wait for its result before claiming success.

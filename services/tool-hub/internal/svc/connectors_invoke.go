@@ -126,14 +126,14 @@ func probeConnector(ctx context.Context, s *Server, conn connectorRow, recipe th
 	if recipe.Executor() == "command" {
 		return connectorActivation{ID: conn.id, Inventory: recipe.Digest,
 			Mapping: recipe.ToolMapping(conn.target), Schemas: thv1.CommandSchemas(recipe),
-			Restart: sv1.RestartReq{Space: conn.space, Digest: digest, Key: "connector-probe-" + conn.id, CatalogChanged: true}}, nil
+			Restart: sv1.RestartReq{Space: conn.space, Digest: digest, Key: conn.probeKey(), CatalogChanged: true}}, nil
 	}
 	if recipe.Executor() == "remote-mcp" {
 		return probeRemoteConnector(ctx, s, conn, recipe, digest)
 	}
 	profile := recipe.WorkerProfile()
 	req := sv1.ClaimWorkerReq{Owner: conn.owner, Space: conn.space, Digest: digest,
-		Profile: "connector", Key: "connector-probe-" + conn.id, Launch: &profile, Scope: connectorScopeOf(conn.id)}
+		Profile: "connector", Key: conn.probeKey(), Launch: &profile, Scope: connectorScopeOf(conn.id)}
 	probe := connectorActivation{ID: conn.id,
 		Restart: sv1.RestartReq{Space: conn.space, Digest: digest, Key: req.Key, CatalogChanged: true}}
 	if conn.inventory != "" {

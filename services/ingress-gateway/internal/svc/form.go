@@ -266,7 +266,7 @@ func readFormSubmission(w http.ResponseWriter, r *http.Request, origin string) (
 		Cancel                                 bool
 		RetryLaunch                            bool
 		ConfirmRecipient                       bool
-		Revision                               int64
+		Revision, ActivationRevision           int64
 	}
 	if err := decoder.Decode(&input); err != nil || decoder.Decode(new(any)) != io.EOF {
 		return req, http.StatusBadRequest
@@ -277,7 +277,7 @@ func readFormSubmission(w http.ResponseWriter, r *http.Request, origin string) (
 	return cv1.SubmitConnectorFormReq{Request: r.PathValue("request"), Loopback: strings.HasPrefix(origin, "http://"),
 		BrowserTicket: input.BrowserTicket, AccountRef: input.AccountRef, ExternalRef: input.ExternalRef,
 		Ciphertext: input.Ciphertext, Cancel: input.Cancel, RetryLaunch: input.RetryLaunch, Revision: input.Revision,
-		ConfirmRecipient: input.ConfirmRecipient}, 0
+		ConfirmRecipient: input.ConfirmRecipient, ActivationRevision: input.ActivationRevision}, 0
 }
 
 func formSubmissionStatus(err error) int {
