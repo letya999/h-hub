@@ -14,7 +14,7 @@ import (
 const connectorTicketPurpose = "connector-form-browser-ticket"
 
 func (s connectorFormOps) openedBrowserForm(f connectorForm, now time.Time) (cv1.OpenConnectorFormResp, error) {
-	out := cv1.OpenConnectorFormResp{State: f.status(now).State}
+	out := cv1.OpenConnectorFormResp{State: f.status(now).State, ExpiresAt: f.expires}
 	if out.State != "open" {
 		return out, nil
 	}

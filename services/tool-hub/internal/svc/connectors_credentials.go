@@ -75,17 +75,11 @@ func awaitConnectorCredential(ctx context.Context, s *Server, a ownerreq.Approve
 	case "pending", "uncertain":
 		return ownerreq.ErrAwaitingExternalInput
 	case "open":
-		if s.deps.Now().Before(a.AcceptedAt.Add(credentialFormTTL)) {
-			return sendConnectorForm(ctx, s, a, conn, review)
-		}
-	}
-	if state.State == "ready" {
+		return sendConnectorForm(ctx, s, a, conn, review)
+	case "ready":
 		return nil
 	}
-	if err := closeConnectorForm(ctx, s, binding.Request); err != nil {
-		return err
-	}
-	if err := forgetConnectorCredential(ctx, s, conn); err != nil {
+	if err := closeConnectorSecret(ctx, s, conn); err != nil {
 		return err
 	}
 	return errCredentialRefused
@@ -137,7 +131,7 @@ func sendConnectorForm(ctx context.Context, s *Server, a ownerreq.ApprovedAction
 			return fmt.Errorf("preflight trusted credential delivery: %w", err)
 		}
 	}
-	_, err = channel.DeliverRequest(ctx, review.FormDelivery(b, conn.id, a.Conversation, a.AcceptedAt.Add(credentialFormTTL).Unix(), locale.FromCode(a.Language)))
+	_, err = channel.DeliverRequest(ctx, review.FormDelivery(b, conn.id, a.Conversation, s.deps.Now().Add(credentialFormTTL).Unix(), locale.FromCode(a.Language)))
 	if err != nil {
 		return fmt.Errorf("deliver connector credential form: %w", err)
 	}

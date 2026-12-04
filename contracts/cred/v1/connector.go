@@ -74,6 +74,7 @@ type SubmitConnectorFormReq struct {
 
 type OpenConnectorFormResp struct {
 	State, BrowserTicket string
+	ExpiresAt            int64
 }
 
 type ConnectorFormState struct {

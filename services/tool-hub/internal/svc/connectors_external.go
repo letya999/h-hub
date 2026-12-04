@@ -12,6 +12,7 @@ import (
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
+	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 	"github.com/letya999/h-hub/services/tool-hub/internal/ownerreq"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/locale"
@@ -143,10 +144,9 @@ func connectReviewedImage(ctx context.Context, s *Server, a ownerreq.ApprovedAct
 	if err != nil {
 		return "", err
 	}
-	if err := buildReviewedConnector(ctx, s, &review.Recipe); err != nil {
-		return "", err
-	}
-	conn, err := reviewedSlot(ctx, s, a, *review)
+	conn, err := reserveReviewedBuild(ctx, s, a, review, func(lock wv1.PackageLock) (string, error) {
+		return buildConnectorPackage(ctx, s, lock)
+	})
 	if err != nil {
 		return "", err
 	}
@@ -212,9 +212,6 @@ func reviewedSlot(ctx context.Context, s *Server, a ownerreq.ApprovedAction, rev
 	key := recipe.Ref()
 	conn, err := connectorSlot(ctx, s.db, a.Owner, a.Space, review.Target)
 	if herrors.CodeOf(err) == herrors.CodeNotFound && review.Prior == "" {
-		if s.deps.Now().After(a.AcceptedAt.Add(time.Minute)) {
-			return conn, herrors.ErrStale
-		}
 		draft, encodeErr := json.Marshal(recipe)
 		if encodeErr != nil {
 			return conn, fmt.Errorf("encode reviewed connector draft: %w", encodeErr)

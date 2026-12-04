@@ -68,17 +68,28 @@ func applySourcePackaging(recipe *Recipe, source ev1.CatalogRecord, pin *ev1.Ima
 	return nil
 }
 
-func ResolveReviewedBuild(r *Recipe, build func(wv1.PackageLock) (string, error)) error {
+func ResolveReviewedBuild(r *Recipe, raw []byte, build func(wv1.PackageLock) (string, error)) (bool, error) {
 	if r.Packaging.Build == nil || r.Packaging.Image != "" {
-		return nil
+		return false, nil
+	}
+	saved, err := DecodeRecipe(raw)
+	if err != nil {
+		return false, fmt.Errorf("read reserved build: %w", err)
+	}
+	r.Packaging.Image = saved.Packaging.Image
+	if digest := r.ContentDigest(); digest != saved.ContentDigest() {
+		return false, herrors.ErrStale
+	} else if r.Packaging.Image != "" {
+		r.Digest = digest
+		return false, nil
 	}
 	image, err := build(*r.Packaging.Build)
 	if err != nil {
-		return fmt.Errorf("build pinned connector source: %w", err)
+		return false, fmt.Errorf("build pinned connector source: %w", err)
 	}
 	r.Packaging.Image = image
 	r.Digest = r.ContentDigest()
-	return nil
+	return true, nil
 }
 
 func draftRemoteCatalog(recipe Recipe, source ev1.CatalogRecord) (Recipe, error) {

@@ -59,9 +59,10 @@ func TestLoopbackConnectorFormRequiresApprovalTicket(t *testing.T) {
 	if err != nil || form.BrowserTicket == "" {
 		t.Fatalf("open loopback form: %v", err)
 	}
+	open.ExpiresAt += 30
 	replay, err := s.openConnectorForm(t.Context(), open)
-	if err != nil || replay.BrowserTicket != form.BrowserTicket {
-		t.Fatalf("repeat loopback delivery changed the ticket: %v", err)
+	if err != nil || replay != form || replay.ExpiresAt == open.ExpiresAt {
+		t.Fatalf("repeat loopback delivery changed the ticket or initial deadline: %v", err)
 	}
 	in := cv1.SubmitConnectorFormReq{Request: b.Request, Loopback: true}
 	if _, err := s.submitConnectorForm(t.Context(), in); herrors.CodeOf(err) != herrors.CodeForbidden {

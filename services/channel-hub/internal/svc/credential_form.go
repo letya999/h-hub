@@ -57,6 +57,9 @@ func (o *requestOps) prepareCredentialForm(ctx context.Context, t reqTarget, r *
 	if err != nil {
 		return fmt.Errorf("open credential form: %w", err)
 	}
+	if form.ExpiresAt > 0 {
+		r.Deadline = form.ExpiresAt
+	}
 	describeCredentialForm(origin, r, form.BrowserTicket)
 	return nil
 }

@@ -3,12 +3,14 @@ package svc
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
+	"github.com/letya999/h-hub/services/tool-hub/internal/ownerreq"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/store"
@@ -46,8 +48,28 @@ func importPackageRecipe(ctx context.Context, s *Server, ref thv1.RecipeRef, p t
 	})
 }
 
-func buildReviewedConnector(ctx context.Context, s *Server, r *thv1.Recipe) error {
-	return thv1.ResolveReviewedBuild(r, func(lock wv1.PackageLock) (string, error) { return buildConnectorPackage(ctx, s, lock) }) //nolint:wrapcheck // the build contract labels failures
+func reserveReviewedBuild(ctx context.Context, s *Server, a ownerreq.ApprovedAction, review *thv1.ConnectorReview,
+	build func(wv1.PackageLock) (string, error)) (connectorRow, error) {
+	conn, err := reviewedSlot(ctx, s, a, *review)
+	if err != nil || conn.state != "pending" {
+		return conn, err
+	}
+	changed, err := thv1.ResolveReviewedBuild(&review.Recipe, conn.draft, build)
+	if err != nil || !changed {
+		return conn, err //nolint:wrapcheck // the build contract labels failures
+	}
+	err = s.db.QueryRowContext(ctx, `UPDATE connectors
+		SET draft=jsonb_set(jsonb_set(draft,'{packaging,image}',to_jsonb($1::text)),'{digest}',to_jsonb($2::text))
+		WHERE id=$3 AND request_id=$4 AND draft=$5 AND EXISTS (SELECT 1 FROM fsm.machines
+			WHERE kind='connector' AND id=$3 AND state='pending' AND deadline_at>$6 FOR UPDATE) RETURNING draft`,
+		review.Recipe.Packaging.Image, review.Recipe.Digest, conn.id, conn.request, conn.draft, s.deps.Now()).Scan(&conn.draft)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return conn, herrors.ErrStale
+	case err != nil:
+		return conn, fmt.Errorf("pin built connector draft: %w", err)
+	}
+	return conn, nil
 }
 
 func buildConnectorPackage(ctx context.Context, s *Server, lock wv1.PackageLock) (string, error) {

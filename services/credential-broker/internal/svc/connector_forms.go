@@ -136,7 +136,7 @@ func validConnectorFormOpening(r cv1.OpenConnectorFormReq, now time.Time) bool {
 }
 
 func (f connectorForm) matchesOpen(r cv1.OpenConnectorFormReq, profile []byte) bool {
-	return f.binding.EqualIntake(r.Binding) && f.plan == r.Plan && f.user == r.UserID && f.expires == r.ExpiresAt && f.loopback == r.Loopback &&
+	return f.binding.EqualIntake(r.Binding) && f.plan == r.Plan && f.user == r.UserID && f.loopback == r.Loopback &&
 		bytes.Equal(f.oauthProfile, profile) && slices.Equal(f.definition.Fields, r.Definition.Fields) &&
 		f.definition.AccountProof == r.Definition.AccountProof && f.definition.PriorAccount == r.Definition.PriorAccount
 }
