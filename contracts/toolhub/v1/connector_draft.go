@@ -35,7 +35,7 @@ func DraftCatalogRecipe(source ev1.CatalogRecord, pin ev1.Image) (Recipe, error)
 		return recipe, err
 	}
 	recipe.Packaging.Image = pin.Reference
-	recipe.Launch = RecipeLaunch{Argv: pin.Argv, WorkDir: pin.WorkDir}
+	recipe.Launch = RecipeLaunch{Argv: pin.Argv, WorkDir: pin.WorkDir, Environment: source.LaunchEnv}
 	recipe.Inventory.Tools = make(map[string]string)
 	if source.Access != nil {
 		if (source.Git == nil && pin.Reference != source.ApprovedPin) || source.Access.RemoteEndpoint != "" || !source.Access.Valid() {
@@ -137,10 +137,21 @@ type ConnectorArgs struct {
 }
 
 func (a ConnectorArgs) ValidSourceOptions(git bool) bool {
+	if a.Action == "review" {
+		_, err := ParseRecipeRef(a.Recipe)
+		return err == nil && a.Auth == "" && a.Endpoint == "" && a.Source == ""
+	}
+	if a.Action != "" {
+		return false
+	}
 	if git {
 		return a.Auth == "" && a.Endpoint == "" && a.Source == ""
 	}
 	return strings.HasPrefix(a.Recipe, "https://") || a.Auth == "" && a.Endpoint == ""
+}
+
+func ExternalRecipeSource(key string) bool {
+	return strings.HasPrefix(key, "https://") || cv1.ParseLoopbackOAuthEndpoint(key) != nil || ev1.CatalogOCIAddress(key)
 }
 
 type BeginConnectorResult struct {
@@ -195,6 +206,7 @@ func (r Recipe) MatchesCatalogLaunch(candidate Recipe) bool {
 
 func matchesLaunch(r, candidate Recipe) bool {
 	return r.Transport == candidate.Transport && slices.Equal(r.Launch.Argv, candidate.Launch.Argv) &&
+		slices.Equal(r.Launch.Environment, candidate.Launch.Environment) &&
 		reflect.DeepEqual(r.Launch.SSE, candidate.Launch.SSE) &&
 		(r.Launch.WorkDir == "" || r.Launch.WorkDir == candidate.Launch.WorkDir) &&
 		r.delivery().Environment == candidate.delivery().Environment && reflect.DeepEqual(r.OAuth(), candidate.OAuth())
@@ -203,7 +215,7 @@ func matchesLaunch(r, candidate Recipe) bool {
 func (r Recipe) WorkerProfile() wv1.Profile {
 	executor := r.Executor()
 	delivery := r.delivery()
-	oci := &wv1.OCI{Executor: executor, Argv: r.Launch.Argv, WorkDir: r.Launch.WorkDir, Tools: r.Inventory.Tools,
+	oci := &wv1.OCI{Executor: executor, Argv: r.Launch.Argv, WorkDir: r.Launch.WorkDir, Environment: r.Launch.Environment, Tools: r.Inventory.Tools,
 		Credential: delivery.Builtin, Probe: executor == "mcp", PeerEnv: delivery.Environment, Command: r.Launch.CLI}
 	if access := r.Access(); access != nil {
 		oci.PeerURLEnv, oci.PeerFileEnv, oci.PeerJSONKey = access.PeerURLEnv, access.PeerFileEnv, access.PeerJSONKey

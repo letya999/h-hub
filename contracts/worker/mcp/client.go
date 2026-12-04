@@ -8,7 +8,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sync/atomic"
 
+	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -65,7 +67,7 @@ func Probe(ctx context.Context, transport mcp.Transport) (Inventory, error) {
 	if err != nil {
 		return Inventory{}, err
 	}
-	inventory, err := list(ctx, session)
+	inventory, err := session.inventory(ctx)
 	return inventory, errors.Join(err, session.Close())
 }
 
@@ -79,32 +81,80 @@ func Call(ctx context.Context, transport mcp.Transport, digest string, params *m
 	if err != nil {
 		return nil, err
 	}
-	result, err := callReviewed(ctx, session, digest, params)
+	result, err := session.callReviewed(ctx, digest, params)
 	return result, errors.Join(err, session.Close())
 }
 
-func connect(ctx context.Context, transport mcp.Transport) (*mcp.ClientSession, error) {
-	client := mcp.NewClient(&mcp.Implementation{Name: "h-hub", Version: "1"}, nil)
+const inventoryChanged = "connector-inventory-changed"
+
+func InventoryChangeError() *herrors.Error {
+	return herrors.New(herrors.CodeStale, "err.connector-inventory-changed").With("reason", inventoryChanged)
+}
+
+// IsInventoryChange recognizes the stable wire reason across localized service errors.
+func IsInventoryChange(err error) bool {
+	var detail *herrors.Error
+	return errors.As(err, &detail) && detail.Code == herrors.CodeStale && detail.Details["reason"] == inventoryChanged
+}
+
+type reviewedSession struct {
+	*mcp.ClientSession
+	changed atomic.Bool
+}
+
+func connect(ctx context.Context, transport mcp.Transport) (*reviewedSession, error) {
+	state := &reviewedSession{}
+	opts := &mcp.ClientOptions{ToolListChangedHandler: func(context.Context, *mcp.ToolListChangedRequest) {
+		state.changed.Store(true)
+	}}
+	client := mcp.NewClient(&mcp.Implementation{Name: "h-hub", Version: "1"}, opts)
 	session, err := client.Connect(ctx, transport, nil)
 	if err != nil {
 		return nil, fmt.Errorf("initialize MCP worker: %w", err)
 	}
-	return session, nil
+	state.ClientSession = session
+	return state, nil
 }
 
-func callReviewed(ctx context.Context, session *mcp.ClientSession, digest string, params *mcp.CallToolParams) (*mcp.CallToolResult, error) {
-	inventory, err := list(ctx, session)
-	if err != nil {
+func (s *reviewedSession) callReviewed(ctx context.Context, digest string, params *mcp.CallToolParams) (*mcp.CallToolResult, error) {
+	if err := s.checkInventory(ctx, digest, params.Name); err != nil {
 		return nil, err
 	}
-	if inventory.Digest != digest || inventory.Tools[params.Name] == nil {
-		return nil, errors.New("MCP tool inventory requires review")
+	result, err := s.CallTool(ctx, params)
+	if s.changed.Load() {
+		if checkErr := s.checkInventory(ctx, digest, params.Name); checkErr != nil {
+			return nil, checkErr
+		}
 	}
-	result, err := session.CallTool(ctx, params)
 	if err != nil {
 		return nil, fmt.Errorf("call reviewed MCP tool: %w", err)
 	}
 	return result, nil
+}
+
+func (s *reviewedSession) checkInventory(ctx context.Context, digest, tool string) error {
+	inventory, err := s.inventory(ctx)
+	if err != nil {
+		return err
+	}
+	if inventory.Digest != digest {
+		return InventoryChangeError()
+	}
+	if inventory.Tools[tool] == nil {
+		return herrors.New(herrors.CodeForbidden, "err.tool-denied")
+	}
+	return nil
+}
+
+func (s *reviewedSession) inventory(ctx context.Context) (Inventory, error) {
+	for range 2 {
+		s.changed.Store(false)
+		found, err := list(ctx, s.ClientSession)
+		if err != nil || !s.changed.Load() {
+			return found, err
+		}
+	}
+	return Inventory{}, herrors.New(herrors.CodeUnavailable, "err.unavailable")
 }
 
 func list(ctx context.Context, session *mcp.ClientSession) (Inventory, error) {

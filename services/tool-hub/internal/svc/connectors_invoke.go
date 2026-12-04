@@ -7,11 +7,10 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
-	"strings"
 
-	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	regwire "github.com/letya999/h-hub/contracts/toolhub/registry"
@@ -110,16 +109,18 @@ func beginConnector(ctx context.Context, s *Server, c toolCall, a thv1.Connector
 		}
 		key = recipe.Ref()
 	}
-	if strings.HasPrefix(key, "https://") || cv1.ParseLoopbackOAuthEndpoint(key) != nil || ev1.CatalogOCIAddress(key) {
+	if thv1.ExternalRecipeSource(key) {
 		return beginExternalConnector(ctx, s, c, a, target)
 	}
 	recipe, err := loadRecipe(ctx, s.db, key)
 	if err != nil {
 		return thv1.BeginConnectorResult{}, err
 	}
-	return beginReviewedConnector(ctx, s, c, thv1.ConnectorReview{
-		Target: target, Passport: c.specDigest, Recipe: recipe, Installed: true,
-	})
+	review, err := (thv1.ConnectorReview{Target: target, Passport: c.specDigest, Recipe: recipe, Installed: true}).ReviewInventory(a.Action, c.claims.Run, c.key)
+	if err != nil {
+		return thv1.BeginConnectorResult{}, fmt.Errorf("prepare connector inventory review: %w", err)
+	}
+	return beginReviewedConnector(ctx, s, c, review)
 }
 
 func probeConnector(ctx context.Context, s *Server, conn connectorRow, recipe thv1.Recipe, digest string) (connectorActivation, error) {
@@ -218,7 +219,7 @@ func deleteConnectorRun(ctx context.Context, s *Server, c toolCall, targetRaw st
 	if conn.state == "deleting" {
 		return connectorInfo(conn, false), nil
 	}
-	if conn.state != "live" && conn.state != "pending" {
+	if !slices.Contains([]string{"live", "pending", "review-stale"}, conn.state) {
 		return thv1.ConnectorInfo{}, herrors.New(herrors.CodeConflict, "err.machine-state").With("state", conn.state) //nolint:wrapcheck // shared error form
 	}
 	approval, err := ownerreq.ApproveHumanAction(s.oreq, ctx, c.claims, ownerreq.ActionProposal{
@@ -251,7 +252,11 @@ func callProjectedConnector(ctx context.Context, s *Server, c toolCall) (json.Ra
 	if err != nil || conn.state != "live" || conn.id != def.ConnectorID {
 		return nil, herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
-	return dispatchProjectedConnector(ctx, s, c, conn, def.Actual)
+	raw, err := dispatchProjectedConnector(ctx, s, c, conn, def.Actual)
+	if mcpv1.IsInventoryChange(err) {
+		return nil, errors.Join(err, retireConnectorInventory(ctx, s, conn, c.specDigest))
+	}
+	return raw, err
 }
 
 func dispatchProjectedConnector(ctx context.Context, s *Server, c toolCall, conn connectorRow, actual string) (json.RawMessage, error) {

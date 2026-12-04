@@ -2,6 +2,7 @@ package v1
 
 import (
 	"cmp"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -35,6 +36,23 @@ func (r ConnectorReview) Scope() string {
 		return oauth.Scope()
 	}
 	return r.Recipe.Access().Scope()
+}
+
+func (r ConnectorReview) ReviewInventory(action, run, key string) (ConnectorReview, error) {
+	if action == "" {
+		return r, nil
+	}
+	executor := r.Recipe.Executor()
+	if action != "review" || run == "" || key == "" || executor != "mcp" && executor != "remote-mcp" {
+		return r, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+	}
+	recipe := &r.Recipe
+	digest := sha256.Sum256([]byte(run + "\x00" + key))
+	recipe.Version = recipe.Version[:min(150, len(recipe.Version))] + fmt.Sprintf("+review.%x", digest[:8])
+	recipe.Digest = ""
+	recipe.Inventory = RecipeInventory{}
+	r.Installed = false
+	return r, nil
 }
 
 func (r ConnectorReview) DiscoversOAuth() bool {

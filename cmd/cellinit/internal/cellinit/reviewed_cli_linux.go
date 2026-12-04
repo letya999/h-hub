@@ -66,7 +66,7 @@ func runReviewedCLI(ctx context.Context, p wv1.CLIProgram, argv []string, key st
 		}
 		defer closeBridge()
 	}
-	cmd, err := mcpCommand(ctx, argv, p.Peer)
+	cmd, err := mcpCommand(ctx, wv1.MCPProgram{Argv: argv, Peer: p.Peer})
 	if err != nil {
 		return wv1.ExecResp{}, err
 	}

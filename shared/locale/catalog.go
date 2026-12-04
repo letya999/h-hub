@@ -220,6 +220,8 @@ var catalogs = map[Lang]map[string]string{
 		"tool.connector-oauth-default-scope": "The provider will show its default permissions",
 		"tool.connector-inventory-review":    "Expose these tools from {target}?\n{tools}",
 		"tool.connector-probe-only":          "Inspect only. A second approval is required to enable tools.",
+
+		"err.connector-inventory-changed": "The connector tools changed. Review the new recipe before using them.",
 	},
 	RU: { //nolint:dupl // translations mirror the same keys per language
 		"err.memory-sensitive":     "Текст похож на пароль или ключ доступа. Его нельзя сохранить в память.",
@@ -438,5 +440,7 @@ var catalogs = map[Lang]map[string]string{
 		"tool.connector-oauth-default-scope": "Провайдер покажет права по умолчанию",
 		"tool.connector-inventory-review":    "Разрешить инструменты {target}?\n{tools}",
 		"tool.connector-probe-only":          "Только проверка. Для вызова потребуется подтвердить найденные инструменты.",
+
+		"err.connector-inventory-changed": "Инструменты коннектора изменились. Перед использованием нужно утвердить новую ревизию рецепта.",
 	},
 }

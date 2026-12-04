@@ -50,7 +50,7 @@ func applyConnectorDelete(ctx context.Context, s *Server, a ownerreq.ApprovedAct
 	switch c.state {
 	case "deleting", "gone":
 		return "channel.connector-deleting", nil
-	case "live", "pending":
+	case "live", "pending", "review-stale":
 		return "channel.connector-deleting", queueConnectorDelete(ctx, s, c, digest)
 	default:
 		return "channel.connector-refused", nil
@@ -147,7 +147,7 @@ func deleteConnector(ctx context.Context, s *Server, r thv1.DeleteConnectorReq) 
 	if c.state == "deleting" {
 		return thv1.DeleteConnectorResp{Connector: connectorInfo(c, false)}, nil
 	}
-	if c.state != "live" && c.state != "pending" {
+	if !slices.Contains([]string{"live", "pending", "review-stale"}, c.state) {
 		return out, herrors.New(herrors.CodeConflict, "err.machine-state").With("state", c.state) //nolint:wrapcheck // shared error form
 	}
 	_, digest, err := s.spec(ctx, c.space)

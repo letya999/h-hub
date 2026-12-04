@@ -5,9 +5,11 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
@@ -80,31 +82,35 @@ func fixtureRemoteReader(text string) *mcp.Server {
 
 func remoteCredentialClient(t *testing.T, server *mcp.Server, endpoint string, headers http.Header, status int) *http.Client {
 	t.Helper()
-	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, &mcp.StreamableHTTPOptions{Stateless: true})
-	return &http.Client{Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
-		if r.URL.String() != endpoint {
-			t.Error("MCP token left its reviewed endpoint or was not used")
-		}
-		w := httptest.NewRecorder()
+	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, nil)
+	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if presentCredentialHeaders(r.Header, headers) == 0 {
 			http.Error(w, "credential required", http.StatusUnauthorized)
-			resp := w.Result()
-			resp.Request = r
-			return resp, nil
+			return
 		}
 		for name, values := range headers {
 			if !reflect.DeepEqual(r.Header.Values(name), values) {
 				t.Errorf("required credential header %s was absent", name)
 			}
 		}
-		if status == http.StatusOK {
-			handler.ServeHTTP(w, r)
-		} else {
+		if status != http.StatusOK {
 			http.Error(w, "refused", status)
+			return
 		}
-		resp := w.Result()
-		resp.Request = r
-		return resp, nil
+		handler.ServeHTTP(w, r)
+	}))
+	t.Cleanup(peer.Close)
+	actual, err := url.Parse(peer.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &http.Client{Timeout: 3 * time.Second, Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.String() != endpoint {
+			t.Error("MCP token left its reviewed endpoint or was not used")
+		}
+		r = r.Clone(r.Context())
+		r.URL.Scheme, r.URL.Host, r.Host = actual.Scheme, actual.Host, actual.Host
+		return peer.Client().Transport.RoundTrip(r)
 	})}
 }
 

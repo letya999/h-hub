@@ -9,6 +9,7 @@ import (
 
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
+	mcptools "github.com/letya999/h-hub/contracts/worker/mcp"
 	herrors "github.com/letya999/h-hub/shared/errors"
 )
 
@@ -63,6 +64,9 @@ func useAuthorizedRemote(ctx context.Context, r ev1.RemoteReq, client *http.Clie
 	out, err := useRemoteHeaders(ctx, r, client, headers)
 	if err != nil {
 		// A hostile MCP peer can reflect its credential in a protocol error.
+		if mcptools.IsInventoryChange(err) {
+			return ev1.RemoteResp{}, err
+		}
 		if herrors.CodeOf(err) == herrors.CodeForbidden {
 			return ev1.RemoteResp{}, herrors.New(herrors.CodeForbidden, "err.connector-sign-in-again")
 		}

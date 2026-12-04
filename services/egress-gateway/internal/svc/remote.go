@@ -106,6 +106,9 @@ func useRemoteHeaders(ctx context.Context, r ev1.RemoteReq, client *http.Client,
 	}
 	res, err := mcptools.Call(ctx, transport, r.Inventory, &mcp.CallToolParams{Name: r.Tool, Arguments: r.Arguments})
 	if err != nil {
+		if mcptools.IsInventoryChange(err) {
+			return out, fmt.Errorf("review MCP inventory: %w", err)
+		}
 		if herrors.CodeOf(err) == herrors.CodeForbidden {
 			return out, herrors.New(herrors.CodeForbidden, "err.tool-denied")
 		}

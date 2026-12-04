@@ -21,13 +21,14 @@ type RecipePackaging struct {
 }
 
 type RecipeLaunch struct {
-	Argv    []string             `json:"argv,omitempty"`
-	WorkDir string               `json:"workdir,omitempty"`
-	Hosts   []string             `json:"hosts,omitempty"`
-	CLI     *wv1.CommandTemplate `json:"cli,omitempty"`
-	SSH     *ev1.SSHCommand      `json:"ssh,omitempty"`
-	File    *ev1.FileCommand     `json:"file,omitempty"`
-	SSE     *ev1.SSEMessages     `json:"sse,omitempty"`
+	Argv        []string             `json:"argv,omitempty"`
+	Environment []string             `json:"environment,omitempty"`
+	WorkDir     string               `json:"workdir,omitempty"`
+	Hosts       []string             `json:"hosts,omitempty"`
+	CLI         *wv1.CommandTemplate `json:"cli,omitempty"`
+	SSH         *ev1.SSHCommand      `json:"ssh,omitempty"`
+	File        *ev1.FileCommand     `json:"file,omitempty"`
+	SSE         *ev1.SSEMessages     `json:"sse,omitempty"`
 }
 
 type RecipeInventory struct {

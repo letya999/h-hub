@@ -22,7 +22,8 @@ const catalogReviewPurpose = "catalog-access-review"
 type DeclaredAccess struct {
 	Source, Image, Pin   string
 	Tools, Args, Aliases []string
-	PeerEnv              string `json:"peer_env" yaml:"peer_env"`
+	Environment          []string `json:"environment,omitempty" yaml:"environment,omitempty"`
+	PeerEnv              string   `json:"peer_env" yaml:"peer_env"`
 	Access               ConnectorAccess
 	Revision             uint
 	OAuth                *cv1.OAuthProfile `json:",omitempty"`
@@ -31,7 +32,7 @@ type DeclaredAccess struct {
 
 func (d DeclaredAccess) ValidRemote() bool {
 	return d.Source != "" && d.Source == d.Access.RemoteEndpoint && d.Access.Valid() && d.Image == "" && d.Pin == "" &&
-		d.PeerEnv == "" && d.GitBuild == nil && len(d.Tools)+len(d.Aliases)+len(d.Args) == 0 && d.Revision == 0
+		d.PeerEnv == "" && d.GitBuild == nil && len(d.Tools)+len(d.Aliases)+len(d.Args)+len(d.Environment) == 0 && d.Revision == 0
 }
 
 func ParseDeclaredAccess(raw []byte) ([]DeclaredAccess, error) {

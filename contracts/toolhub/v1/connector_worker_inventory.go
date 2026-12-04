@@ -5,7 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
+	"slices"
 
 	mcpv1 "github.com/letya999/h-hub/contracts/worker/mcp"
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
@@ -51,4 +54,36 @@ func CallWorkerRecipe(ctx context.Context, worker mcpv1.Worker, c WorkerToolCall
 		return nil, fmt.Errorf("invoke connector worker: %w", err)
 	}
 	return json.Marshal(result) //nolint:wrapcheck // serializes the MCP SDK result
+}
+
+func GrantedOCIWorkerTools(recipe *wv1.OCI, grants []string) []string {
+	return slices.DeleteFunc(slices.Sorted(maps.Keys(recipe.Tools)), func(name string) bool {
+		return !slices.Contains(grants, recipe.Tools[name])
+	})
+}
+
+func ProjectOCIWorkerTools(recipe *wv1.OCI, names []string, found mcpv1.Inventory) ([]ConnectorProjection, error) {
+	if len(names) == 0 {
+		return nil, nil
+	}
+	if recipe.Executor == "cli" {
+		return []ConnectorProjection{{Name: names[0], Capability: recipe.Tools[names[0]], Description: names[0],
+			Schema: json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`)}}, nil
+	}
+	if found.Digest != recipe.Inventory {
+		return nil, nil
+	}
+	out := make([]ConnectorProjection, 0, len(names))
+	for _, name := range names {
+		tool := found.Tools[name]
+		if tool == nil {
+			return nil, errors.New("approved MCP tool missing from inventory")
+		}
+		params, err := json.Marshal(tool.InputSchema)
+		if err != nil {
+			return nil, fmt.Errorf("encode projected MCP schema: %w", err)
+		}
+		out = append(out, ConnectorProjection{Name: name, Description: tool.Description, Schema: params, Capability: recipe.Tools[name]})
+	}
+	return out, nil
 }

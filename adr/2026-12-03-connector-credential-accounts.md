@@ -1,5 +1,4 @@
 # Bind connector instances to reusable private accounts
-
 Status: accepted (owner decision, 2026-12-03). Target design. Evidence in the [proof register](../docs/proof.md).
 
 Extends [reference-scoped leases](2026-11-27-broker-leases.md) to connector accounts. Bindings confer no passport grants. Credential-broker owns reusable accounts, versions and per-connector bindings. A private credRef identifies a record. A binding authorizes an owner and space, admitted connector instance and recipe digest, named requirement, recipient and operation. Broker checks account compatibility by provider and purpose, then reads current rights and binding from their authorities, and issues a short lease for the selected fields and concrete version to the declared consumer. A public recipe carries schema and requirements.

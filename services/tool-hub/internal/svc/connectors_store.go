@@ -21,7 +21,7 @@ func connectorMachine() *fsm.Machine {
 	m, err := fsm.New(fsm.Spec{
 		Kind:      connectorKind,
 		Final:     []string{"failed", "gone", "expired"},
-		LongLived: []string{"live"},
+		LongLived: []string{"live", "review-stale"},
 		Edges: []fsm.Edge{
 			{From: "pending", Event: "activate", To: "live"},
 			{From: "pending", Event: "review-oauth", To: "pending"},
@@ -32,6 +32,8 @@ func connectorMachine() *fsm.Machine {
 			{From: "live", Event: "delete", To: "deleting"},
 			{From: "live", Event: "rotate", To: "live"},
 			{From: "live", Event: "restart", To: "live"},
+			{From: "live", Event: "inventory-changed", To: "review-stale"},
+			{From: "review-stale", Event: "delete", To: "deleting"},
 			{From: "deleting", Event: "recheck", To: "deleting"},
 			{From: "deleting", Event: "complete", To: "gone"},
 		},

@@ -39,6 +39,7 @@ type CatalogRecord struct {
 	Access                *ConnectorAccess
 	PeerEnv               string
 	LaunchArgs            []string
+	LaunchEnv             []string         `json:",omitempty"`
 	Git                   *wv1.PackageLock `json:",omitempty"`
 	OAuth                 *RemoteOAuth     `json:",omitempty"`
 }

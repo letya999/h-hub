@@ -1,8 +1,10 @@
 package v1
 
 import (
+	"fmt"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
@@ -15,6 +17,7 @@ type OCI struct {
 	Tools       map[string]string `yaml:"tools" json:"tools"`
 	Credential  string            `yaml:"credential,omitempty" json:"credential,omitempty"`
 	Executor    string            `yaml:"executor" json:"executor"`
+	Environment []string          `yaml:"environment,omitempty" json:"environment,omitempty"`
 	Argv        []string          `yaml:"argv" json:"argv"`
 	WorkDir     string            `yaml:"work_dir,omitempty" json:"work_dir,omitempty"`
 	Probe       bool              `yaml:"probe,omitempty" json:"probe,omitempty"`
@@ -25,12 +28,65 @@ type OCI struct {
 	Command     *CommandTemplate  `yaml:"command,omitempty" json:"command,omitempty"`
 }
 
+type MCPProgram struct {
+	Argv, Environment []string
+	Peer              PeerBinding
+}
+
+func (p MCPProgram) Valid() bool {
+	return fixedProgram(p.Argv) && p.Peer.Valid() && ValidMCPEnvironment(p.Environment, p.Peer)
+}
+
+func ValidMCPEnvironment(names []string, peer PeerBinding) bool {
+	if len(names) > 16 {
+		return false
+	}
+	previous := ""
+	for _, name := range names {
+		if name <= previous || !allowedMCPEnvName(name, peer) {
+			return false
+		}
+		previous = name
+	}
+	return true
+}
+
+// MCPEnvironment selects only reviewed names from the pinned image or worker environment.
+func MCPEnvironment(names, entries []string) ([]string, error) {
+	values := make(map[string]string, len(entries))
+	for _, entry := range entries {
+		if name, value, ok := strings.Cut(entry, "="); ok {
+			values[name] = value
+		}
+	}
+	selected := make([]string, 0, len(names))
+	for _, name := range names {
+		value, ok := values[name]
+		if !ok || len(value) > 8192 {
+			return nil, fmt.Errorf("reviewed STDIO environment variable %s is missing or too large", name)
+		}
+		selected = append(selected, name+"="+value)
+	}
+	return selected, nil
+}
+
+func allowedMCPEnvName(name string, peer PeerBinding) bool {
+	if !ValidPeerEnv(name) || strings.HasPrefix(name, "HHUB_") || name == "PATH" || name == "HOME" || name == "TMPDIR" {
+		return false
+	}
+	return name != peer.URL && name != peer.FileEnv && !slices.Contains(peer.Credentials(), name)
+}
+
+func (r OCI) validEnvironment() bool {
+	return len(r.Environment) == 0 || r.Executor == "mcp" && ValidMCPEnvironment(r.Environment, r.PeerBinding())
+}
+
 var toolName = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,64}$`)
 var digestHex = regexp.MustCompile(`^[0-9a-f]{64}$`)
 var ociPin = regexp.MustCompile(`^[a-z0-9]+([.-][a-z0-9]+)*(:[0-9]+)?(/[a-z0-9]+([._-]+[a-z0-9]+)*)+@sha256:[0-9a-f]{64}$`)
 
 func (r OCI) valid(image string) bool {
-	return ociPin.MatchString(image) && r.validTools() && r.validCommand() && r.validPeer() && ValidOCIWorkDir(r.WorkDir)
+	return ociPin.MatchString(image) && r.validTools() && r.validCommand() && r.validPeer() && r.validEnvironment() && ValidOCIWorkDir(r.WorkDir)
 }
 
 func (r OCI) validPeer() bool {

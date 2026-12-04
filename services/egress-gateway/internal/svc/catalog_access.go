@@ -34,8 +34,7 @@ func catalogWithReview(sources ev1.CatalogSources, declared []ev1.DeclaredAccess
 func addDeclaredAccess(c CatalogRecipes, p catalogAccess) error {
 	switch {
 	case p.OAuth != nil:
-		if p.Source != p.OAuth.Resource || !approvedOAuthProfile(*p.OAuth) || c.logins[p.Source] != nil ||
-			p.Image+p.Pin+p.Access.Origin+p.Access.RemoteEndpoint != "" || p.GitBuild != nil || p.OAuth.VerifyPath == "" {
+		if !p.validLogin() || c.logins[p.Source] != nil {
 			return fmt.Errorf("invalid registered OAuth profile")
 		}
 		c.logins[p.Source] = p.OAuth
@@ -51,6 +50,12 @@ func addDeclaredAccess(c CatalogRecipes, p catalogAccess) error {
 	}
 	p.Source = source
 	return c.add(p)
+}
+
+func (p catalogAccess) validLogin() bool {
+	return p.Source == p.OAuth.Resource && approvedOAuthProfile(*p.OAuth) &&
+		p.Image+p.Pin+p.Access.Origin+p.Access.RemoteEndpoint == "" && p.GitBuild == nil &&
+		p.OAuth.VerifyPath != "" && len(p.Environment) == 0
 }
 
 func (c CatalogRecipes) addRemote(p catalogAccess) error {
@@ -119,7 +124,7 @@ func (p catalogAccess) valid() bool {
 
 func (p catalogAccess) validPeer() bool {
 	binding := wv1.PeerBinding{Credential: p.PeerEnv, URL: p.Access.PeerURLEnv, FileEnv: p.Access.PeerFileEnv, JSONKey: p.Access.PeerJSONKey}
-	return binding.UsesProxy() && binding.Valid()
+	return binding.UsesProxy() && binding.Valid() && wv1.ValidMCPEnvironment(p.Environment, binding)
 }
 
 func (c CatalogRecipes) readKnownImage(ctx context.Context, p catalogAccess, ref string) (ev1.CatalogRecord, error) {
@@ -160,7 +165,7 @@ func (p catalogAccess) record(ref, endpoint string) ev1.CatalogRecord {
 		version += fmt.Sprintf("+hhub.%d", p.Revision)
 	}
 	return ev1.CatalogRecord{Source: "oci", Name: name, Version: version, Image: ref,
-		ApprovedPin: p.Pin, Provenance: endpoint, Tools: p.Tools, LaunchArgs: p.Args, Access: &p.Access, PeerEnv: p.PeerEnv}
+		ApprovedPin: p.Pin, Provenance: endpoint, Tools: p.Tools, LaunchArgs: p.Args, LaunchEnv: p.Environment, Access: &p.Access, PeerEnv: p.PeerEnv}
 }
 
 func (p catalogAccess) taggedImage() (string, string) {

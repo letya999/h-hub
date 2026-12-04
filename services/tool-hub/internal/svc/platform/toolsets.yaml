@@ -81,6 +81,7 @@ toolsets:
           Pass an exact recipe reference or a user-supplied MCP Registry, ToolHive, Docker MCP or Smithery entry URL,
           an MCP endpoint URL, or an OCI address as recipe.
           Pass the requested target label or choose a short lowercase label from the entry name.
+          For a connector in review-stale, use its catalog reference with action review and an unused target.
           The service sends a protected form after approval when the recipe needs credentials.
           Ask for a catalog link only if the result reports err.connector-source.
           If the result is choose_endpoint, use choose when available to let the user pick a listed address.
@@ -96,6 +97,7 @@ toolsets:
           additionalProperties: false
           properties:
             recipe: {type: string}
+            action: {type: string, enum: [review], description: "Open a fresh operator review of a saved MCP recipe inventory."}
             source: {type: string, description: "Published catalog entry describing the supplied OCI address."}
             endpoint: {type: string, description: "Exact remote MCP URL selected from the catalog entry in recipe."}
             auth: {type: string, enum: [bearer, basic], description: "Use bearer for a Bearer API key or basic for HTTP Basic username and password. Send no credential value."}
