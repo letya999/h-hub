@@ -31,7 +31,7 @@ func TestCredentialManifestRejectsPlatformSlot(t *testing.T) {
 	t.Parallel()
 	tree := skillTree{"scripts/render.py": []byte("print(1)"),
 		"hhub.skill.yaml": []byte("scripts:\n  scripts/render.py:\n    credentials: [HHUB_PRIVATE]\n")}
-	if _, err := skillSlots(tree, "scripts/render.py"); err == nil {
+	if _, err := thv1.SkillSlots(tree, "scripts/render.py"); err == nil {
 		t.Fatal("platform credential slot accepted")
 	}
 }

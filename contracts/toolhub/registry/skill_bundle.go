@@ -1,20 +1,20 @@
-package svc
+package registry
 
 import (
 	"encoding/hex"
 	"fmt"
-	"os"
-	"path/filepath"
+	"io/fs"
 	"strings"
 
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
+	herrors "github.com/letya999/h-hub/shared/errors"
 )
 
-func readSkillBundle(dir, source string) (skillTree, string, error) {
+func ReadSkillBundle(artifact fs.FS, source string) (map[string][]byte, string, error) {
 	if source != "harness-bundled" && source != "harness-optional" {
-		return nil, "", fileRefusal("err.invalid-arg")
+		return nil, "", herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
-	raw, err := os.ReadFile(filepath.Join(dir, "image.ref"))
+	raw, err := fs.ReadFile(artifact, "image.ref")
 	if err != nil {
 		return nil, "", fmt.Errorf("read runtime artifact pin: %w", err)
 	}
@@ -24,7 +24,7 @@ func readSkillBundle(dir, source string) (skillTree, string, error) {
 	if name == "" || err != nil || len(decoded) != 32 {
 		return nil, "", fmt.Errorf("invalid runtime artifact pin")
 	}
-	file, err := os.Open(filepath.Join(dir, source+".tar.gz"))
+	file, err := artifact.Open(source + ".tar.gz")
 	if err != nil {
 		return nil, "", fmt.Errorf("open skill bundle: %w", err)
 	}

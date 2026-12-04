@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -139,4 +141,33 @@ func validateZIPPath(file *zip.File, seen map[string]bool, outer string) (string
 		return "", packageRefusal("err.skill-format")
 	}
 	return rel, nil
+}
+
+func DecodeSkillPackage(raw []byte) (map[string][]byte, error) {
+	name, tree, err := DecodeSkillZIP(raw)
+	if err != nil {
+		return nil, fmt.Errorf("decode skill package archive: %w", err)
+	}
+	if _, err := InspectSkill(name, tree, false); err != nil {
+		return nil, err
+	}
+	return tree, nil
+}
+
+func EncodeSkillZIP(name string, tree map[string][]byte) ([]byte, error) {
+	var data bytes.Buffer
+	writer := zip.NewWriter(&data)
+	for _, p := range slices.Sorted(maps.Keys(tree)) {
+		f, err := writer.Create(path.Join(name, p))
+		if err != nil {
+			return nil, errors.Join(err, writer.Close())
+		}
+		if _, err := f.Write(tree[p]); err != nil {
+			return nil, errors.Join(err, writer.Close())
+		}
+	}
+	if err := writer.Close(); err != nil {
+		return nil, fmt.Errorf("finish skill export: %w", err)
+	}
+	return data.Bytes(), nil
 }

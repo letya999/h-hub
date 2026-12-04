@@ -60,7 +60,7 @@ func TestSkillScanReportsOnlyFindingCoordinates(t *testing.T) {
 func TestSkillZIPRequiresOneSafePackageRoot(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{"notes/references/deep/sample.txt", "notes/../../outside"} {
-		tree, err := unzipSkill(makeSkillZIP(t, name))
+		tree, err := thv1.DecodeSkillPackage(makeSkillZIP(t, name))
 		if strings.Contains(name, "..") {
 			if err == nil {
 				t.Fatal("escaping resource accepted")

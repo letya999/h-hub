@@ -2,6 +2,7 @@ package svc
 
 import (
 	"context"
+	"fmt"
 
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
 	mv1 "github.com/letya999/h-hub/contracts/memory/v1"
@@ -36,11 +37,11 @@ func (s *Server) admit(ctx context.Context, run, digest,
 	if err != nil {
 		return admission{}, err
 	}
-	selected, err := spec.toolsCatalog().selectedToolsets(spec.Tools)
+	selected, err := spec.toolsCatalog().SelectedToolsets(spec.Tools)
 	if err != nil {
-		return admission{}, err
+		return admission{}, fmt.Errorf("select admitted toolsets: %w", err)
 	}
-	allowed, caps, reason := spec.toolsCatalog().decideToolRights(selected, spec.granted(), tsName, name)
+	allowed, caps, reason := spec.toolsCatalog().DecideToolRights(selected, spec.granted(), tsName, name)
 	receipt, err := s.record(ctx, receiptRow{
 		space: claims.Space, run: claims.Run, job: claims.Job,
 		reqDigest: digest, specDigest: specDigest,

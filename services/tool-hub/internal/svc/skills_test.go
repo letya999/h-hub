@@ -29,11 +29,11 @@ func TestSkillCatalogOverflowDoesNotRejectLargeCatalog(t *testing.T) {
 
 func TestPlatformGuideUsesEffectiveToolProjection(t *testing.T) {
 	t.Parallel()
-	ask, ok := registry.tool("ownerreq", "ask")
+	ask, ok := registry.Lookup("ownerreq", "ask")
 	if !ok {
 		t.Fatal("ask missing from registry")
 	}
-	projection := thv1.ProjectionResp{Core: []thv1.ToolInfo{toolInfo("ownerreq", ask)}}
+	projection := thv1.ProjectionResp{Core: []thv1.ToolInfo{ask.Info("ownerreq")}}
 	guide := renderSkillGuide(projection, map[string]string{"tools.use": "Fixture capability summary", "other.unused": "Unimplemented capability"})
 	if !strings.Contains(guide, ask.Description) ||
 		!strings.Contains(guide, "Fixture capability summary") ||

@@ -1,15 +1,9 @@
 package svc
 
 import (
-	"archive/zip"
-	"bytes"
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
-	"maps"
-	"path"
-	"slices"
 
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 )
@@ -27,24 +21,6 @@ func ownerSkillChange(s *Server, ctx context.Context, space skillSpace, r thv1.S
 	return out, err
 }
 
-func skillZip(item storedSkill) ([]byte, error) {
-	var data bytes.Buffer
-	writer := zip.NewWriter(&data)
-	for _, p := range slices.Sorted(maps.Keys(item.tree)) {
-		f, err := writer.Create(path.Join(item.entry.Name, p))
-		if err != nil {
-			return nil, errors.Join(err, writer.Close())
-		}
-		if _, err := f.Write(item.tree[p]); err != nil {
-			return nil, errors.Join(err, writer.Close())
-		}
-	}
-	if err := writer.Close(); err != nil {
-		return nil, fmt.Errorf("finish skill export: %w", err)
-	}
-	return data.Bytes(), nil
-}
-
 func exportSkill(ctx context.Context, tx *sql.Tx, space skillSpace, req thv1.SkillChangeReq) (thv1.SkillChangeResp, error) {
 	var out thv1.SkillChangeResp
 	item, err := effectiveSkill(ctx, tx, space, req.Name)
@@ -54,9 +30,9 @@ func exportSkill(ctx context.Context, tx *sql.Tx, space skillSpace, req thv1.Ski
 	if err != nil {
 		return out, err
 	}
-	data, err := skillZip(item)
+	data, err := thv1.EncodeSkillZIP(item.entry.Name, item.tree)
 	if err != nil {
-		return out, err
+		return out, fmt.Errorf("encode skill export: %w", err)
 	}
 	filename := req.Name + "-" + item.entry.Revision[:12] + ".zip"
 	if _, err := space.files.skillWorkspaceWrite(ctx, skillWorkspaceWriteReq{
