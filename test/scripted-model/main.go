@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"net/http/httputil"
 	"slices"
 	"strconv"
 	"strings"
@@ -34,6 +35,12 @@ func (m *model) completions(w http.ResponseWriter, r *http.Request) {
 		Messages []message                                  `json:"messages"`
 		Tools    []struct{ Function struct{ Name string } } `json:"tools"`
 	}
+	wire, err := httputil.DumpRequest(r, true)
+	if err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	m.scripts.observeRequest(wire)
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return

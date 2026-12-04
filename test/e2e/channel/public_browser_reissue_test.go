@@ -20,7 +20,7 @@ import (
 )
 
 func TestPublicBrowserDenialReissuesOnlyAfterChatApproval(t *testing.T) {
-	testkit.Req(t, publicFormProof, "adr.credential-intake.attempt-revision")
+	testkit.Req(t, publicFormProof, "adr.credential-intake.attempt-revision", credentialCanaryProof)
 	s := startPublicFormStack(t)
 	ref := "command:public-reissue-" + Nonce + "@1"
 	draft := gitCLIRecipe()
@@ -35,15 +35,46 @@ func TestPublicBrowserDenialReissuesOnlyAfterChatApproval(t *testing.T) {
 		t.Fatal("unconfirmed browser received data beyond the comparison")
 	}
 	challenge := s.bot.wait(t, "Confirm only if it shows this code: "+current.PairingCode)
+	replacement := pairedFormClient(t, s.ca)
+	testkit.Deny(t, credentialCanaryProof, s.replayStatus(t, replacement, firstView, cv1.SubmitConnectorFormReq{}) == http.StatusForbidden)
 	s.bot.choose(t, challenge, 1)
 	review := s.bot.wait(t, "Issue a fresh credential form for publicform?")
 	status := s.replayStatus(t, browser, firstView, cv1.SubmitConnectorFormReq{})
 	testkit.Deny(t, publicFormProof, status == http.StatusForbidden)
 	s.bot.approve(t, review)
 	newLink := replacementBrowserLink(t, &s.bot, link)
-	confirmPublicBrowser(t, s, browser, newLink)
+	confirmPublicBrowser(t, s, replacement, newLink)
 	status = s.replayStatus(t, browser, firstView, cv1.SubmitConnectorFormReq{})
 	testkit.Deny(t, "adr.credential-intake.attempt-revision", status == http.StatusForbidden)
+	testkit.Deny(t, credentialCanaryProof, status == http.StatusForbidden)
+}
+
+func TestCredentialCanaryBlocksPairingAttemptLimit(t *testing.T) {
+	testkit.Req(t, credentialCanaryProof)
+	s := startPublicFormStack(t)
+	ref, draft := "command:public-pairing-limit-"+Nonce+"@1", gitCLIRecipe()
+	if _, err := operatorPackageClient(t).RecipeImport(t.Context(), thv1.RecipeImportReq{Ref: ref, CLI: &draft}); err != nil {
+		t.Fatal(err)
+	}
+	link := telegramFormOffer(t, publicFormUser(t, &s.bot), s, ref)
+	first, foreign := pairedFormClient(t, s.ca), pairedFormClient(t, s.ca)
+	view := publicBrowserAction(t, link, "/view")
+	pending := readPublicBrowser(t, first, http.MethodPost, view, s.origin)
+	challenge := s.bot.wait(t, "Confirm only if it shows this code: "+pending.PairingCode)
+	for range 11 {
+		testkit.Deny(t, credentialCanaryProof, s.replayStatus(t, foreign, view, cv1.SubmitConnectorFormReq{}) == http.StatusForbidden)
+	}
+	if afterEleven := readPublicBrowser(t, first, http.MethodPost, view, s.origin); afterEleven.PairingCode != pending.PairingCode {
+		t.Fatal("eleven denied attempts changed the legitimate comparison")
+	}
+	for range 2 {
+		testkit.Deny(t, credentialCanaryProof, s.replayStatus(t, foreign, view, cv1.SubmitConnectorFormReq{}) == http.StatusForbidden)
+	}
+	s.bot.approve(t, challenge)
+	testkit.Deny(t, credentialCanaryProof, s.replayStatus(t, first, view, cv1.SubmitConnectorFormReq{}) == http.StatusForbidden)
+	s.bot.approve(t, s.bot.wait(t, "Issue a fresh credential form for publicform?"))
+	confirmPublicBrowser(t, s, foreign, replacementBrowserLink(t, &s.bot, link))
+	testkit.Deny(t, credentialCanaryProof, s.replayStatus(t, first, view, cv1.SubmitConnectorFormReq{}) == http.StatusForbidden)
 }
 
 func confirmPublicBrowser(t *testing.T, s *publicFormStack, browser *http.Client, link string) publicBrowserSnapshot {

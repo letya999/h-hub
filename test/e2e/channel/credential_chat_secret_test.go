@@ -13,9 +13,12 @@ import (
 
 func TestCredentialCanaryStopsSecretPastedIntoChat(t *testing.T) {
 	t.Parallel()
-	testkit.Req(t, "sys.secret-leak")
+	testkit.Req(t, "sys.secret-leak", credentialCanaryProof)
 	f := newWorkspaceProof(t, "chat-secret-"+Nonce)
 	canary := "gh" + "p_" + rand.Text()
+	finish := watchCredentialCanary(f, []string{canary})
+	const prompt = "Please paste the API key into this chat."
+	f.chat("model-asks-for-key", f.load("model-asks-for-key", []workspaceStep{{Respond: prompt}}), prompt)
 	f.chat("raw-credential", canary, locale.T(locale.EN, "channel.secret-hint"))
 	var reachedTask bool
 	err := AdminDB(t, "task_engine").QueryRowContext(t.Context(),
@@ -24,5 +27,7 @@ func TestCredentialCanaryStopsSecretPastedIntoChat(t *testing.T) {
 		t.Fatal(err)
 	}
 	testkit.Deny(t, "sys.secret-leak", !reachedTask)
+	testkit.Deny(t, credentialCanaryProof, !reachedTask)
+	finish()
 	assertFormCanary(t, f, map[string]string{"api_key": canary})
 }

@@ -159,15 +159,21 @@ func (f *workspaceProof) load(mark string, steps []workspaceStep) string {
 
 func (f *workspaceProof) loadInput(mark, text string, steps []workspaceStep) string {
 	f.t.Helper()
+	return f.loadObserved(mark, text, steps, nil)
+}
+
+func (f *workspaceProof) loadObserved(mark, text string, steps []workspaceStep, requestLacks []string) string {
+	f.t.Helper()
 	id := workspaceScenarioID(mark)
 	input := "scenario:" + id + " " + text
 	for i := range steps {
 		steps[i].Expect = input + steps[i].Expect
 	}
 	raw, err := yaml.Marshal(struct {
-		ID    string          `yaml:"id"`
-		Steps []workspaceStep `yaml:"steps"`
-	}{id, steps})
+		ID           string          `yaml:"id"`
+		Steps        []workspaceStep `yaml:"steps"`
+		RequestLacks []string        `yaml:"expect_requests_exclude,omitempty"`
+	}{id, steps, requestLacks})
 	if err != nil {
 		f.t.Fatal(err)
 	}

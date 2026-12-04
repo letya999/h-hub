@@ -62,7 +62,7 @@ func TestPublicTelegramFormReachesOnlyTheReviewedOCIPeer(t *testing.T) {
 
 func publicFormUser(t *testing.T, bot *publicTelegram) *workspaceProof {
 	t.Helper()
-	owner := "public-form-" + Nonce
+	owner := "public-form-" + Nonce + "-" + strings.ToLower(rand.Text()[:6])
 	space, link := AddUser(t, owner)
 	bot.text("/start " + link)
 	bot.wait(t, "Account linked")
@@ -76,7 +76,7 @@ func publicFormUser(t *testing.T, bot *publicTelegram) *workspaceProof {
 
 func telegramFormOffer(t *testing.T, f *workspaceProof, stack *publicFormStack, ref string) string {
 	t.Helper()
-	input := f.load("pub-form", []workspaceStep{
+	input := f.load("pub-form-"+f.scope.Owner, []workspaceStep{
 		{Calls: []workspaceCall{{"connectors_begin", fmt.Sprintf(`{"recipe":%q,"target":"publicform"}`, ref)}}},
 		{ToolResult: `"state":"pending"`, Respond: "public form approval pending"},
 	})

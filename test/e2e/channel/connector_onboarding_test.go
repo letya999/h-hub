@@ -46,7 +46,7 @@ func TestUnknownGitLinkBuildsAfterReview(t *testing.T) {
 	checkConnectorProjection(t, f, digest, "conn_newgit_source", false)
 	testkit.Deny(t, "adr.connector-source-discovery.first-link", reads.Load() == 0)
 	f.inject("approve-git-onboarding", "1", f.cursor)
-	form := reissueOnboardingForm(t, f, awaitMockForm(t, f))
+	form := reissueOnboardingForm(t, f, "newgit", awaitMockForm(t, f))
 	submitMockForm(t, form, "http://"+form.Host, map[string]string{"api_key": canary}, http.StatusNoContent)
 	awaitMockFormTool(t, f, digest, "conn_newgit_source")
 	result := callBuiltGitConnector(t, f, digest)
@@ -57,13 +57,13 @@ func TestUnknownGitLinkBuildsAfterReview(t *testing.T) {
 	assertFormCanary(t, f, map[string]string{"api_key": canary})
 }
 
-func reissueOnboardingForm(t *testing.T, f *workspaceProof, old *url.URL) *url.URL {
+func reissueOnboardingForm(t *testing.T, f *workspaceProof, target string, old *url.URL) *url.URL {
 	t.Helper()
 	input := f.load("replace-git-form", []workspaceStep{
-		{Calls: []workspaceCall{{"connectors_edit", `{"target":"newgit","action":"resend"}`}}},
+		{Calls: []workspaceCall{{"connectors_edit", fmt.Sprintf(`{"target":%q,"action":"resend"}`, target)}}},
 		{ToolResult: `"state":"pending"`, Respond: "Form replacement pending."},
 	})
-	f.chat("replace-git-form", input, "Issue a fresh credential form for newgit?")
+	f.chat("replace-git-form", input, "Issue a fresh credential form for "+target+"?")
 	f.inject("approve-form-replacement", "1", f.cursor)
 	next := awaitMockForm(t, f)
 	if next.Path == old.Path {
