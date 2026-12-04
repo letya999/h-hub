@@ -75,6 +75,9 @@ func (c Credentials) remoteMCP(ctx context.Context, r ev1.RemoteReq) (ev1.Remote
 }
 
 func (c Credentials) remoteClient(endpoint string) (*http.Client, error) {
+	if c.ownFormHost(endpoint) {
+		return nil, herrors.New(herrors.CodeForbidden, "err.tool-denied")
+	}
 	client := publicClient()
 	if localMCPAddress(endpoint) {
 		socket := c.Local[endpoint]

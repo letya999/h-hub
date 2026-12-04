@@ -33,6 +33,9 @@ func (c Credentials) connectorRead(ctx context.Context, r ev1.ConnectorReadReq) 
 }
 
 func (c Credentials) connectorReadClient(origin string) *http.Client {
+	if c.ownFormHost(origin) {
+		return nil
+	}
 	const route = "/mcp"
 	endpoint := strings.TrimSuffix(origin, "/") + route
 	if !localMCPAddress(endpoint) {

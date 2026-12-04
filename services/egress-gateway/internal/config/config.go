@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 
+	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	"github.com/letya999/h-hub/shared/endpoints"
 )
@@ -15,6 +16,7 @@ type C struct {
 	CatalogSources                                    ev1.CatalogSources
 	WebSearch                                         ev1.WebSearchProvider
 	PrivateSSH                                        []string
+	FormHost                                          string
 }
 
 func Env() (C, error) {
@@ -30,6 +32,13 @@ func Env() (C, error) {
 	cfg.PrivateMCP = os.Getenv("HHUB_EGRESS_PRIVATE_MCP")
 	cfg.LocalMCP = os.Getenv("HHUB_EGRESS_LOCAL_MCP")
 	cfg.PrivateSSH = strings.Fields(os.Getenv("HHUB_EGRESS_PRIVATE_SSH"))
+	if raw := os.Getenv("HHUB_FORM_ORIGIN"); raw != "" {
+		origin, parseErr := cv1.ParseFormOrigin(raw)
+		if parseErr != nil {
+			return cfg, fmt.Errorf("credential form origin: %w", parseErr)
+		}
+		cfg.FormHost = cv1.FormHostname(origin)
+	}
 	err = loadProviders(&cfg)
 	return cfg, err
 }

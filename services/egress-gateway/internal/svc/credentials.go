@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"time"
 
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
@@ -26,6 +27,12 @@ type Credentials struct {
 	PrivateSSH map[string]bool
 	WebSearch  ev1.WebSearchProvider
 	Peer       *peertls.Identity
+	FormHost   string
+}
+
+func (c Credentials) ownFormHost(raw string) bool {
+	u, err := url.Parse(raw)
+	return err == nil && c.FormHost != "" && cv1.FormHostname(u) == c.FormHost
 }
 
 func withConnectorLease[T any](ctx context.Context, c Credentials, ask cv1.AcquireConnectorReq,
