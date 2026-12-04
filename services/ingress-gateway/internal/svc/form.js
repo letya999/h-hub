@@ -33,7 +33,13 @@ function renderFields(definition) {
       const input = document.createElement(field.Kind === "json" ? "textarea" : "input");
       input.id = "credential-" + id;
       input.name = id;
-      if (field.Kind !== "json") input.type = field.Kind === "bytes" ? "file" : field.Sensitive ? "password" : "text";
+      if (field.Kind === "json") {
+        input.spellcheck = false;
+        input.setAttribute("autocorrect", "off");
+        input.autocapitalize = "none";
+      } else {
+        input.type = field.Kind === "bytes" ? "file" : field.Sensitive ? "password" : "text";
+      }
       input.required = id === definition.Snapshot.Needed || (field.Mode ? field.Mode !== "optional" : field.Required);
       input.maxLength = field.Max;
       input.autocomplete = "off";

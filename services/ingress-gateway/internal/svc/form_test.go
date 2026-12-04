@@ -21,8 +21,15 @@ func TestCredentialFormUsesSiteCodeAndServerSchema(t *testing.T) {
 	html, csp := page.Body.String(), page.Header().Get("Content-Security-Policy")
 	if page.Code != http.StatusOK || !strings.Contains(html, `id="pair-code"`) || !strings.Contains(html, `lang="ru"`) ||
 		strings.Contains(html, "injected") || strings.Contains(html+csp, "telegram.org") ||
-		!strings.Contains(csp, "frame-ancestors 'none'") || page.Header().Get("Cache-Control") != "no-store" {
+		!strings.Contains(csp, "frame-ancestors 'none'") || page.Header().Get("Cache-Control") != "no-store" ||
+		page.Header().Get("Strict-Transport-Security") != "max-age=31536000" {
 		t.Fatal("form lost its pairing, origin policy or server-owned schema")
+	}
+	loopback := httptest.NewRecorder()
+	Mux(nil, "", "http://localhost:18719", nil).ServeHTTP(loopback,
+		httptest.NewRequest(http.MethodGet, "http://localhost:18719/connector-form/req-connector-test", nil))
+	if loopback.Code != http.StatusOK || loopback.Header().Get("Strict-Transport-Security") != "" {
+		t.Fatal("HSTS must apply only to the configured HTTPS form host")
 	}
 }
 
@@ -131,5 +138,10 @@ func TestPairedFormLoadsSchemaFromBroker(t *testing.T) {
 	var out cv1.ConnectorFormView
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &out) != nil || len(out.Fields) != 1 || out.Fields[0].ID != "reviewed" {
 		t.Fatal("form did not load the approved schema")
+	}
+	cookies := w.Result().Cookies()
+	if len(cookies) != 1 || cookies[0].SameSite != http.SameSiteStrictMode ||
+		!cookies[0].Secure || !cookies[0].HttpOnly {
+		t.Fatal("paired browser did not receive a strict secure cookie")
 	}
 }

@@ -31,7 +31,7 @@ var formHPKE string
 var form = template.Must(template.New("credential form").Parse(
 	formPage + "{{define \"form-script\"}}" + formHPKE + "\n" + formScript + "{{end}}"))
 
-func Mux(tokens *iv1.ServiceTokens, broker, origin string, peer *peertls.Identity) *http.ServeMux {
+func Mux(tokens *iv1.ServiceTokens, broker, origin string, peer *peertls.Identity) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		httpapi.WriteJSON(w, map[string]string{"status": "ok"})
@@ -85,7 +85,7 @@ func Mux(tokens *iv1.ServiceTokens, broker, origin string, peer *peertls.Identit
 		})
 	})
 	mountOAuthReturn(mux, tokens, broker, parsed.Host, peer)
-	return mux
+	return secureFormMux(mux, parsed)
 }
 
 func forwardCredential(ctx context.Context, tokens *iv1.ServiceTokens, broker string, peer *peertls.Identity, req cv1.SubmitConnectorFormReq) error {

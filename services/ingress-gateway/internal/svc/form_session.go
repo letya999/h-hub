@@ -25,7 +25,7 @@ func browserSession(r *http.Request) string {
 func setBrowserCookie(w http.ResponseWriter, req cv1.SubmitConnectorFormReq, expires int64) {
 	deadline := time.Unix(expires, 0)
 	http.SetCookie(w, &http.Cookie{Name: browserCookieName(req.Request), Value: req.BrowserSession,
-		Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode, Expires: deadline})
+		Path: "/", Secure: true, HttpOnly: true, SameSite: http.SameSiteStrictMode, Expires: deadline})
 }
 
 func formCSRF(request, token string) string {
