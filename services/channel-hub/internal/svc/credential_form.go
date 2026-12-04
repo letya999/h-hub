@@ -37,7 +37,7 @@ func (o *requestOps) prepareCredentialForm(ctx context.Context, t reqTarget, r *
 	}
 	open := credv1.OpenConnectorFormReq{Binding: *r.Form, Plan: r.FormPlan, Definition: r.FormDefinition,
 		ExpiresAt: r.Deadline, Loopback: origin.Scheme == "http", OAuth: r.OAuth}
-	if t.channel != "telegram" && (t.channel != "mock" || t.external == "" || !open.Loopback) {
+	if !credentialFormChannel(t, open.Loopback) {
 		return herrors.New(herrors.CodeForbidden, "err.request-addressee")
 	}
 	broker, err := o.brokerClient(ctx, o.deps.BrokerPeer)
@@ -62,6 +62,13 @@ func (o *requestOps) prepareCredentialForm(ctx context.Context, t reqTarget, r *
 	}
 	describeCredentialForm(origin, r, form.BrowserTicket)
 	return nil
+}
+
+func credentialFormChannel(t reqTarget, loopback bool) bool {
+	if loopback {
+		return t.channel == "mock" && t.external != ""
+	}
+	return t.channel == "telegram"
 }
 
 func describeCredentialForm(origin *url.URL, r *cv1.DeliverRequestReq, ticket string) {

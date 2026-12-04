@@ -86,6 +86,17 @@ func TestTelegramCredentialFormOpensFirstPartyPage(t *testing.T) {
 	}
 }
 
+func TestLoopbackCredentialFormsAreAvailableOnlyToMock(t *testing.T) {
+	t.Parallel()
+	telegram := reqTarget{channel: "telegram", chat: "42", external: "42"}
+	mock := reqTarget{channel: "mock", external: "test-owner"}
+	if credentialFormChannel(telegram, true) || !credentialFormChannel(telegram, false) ||
+		!credentialFormChannel(mock, true) || credentialFormChannel(mock, false) ||
+		credentialFormChannel(reqTarget{channel: "mock"}, true) {
+		t.Fatal("credential forms admitted the wrong origin and channel pair")
+	}
+}
+
 func rawText(id, from, chat int64, text string) tgRawUpdate {
 	var u tgRawUpdate
 	u.UpdateID = id
