@@ -26,6 +26,7 @@ type ConnectorAccess struct {
 	QueryKeys      []string               `json:"query_keys,omitempty" yaml:"query_keys,omitempty"`
 	Headers        map[string]string      `json:"headers"`
 	FixedHeaders   map[string]bool        `json:"fixed_headers,omitempty" yaml:"fixed_headers,omitempty"`
+	PeerHeaders    map[string]string      `json:"peer_headers,omitempty" yaml:"peer_headers,omitempty"`
 	Basic          *ConnectorBasic        `json:"basic,omitempty" yaml:"basic,omitempty"`
 	RemoteEndpoint string                 `json:"remote_endpoint,omitempty" yaml:"remote_endpoint,omitempty"`
 	PeerURLEnv     string                 `json:"peer_url_env,omitempty" yaml:"peer_url_env,omitempty"`
@@ -107,13 +108,37 @@ func (a ConnectorAccess) Valid() bool {
 	if a.RemoteEndpoint != "" {
 		return a.validRemote()
 	}
+	return validLocalAccess(a)
+}
+
+// validLocalAccess and validPeerHeaders stay functions rather than methods:
+// ConnectorAccess sits at the repository's method budget for a single type.
+func validLocalAccess(a ConnectorAccess) bool {
 	return ConnectorOrigin(a.Origin) && ConnectorRoute(a.Probe) && a.validPaths() && a.validQueryKeys() &&
-		a.validLocalPeer() && len(a.FixedHeaders) == 0 && (a.Response == "" || a.validGitResponse())
+		a.validLocalPeer() && len(a.FixedHeaders) == 0 && validPeerHeaders(a.PeerHeaders, a.Headers) &&
+		(a.Response == "" || a.validGitResponse())
 }
 
 func (a ConnectorAccess) validRemote() bool {
 	return a.Origin+a.Probe+a.Prefix+a.PeerURLEnv+a.PeerFileEnv+a.PeerJSONKey == "" &&
-		len(a.Paths)+len(a.QueryKeys) == 0 && a.Response == "" && validCredentialEndpoint(a.RemoteEndpoint) && a.validFixedHeaders()
+		len(a.Paths)+len(a.QueryKeys)+len(a.PeerHeaders) == 0 && a.Response == "" && validCredentialEndpoint(a.RemoteEndpoint) && a.validFixedHeaders()
+}
+
+var connectorPublicHeader = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
+
+func validPeerHeaders(peer, credential map[string]string) bool {
+	for name, value := range peer {
+		if name != "Notion-Version" || credential[name] != "" || !connectorPublicHeader.MatchString(value) {
+			return false
+		}
+	}
+	return true
+}
+
+func (a ConnectorAccess) SetPeerHeaders(headers http.Header) {
+	for name, value := range a.PeerHeaders {
+		headers.Set(name, value)
+	}
 }
 
 func (a ConnectorAccess) validGitResponse() bool {

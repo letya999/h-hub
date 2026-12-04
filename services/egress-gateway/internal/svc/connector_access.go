@@ -62,6 +62,7 @@ func readReviewedAccess(ctx context.Context, client *http.Client, access ev1.Con
 
 func connectorCredentialHeaders(access ev1.ConnectorAccess, fields map[string]string) (http.Header, []string, error) {
 	headers := make(http.Header, len(access.Headers)+len(access.FixedHeaders)+1)
+	access.SetPeerHeaders(headers)
 	values := connectorResponseSecrets(access, fields)
 	for header, name := range access.Headers {
 		value := fields[name]

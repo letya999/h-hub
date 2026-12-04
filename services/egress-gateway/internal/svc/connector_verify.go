@@ -14,7 +14,8 @@ func verifyReviewedAccess(ctx context.Context, client *http.Client, access ev1.C
 	var out ev1.ConnectorReadResp
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
-	call := connectorRead{origin: access.Origin, route: access.Probe}
+	call := connectorRead{origin: access.Origin, route: access.Probe, headers: make(http.Header)}
+	access.SetPeerHeaders(call.headers)
 	if access.MTLS == nil {
 		anonymous, err := readConnectorPeer(ctx, client, call, nil)
 		if err != nil && anonymous.Status != http.StatusOK {
