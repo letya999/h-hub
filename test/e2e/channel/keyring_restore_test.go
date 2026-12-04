@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"os/exec"
 	"strings"
 	"testing"
 
@@ -113,10 +112,7 @@ printf '%s\n' '{"managed":"system","secret_service":{"system":"/run/hhub-keyring
 func startRestoreSecretService(t *testing.T, socket string) {
 	t.Helper()
 	name := "recovery-keyring-" + Nonce
-	if err := exec.CommandContext(t.Context(), "docker", "image", "inspect", "hhub-keyring:local").Run(); err != nil {
-		DockerOutput(t, "build", "-f", "deploy/keyring.Dockerfile", "-t", "hhub-keyring:local", ".")
-	}
-	DockerOutput(t, "run", "-d", "--network", "none", "--name", name, "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+	DockerOutput(t, "run", "-d", "--pull", "never", "--network", "none", "--name", name, "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
 		"--tmpfs", "/tmp", "-v", socket+":/run/hhub-keyring", "--entrypoint", "/bin/sh", "hhub-keyring:local", "-ec",
 		"umask 077; printf %s fixture-unlock >/run/keyring-unlock; exec /bin/sh /usr/local/bin/hhub-keyring")
 	t.Cleanup(func() { DockerOutput(t, "rm", "-f", name) })

@@ -10,17 +10,7 @@ if [ "${1:-run}" = list ]; then
     exit
 fi
 
-bus="${HHUB_PROJECT:?set the isolated test project}_keyring-proof"
-test -d /run/hhub-keyring
-fixture="hhub-keyring-proof-${HHUB_PROJECT}-$(date +%s)-$$"
-if ! docker image inspect hhub-keyring:local >/dev/null 2>&1; then
-    docker build -f deploy/keyring.Dockerfile -t hhub-keyring:local .
-fi
-docker run -d --network none --name "$fixture" --cap-drop ALL --security-opt no-new-privileges \
-    --tmpfs /tmp --mount "type=volume,source=$bus,target=/run/hhub-keyring" \
-    --entrypoint /bin/sh hhub-keyring:local -ec \
-    'umask 077; printf %s fixture-keyring-unlock >/run/keyring-unlock; exec /bin/sh /usr/local/bin/hhub-keyring' >/dev/null
-trap 'code=$?; if [ "$code" -ne 0 ]; then docker logs "$fixture"; fi; docker rm -f "$fixture" >/dev/null' EXIT
+fixture=${HHUB_TEST_KEYRING_CONTAINER:?run the keyring-sources group through the e2e runner}
 
 address=unix:path=/run/hhub-keyring/bus.sock
 timeout 20 sh -ec '

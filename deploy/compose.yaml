@@ -51,6 +51,14 @@ services:
       - keys-ingress-gateway:/keys/keys-ingress-gateway
       - keys-credential-broker:/keys/keys-credential-broker
     networks: [hhub]
+  runtime-image:
+    image: ${HHUB_RUNTIME_IMAGE:-hhub-harness-runtime:${HHUB_IMAGE_TAG:-local}}
+    pull_policy: never
+    entrypoint: ["/bin/sh", "-ec"]
+    command: ["test -x /svc"]
+    network_mode: none
+    read_only: true
+    restart: "no"
   spawn-controller:
     image: hhub-spawn-controller:${HHUB_IMAGE_TAG:-local}
     container_name: ${HHUB_CONTAINER_PREFIX:-}spawn-controller
@@ -62,7 +70,7 @@ services:
       HHUB_SUB: spawn-controller
       HHUB_DSN: postgres://spawn_controller@postgres:5432/spawn_controller?sslmode=disable
       HHUB_KEYS: /etc/hhub
-      HHUB_RUNTIME_IMAGE: hhub-harness-runtime:${HHUB_IMAGE_TAG:-local}
+      HHUB_RUNTIME_IMAGE: ${HHUB_RUNTIME_IMAGE:-hhub-harness-runtime:${HHUB_IMAGE_TAG:-local}}
       HHUB_DOCKER_SOCK: /var/run/docker.sock
       HHUB_ENDPOINTS: channel-hub=http://channel-hub:9000 credential-broker=http://credential-broker:9000 egress-gateway=http://egress-gateway:9000 identity-hub=http://identity-hub:9000 ingress-gateway=http://ingress-gateway:9000 memory-hub=http://memory-hub:9000 model-gateway=http://model-gateway:9000 spawn-controller=http://spawn-controller:9000 task-engine=http://task-engine:9000 tool-hub=http://tool-hub:9000
       HHUB_WORKER_POLICY: /etc/hhub/worker-policy.json
@@ -78,6 +86,7 @@ services:
     depends_on:
       postgres: {condition: service_healthy}
       keydist: {condition: service_completed_successfully}
+      runtime-image: {condition: service_completed_successfully}
     networks:
       hhub:
       hhub-space:
@@ -289,28 +298,6 @@ services:
     pids_limit: 128
     networks:
       - hhub
-  test-dockerd:
-    image: docker:29-dind@sha256:fbbc96e0af32cdc190aff92ba97a1281a115351a723afe21af78879cc55126b0
-    restart: unless-stopped
-    profiles: [test]
-    mem_limit: 512m
-    cpus: 1
-    pids_limit: 512
-    privileged: true
-    command:
-      - "dockerd"
-      - "-H"
-      - "unix:///run/test-docker/docker.sock"
-    healthcheck:
-      test: ["CMD-SHELL", "test -S /run/test-docker/docker.sock"]
-      interval: 1s
-      timeout: 2s
-      retries: 30
-    volumes:
-      - test-docker-data:/var/lib/docker
-      - test-docker-sock:/run/test-docker
-    networks:
-      - hhub
   cliproxy:
     image: ${CLIPROXY_IMAGE:-cliproxy-pin-not-set}
     restart: unless-stopped
@@ -351,8 +338,6 @@ volumes:
   local-mcp-sockets:
   keys-ingress-gateway:
   keys-credential-broker:
-  test-docker-data:
-  test-docker-sock:
 networks:
   hhub:
     name: ${HHUB_PROJECT:-hhub}

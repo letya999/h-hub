@@ -215,11 +215,7 @@ Installation binary. Distribute per-service keys and descriptor-derived endpoint
 
 Test infrastructure. Isolated daemon and socket used by Docker boundary tests.
 
-- Fixture lifecycle in the test profile. The scripted model is separate test infrastructure.
-
-| Status | Kind | Items |
-|---|---|---|
-| built | volume | `test-docker-data`, `test-docker-sock` |
+- The terminal e2e runner owns its fixture and removes its anonymous volumes on exit.
 
 ## cliproxy
 

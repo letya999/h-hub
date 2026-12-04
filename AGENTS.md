@@ -64,7 +64,26 @@ its own commit. Keep invariant IDs stable.
 - Use `just fast` before committing and `just e2e <group>` for affected
   acceptance tests. Use `just images` to build the pinned stack and
   `just up`, `just down` or `just dev <svc>` to operate it.
-- On Windows, invoke Docker from PowerShell. Keep the source mount read-only
-  and caches in named volumes. Reuse published images by digest.
 - Keep Hermes upstream unpatched. A necessary exception ships with an
   upstream issue and PR. Build h-hub code from scratch.
+
+## Local Docker
+
+- Reuse the existing local Compose project and its caches. Target the services
+  the selected check needs. Stateful tests use a test installation, never an
+  installation with user data.
+- Run `just e2e <group>` on the already-running test installation. Launch,
+  rebuild or reconfigure that installation only as a separate operation.
+  Add per-run fixtures only for the group that needs them, with memory and
+  process limits, no restart policy, and cleanup of their containers and mounts.
+- A new local Compose project requires an isolation check that cannot run on
+  the shared test stack, such as recovery onto fresh resources. Before startup,
+  record why reuse is unsafe, identify the resources and plan their cleanup.
+  Remove the run's temporary resources on success, failure or cancellation.
+- Reuse published images by digest. Rebuild only affected targets. Retain the
+  active local images and any explicitly needed rollback images. Remove
+  superseded test images created by the run once they have no consumers.
+- Check host free space and the Docker disk budget before heavy local work.
+  Check what is running before starting fixtures and verify teardown on exit.
+  On Windows, invoke Docker from PowerShell. Keep the source mount read-only
+  and build caches in shared named volumes.

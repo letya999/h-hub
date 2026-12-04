@@ -32,8 +32,6 @@ volumes:
   - name: local-mcp-sockets
   - name: keys-ingress-gateway
   - name: keys-credential-broker
-  - name: test-docker-data
-  - name: test-docker-sock
 infrastructure:
   - name: scripted-model
     profile: test
@@ -42,19 +40,6 @@ infrastructure:
     cpu: 1.0
     pids: 128
     networks: [hhub]
-  - name: test-dockerd
-    profile: test
-    image: docker:29-dind@sha256:fbbc96e0af32cdc190aff92ba97a1281a115351a723afe21af78879cc55126b0
-    mem: 512m
-    cpu: 1.0
-    pids: 512
-    privileged: true
-    command: [dockerd, -H, unix:///run/test-docker/docker.sock]
-    healthcheck: test -S /run/test-docker/docker.sock
-    networks: [hhub]
-    volumes:
-      - {name: test-docker-data, path: /var/lib/docker, rw: true}
-      - {name: test-docker-sock, path: /run/test-docker, rw: true}
   - name: cliproxy
     profile: cliproxy
     image: ${CLIPROXY_IMAGE:-cliproxy-pin-not-set}

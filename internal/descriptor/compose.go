@@ -53,6 +53,7 @@ const (
 	keysPath       = "/etc/hhub"
 	keysPref       = "keys-"
 	composeProject = "hhub"
+	runtimeImage   = "${HHUB_RUNTIME_IMAGE:-hhub-harness-runtime:${HHUB_IMAGE_TAG:-local}}"
 )
 
 var composeTpl = template.Must(template.New("compose").Funcs(template.FuncMap{
@@ -103,6 +104,14 @@ services:
       - {{ . }}:/keys/{{ . }}
 {{- end }}
     networks: [hhub]
+  runtime-image:
+    image: ` + runtimeImage + `
+    pull_policy: never
+    entrypoint: ["/bin/sh", "-ec"]
+    command: ["test -x /svc"]
+    network_mode: none
+    read_only: true
+    restart: "no"
 {{- range .Services }}
   {{ .Name }}:
     image: hhub-{{ .Name }}:${HHUB_IMAGE_TAG:-local}
@@ -127,6 +136,9 @@ services:
     depends_on:
       postgres: {condition: service_healthy}
       keydist: {condition: service_completed_successfully}
+{{- if eq .Name "spawn-controller" }}
+      runtime-image: {condition: service_completed_successfully}
+{{- end }}
     networks:
 {{- range .Networks }}
       {{ .Name }}:
@@ -352,7 +364,7 @@ var envFixed = map[string]string{
 	"HHUB_KEK_PATH":           "/run/hhub-secrets/seal-kek",
 	"HHUB_CONFIG":             keysPath + "/config.json",
 	"HHUB_WORKER_POLICY":      keysPath + "/worker-policy.json",
-	"HHUB_RUNTIME_IMAGE":      "hhub-harness-runtime:${HHUB_IMAGE_TAG:-local}",
+	"HHUB_RUNTIME_IMAGE":      runtimeImage,
 	"HHUB_DOCKER_SOCK":        "/var/run/docker.sock",
 	"HHUB_DB_PATH":            "/data/broker.db",
 	"HHUB_NETWORK":            "${HHUB_PROJECT:-hhub}-space",

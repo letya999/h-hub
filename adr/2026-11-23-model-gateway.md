@@ -37,6 +37,9 @@ CLIProxyAPI is the real upstream: pinned image on the egress network
 credential-broker as `cred://builtin/platform/cliproxy-key`, its OAuth
 session in cliproxy-auth. The scripted model rides the same route
 shape for checks and CI.
+The local `cliproxy-up` command records the opt-in in
+`.local/cliproxy-<project>.yaml`. Later `just up` uses that overlay and
+enables the profile in the same Compose project.
 
 ## Rejected
 

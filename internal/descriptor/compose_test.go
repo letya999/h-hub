@@ -61,13 +61,15 @@ func TestComposeProfilesOptionalInfrastructure(t *testing.T) {
 	text := string(out)
 	for _, want := range []string{
 		"scripted-model:\n    image: hhub-scripted-model:local\n    restart: unless-stopped\n    profiles: [test]",
-		"test-dockerd:\n    image: docker:29-dind@sha256:",
 		"profiles: [cliproxy]",
 		"image: ${CLIPROXY_IMAGE:-cliproxy-pin-not-set}",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("compose misses %q:\n%s", want, text)
 		}
+	}
+	if strings.Contains(text, "test-dockerd:") || strings.Contains(text, "test-docker-data:") {
+		t.Fatal("compose must not own the per-run Docker fixture")
 	}
 	if got := strings.Count(text, "- /var/run/docker.sock:/var/run/docker.sock"); got != 1 {
 		t.Fatalf("product compose has %d docker socket mounts, want one", got)

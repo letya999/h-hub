@@ -21,7 +21,7 @@
 | Changes to proof requirements and product scope require an owner decision. | Proof, ADRs and CODEOWNERS |
 | Compatibility cleanup follows the store ADR. | Migration review |
 | Work in one checkout per writer, on a short-lived branch, with one Compose project. | PR review and local checkout inventory |
-| Keep local checks on one persistent test Postgres. Run affected e2e groups separately. | `just fast`, `just e2e <group>` and the CI graph |
+| Keep one local test Postgres. Run e2e on the running test stack and remove per-run fixtures. | `just fast`, `just e2e <group>`, `TestE2ERunnerReusesStackAndRemovesFailedFixture` |
 | Reuse published CI images by digest. | CI build verification |
 | Evidence comes from the named CI test on the reviewed revision. | Executed trace gate and CI links in each PR |
 | Write architectural decisions in ADRs. Record release evidence with the reviewed revision. | Docs budget and trace gate |
