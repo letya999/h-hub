@@ -23,7 +23,7 @@ func TestDeviceAuthorizationResumesItsProviderScheduleAfterRestart(t *testing.T)
 	s := connectorDeviceOps{connectorOAuthOps{connectorFormTestBroker(t)}}
 	now := time.Now()
 	s.deps.Now = func() time.Time { return now }
-	b, ticket := openDeviceFixture(t, s, now)
+	b, ticket := openDeviceFixture(t, s, now, "")
 	checkDeviceAttempt(t, s, b, ticket, &now)
 }
 
@@ -32,7 +32,7 @@ func TestExpiredDeviceGrantIsReplacedUnderNewRevision(t *testing.T) {
 	s := connectorDeviceOps{connectorOAuthOps{connectorFormTestBroker(t)}}
 	now := time.Now()
 	s.deps.Now = func() time.Time { return now }
-	b, ticket := openDeviceFixture(t, s, now)
+	b, ticket := openDeviceFixture(t, s, now, "")
 	req := cv1.StartConnectorOAuthReq{Request: b.Request, Loopback: true, Mode: "device", BrowserTicket: ticket}
 	first, err := s.startConnectorOAuth(t.Context(), req)
 	if err != nil || first.Device == nil {
@@ -54,11 +54,26 @@ func TestExpiredDeviceGrantIsReplacedUnderNewRevision(t *testing.T) {
 	}
 }
 
-func openDeviceFixture(t *testing.T, s connectorDeviceOps, now time.Time) (cv1.ConnectorBinding, string) {
+func TestDeviceGrantRejectsUnreviewedQRCodeDestination(t *testing.T) {
+	t.Parallel()
+	s := connectorDeviceOps{connectorOAuthOps{connectorFormTestBroker(t)}}
+	b, ticket := openDeviceFixture(t, s, s.deps.Now(), "https://unreviewed.example/activate?code=ONE-TIME")
+	req := cv1.StartConnectorOAuthReq{Request: b.Request, BrowserTicket: ticket, Loopback: true, Mode: "device"}
+	grant, err := s.startConnectorOAuth(t.Context(), req)
+	if herrors.CodeOf(err) != herrors.CodeForbidden || grant.Device != nil {
+		t.Fatalf("broker exposed an unreviewed device prompt: %v", err)
+	}
+	f, err := s.loadConnectorForm(t.Context(), b.Request)
+	if err != nil || len(f.deviceLogin) != 0 {
+		t.Fatalf("unreviewed device prompt was retained: %v", err)
+	}
+}
+
+func openDeviceFixture(t *testing.T, s connectorDeviceOps, now time.Time, complete string) (cv1.ConnectorBinding, string) {
 	t.Helper()
-	fixture := deviceProviderFixture(t, s)
+	fixture := deviceProviderFixture(t, s, complete)
 	profile := cv1.OAuthProfile{ClientID: "device-client", DeviceAuthorization: fixture.URL + "/device",
-		Token: fixture.URL + "/token", Resource: fixture.URL + "/mcp"}
+		Token: fixture.URL + "/token", Resource: fixture.URL + "/mcp", Issuer: fixture.URL}
 	b := cv1.ConnectorBinding{Request: "req-device-poll-proof", Owner: "alice", Space: "test", Recipe: "remote:device@1", Scope: profile.Scope()}
 	open, err := s.openConnectorForm(t.Context(), cv1.OpenConnectorFormReq{Binding: b, Loopback: true,
 		ExpiresAt: now.Add(time.Minute).Unix(), OAuth: &profile, Callback: "http://127.0.0.1:18719" + ev1.OAuthCallbackRoute})
@@ -105,7 +120,7 @@ func checkDeviceAttempt(t *testing.T, s connectorDeviceOps, b cv1.ConnectorBindi
 	}
 }
 
-func deviceProviderFixture(t *testing.T, s connectorDeviceOps) *httptest.Server {
+func deviceProviderFixture(t *testing.T, s connectorDeviceOps, complete string) *httptest.Server {
 	t.Helper()
 	var polls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -116,7 +131,8 @@ func deviceProviderFixture(t *testing.T, s connectorDeviceOps) *httptest.Server 
 		}
 		if in.Action == "device-start" {
 			httpapi.WriteJSON(w, ev1.OAuthProviderResp{Device: &ev1.DeviceGrant{DeviceCode: "sealed-device-fixture",
-				UserCode: "ONE-TIME", VerificationURI: "https://login.example/start", Interval: 5, ExpiresIn: 50}})
+				UserCode: "ONE-TIME", VerificationURI: "https://" + r.Host + "/start",
+				VerificationURIComplete: complete, Interval: 5, ExpiresIn: 50}})
 			return
 		}
 		if in.Action != "device-poll" || in.DeviceCode != "sealed-device-fixture" {

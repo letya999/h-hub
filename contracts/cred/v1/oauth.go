@@ -46,6 +46,7 @@ type StartConnectorOAuthResp struct {
 
 type DevicePrompt struct {
 	UserCode, VerificationURI, VerificationURIComplete string
+	VerificationHost                                   string
 	ExpiresAt                                          int64
 }
 type CompleteConnectorOAuthReq struct {

@@ -172,6 +172,10 @@ function applyOAuthSnapshot(current) {
 }
 
 function showDevice(prompt, qr) {
+  if (prompt && (!approvedDeviceURL(prompt.VerificationURI, prompt.VerificationHost) ||
+      (prompt.VerificationURIComplete && !approvedDeviceURL(prompt.VerificationURIComplete, prompt.VerificationHost)))) {
+    prompt = undefined;
+  }
   device.hidden = !prompt;
   const images = document.querySelector("#device-qr");
   if (!prompt) {
@@ -181,7 +185,7 @@ function showDevice(prompt, qr) {
     return;
   }
   const link = document.querySelector("#device-url");
-  link.href = prompt.VerificationURI;
+  link.href = approvedDeviceURL(prompt.VerificationURI, prompt.VerificationHost);
   link.textContent = prompt.VerificationURI;
   document.querySelector("#device-code").textContent = prompt.UserCode;
   const seconds = Math.max(0, prompt.ExpiresAt - Math.floor(Date.now() / 1000));
@@ -195,6 +199,18 @@ function showDevice(prompt, qr) {
     img.addEventListener("error", () => img.remove(), {once: true});
     img.src = source;
     images.replaceChildren(img);
+  }
+}
+
+function approvedDeviceURL(raw, host) {
+  try {
+    const url = new URL(raw);
+    const expected = new URL("https://" + host);
+    if (url.protocol === "https:" && url.host === expected.host && !url.username && !url.password && !url.hash) {
+      return url.href;
+    }
+  } catch {
+    return undefined;
   }
 }
 

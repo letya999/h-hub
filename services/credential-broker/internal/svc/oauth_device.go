@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"time"
 
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
@@ -28,8 +29,12 @@ type deviceLogin struct {
 }
 
 func (d deviceLogin) prompt() *cv1.DevicePrompt {
+	issuer, err := url.Parse(d.Profile.Issuer)
+	if err != nil || !d.Grant.Valid() || !d.Grant.AllowsPrompt(issuer) {
+		return nil
+	}
 	return &cv1.DevicePrompt{UserCode: d.Grant.UserCode, VerificationURI: d.Grant.VerificationURI,
-		VerificationURIComplete: d.Grant.VerificationURIComplete, ExpiresAt: d.ExpiresAt}
+		VerificationURIComplete: d.Grant.VerificationURIComplete, VerificationHost: issuer.Host, ExpiresAt: d.ExpiresAt}
 }
 
 func (s connectorDeviceOps) oauthFormSnapshot(ctx context.Context, f connectorForm, out cv1.ConnectorFormView) (cv1.ConnectorFormView, error) {
@@ -113,6 +118,9 @@ func (s connectorDeviceOps) requestDeviceGrant(ctx context.Context, f connectorF
 		return deviceLogin{}, herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
 	login.Grant = *resp.Device
+	if login.prompt() == nil {
+		return deviceLogin{}, herrors.New(herrors.CodeForbidden, "err.forbidden")
+	}
 	login.ExpiresAt = min(f.expires, s.deps.Now().Unix()+resp.Device.ExpiresIn)
 	return login, nil
 }
@@ -155,7 +163,7 @@ func (s connectorDeviceOps) openDeviceLogin(f connectorForm) (deviceLogin, error
 		return login, fmt.Errorf("open connector device authorization: %w", err)
 	}
 	defer clear(raw)
-	if json.Unmarshal(raw, &login) != nil || login.Binding != f.binding {
+	if json.Unmarshal(raw, &login) != nil || login.Binding != f.binding || login.prompt() == nil {
 		return login, herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
 	return login, nil
