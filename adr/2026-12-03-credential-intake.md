@@ -2,7 +2,7 @@
 
 Status: accepted (owner decision, 2026-12-03). Invariants `adr.credential-intake.paired-schema`, `adr.credential-intake.attempt-revision` and `adr.credential-intake.registered-provider` in the [proof register](../docs/proof.md).
 
-Tool-hub supplies the approved recipe and credential field schema. The model returns presentation JSON containing references to approved field IDs and labels, their grouping and order. A deterministic h-hub renderer validates the projection, falls back to the recipe, and shows the reviewed recipient and rights. The approved recipe determines fields, types, requiredness and sensitivity. OAuth URLs and form actions come from validated server state.
+Tool-hub supplies the approved recipe and credential field schema. The deterministic renderer uses the approved recipe for fields, types, requiredness, sensitivity, order and plain-text English and Russian labels and help. It shows the approved recipient and rights. The approved presentation is covered by the submission context. OAuth URLs and form actions come from validated server state.
 
 Channel-hub verifies the recipient. Public Telegram delivery supplies a first-party HTTPS link and a separate one-time pairing code in the linked private chat. A configured HTTP loopback origin uses an approval-bound fragment ticket. Both use one first-party renderer and a broker-owned schema. The trusted origin authenticates the form code and the broker key it serves.
 
