@@ -46,7 +46,23 @@ func TestConnectorCredentialFormScopeAndReplay(t *testing.T) {
 	if err != nil || res.Fields["value"] != token {
 		t.Fatalf("verification lease failed or replay changed its value: %v", err)
 	}
-	assertActivatedCredentialScope(t, s, b, token)
+	assertActivatedCredentialScope(t, s, b, token, submit)
+}
+
+func assertVerifiedFormReceipt(t *testing.T, s connectorFormOps, submit cv1.SubmitConnectorFormReq) {
+	t.Helper()
+	submit.Ciphertext, submit.StatusOnly = nil, true
+	if view, err := s.connectorFormView(t.Context(), submit); err != nil || view.Snapshot.State != "ready" || len(view.PublicKey) != 0 {
+		t.Fatalf("paired browser could not resume verified status: %s %v", view.Snapshot.State, err)
+	}
+	var intake bool
+	if err := s.db.QueryRowContext(t.Context(), "SELECT EXISTS(SELECT 1 FROM connector_intake WHERE request=?1)", submit.Request).Scan(&intake); err != nil || intake {
+		t.Fatalf("verified form retained transient intake: %v", err)
+	}
+	submit.BrowserTicket = rand.Text()
+	if _, err := s.connectorFormView(t.Context(), submit); herrors.CodeOf(err) != herrors.CodeForbidden {
+		t.Fatalf("unpaired browser read a verified receipt: %v", err)
+	}
 }
 
 func TestLoopbackConnectorFormRequiresApprovalTicket(t *testing.T) {
@@ -208,7 +224,7 @@ func TestCredentialEnvelopeRejectsChangedFormText(t *testing.T) {
 	}
 }
 
-func assertActivatedCredentialScope(t *testing.T, s connectorFormOps, b cv1.ConnectorBinding, token string) {
+func assertActivatedCredentialScope(t *testing.T, s connectorFormOps, b cv1.ConnectorBinding, token string, submit cv1.SubmitConnectorFormReq) {
 	t.Helper()
 	ctx := t.Context()
 	if _, err := s.acquireConnector(ctx, cv1.AcquireConnectorReq{Binding: b}); herrors.CodeOf(err) != herrors.CodeForbidden {
@@ -217,6 +233,7 @@ func assertActivatedCredentialScope(t *testing.T, s connectorFormOps, b cv1.Conn
 	if state, err := s.settleConnectorForm(ctx, cv1.SettleConnectorFormReq{Binding: b, Outcome: cv1.ConnectorConfirmed}); err != nil || state.State != "ready" {
 		t.Fatalf("activate credential: %s %v", state.State, err)
 	}
+	assertVerifiedFormReceipt(t, s, submit)
 	other := b
 	other.Space = "space-b"
 	if _, err := s.acquireConnector(ctx, cv1.AcquireConnectorReq{Binding: other}); herrors.CodeOf(err) != herrors.CodeForbidden {

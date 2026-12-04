@@ -12,21 +12,23 @@ import (
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
+	"github.com/letya999/h-hub/shared/seal"
 	"github.com/letya999/h-hub/shared/store"
 )
 
 const connectorTicketPurpose = "connector-form-browser-ticket"
 
-func (s connectorFormOps) openedBrowserForm(f connectorForm, now time.Time) (cv1.OpenConnectorFormResp, error) {
+func openedBrowserForm(sealer *seal.Seal, f connectorForm, now time.Time) (cv1.OpenConnectorFormResp, error) {
 	out := cv1.OpenConnectorFormResp{State: f.status(now).State, ExpiresAt: f.expires}
 	if out.State != "open" || !f.loopback {
 		return out, nil
 	}
-	ticket, err := s.deps.Sealer.Open(connectorTicketPurpose, f.binding.Request, f.ticket)
+	ticket, err := sealer.Open(connectorTicketPurpose, f.binding.Request, f.ticket)
 	if err != nil {
 		return out, fmt.Errorf("open form ticket: %w", err)
 	}
 	out.BrowserTicket = string(ticket)
+	clear(ticket)
 	return out, nil
 }
 
@@ -35,11 +37,29 @@ func (s connectorFormOps) verifyFormProof(r cv1.SubmitConnectorFormReq, f connec
 		return !r.Loopback && r.BrowserTicket == "" && len(f.ticket) == 0 &&
 			confirmedBrowserState(f.state) && f.matchesBrowser(r.BrowserSession)
 	}
-	if !r.Loopback || len(f.ticket) == 0 || r.BrowserTicket == "" || r.BrowserSession != "" {
+	if !r.Loopback || r.BrowserTicket == "" || r.BrowserSession != "" {
 		return false
 	}
+	if f.state == "ready" {
+		hash := formSessionHash(f, r.BrowserTicket)
+		return subtle.ConstantTimeCompare(hash[:], f.receipt) == 1
+	}
 	ticket, err := s.deps.Sealer.Open(connectorTicketPurpose, f.binding.Request, f.ticket)
+	defer clear(ticket)
 	return err == nil && subtle.ConstantTimeCompare([]byte(r.BrowserTicket), ticket) == 1
+}
+
+func verifiedBrowserReceipt(sealer *seal.Seal, f connectorForm) ([]byte, error) {
+	if !f.loopback {
+		return f.browserSession, nil
+	}
+	ticket, err := sealer.Open(connectorTicketPurpose, f.binding.Request, f.ticket)
+	if err != nil {
+		return nil, fmt.Errorf("read verified form ticket: %w", err)
+	}
+	defer clear(ticket)
+	hash := formSessionHash(f, string(ticket))
+	return hash[:], nil
 }
 
 func formSessionHash(f connectorForm, token string) [32]byte {
@@ -53,14 +73,22 @@ func confirmedBrowserState(state string) bool {
 
 func (f connectorForm) matchesBrowser(token string) bool {
 	hash := formSessionHash(f, token)
-	return len(token) >= 26 && len(token) <= 64 && subtle.ConstantTimeCompare(f.browserSession, hash[:]) == 1
+	return len(token) >= 26 && len(token) <= 64 && subtle.ConstantTimeCompare(f.publicBrowserProof(), hash[:]) == 1
+}
+
+func (f connectorForm) publicBrowserProof() []byte {
+	if f.state == "ready" && !f.loopback {
+		return f.receipt
+	}
+	return f.browserSession
 }
 
 func (f connectorForm) browserPairing() *cv1.BrowserPairing {
-	if len(f.browserSession) != sha256.Size {
+	hash := f.publicBrowserProof()
+	if len(hash) != sha256.Size {
 		return nil
 	}
-	return &cv1.BrowserPairing{ID: base64.RawURLEncoding.EncodeToString(f.browserSession[:16]), ExpiresAt: f.expires}
+	return &cv1.BrowserPairing{ID: base64.RawURLEncoding.EncodeToString(hash[:16]), ExpiresAt: f.expires}
 }
 
 func (s connectorFormOps) pairedConnectorForm(ctx context.Context, r cv1.SubmitConnectorFormReq) (connectorForm, error) {
@@ -130,7 +158,7 @@ func beginBrowserComparison(ctx context.Context, tx *sql.Tx, f connectorForm, to
 		if f.matchesBrowser(token) {
 			return f, nil
 		}
-		if err := connectorFormWrite(tx.ExecContext(ctx, `UPDATE connector_forms SET pair_failures=pair_failures+1 WHERE request=?1`, f.binding.Request)); err != nil {
+		if err := connectorFormWrite(tx.ExecContext(ctx, `UPDATE connector_intake SET pair_failures=pair_failures+1 WHERE request=?1`, f.binding.Request)); err != nil {
 			return f, err
 		}
 		if f.pairFailures+1 >= 12 {
@@ -149,7 +177,7 @@ func transitionBrowser(ctx context.Context, tx *sql.Tx, req fsm.Request, hash []
 		if req.Event == "confirm" {
 			return nil
 		}
-		return connectorFormWrite(tx.ExecContext(ctx, `UPDATE connector_forms SET browser_session=?2 WHERE request=?1`, req.ID, hash))
+		return connectorFormWrite(tx.ExecContext(ctx, `UPDATE connector_intake SET browser_session=?2 WHERE request=?1`, req.ID, hash))
 	}); err != nil {
 		return fmt.Errorf("transition browser confirmation: %w", err)
 	}

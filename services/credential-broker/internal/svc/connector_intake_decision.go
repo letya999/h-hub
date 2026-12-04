@@ -15,13 +15,15 @@ import (
 const uncertainOAuthReason = "oauth-uncertain"
 
 func markOAuthUncertainTx(ctx context.Context, tx *sql.Tx, f connectorForm, now time.Time) error {
-	if err := oauthMachine.Transition(ctx, tx, oauthRequest(f, "uncertain", "broker", now), nil); err != nil {
+	if err := f.attempt.transition(ctx, tx, intakeRequest(f, "unknown", "broker", now), nil); err != nil {
 		return fmt.Errorf("park unknown OAuth effect: %w", err)
 	}
 	req := fsm.Request{ID: f.binding.Request, Event: "unknown", Actor: "broker", At: now, DeadlineLimit: time.Unix(f.expires, 0)}
 	if err := connectorFormMachine.Transition(ctx, tx, req, func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
-		return connectorFormWrite(tx.ExecContext(ctx, `UPDATE connector_forms SET oauth_login=NULL,oauth_state_hash=NULL,
-			device_login=NULL,device_next_poll=NULL,verification_reason=?3 WHERE request=?1 AND attempt_revision=?2`,
+		if err := clearProviderAttempt(ctx, tx, f.attempt); err != nil {
+			return err
+		}
+		return connectorFormWrite(tx.ExecContext(ctx, `UPDATE connector_forms SET verification_reason=?3 WHERE request=?1 AND attempt_revision=?2`,
 			req.ID, f.revision, uncertainOAuthReason))
 	}); err != nil {
 		return fmt.Errorf("await an OAuth intake decision: %w", err)
@@ -54,9 +56,15 @@ func resumeConnectorIntake(ctx context.Context, tx *sql.Tx, f connectorForm, now
 		if f.version.id == "" {
 			return cv1.ConnectorFormState{}, herrors.New(herrors.CodeForbidden, "err.forbidden")
 		}
+		if f.attempt.method == "paste" {
+			req := fsm.Request{Event: "retry", Actor: actorOf(ctx), At: now, DeadlineLimit: time.Unix(f.expires, 0)}
+			if err := f.attempt.transition(ctx, tx, req, nil); err != nil {
+				return cv1.ConnectorFormState{}, err
+			}
+		}
 	case uncertainOAuthReason:
 		event, next = "retry-sign-in", "open"
-		if err := oauthMachine.Transition(ctx, tx, oauthRequest(f, event, actorOf(ctx), now), nil); err != nil {
+		if err := replaceIntakeAttempt(ctx, tx, f); err != nil {
 			return cv1.ConnectorFormState{}, fmt.Errorf("reset unknown OAuth login: %w", err)
 		}
 	default:

@@ -26,7 +26,7 @@ func TestRetiredFormImmediatelyRefusesPairedBrowser(t *testing.T) {
 	cipher := testkit.SealForm(t, view.PublicKey, view.Context, cv1.FormKeyContext, map[string]string{"api_key": rand.Text()})
 	checkFormSubmission(t, s, proof, cipher)
 	for range 2 {
-		if _, err := endConnectorForm(s, ctx, b, true); err != nil {
+		if _, err := s.forgetConnectorCredential(ctx, b); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -63,7 +63,7 @@ func TestBrowserPairingBlocksAndRequiresFreshFormAfterTwelveFailures(t *testing.
 	if _, err := s.connectorFormView(ctx, proof); herrors.CodeOf(err) != herrors.CodeForbidden {
 		t.Fatalf("blocked request accepted the original browser: %v", err)
 	}
-	if _, err := endConnectorForm(s, ctx, b, true); err != nil {
+	if _, err := s.forgetConnectorCredential(ctx, b); err != nil {
 		t.Fatal(err)
 	}
 	form.Binding.Request = "request-reissued-browser"

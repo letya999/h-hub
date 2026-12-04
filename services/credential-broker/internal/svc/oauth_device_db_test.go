@@ -38,6 +38,15 @@ func TestExpiredDeviceGrantIsReplacedUnderNewRevision(t *testing.T) {
 	if err != nil || first.Device == nil {
 		t.Fatalf("open first grant: %v", err)
 	}
+	original, err := s.loadConnectorForm(t.Context(), b.Request)
+	if err != nil || original.attempt.method != "device" || original.attempt.id == "" {
+		t.Fatalf("first grant has no device attempt: %v", err)
+	}
+	foreign := req
+	foreign.Mode = "authorization-code"
+	if _, err := s.startConnectorOAuth(t.Context(), foreign); !errors.Is(err, herrors.ErrStale) {
+		t.Fatalf("another protocol reused the device attempt: %v", err)
+	}
 	now = time.Unix(first.Device.ExpiresAt, 0)
 	if err := s.pollDeviceAuthorization(t.Context()); err != nil {
 		t.Fatal(err)
@@ -51,6 +60,14 @@ func TestExpiredDeviceGrantIsReplacedUnderNewRevision(t *testing.T) {
 	}
 	if _, err := s.startConnectorOAuth(t.Context(), req); !errors.Is(err, herrors.ErrStale) {
 		t.Fatalf("stale browser action survived device grant replacement: %v", err)
+	}
+	current, err := s.loadConnectorForm(t.Context(), b.Request)
+	if err != nil || current.attempt.id == "" || current.attempt.id == original.attempt.id {
+		t.Fatalf("replacement reused the device attempt ID: %v", err)
+	}
+	var retained bool
+	if err := s.db.QueryRowContext(t.Context(), "SELECT EXISTS(SELECT 1 FROM connector_device_attempts WHERE id=?1)", original.attempt.id).Scan(&retained); err != nil || retained {
+		t.Fatalf("superseded device grant still has storage: %v", err)
 	}
 }
 

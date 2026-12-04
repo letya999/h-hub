@@ -125,12 +125,12 @@ func TestOAuthFormExpiryErasesUnspentLogin(t *testing.T) {
 	setOAuthFixture(t, s, func(*http.Request) { t.Error("expired login reached the provider") })
 	bind, callback := openPairedOAuthFixture(t, s)
 	now = now.Add(time.Minute)
-	n, err := oauthMachine.Sweep(t.Context(), s.db, now, 10, s.closeOAuthForm)
+	n, err := connectorFormMachine.Sweep(t.Context(), s.db, now, 10, clearConnectorIntake)
 	if err != nil || n != 1 {
 		t.Fatalf("OAuth deadline sweep: %d %v", n, err)
 	}
 	f, err := s.loadConnectorForm(t.Context(), bind.Request)
-	if err != nil || f.state != "rejected" || len(f.oauthLogin) != 0 || len(f.ticket) != 0 {
+	if err != nil || f.state != "expired" || f.attempt.id != "" || len(f.oauthLogin) != 0 || len(f.ticket) != 0 {
 		t.Fatalf("expired OAuth form retained data: %v", err)
 	}
 	if _, err := s.completeConnectorOAuth(t.Context(), callback); herrors.CodeOf(err) != herrors.CodeForbidden {
