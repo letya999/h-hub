@@ -59,6 +59,9 @@ case "$group" in
     keyring-restore) include=$keyring_restore; set -- "$@" "$channel" ;;
     keyring-application) include=$keyring_application; set -- "$@" "$channel" ;;
     keyring-sources) exec sh tools/ci/keyring-sources.sh "$mode" ;;
+    form-hpke)
+        if [ "$mode" = list ]; then printf '%s\n' TestBrowserHPKEOpensInGo; exit 0; fi
+        exec sh tools/ci/form-hpke.sh ;;
     memory) include=$memory; set -- "$@" "$channel" ./test/e2e/disrupt ;;
     disrupt) exclude=$frozen; set -- "$@" ./test/e2e/disrupt ;;
     load) exec sh tools/ci/test.sh -tags hhube2e,hhubload -count=1 -parallel 2 -timeout 10m -run '^TestThreeUserLoad$' "$channel" ;;
