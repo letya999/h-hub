@@ -6,9 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
@@ -111,9 +109,7 @@ func assertFormCanary(t *testing.T, f *workspaceProof, fields map[string]string)
 			canaries = append(canaries, value)
 		}
 	}
-	owner := sha256.Sum256([]byte(f.scope.Owner))
-	mark := "hist-" + hex.EncodeToString(owner[:4])
-	input := f.load(mark, []workspaceStep{{ToolHistoryLacks: canaries, Respond: "credential history checked"}})
+	input := f.load("check-form-model-"+f.scope.Owner, []workspaceStep{{ToolHistoryLacks: canaries, Respond: "credential history checked"}})
 	f.chat("check-form-model", input, "credential history checked")
 	out, err := MockClient(t, f.scope.Owner, "ReadOutbox").ReadOutbox(t.Context(), cv1.ReadOutboxReq{External: f.scope.Owner})
 	if err != nil {
