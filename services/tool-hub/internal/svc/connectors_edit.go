@@ -50,7 +50,7 @@ func proposeConnectorEdit(ctx context.Context, s *Server, c toolCall, in thv1.Co
 }
 
 func editAllowed(c connectorRow, action string) bool {
-	return thv1.ConnectorEditAllowed(action, c.state, c.repository != "", len(c.draft) > 0)
+	return thv1.ConnectorEditAllowed(action, c.state, c.credentialScope != "", len(c.draft) > 0)
 }
 
 func offerFreshCredentialForm(ctx context.Context, s *Server, a ownerreq.ApprovedAction, conn connectorRow, passport string) error {
@@ -128,7 +128,7 @@ func executeConnectorEdit(ctx context.Context, s *Server, a ownerreq.ApprovedAct
 	if edit.Action == "restart" {
 		return "channel.connector-restarted", restartConnector(ctx, s, conn, review, a.Request)
 	}
-	if review.Scope() == "" || conn.repository != review.Scope() {
+	if review.Scope() == "" || conn.credentialScope != review.Scope() {
 		return "channel.connector-refused", nil
 	}
 	if edit.Action == "resend" {

@@ -76,7 +76,7 @@ func connectorDeadlineHook(ctx context.Context, tx *sql.Tx, ch fsm.Change) error
 			return fmt.Errorf("release expired connector slot: %w", err)
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO fsm.outbox(kind,machine_id,topic,payload)
-			SELECT 'connector',id,$2,convert_to(request_id,'UTF8') FROM connectors WHERE id=$1 AND repository <> ''`,
+			SELECT 'connector',id,$2,convert_to(request_id,'UTF8') FROM connectors WHERE id=$1 AND credential_scope <> ''`,
 			ch.ID, connectorRetireAccess); err != nil {
 			return fmt.Errorf("queue expired credential removal: %w", err)
 		}

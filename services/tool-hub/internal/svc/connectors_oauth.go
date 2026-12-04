@@ -51,16 +51,16 @@ func followConnectorOAuth(ctx context.Context, s *Server, a ownerreq.ApprovedAct
 
 func authorizeConnectorOAuth(ctx context.Context, s *Server, conn connectorRow, review thv1.ConnectorReview) (connectorRow, error) {
 	scope := review.Scope()
-	if conn.repository == scope || (review.Recipe.Packaging.Endpoint != "" && scope == "" && !review.Installed) {
+	if conn.credentialScope == scope || (review.Recipe.Packaging.Endpoint != "" && scope == "" && !review.Installed) {
 		return conn, nil
 	}
-	if !review.MatchesOAuthDraft(conn.draft) || conn.state != "pending" || conn.repository != "" {
+	if !review.MatchesOAuthDraft(conn.draft) || conn.state != "pending" || conn.credentialScope != "" {
 		return conn, herrors.ErrStale
 	}
 	if err := recordConnectorOAuth(ctx, s, conn, conn.draft, scope); err != nil {
 		return conn, err
 	}
-	conn.repository = scope
+	conn.credentialScope = scope
 	return conn, nil
 }
 
@@ -69,8 +69,8 @@ func recordConnectorOAuth(ctx context.Context, s *Server, conn connectorRow, dra
 		req := fsm.Request{ID: conn.id, Event: "review-oauth", Actor: "tool-hub", At: s.deps.Now()}
 		return connectorMachine().Transition(ctx, tx, req, func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
 			var id string
-			err := tx.QueryRowContext(ctx, `UPDATE connectors SET draft=$1,repository=$2 WHERE id=$3
-				AND request_id=$4 AND repository='' AND draft=$5 RETURNING id`, draft, scope, conn.id, conn.request, conn.draft).Scan(&id)
+			err := tx.QueryRowContext(ctx, `UPDATE connectors SET draft=$1,credential_scope=$2 WHERE id=$3
+				AND request_id=$4 AND credential_scope='' AND draft=$5 RETURNING id`, draft, scope, conn.id, conn.request, conn.draft).Scan(&id)
 			if errors.Is(err, sql.ErrNoRows) {
 				return herrors.ErrStale
 			}

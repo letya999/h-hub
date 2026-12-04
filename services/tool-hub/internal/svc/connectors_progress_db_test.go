@@ -39,7 +39,7 @@ func TestConnectorLaunchRetryRetainsTheVerifiedBinding(t *testing.T) {
 		t.Fatal(err)
 	}
 	conn, err := createConnector(ctx, db, connectorMachine(), connectorCreate{owner: claims.Owner, space: claims.Space,
-		target: "fixture", key: recipe.Ref(), request: request, repository: access.Scope(), fields: "key", draft: draft, now: time.Now()})
+		target: "fixture", key: recipe.Ref(), request: request, credentialScope: access.Scope(), fields: "key", draft: draft, now: time.Now()})
 	if err != nil {
 		t.Fatal(err)
 	}

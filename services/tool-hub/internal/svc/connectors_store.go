@@ -48,7 +48,7 @@ func connectorMachine() *fsm.Machine {
 
 type connectorRow struct {
 	id, owner, space, target, key, request string
-	repository, fields                     string
+	credentialScope, fields                string
 	inventory                              string
 	tools                                  json.RawMessage
 	schemas                                []byte
@@ -61,7 +61,7 @@ func (c connectorRow) probeKey() string { return "connector-probe-" + c.id + "-"
 
 func scanConnector(row store.RowScanner) (connectorRow, error) {
 	var c connectorRow
-	err := row.Scan(&c.id, &c.owner, &c.space, &c.target, &c.key, &c.request, &c.repository, &c.fields,
+	err := row.Scan(&c.id, &c.owner, &c.space, &c.target, &c.key, &c.request, &c.credentialScope, &c.fields,
 		&c.inventory, &c.tools, &c.schemas, &c.draft, &c.state)
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, herrors.New(herrors.CodeNotFound, "err.not-found")
@@ -72,7 +72,7 @@ func scanConnector(row store.RowScanner) (connectorRow, error) {
 	return c, nil
 }
 
-const connectorSelect = `SELECT c.id,c.owner,c.space,c.target,c.recipe_key,c.request_id,c.repository,c.credential_fields,
+const connectorSelect = `SELECT c.id,c.owner,c.space,c.target,c.recipe_key,c.request_id,c.credential_scope,c.credential_fields,
 	c.inventory,c.inventory_tools,c.inventory_schemas,c.draft,m.state FROM connectors c
 	JOIN fsm.machines m ON m.kind='connector' AND m.id=c.id`
 
@@ -89,7 +89,7 @@ func connectorByID(ctx context.Context, db *sql.DB, id string) (connectorRow, er
 type connectorCreate struct {
 	owner, space, target, key string
 	request                   string
-	repository, fields        string
+	credentialScope, fields   string
 	draft                     []byte
 	now, deadline             time.Time
 }
@@ -100,8 +100,8 @@ func createConnector(ctx context.Context, db *sql.DB, m *fsm.Machine, in connect
 		if err := m.Create(ctx, tx, hubClock{func() time.Time { return in.now }}, fsm.CreateReq{ID: id, Initial: "pending", Actor: "connector", Deadline: in.deadline}); err != nil {
 			return connectorRow{}, fmt.Errorf("connector machine: %w", err)
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO connectors(id,owner,space,target,recipe_key,request_id,repository,credential_fields,draft) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-			id, in.owner, in.space, in.target, in.key, in.request, in.repository, in.fields, in.draft); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO connectors(id,owner,space,target,recipe_key,request_id,credential_scope,credential_fields,draft) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+			id, in.owner, in.space, in.target, in.key, in.request, in.credentialScope, in.fields, in.draft); err != nil {
 			return connectorRow{}, fmt.Errorf("connector row: %w", err)
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO connector_slots(owner,space,target,connector) VALUES($1,$2,$3,$4)`,
@@ -112,7 +112,7 @@ func createConnector(ctx context.Context, db *sql.DB, m *fsm.Machine, in connect
 			return connectorRow{}, err
 		}
 		return connectorRow{id: id, owner: in.owner, space: in.space, target: in.target, key: in.key, request: in.request,
-			repository: in.repository, fields: in.fields, draft: in.draft, state: "pending", tools: json.RawMessage(`{}`)}, nil
+			credentialScope: in.credentialScope, fields: in.fields, draft: in.draft, state: "pending", tools: json.RawMessage(`{}`)}, nil
 	})
 }
 
@@ -125,7 +125,7 @@ func connectorJournalTx(ctx context.Context, tx *sql.Tx, id, entry string) error
 
 func failConnector(ctx context.Context, tx *sql.Tx, conn connectorRow) error {
 	req := fsm.Request{ID: conn.id, Event: "fail", Actor: "probe"}
-	if conn.repository != "" {
+	if conn.credentialScope != "" {
 		req.Effects = []fsm.Effect{{Topic: connectorRetireAccess, Payload: []byte(conn.request)}}
 	}
 	return connectorMachine().Transition(ctx, tx, req, func(ctx context.Context, tx *sql.Tx, ch fsm.Change) error { //nolint:wrapcheck // preserve the FSM refusal

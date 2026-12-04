@@ -49,7 +49,7 @@ func TestConnectorOAuthScopeRequiresExactApproval(t *testing.T) {
 		t.Fatal(err)
 	}
 	latest, err := connectorByID(ctx, db, c.id)
-	if err != nil || latest.repository != "" || editAllowed(latest, "resend") {
+	if err != nil || latest.credentialScope != "" || editAllowed(latest, "resend") {
 		t.Fatalf("metadata discovery granted access: %v", err)
 	}
 	review := thv1.ConnectorReview{Prior: c.request, Recipe: recipe}
@@ -61,7 +61,7 @@ func TestConnectorOAuthScopeRequiresExactApproval(t *testing.T) {
 	}
 	review.Recipe.SetOAuth(&profile)
 	authorized, err := authorizeConnectorOAuth(ctx, s, latest, review)
-	if err != nil || authorized.repository != profile.Scope() || !editAllowed(authorized, "resend") {
+	if err != nil || authorized.credentialScope != profile.Scope() || !editAllowed(authorized, "resend") {
 		t.Fatalf("reviewed scope could not open a form: %v", err)
 	}
 }
@@ -115,7 +115,7 @@ func TestConnectorHistoryRetentionKeepsUnfinishedWork(t *testing.T) {
 	in := connectorCreate{owner: "owner", space: rand.Text(), target: "clock", key: "operator:clock@1", now: now}
 	for _, authPending := range []bool{false, true} {
 		if authPending {
-			in.repository = "credential-scope"
+			in.credentialScope = "credential-scope"
 		}
 		conn, err := createConnector(ctx, db, connectorMachine(), in)
 		if err != nil {

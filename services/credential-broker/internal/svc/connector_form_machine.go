@@ -13,6 +13,8 @@ import (
 
 var connectorFormMachine = newConnectorFormMachine()
 
+const connectorCorrectionState = "correction"
+
 func newConnectorFormMachine() *fsm.Machine {
 	expire := fsm.Deadline{Event: "expire", Actor: "broker", TTL: 10 * time.Minute}
 	spec := fsm.Spec{
@@ -22,16 +24,17 @@ func newConnectorFormMachine() *fsm.Machine {
 			{From: "pairing", Event: "confirm", To: "open"},
 			{From: "pairing", Event: "block", To: "pair-blocked"},
 			{From: "open", Event: "submit", To: "pending"},
+			{From: connectorCorrectionState, Event: "submit", To: "pending"},
 			{From: "open", Event: "renew-device", To: "open"},
 			{From: "pending", Event: "verify", To: "ready"},
-			{From: "pending", Event: "needs-field", To: "open"},
+			{From: "pending", Event: "needs-field", To: connectorCorrectionState},
 			{From: "pending", Event: "unknown", To: cv1.FormAwaitingDecision},
 			{From: "open", Event: "unknown", To: cv1.FormAwaitingDecision},
 			{From: cv1.FormAwaitingDecision, Event: "retry-verification", To: "pending"},
 			{From: cv1.FormAwaitingDecision, Event: "retry-sign-in", To: "open"},
 			{From: "ready", Event: "close", To: "rejected"},
 		},
-		Deadlines: map[string]fsm.Deadline{"unpaired": expire, "pairing": expire, "pair-blocked": expire, "open": expire, "pending": expire, cv1.FormAwaitingDecision: expire},
+		Deadlines: map[string]fsm.Deadline{"unpaired": expire, "pairing": expire, "pair-blocked": expire, "open": expire, connectorCorrectionState: expire, "pending": expire, cv1.FormAwaitingDecision: expire},
 	}
 	for state := range spec.Deadlines {
 		spec.Edges = append(spec.Edges, fsm.Edge{From: state, Event: "expire", To: "expired"}, fsm.Edge{From: state, Event: "close", To: "rejected"})

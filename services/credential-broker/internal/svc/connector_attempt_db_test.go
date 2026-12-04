@@ -43,6 +43,9 @@ func TestConnectorCorrectionRetainsOnlyVerifiedAttemptFields(t *testing.T) {
 	if state, err := s.settleConnectorForm(ctx, verify); err != nil || state.Revision != 1 || state.State != "open" {
 		t.Fatalf("known field did not reopen the attempt: %+v %v", state, err)
 	}
+	if saved, err := s.loadConnectorForm(ctx, b.Request); err != nil || saved.state != connectorCorrectionState || saved.version.id == "" {
+		t.Fatalf("correction did not retain its explicit state and staged candidate: %+v %v", saved.state, err)
+	}
 	checkFormCorrection(t, s, proof, verify, value, cipher)
 }
 

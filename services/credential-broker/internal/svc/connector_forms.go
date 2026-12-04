@@ -65,7 +65,7 @@ func (s connectorFormOps) loadConnectorForm(ctx context.Context, request string)
 func readConnectorForm(ctx context.Context, db connectorFormReader, request string) (connectorForm, error) {
 	f := connectorForm{binding: cv1.ConnectorBinding{Request: request}}
 	var plan, definition string
-	err := db.QueryRowContext(ctx, `SELECT f.owner,f.space,f.recipe,f.repository,f.fields,f.principal,coalesce(i.expires_at,f.expires_at),
+	err := db.QueryRowContext(ctx, `SELECT f.owner,f.space,f.recipe,f.credential_scope,f.fields,f.principal,coalesce(i.expires_at,f.expires_at),
 		m.state,i.browser_ticket,f.oauth_profile,co.login,f.binding_plan,f.form_definition,i.form_key,f.form_loopback,f.recovery_disposition,
 		i.browser_session,f.browser_receipt,coalesce(i.pair_failures,0),d.login,f.attempt_revision,f.needed_field,f.received_fields,f.verification_reason,
 		coalesce(i.method,''),coalesce(p.id,co.id,d.id,''),
@@ -80,10 +80,10 @@ func readConnectorForm(ctx context.Context, db connectorFormReader, request stri
 		LEFT JOIN connector_accounts a ON a.id=b.account AND a.owner=f.owner AND a.space=f.space
 		LEFT JOIN fsm_machines binding ON binding.kind='credential-binding' AND binding.id=b.request
 		LEFT JOIN fsm_machines version ON version.kind='credential-version' AND version.id=
-			CASE WHEN (m.state IN ('pending','awaiting-decision') OR m.state='open' AND f.needed_field<>'') AND binding.state='pending' THEN b.candidate_version
+			CASE WHEN m.state IN ('pending','awaiting-decision','correction') AND binding.state='pending' THEN b.candidate_version
 			     WHEN m.state='ready' AND binding.state='active' THEN a.active_version END
 		LEFT JOIN connector_versions v ON v.account=a.id AND v.id=version.id
-			AND (version.state IN ('writing','staged') AND m.state IN ('open','pending','awaiting-decision') OR version.state='published' AND v.id=a.active_version)
+			AND (version.state IN ('writing','staged') AND m.state IN ('correction','pending','awaiting-decision') OR version.state='published' AND v.id=a.active_version)
 		WHERE f.request=$1`,
 		request).Scan(&f.binding.Owner, &f.binding.Space, &f.binding.Recipe,
 		&f.binding.Scope, &f.binding.Fields, &f.principal, &f.expires, &f.state, &f.ticket, &f.oauthProfile, &f.oauthLogin,
@@ -157,7 +157,15 @@ func (f connectorForm) status(now time.Time) cv1.ConnectorFormState {
 	if f.state != "ready" && f.state != "rejected" && f.expires <= now.Unix() {
 		return cv1.ConnectorFormState{State: "expired"}
 	}
-	return cv1.ConnectorFormState{State: f.state, Revision: f.revision}
+	state := f.state
+	if state == connectorCorrectionState {
+		state = "open"
+	}
+	return cv1.ConnectorFormState{State: state, Revision: f.revision}
+}
+
+func (f connectorForm) acceptsFields() bool {
+	return f.state == "open" || f.state == connectorCorrectionState
 }
 
 func (s connectorFormOps) boundConnectorForm(ctx context.Context, b cv1.ConnectorBinding) (connectorForm, error) {
@@ -207,10 +215,10 @@ func submitBrowserCredential(s connectorFormOps, ctx context.Context, r cv1.Subm
 	if len(f.oauthProfile) != 0 || !f.definition.Recipient.AllowsSubmission(r.ConfirmRecipient) {
 		return out, herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
-	if r.Revision != f.revision || f.needed != "" && r.ExternalRef+r.AccountRef != "" {
+	if r.Revision != f.revision || f.state == connectorCorrectionState && r.ExternalRef+r.AccountRef != "" {
 		return out, herrors.New(herrors.CodeConflict, "err.stale")
 	}
-	if f.state != "open" {
+	if !f.acceptsFields() {
 		return f.status(s.deps.Now()), nil
 	}
 	if r.AccountRef != "" {
@@ -231,7 +239,7 @@ func formSubmissionValues(s connectorFormOps, ctx context.Context, f connectorFo
 		return nil, nil
 	}
 	values, err := s.openFormFields(f, r.Ciphertext)
-	if err != nil || f.needed == "" {
+	if err != nil || f.state != connectorCorrectionState {
 		return values, err
 	}
 	return (connectorCorrectionOps{s}).mergeFormCorrection(ctx, f, values)
@@ -245,7 +253,7 @@ func cancelBrowserIntake(s connectorFormOps, ctx context.Context, r cv1.SubmitCo
 		}
 		if len(r.Ciphertext) != 0 || r.AccountRef != "" || r.ExternalRef != "" ||
 			f.expires <= s.deps.Now().Unix() || f.revision != r.Revision || !s.verifyFormProof(r, f) ||
-			f.state != "open" && f.state != "pending" && f.state != cv1.FormAwaitingDecision {
+			!f.acceptsFields() && f.state != "pending" && f.state != cv1.FormAwaitingDecision {
 			return cv1.ConnectorFormState{}, herrors.New(herrors.CodeForbidden, "err.forbidden")
 		}
 		return cv1.ConnectorFormState{State: "rejected"}, closeConnectorForm(ctx, tx, f, s.deps.Now())
@@ -358,7 +366,7 @@ func settleConnectorIntake(ctx context.Context, tx *sql.Tx, f connectorForm, ver
 	if f.state == "ready" && !verified {
 		return cv1.ConnectorFormState{}, herrors.New(herrors.CodeConflict, "err.stale")
 	}
-	if f.state == "open" && verified {
+	if f.acceptsFields() && verified {
 		return cv1.ConnectorFormState{}, herrors.New(herrors.CodeConflict, "err.stale")
 	}
 	if !verified || (f.state != "ready" && f.expires <= now.Unix()) {
@@ -452,7 +460,7 @@ func (s connectorFormOps) forgetConnectorCredential(ctx context.Context, binding
 func recordClosedConnectorIntake(ctx context.Context, tx *sql.Tx, b cv1.ConnectorBinding) error {
 	// A deletion can precede form delivery, so reserve the identifier as closed.
 	if _, err := tx.ExecContext(ctx, `INSERT INTO connector_forms
-		(request,owner,space,recipe,repository,expires_at,fields)
+		(request,owner,space,recipe,credential_scope,expires_at,fields)
 		VALUES(?1,?2,?3,?4,?5,0,?6)`, b.Request, b.Owner, b.Space, b.Recipe, b.Scope, b.Fields); err != nil {
 		return fmt.Errorf("write closed credential intake: %w", err)
 	}

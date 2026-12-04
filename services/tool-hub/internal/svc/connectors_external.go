@@ -242,7 +242,7 @@ func reviewedSlot(ctx context.Context, s *Server, a ownerreq.ApprovedAction, rev
 			return conn, fmt.Errorf("encode reviewed connector draft: %w", encodeErr)
 		}
 		conn, err = createConnector(ctx, s.db, connectorMachine(), connectorCreate{owner: a.Owner, space: a.Space,
-			target: review.Target, key: key, request: a.Request, repository: review.Scope(),
+			target: review.Target, key: key, request: a.Request, credentialScope: review.Scope(),
 			fields: strings.Join(review.Recipe.CredentialFieldIDs(), ","), draft: draft, now: s.deps.Now(), deadline: a.Deadline})
 	}
 	if err != nil {

@@ -68,7 +68,7 @@ func formSessionHash(f connectorForm, token string) [32]byte {
 }
 
 func confirmedBrowserState(state string) bool {
-	return state == "open" || state == "pending" || state == cv1.FormAwaitingDecision || state == "ready"
+	return state == "open" || state == connectorCorrectionState || state == "pending" || state == cv1.FormAwaitingDecision || state == "ready"
 }
 
 func (f connectorForm) matchesBrowser(token string) bool {

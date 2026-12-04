@@ -89,7 +89,7 @@ func intakeBrowserView(ctx context.Context, s connectorFormOps, r cv1.SubmitConn
 	if err != nil {
 		return cv1.ConnectorFormView{}, err
 	}
-	if f.state != "open" && r.BrowserSession == "" && !r.StatusOnly {
+	if !f.acceptsFields() && r.BrowserSession == "" && !r.StatusOnly {
 		return cv1.ConnectorFormView{}, herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
 	return formViewForState(ctx, s, f)
@@ -98,7 +98,7 @@ func intakeBrowserView(ctx context.Context, s connectorFormOps, r cv1.SubmitConn
 func formViewForState(ctx context.Context, s connectorFormOps, f connectorForm) (cv1.ConnectorFormView, error) {
 	out := cv1.ConnectorFormView{FormDefinition: f.definition, Destination: f.plan.Destination,
 		Operation: f.plan.Operation, OAuth: len(f.oauthProfile) != 0,
-		Snapshot: cv1.FormSnapshot{Step: "check", State: f.state, ExpiresAt: f.expires, PollAfterMS: 1500,
+		Snapshot: cv1.FormSnapshot{Step: "check", State: f.status(s.deps.Now()).State, ExpiresAt: f.expires, PollAfterMS: 1500,
 			Revision: f.revision, Needed: f.needed, Reason: f.reason}}
 	out.PriorAccount = ""
 	if f.plan.Capabilities != "" {
@@ -114,7 +114,7 @@ func formViewForState(ctx context.Context, s connectorFormOps, f connectorForm) 
 		out.Screens = out.StandardScreens(out.OAuth)
 	}
 	out, progressErr := formActivationSnapshot(ctx, s, f, out)
-	if progressErr != nil || f.state != "open" {
+	if progressErr != nil || !f.acceptsFields() {
 		return out, progressErr
 	}
 	if out.OAuth {

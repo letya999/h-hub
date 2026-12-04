@@ -26,7 +26,7 @@ func beginReviewedConnector(ctx context.Context, s *Server, c toolCall, review t
 	}
 	current, err := connectorSlot(ctx, s.db, c.claims.Owner, c.claims.Space, review.Target)
 	if err == nil {
-		if current.key == review.Recipe.Ref() && current.repository == review.Scope() && current.state == "live" {
+		if current.key == review.Recipe.Ref() && current.credentialScope == review.Scope() && current.state == "live" {
 			return thv1.BeginConnectorResult{ID: current.id, State: "live", Inventory: current.inventory}, nil
 		}
 		return out, herrors.New(herrors.CodeConflict, "err.machine-state")
@@ -39,7 +39,7 @@ func beginReviewedConnector(ctx context.Context, s *Server, c toolCall, review t
 
 func connectorBinding(conn connectorRow) cv1.ConnectorBinding {
 	return thv1.PinConnectorBinding(cv1.ConnectorBinding{Request: conn.request, Owner: conn.owner, Space: conn.space,
-		Recipe: conn.key, Scope: conn.repository, Fields: conn.fields}, conn.id, conn.draft)
+		Recipe: conn.key, Scope: conn.credentialScope, Fields: conn.fields}, conn.id, conn.draft)
 }
 
 func connectorBroker(ctx context.Context, s *Server) (cv1.Client, error) {
@@ -140,7 +140,7 @@ func sendConnectorForm(ctx context.Context, s *Server, a ownerreq.ApprovedAction
 }
 
 func closeConnectorSecret(ctx context.Context, s *Server, conn connectorRow) error {
-	if conn.repository == "" {
+	if conn.credentialScope == "" {
 		return nil
 	}
 	broker, err := connectorBroker(ctx, s)
@@ -162,7 +162,7 @@ func closeConnectorSecret(ctx context.Context, s *Server, conn connectorRow) err
 
 func cleanupCredentialApproval(ctx context.Context, s *Server, a ownerreq.ApprovedAction, review thv1.ConnectorReview) error {
 	conn := connectorRow{request: a.Request, owner: a.Owner, space: a.Space, key: review.Recipe.Ref(),
-		repository: review.Scope(), fields: strings.Join(review.Recipe.CredentialFieldIDs(), ",")}
+		credentialScope: review.Scope(), fields: strings.Join(review.Recipe.CredentialFieldIDs(), ",")}
 	if err := s.db.QueryRowContext(ctx, "SELECT credential_fields FROM connectors WHERE request_id=$1", a.Request).Scan(&conn.fields); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("read failed credential binding: %w", err)
 	}
