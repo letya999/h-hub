@@ -107,13 +107,15 @@ func (s *Server) SweepConnectorIntake(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
+			now := s.deps.Now()
 			ops := connectorOAuthOps{connectorFormOps{s}}
-			if _, err := oauthMachine.Sweep(ctx, s.db, s.deps.Now(), 16, ops.closeOAuthForm); err != nil {
+			if _, err := oauthMachine.Sweep(ctx, s.db, now, 16, ops.closeOAuthForm); err != nil {
 				s.l.Error(ctx, "expire connector OAuth", err)
 			}
-			if _, err := connectorFormMachine.Sweep(ctx, s.db, s.deps.Now(), 16, clearConnectorIntake); err != nil {
+			if _, err := connectorFormMachine.Sweep(ctx, s.db, now, 16, clearConnectorIntake); err != nil {
 				s.l.Error(ctx, "expire connector intake", err)
 			}
+			expireCredentialCandidates(ctx, s, now)
 			if err := s.sweepConnectorOutcomes(ctx); err != nil {
 				s.l.Error(ctx, "expire connector outcomes", err)
 			}
