@@ -188,7 +188,7 @@ func recoveryPins(pins []cv1.RecoveryPin) map[string]cv1.RecoveryPin {
 }
 
 func recoveryRequests(ctx context.Context, db *sql.DB) ([]string, error) {
-	rows, err := db.QueryContext(ctx, "SELECT id FROM fsm_machines WHERE kind='connector-form' AND state IN ('open','pending','ready') ORDER BY id")
+	rows, err := db.QueryContext(ctx, "SELECT id FROM fsm_machines WHERE kind='connector-form' AND state NOT IN ('expired','rejected') ORDER BY id")
 	if err != nil {
 		return nil, fmt.Errorf("read recovered bindings: %w", err)
 	}

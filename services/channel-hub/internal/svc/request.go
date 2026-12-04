@@ -48,12 +48,17 @@ func (o *requestOps) deliverRequest(ctx context.Context, r cv1.DeliverRequestReq
 	if err != nil {
 		return cv1.DeliverRequestResp{}, err
 	}
-	if r.Kind == cv1.CredentialFormKind && t.channel == "telegram" {
-		t.external = t.chat
+	if r.Kind == cv1.BrowserPairingKind {
+		if _, err := telegramFormUser(t, t.channel == "telegram" && o.deps.TG != nil); err != nil {
+			return cv1.DeliverRequestResp{}, err
+		}
 	}
 	space := ""
 	if r.Form != nil {
 		space = r.Form.Space
+		if t.channel == "telegram" {
+			t.external = t.chat
+		}
 	}
 	if err := o.verifyAddressee(ctx, t, r.Owner, space); err != nil {
 		return cv1.DeliverRequestResp{}, err
@@ -96,15 +101,17 @@ func validDeliver(r cv1.DeliverRequestReq) error {
 		r.Deadline > 0, "err.invalid-arg"); err != nil {
 		return err //nolint:wrapcheck // shared error form
 	}
-	if r.Kind == cv1.CredentialFormKind {
-		if !validCredentialForm(r) {
-			return herrors.New(herrors.CodeInvalid, "err.invalid-arg")
-		}
-		return nil
+	var valid bool
+	switch r.Kind {
+	case cv1.CredentialFormKind:
+		valid = validCredentialForm(r)
+	case cv1.BrowserPairingKind:
+		valid = validPairingPrompt(r)
+	case orv1.KindQuestion, orv1.KindChoice, orv1.KindApproval:
+		valid = r.Form == nil && r.OAuth == nil && r.Pairing == nil
 	}
-	if r.Form != nil || r.OAuth != nil || (r.Kind != orv1.KindQuestion && r.Kind != orv1.KindChoice && r.Kind != orv1.KindApproval) {
-		return herrors.New(herrors.CodeInvalid, "err.invalid-arg"). //nolint:wrapcheck // shared error form
-										With("kind", r.Kind)
+	if !valid {
+		return herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	return nil
 }
@@ -207,11 +214,15 @@ func insertRequestLink(ctx context.Context, tx *sql.Tx,
 	if err != nil {
 		return fmt.Errorf("link options: %w", err)
 	}
+	browserRequest, browserSpace := "", ""
+	if r.Pairing != nil {
+		browserRequest, browserSpace = r.Form.Request, r.Form.Space
+	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO request_links
-		(request_id,delivery_id,channel,external_id,chat_id,topic,owner,options,deadline_at)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,to_timestamp($9))`,
+		(request_id,delivery_id,channel,external_id,chat_id,topic,owner,options,deadline_at,browser_request,browser_space)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,to_timestamp($9),$10,$11)`,
 		r.Request, deliveryID, t.channel, t.external, t.chat, t.topic,
-		r.Owner, opts, r.Deadline); err != nil {
+		r.Owner, opts, r.Deadline, browserRequest, browserSpace); err != nil {
 		return fmt.Errorf("link insert: %w", err)
 	}
 	return nil
@@ -270,9 +281,11 @@ func (o *requestOps) retireDelivery(ctx context.Context, tx *sql.Tx, id string) 
 }
 
 type linkRow struct {
-	request, owner string
-	open           bool
-	prompt         string
+	request, owner               string
+	open                         bool
+	prompt                       string
+	browserRequest, browserSpace string
+	deadline                     int64
 }
 
 type replyReceipt struct {
@@ -320,6 +333,9 @@ func (o *requestOps) answerReceipt(ctx context.Context, r inputRow, l linkRow, r
 	if !auth.CanAct(auth.Scope{Owner: resolved.Owner}, auth.Scope{Owner: l.owner}) {
 		return o.refuseClosed(ctx, r, r.telegramLanguage())
 	}
+	if l.browserRequest != "" {
+		return o.answerBrowserPairing(ctx, r, l, resolved.Space, receipt.Choice)
+	}
 	raw := r.body
 	if r.kind == "answer" {
 		raw = strconv.Itoa(receipt.Choice)
@@ -329,19 +345,22 @@ func (o *requestOps) answerReceipt(ctx context.Context, r inputRow, l linkRow, r
 
 func (o *requestOps) replyLink(ctx context.Context, r inputRow, receipt int64) (linkRow, error) {
 	var l linkRow
-	query := `SELECT request_id,owner,(answered_at IS NULL AND deadline_at > $1),m.body
+	query := `SELECT request_id,owner,(answered_at IS NULL AND deadline_at > $1),m.body,
+		browser_request,browser_space,extract(epoch FROM deadline_at)::bigint
 		FROM request_links l JOIN mock_outbox m ON m.delivery_id=l.delivery_id
 		WHERE l.channel='mock' AND l.external_id=$2 AND m.external_id=$2 AND m.seq=$3
 		AND l.request_id NOT LIKE 'form-%'`
 	args := []any{o.now(), r.external, receipt}
 	if r.channel == "telegram" {
-		query = `SELECT request_id,owner,(answered_at IS NULL AND deadline_at > $1),d.body
+		query = `SELECT request_id,owner,(answered_at IS NULL AND deadline_at > $1),d.body,
+			browser_request,browser_space,extract(epoch FROM deadline_at)::bigint
 			FROM request_links l JOIN deliveries d ON d.id=l.delivery_id
 			WHERE l.channel='telegram' AND l.chat_id=$2 AND l.topic=$4 AND d.telegram_message_id=$3
 			AND l.request_id NOT LIKE 'form-%'`
 		args = []any{o.now(), r.chat, receipt, r.topic}
 	}
-	err := o.db.QueryRowContext(ctx, query, args...).Scan(&l.request, &l.owner, &l.open, &l.prompt)
+	err := o.db.QueryRowContext(ctx, query, args...).Scan(&l.request, &l.owner, &l.open, &l.prompt,
+		&l.browserRequest, &l.browserSpace, &l.deadline)
 	if err != nil {
 		return l, fmt.Errorf("delivery receipt: %w", err)
 	}

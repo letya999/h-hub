@@ -1,4 +1,5 @@
 const pair = document.querySelector("#pair");
+const comparison = document.querySelector("#pair-comparison");
 const form = document.querySelector("#credential");
 const submit = document.querySelector("#submit");
 const fields = document.querySelector("#fields");
@@ -110,6 +111,15 @@ async function applySnapshot(current) {
     pair.hidden = true;
   }
   const state = current.Snapshot.State;
+  if (comparison) {
+    comparison.hidden = state !== "pairing";
+    document.querySelector("#pair-code").textContent = current.PairingCode || "";
+  }
+  if (state === "pairing") {
+    statusText.textContent = "";
+    scheduleStatus();
+    return;
+  }
   showApprovedDetails(current);
   const actions = current.Snapshot.Actions || [];
   const activation = current.Snapshot.Activation;
@@ -226,7 +236,14 @@ async function refreshStatus(retry) {
     const response = config.loopback ? await callForm("/status" + lang) :
       await fetch(location.pathname + "/status" + lang, {cache: "no-store", redirect: "error"});
     if (response.status === 403) {
-      if (view) statusText.textContent = config.refused;
+      if (view && generation === statusGeneration) {
+        view = undefined;
+        if (comparison) comparison.hidden = true;
+        form.reset();
+        form.hidden = true;
+        fields.replaceChildren();
+        statusText.textContent = config.refused;
+      }
       return;
     }
     if (!response.ok) throw new Error();
@@ -244,7 +261,6 @@ pair?.addEventListener("submit", async (event) => {
   event.preventDefault();
   const button = pair.querySelector("button");
   button.disabled = true;
-  ticket = document.querySelector("#pair-code").value.trim();
   await openForm();
   button.disabled = false;
 });

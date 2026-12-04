@@ -200,11 +200,11 @@ func (ad *tgAdapter) tgSendByKind(ctx context.Context, tx *sql.Tx, tok string, d
 // routes the typed reply.
 func (ad *tgAdapter) tgSendRequest(ctx context.Context, tx *sql.Tx, tok string, d deliveryRow, chat int64) error {
 	var (
-		requestID string
-		opts      []byte
+		requestID, browserRequest string
+		opts                      []byte
 	)
-	err := tx.QueryRowContext(ctx, `SELECT request_id,options FROM request_links
-		WHERE delivery_id=$1`, d.id).Scan(&requestID, &opts)
+	err := tx.QueryRowContext(ctx, `SELECT request_id,options,browser_request FROM request_links
+		WHERE delivery_id=$1`, d.id).Scan(&requestID, &opts, &browserRequest)
 	if err != nil {
 		return fmt.Errorf("tg request link: %w", err)
 	}
@@ -216,8 +216,13 @@ func (ad *tgAdapter) tgSendRequest(ctx context.Context, tx *sql.Tx, tok string, 
 	if strings.HasPrefix(requestID, cv1.CredentialFormPrefix) && len(options) == 2 {
 		options, formURL = options[:1], options[1]
 	}
+	text := d.body
+	if browserRequest != "" {
+		id := strings.TrimPrefix(requestID, cv1.BrowserPairingPrefix)
+		text = locale.T(locale.FromText(d.body, locale.EN), "form.pair-code", "code", (credv1.BrowserPairing{ID: id}).Code())
+	}
 	receipt, err := ad.api.sendRequest(ctx, tok, tgRequestMsg{
-		Chat: chat, Topic: d.topic, Text: d.body,
+		Chat: chat, Topic: d.topic, Text: text,
 		RequestID: requestID, Options: options, FormURL: formURL})
 	if err != nil {
 		return err

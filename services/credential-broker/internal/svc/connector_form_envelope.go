@@ -46,9 +46,11 @@ func newFormRecord(sealer *seal.Seal, r cv1.OpenConnectorFormReq) (formRecord, e
 		return out, fmt.Errorf("encode credential form: %w", err)
 	}
 	out.definition = string(raw)
-	out.ticket, err = sealer.Seal(connectorTicketPurpose, r.Binding.Request, []byte(rand.Text()))
-	if err != nil {
-		return out, fmt.Errorf("seal form ticket: %w", err)
+	if r.Loopback {
+		out.ticket, err = sealer.Seal(connectorTicketPurpose, r.Binding.Request, []byte(rand.Text()))
+		if err != nil {
+			return out, fmt.Errorf("seal form ticket: %w", err)
+		}
 	}
 	if r.OAuth != nil {
 		return out, nil
@@ -72,16 +74,23 @@ func (s connectorFormOps) connectorFormView(ctx context.Context, r cv1.SubmitCon
 	if len(r.Ciphertext) != 0 || r.AccountRef+r.ExternalRef != "" || r.Cancel || r.RetryLaunch {
 		return out, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
-	read := s.pairedConnectorForm
-	if r.BrowserTicket != "" && r.BrowserSession != "" {
-		read = s.pairBrowserForm
+	return intakeBrowserView(ctx, s, r)
+}
+
+func intakeBrowserView(ctx context.Context, s connectorFormOps, r cv1.SubmitConnectorFormReq) (cv1.ConnectorFormView, error) {
+	if r.BeginBrowser || !r.Loopback && r.StatusOnly {
+		view, found, err := browserPairingView(ctx, s, r)
+		if found || err != nil {
+			return view, err
+		}
+		r.BeginBrowser = false
 	}
-	f, err := read(ctx, r)
+	f, err := s.pairedConnectorForm(ctx, r)
 	if err != nil {
-		return out, err
+		return cv1.ConnectorFormView{}, err
 	}
 	if f.state != "open" && r.BrowserSession == "" && !r.StatusOnly {
-		return out, herrors.New(herrors.CodeForbidden, "err.forbidden")
+		return cv1.ConnectorFormView{}, herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
 	return formViewForState(ctx, s, f)
 }

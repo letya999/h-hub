@@ -53,6 +53,18 @@ func (r ConnectorReview) FormDelivery(b cv1.ConnectorBinding, connector, convers
 		Conversation: conversation, Form: &b, OAuth: oauth, FormPlan: CredentialPlan(r.Recipe, connector), FormDefinition: definition}
 }
 
+func BrowserConfirmationDelivery(b cv1.ConnectorBinding, pair *cv1.BrowserPairing, conversation string, lang locale.Lang) channelv1.DeliverRequestReq {
+	if pair == nil || !pair.Valid() {
+		return channelv1.DeliverRequestReq{}
+	}
+	return channelv1.DeliverRequestReq{
+		Request: channelv1.BrowserPairingPrefix + pair.ID, Owner: b.Owner, Conversation: conversation,
+		Kind: channelv1.BrowserPairingKind, Form: &b, Pairing: pair, Deadline: pair.ExpiresAt,
+		Prompt:  locale.T(lang, "form.pair-label"),
+		Options: []string{locale.T(lang, "form.pair-confirm"), locale.T(lang, "form.pair-deny")},
+	}
+}
+
 // CredentialPlan binds the form to the approved use. Compatibility excludes launch and transport.
 func CredentialPlan(r Recipe, connector string) cv1.ConnectorBindingPlan {
 	if len(r.Requirements) != 1 {

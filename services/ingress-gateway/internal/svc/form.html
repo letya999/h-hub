@@ -14,10 +14,9 @@
 <h1>{{.Title}}</h1>
 {{if not .Loopback}}
 <form id="pair">
-  <label for="pair-code">{{.PairLabel}}</label>
-  <input id="pair-code" type="password" autocomplete="off" required maxlength="64">
   <button type="submit">{{.Open}}</button>
 </form>
+<p id="pair-comparison" hidden>{{.PairLabel}} <strong id="pair-code"></strong></p>
 {{end}}
   <dl id="approved-details" hidden>
     <dt>{{.Recipient}}</dt><dd id="destination"></dd>

@@ -115,7 +115,7 @@ func TestTelegramClosesOneLocalizedApprovalKeyboard(t *testing.T) {
 	}
 }
 
-func TestPublicCredentialCodeIsSentOnlyToLinkedTelegramUser(t *testing.T) {
+func TestPublicCredentialOfferSendsOnlyTheLinkToLinkedTelegramUser(t *testing.T) {
 	t.Parallel()
 	testkit.Req(t, "adr.ingress-ownership.paired-form")
 	const code = "one-time-fixture-code"
@@ -127,7 +127,7 @@ func TestPublicCredentialCodeIsSentOnlyToLinkedTelegramUser(t *testing.T) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		httpapi.WriteJSON(w, credv1.OpenConnectorFormResp{State: "open", BrowserTicket: code})
+		httpapi.WriteJSON(w, credv1.OpenConnectorFormResp{State: "unpaired", BrowserTicket: code})
 	}))
 	t.Cleanup(broker.Close)
 	s := telegramReplyServer(t, make(chan telegramReplyCall, 1))
@@ -148,9 +148,38 @@ func TestPublicCredentialCodeIsSentOnlyToLinkedTelegramUser(t *testing.T) {
 	var body, options string
 	err = s.db.QueryRowContext(t.Context(), `SELECT d.body,l.options::text FROM deliveries d
 		JOIN request_links l ON l.delivery_id=d.id WHERE d.id=$1`, out.Delivery).Scan(&body, &options)
-	if err != nil || !strings.Contains(body, code) || strings.Contains(options, code) ||
+	if err != nil || strings.Contains(body, code) || strings.Contains(options, code) ||
 		!strings.Contains(options, "https://forms.example/connector-form/"+b.Request) {
 		t.Fatalf("public form URL and private pairing were not delivered separately: %v", err)
+	}
+}
+
+func TestBrowserComparisonCodeOnlyRenderedAtSend(t *testing.T) {
+	t.Parallel()
+	calls := make(chan telegramReplyCall, 1)
+	s := telegramReplyServer(t, calls)
+	pair := credv1.BrowserPairing{ID: "YWJjZGVmZ2hpamtsbW5vcA", ExpiresAt: s.now().Add(time.Minute).Unix()}
+	b := credv1.ConnectorBinding{Request: "req-browser-fixture", Owner: "tguser1", Space: "space-t1",
+		Recipe: "remote:fixture@1", Fields: "api_key"}
+	req := cv1.DeliverRequestReq{Request: cv1.BrowserPairingPrefix + pair.ID, Owner: b.Owner, Form: &b,
+		Kind: cv1.BrowserPairingKind, Prompt: "Confirm the browser.", Deadline: pair.ExpiresAt,
+		Options: []string{"Confirm", "This isn't me"}, Pairing: &pair, Channel: "telegram", Chat: "480637186"}
+	o := &requestOps{s}
+	first, err := o.deliverRequest(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next, err := o.deliverRequest(t.Context(), req); err != nil || next != first {
+		t.Fatalf("repeated publication created another Telegram prompt: %v", err)
+	}
+	if done, err := s.send(t.Context(), first.Delivery); !done || err != nil {
+		t.Fatalf("send comparison prompt: %t %v", done, err)
+	}
+	text := locale.T(locale.EN, "form.pair-code", "code", pair.Code())
+	assertTelegramCalls(t, calls, []telegramReplyCall{{method: "sendMessage", text: text}})
+	var body string
+	if err := s.db.QueryRowContext(t.Context(), `SELECT body FROM deliveries WHERE id=$1`, first.Delivery).Scan(&body); err != nil || strings.Contains(body, pair.Code()) {
+		t.Fatalf("comparison code persisted outside the Telegram call: %v", err)
 	}
 }
 

@@ -36,6 +36,7 @@ type ConnectorFormView struct {
 	DeviceAvailable        bool     `json:",omitempty"`
 	Rights                 []string `json:",omitempty"`
 	AccountLabel           string   `json:",omitempty"`
+	PairingCode            string   `json:",omitempty"`
 	PublicKey, Context     []byte
 	Snapshot               FormSnapshot
 }

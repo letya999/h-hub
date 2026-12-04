@@ -95,11 +95,16 @@ func (b *publicTelegram) text(text string) {
 
 func (b *publicTelegram) approve(t *testing.T, message botMessage) {
 	t.Helper()
-	if len(message.Keys.Rows) == 0 || len(message.Keys.Rows[0]) == 0 {
-		t.Fatal("Telegram approval has no callback")
+	b.choose(t, message, 0)
+}
+
+func (b *publicTelegram) choose(t *testing.T, message botMessage, index int) {
+	t.Helper()
+	if len(message.Keys.Rows) <= index || len(message.Keys.Rows[index]) == 0 || message.Keys.Rows[index][0].Data == "" {
+		t.Fatal("Telegram choice has no callback")
 	}
 	b.addUpdate("callback_query", map[string]any{"id": fmt.Sprint(message.ID), "from": b.sender(),
-		"data": message.Keys.Rows[0][0].Data, "message": map[string]any{"message_id": message.ID, "chat": b.privateChat()}})
+		"data": message.Keys.Rows[index][0].Data, "message": map[string]any{"message_id": message.ID, "chat": b.privateChat()}})
 }
 
 func (b *publicTelegram) addUpdate(kind string, value map[string]any) {

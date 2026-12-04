@@ -23,12 +23,8 @@ func TestConnectorCorrectionRetainsOnlyVerifiedAttemptFields(t *testing.T) {
 		{ID: "workspace", Kind: "text", Mode: "probe", SourceRule: "required", Max: 100, LabelKey: "form.credential.field"},
 	}}
 	ctx := t.Context()
-	open, err := s.openConnectorForm(ctx, cv1.OpenConnectorFormReq{Binding: b, UserID: 42,
+	proof := openConfirmedBrowser(t, s, cv1.OpenConnectorFormReq{Binding: b, UserID: 42,
 		ExpiresAt: s.deps.Now().Add(time.Minute).Unix(), Definition: def})
-	if err != nil {
-		t.Fatal(err)
-	}
-	proof := cv1.SubmitConnectorFormReq{Request: b.Request, BrowserTicket: open.BrowserTicket, BrowserSession: rand.Text()}
 	view, err := s.connectorFormView(ctx, proof)
 	if err != nil {
 		t.Fatal(err)
@@ -36,9 +32,8 @@ func TestConnectorCorrectionRetainsOnlyVerifiedAttemptFields(t *testing.T) {
 	other := proof
 	other.BrowserSession = rand.Text()
 	if _, err := s.connectorFormView(ctx, other); herrors.CodeOf(err) != herrors.CodeForbidden {
-		t.Fatal("a second browser paired with the spent ticket")
+		t.Fatal("a second browser read the confirmed form")
 	}
-	proof.BrowserTicket = ""
 	value := rand.Text()
 	cipher := testkit.SealForm(t, view.PublicKey, view.Context, cv1.FormKeyContext, map[string]any{
 		"Values": map[string]string{"token": value}, "Skipped": []string{"workspace"},

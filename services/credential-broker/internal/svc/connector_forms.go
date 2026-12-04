@@ -142,7 +142,7 @@ func (f connectorForm) matchesOpen(r cv1.OpenConnectorFormReq, profile []byte) b
 }
 
 func (f connectorForm) status(now time.Time) cv1.ConnectorFormState {
-	if (f.state == "open" || f.state == "pending" || f.state == "uncertain") && f.expires <= now.Unix() {
+	if f.state != "ready" && f.state != "rejected" && f.expires <= now.Unix() {
 		return cv1.ConnectorFormState{State: "expired"}
 	}
 	return cv1.ConnectorFormState{State: f.state, Revision: f.revision}
@@ -165,7 +165,11 @@ func readBoundConnectorForm(ctx context.Context, db connectorFormReader, b cv1.C
 
 func (s connectorFormOps) connectorFormState(ctx context.Context, b cv1.ConnectorBinding) (cv1.ConnectorFormState, error) {
 	f, err := s.boundConnectorForm(ctx, b)
-	return f.status(s.deps.Now()), err
+	out := f.status(s.deps.Now())
+	if err == nil && out.State == "pairing" {
+		out.Pairing = f.browserPairing()
+	}
+	return out, err
 }
 
 func (s connectorFormOps) submitConnectorForm(ctx context.Context, r cv1.SubmitConnectorFormReq) (cv1.ConnectorFormState, error) {

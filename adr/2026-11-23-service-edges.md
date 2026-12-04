@@ -8,17 +8,9 @@ Calls without a declared identity create ambient trust between components.
 
 ## Decision
 
-Every inter-service call carries an Ed25519 service token: the caller
-proves its key to identity-hub (`IssueServiceToken`), receives a token
-scoped to `(sub, aud)`, and the callee verifies the signature against
-the distributed public key and the edge table rendered from
-`deploy/descriptor.yaml` — the table, not the token, binds the
-operation. An operation between services starts as an `edge` line in
-the descriptor; `keydist` renders the table into each service's keys
-volume. No edge, no call.
-The operator signs a short delegation request; identity-hub checks its
-owner, space and target, audits `ActAs`, then issues a scoped owner
-token. Operator operations verify that token and its declared edge.
+Every inter-service call carries an Ed25519 service token. The caller proves its key to identity-hub (`IssueServiceToken`) and receives a token scoped to `(sub, aud)`. The callee verifies the signature and the operation against the edges from `deploy/descriptor.yaml`, which keydist renders into each service's keys volume.
+
+For `ActAs`, identity-hub verifies the operator's signed delegation request, checks owner, space and target, audits the operation and issues a scoped owner token. Operator operations verify that token and its declared edge.
 
 ## Rejected
 

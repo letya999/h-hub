@@ -74,7 +74,11 @@ func awaitConnectorCredential(ctx context.Context, s *Server, a ownerreq.Approve
 	switch state.State {
 	case "pending", "uncertain":
 		return ownerreq.ErrAwaitingExternalInput
-	case "open":
+	case "pairing":
+		return deliverCredentialForm(ctx, s, thv1.BrowserConfirmationDelivery(binding, state.Pairing, a.Conversation, locale.FromCode(a.Language)))
+	case "pair-blocked":
+		return offerFreshCredentialForm(ctx, s, a, conn, review.Passport)
+	case "unpaired", "open":
 		return sendConnectorForm(ctx, s, a, conn, review)
 	case "ready":
 		return nil
@@ -85,19 +89,18 @@ func awaitConnectorCredential(ctx context.Context, s *Server, a ownerreq.Approve
 	return errCredentialRefused
 }
 
-func forgetConnectorCredential(ctx context.Context, s *Server, conn connectorRow) error {
-	if conn.repository == "" {
-		return nil
+func deliverCredentialForm(ctx context.Context, s *Server, delivery channelv1.DeliverRequestReq) error {
+	if delivery.Request == "" {
+		return herrors.New(herrors.CodeConflict, "err.stale")
 	}
-	broker, err := connectorBroker(ctx, s)
+	client, err := requestChannel(s, ctx)
 	if err != nil {
 		return err
 	}
-	err = broker.ForgetConnectorCredential(ctx, connectorBinding(conn))
-	if err != nil && herrors.CodeOf(err) != herrors.CodeNotFound {
-		return fmt.Errorf("forget connector credential: %w", err)
+	if _, err := client.DeliverRequest(ctx, delivery); err != nil {
+		return fmt.Errorf("deliver credential prompt: %w", err)
 	}
-	return nil
+	return ownerreq.ErrAwaitingExternalInput
 }
 
 func verifyConnectorCredential(ctx context.Context, s *Server, broker cv1.Client, review thv1.ConnectorReview, check cv1.SettleConnectorFormReq) (cv1.ConnectorFormState, error) {
@@ -117,10 +120,6 @@ func verifyConnectorCredential(ctx context.Context, s *Server, broker cv1.Client
 }
 
 func sendConnectorForm(ctx context.Context, s *Server, a ownerreq.ApprovedAction, conn connectorRow, review thv1.ConnectorReview) error {
-	channel, err := requestChannel(s, ctx)
-	if err != nil {
-		return err
-	}
 	b := connectorBinding(conn)
 	if file := review.Recipe.Launch.File; file != nil {
 		egress, err := connectorEgress(ctx, s)
@@ -131,19 +130,25 @@ func sendConnectorForm(ctx context.Context, s *Server, a ownerreq.ApprovedAction
 			return fmt.Errorf("preflight trusted credential delivery: %w", err)
 		}
 	}
-	_, err = channel.DeliverRequest(ctx, review.FormDelivery(b, conn.id, a.Conversation, s.deps.Now().Add(credentialFormTTL).Unix(), locale.FromCode(a.Language)))
-	if err != nil {
-		return fmt.Errorf("deliver connector credential form: %w", err)
-	}
-	return ownerreq.ErrAwaitingExternalInput
+	return deliverCredentialForm(ctx, s, review.FormDelivery(b, conn.id, a.Conversation, s.deps.Now().Add(credentialFormTTL).Unix(), locale.FromCode(a.Language)))
 }
 
-func closeConnectorForm(ctx context.Context, s *Server, request string) error {
+func closeConnectorSecret(ctx context.Context, s *Server, conn connectorRow) error {
+	if conn.repository == "" {
+		return nil
+	}
+	broker, err := connectorBroker(ctx, s)
+	if err != nil {
+		return err
+	}
+	if err := broker.ForgetConnectorCredential(ctx, connectorBinding(conn)); err != nil && herrors.CodeOf(err) != herrors.CodeNotFound {
+		return fmt.Errorf("forget connector credential: %w", err)
+	}
 	channel, err := requestChannel(s, ctx)
 	if err != nil {
 		return err
 	}
-	_, err = channel.RetractRequest(ctx, channelv1.RetractRequestReq{Request: channelv1.CredentialFormPrefix + request})
+	_, err = channel.RetractRequest(ctx, channelv1.RetractRequestReq{Request: channelv1.CredentialFormPrefix + conn.request})
 	if err != nil && herrors.CodeOf(err) != herrors.CodeNotFound {
 		return fmt.Errorf("close connector credential form: %w", err)
 	}

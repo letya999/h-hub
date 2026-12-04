@@ -15,19 +15,26 @@ import (
 )
 
 func validCredentialForm(r cv1.DeliverRequestReq) bool {
-	return r.Form != nil && r.Form.Valid() && r.Form.Owner == r.Owner && r.Request == cv1.CredentialFormPrefix+r.Form.Request &&
+	return r.Pairing == nil && validFormAddressee(r) && r.Request == cv1.CredentialFormPrefix+r.Form.Request &&
 		(r.OAuth == nil || r.Form.Fields == "" && r.Form.Scope == r.OAuth.Scope())
 }
 
+func validFormAddressee(r cv1.DeliverRequestReq) bool {
+	return r.Form != nil && r.Form.Valid() && r.Form.Owner == r.Owner
+}
+
 func (o *requestOps) prepareFormDelivery(ctx context.Context, tx *sql.Tx, t reqTarget, r *cv1.DeliverRequestReq) (string, error) {
-	if r.Kind != cv1.CredentialFormKind {
+	if r.Kind != cv1.CredentialFormKind && r.Kind != cv1.BrowserPairingKind {
 		return "", nil
 	}
 	id, err := existingFormDelivery(ctx, tx, r.Request)
 	if id != "" || err != nil {
 		return id, err
 	}
-	return "", o.prepareCredentialForm(ctx, t, r)
+	if r.Kind == cv1.CredentialFormKind {
+		return "", o.prepareCredentialForm(ctx, t, r)
+	}
+	return "", nil
 }
 
 func (o *requestOps) prepareCredentialForm(ctx context.Context, t reqTarget, r *cv1.DeliverRequestReq) error {
@@ -74,9 +81,6 @@ func credentialFormChannel(t reqTarget, loopback bool) bool {
 func describeCredentialForm(origin *url.URL, r *cv1.DeliverRequestReq, ticket string) {
 	lang := locale.FromText(r.Prompt, locale.EN)
 	r.Options = credentialFormOptions(origin, lang, *r, ticket)
-	if origin.Scheme == "https" && ticket != "" {
-		r.Prompt += "\n\n" + locale.T(lang, "form.pair-code", "code", ticket)
-	}
 }
 
 func telegramFormUser(t reqTarget, enabled bool) (int64, error) {

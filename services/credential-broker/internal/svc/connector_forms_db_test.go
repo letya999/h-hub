@@ -24,16 +24,16 @@ func TestConnectorCredentialFormScopeAndReplay(t *testing.T) {
 	s := connectorFormTestBroker(t)
 	now := s.deps.Now()
 	b := cv1.ConnectorBinding{Request: "req-connector-demo", Owner: "alice", Space: "space-a", Recipe: "recipe", Scope: "example/private"}
-	form, err := s.openConnectorForm(ctx, cv1.OpenConnectorFormReq{Binding: b, UserID: 42, ExpiresAt: now.Add(time.Minute).Unix()})
+	form, err := s.openConnectorForm(ctx, cv1.OpenConnectorFormReq{Binding: b, Loopback: true, ExpiresAt: now.Add(time.Minute).Unix()})
 	if err != nil {
 		t.Fatal(err)
 	}
 	token := "fixture_" + rand.Text()
 	for _, wrong := range []string{"", rand.Text()} {
-		_, err := s.submitConnectorForm(ctx, cv1.SubmitConnectorFormReq{Request: b.Request, BrowserTicket: wrong})
+		_, err := s.submitConnectorForm(ctx, cv1.SubmitConnectorFormReq{Request: b.Request, BrowserTicket: wrong, Loopback: true})
 		testkit.Deny(t, "adr.verified-secret-form.single-use-binding", herrors.CodeOf(err) == herrors.CodeForbidden)
 	}
-	submit := cv1.SubmitConnectorFormReq{Request: b.Request, BrowserTicket: form.BrowserTicket}
+	submit := cv1.SubmitConnectorFormReq{Request: b.Request, BrowserTicket: form.BrowserTicket, Loopback: true}
 	sealBrokerForm(t, s, &submit, map[string]string{"value": token})
 	if res, err := s.submitConnectorForm(ctx, submit); err != nil || res.State != "pending" {
 		t.Fatalf("form state %s: %v", res.State, err)
@@ -155,11 +155,7 @@ func TestCredentialEnvelopeBindsPairingSchemaAndDeadline(t *testing.T) {
 	const request = "req-public-envelope"
 	b := cv1.ConnectorBinding{Request: request, Owner: "alice", Space: "a", Recipe: "source", Fields: "api_key"}
 	open := cv1.OpenConnectorFormReq{Binding: b, UserID: 42, ExpiresAt: now.Add(time.Minute).Unix()}
-	form, err := s.openConnectorForm(t.Context(), open)
-	if err != nil {
-		t.Fatal(err)
-	}
-	in := cv1.SubmitConnectorFormReq{Request: request, BrowserTicket: form.BrowserTicket}
+	in := openConfirmedBrowser(t, s, open)
 	view, err := s.connectorFormView(t.Context(), in)
 	if err != nil {
 		t.Fatal(err)

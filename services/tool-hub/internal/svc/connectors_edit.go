@@ -27,12 +27,10 @@ func proposeConnectorEdit(ctx context.Context, s *Server, c toolCall, in thv1.Co
 	if !editAllowed(conn, in.Action) {
 		return out, herrors.New(herrors.CodeConflict, "err.machine-state")
 	}
-	raw, err := json.Marshal(thv1.ConnectorEdit{ID: conn.id, Action: in.Action, Passport: c.specDigest, Prior: conn.request})
+	p, err := connectorEditProposal(conn, in.Action, c.specDigest, locale.FromCode(c.language))
 	if err != nil {
-		return out, fmt.Errorf("encode connector edit: %w", err)
+		return out, err
 	}
-	p := ownerreq.ActionProposal{Durable: true, Group: connectorEditAction + conn.id + "/", Key: string(raw),
-		Prompt: locale.T(locale.FromCode(c.language), "tool.connector-"+in.Action, "target", conn.target)}
 	approval, err := ownerreq.ApproveHumanAction(s.oreq, ctx, c.claims, p)
 	if err != nil {
 		return out, fmt.Errorf("approve connector edit: %w", err)
@@ -42,6 +40,26 @@ func proposeConnectorEdit(ctx context.Context, s *Server, c toolCall, in thv1.Co
 
 func editAllowed(c connectorRow, action string) bool {
 	return thv1.ConnectorEditAllowed(action, c.state, c.repository != "", len(c.draft) > 0)
+}
+
+func offerFreshCredentialForm(ctx context.Context, s *Server, a ownerreq.ApprovedAction, conn connectorRow, passport string) error {
+	proposal, err := connectorEditProposal(conn, "resend", passport, locale.FromCode(a.Language))
+	if err != nil {
+		return err
+	}
+	if err := ownerreq.FollowApproval(s.oreq, ctx, a, proposal); err != nil {
+		return fmt.Errorf("offer form reissue after browser refusal: %w", err)
+	}
+	return errCredentialRefused
+}
+
+func connectorEditProposal(conn connectorRow, action, passport string, lang locale.Lang) (ownerreq.ActionProposal, error) {
+	raw, err := json.Marshal(thv1.ConnectorEdit{ID: conn.id, Action: action, Passport: passport, Prior: conn.request})
+	if err != nil {
+		return ownerreq.ActionProposal{}, fmt.Errorf("encode connector edit: %w", err)
+	}
+	return ownerreq.ActionProposal{Durable: true, Group: connectorEditAction + conn.id + "/", Key: string(raw),
+		Prompt: locale.T(lang, "tool.connector-"+action, "target", conn.target)}, nil
 }
 
 func applyConnectorEdit(ctx context.Context, s *Server, a ownerreq.ApprovedAction, raw string) (string, error) {

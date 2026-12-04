@@ -185,7 +185,7 @@ func serve(ctx context.Context, h http.Handler, peer *peertls.Identity) error {
 	srv := &http.Server{Addr: listenAddr, Handler: h, ReadHeaderTimeout: 5 * time.Second}
 	protected := []string{"OpenConnectorForm", "ConnectorFormView", "ConnectorFormAccounts", "SubmitConnectorForm",
 		"StartConnectorOAuth", "CompleteConnectorOAuth", "ConnectorFormState", "SettleConnectorForm",
-		"ForgetConnectorCredential", "RetireConnectorForm", "AcquireConnector", "ObserveConnectorUse"}
+		"ForgetConnectorCredential", "RetireConnectorForm", "AcquireConnector", "ObserveConnectorUse", "DecideConnectorBrowser"}
 	if err := peer.Serve(ctx, srv, protected); err != nil {
 		return fmt.Errorf("serve: %w", err)
 	}

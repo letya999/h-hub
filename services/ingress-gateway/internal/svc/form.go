@@ -152,12 +152,16 @@ func viewForm(w http.ResponseWriter, r *http.Request, origin string,
 		w.WriteHeader(status)
 		return
 	}
-	if req.BrowserTicket == "" {
+	if req.Loopback == (req.BrowserTicket == "") {
 		w.WriteHeader(http.StatusForbidden)
 		return
 	}
 	if !req.Loopback {
-		req.BrowserSession = rand.Text()
+		req.BeginBrowser = true
+		req.BrowserSession = browserSession(r)
+		if req.BrowserSession == "" {
+			req.BrowserSession = rand.Text()
+		}
 	}
 	writeFormView(w, r, req, read, !req.Loopback)
 }

@@ -17,13 +17,16 @@ func newConnectorFormMachine() *fsm.Machine {
 	spec := fsm.Spec{
 		Kind: "connector-form", SQLite: true, Final: []string{"expired", "rejected"}, LongLived: []string{"ready"},
 		Edges: []fsm.Edge{
+			{From: "unpaired", Event: "compare", To: "pairing"},
+			{From: "pairing", Event: "confirm", To: "open"},
+			{From: "pairing", Event: "block", To: "pair-blocked"},
 			{From: "open", Event: "submit", To: "pending"},
 			{From: "pending", Event: "verify", To: "ready"},
 			{From: "pending", Event: "needs-field", To: "open"},
 			{From: "pending", Event: "unknown", To: "uncertain"},
 			{From: "ready", Event: "close", To: "rejected"},
 		},
-		Deadlines: map[string]fsm.Deadline{"open": expire, "pending": expire, "uncertain": expire},
+		Deadlines: map[string]fsm.Deadline{"unpaired": expire, "pairing": expire, "pair-blocked": expire, "open": expire, "pending": expire, "uncertain": expire},
 	}
 	for state := range spec.Deadlines {
 		spec.Edges = append(spec.Edges, fsm.Edge{From: state, Event: "expire", To: "expired"}, fsm.Edge{From: state, Event: "close", To: "rejected"})
@@ -60,7 +63,7 @@ func submitConnectorIntake(ctx context.Context, tx *sql.Tx, f connectorForm, now
 }
 
 func clearConnectorIntake(ctx context.Context, tx *sql.Tx, change fsm.Change) error {
-	res, err := tx.ExecContext(ctx, `UPDATE connector_forms SET browser_ticket=NULL,
+	res, err := tx.ExecContext(ctx, `UPDATE connector_forms SET browser_ticket=NULL,browser_session=NULL,
 		oauth_login=NULL,oauth_state_hash=NULL,form_key=NULL,device_login=NULL,device_next_poll=NULL,
 		needed_field='',received_fields='' WHERE request=?1`, change.ID)
 	if err := connectorFormWrite(res, err); err != nil {

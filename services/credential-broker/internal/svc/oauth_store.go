@@ -67,7 +67,11 @@ func (s connectorFormOps) recordConnectorForm(ctx context.Context, r cv1.OpenCon
 		if created == 0 {
 			return nil
 		}
-		if err := connectorFormMachine.Create(ctx, tx, clock.System(), fsm.CreateReq{ID: b.Request, Initial: "open",
+		initial := "unpaired"
+		if r.Loopback {
+			initial = "open"
+		}
+		if err := connectorFormMachine.Create(ctx, tx, clock.System(), fsm.CreateReq{ID: b.Request, Initial: initial,
 			Actor: actorOf(ctx), Deadline: time.Unix(r.ExpiresAt, 0)}); err != nil {
 			return fmt.Errorf("record opened credential intake: %w", err)
 		}

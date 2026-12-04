@@ -51,6 +51,8 @@ type AlertResp struct {
 // text) without channel-hub knowing what is asked.
 const CredentialFormKind = "credential-form"
 const CredentialFormPrefix = "form-"
+const BrowserPairingKind = "credential-browser"
+const BrowserPairingPrefix = "pair-"
 
 type DeliverRequestReq struct {
 	Request        string                   `json:"request"`
@@ -68,6 +70,7 @@ type DeliverRequestReq struct {
 	FormPlan       cv1.ConnectorBindingPlan `json:"form_plan,omitzero"`
 	FormDefinition cv1.FormDefinition       `json:"form_definition,omitzero"`
 	OAuth          *cv1.OAuthProfile        `json:"oauth,omitempty"`
+	Pairing        *cv1.BrowserPairing      `json:"pairing,omitempty"`
 }
 type DeliverRequestResp struct {
 	Delivery string `json:"delivery"`

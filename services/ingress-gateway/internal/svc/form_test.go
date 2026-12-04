@@ -119,26 +119,29 @@ func TestCredentialFormRejectsUnlistedPublicAction(t *testing.T) {
 	}
 }
 
-func TestPairedFormLoadsSchemaFromBroker(t *testing.T) {
+func TestPublicFormSetsCandidateCookieBeforeBrokerReturnsSchema(t *testing.T) {
 	t.Parallel()
 	const origin = "https://forms.example"
-	req := httptest.NewRequest(http.MethodPost, origin+"/connector-form/req-connector-test/view?fields=injected", strings.NewReader(`{"BrowserTicket":"fixture"}`))
+	req := httptest.NewRequest(http.MethodPost, origin+"/connector-form/req-connector-test/view?fields=injected", strings.NewReader(`{}`))
 	req.SetPathValue("request", "req-connector-test")
 	req.Header.Set("Origin", origin)
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	viewForm(w, req, origin, func(_ context.Context, in cv1.SubmitConnectorFormReq) (cv1.ConnectorFormView, error) {
-		if in.Request != "req-connector-test" || in.BrowserTicket != "fixture" || in.Loopback {
-			t.Error("broker view did not receive the paired request")
+		if in.Request != "req-connector-test" || in.BrowserTicket != "" || in.Loopback || !in.BeginBrowser || in.BrowserSession == "" {
+			t.Error("broker view did not receive a fresh candidate bound to the request")
 		}
-		return cv1.ConnectorFormView{FormDefinition: cv1.FormDefinition{Fields: []cv1.FormField{
-			{ID: "reviewed", LabelKey: "form.credential.field", Kind: "text", Required: true, Sensitive: true, Max: 2048},
-		}}}, nil
+		return cv1.ConnectorFormView{PairingCode: "123456", Snapshot: cv1.FormSnapshot{State: "pairing"}}, nil
 	})
 	var out cv1.ConnectorFormView
-	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &out) != nil || len(out.Fields) != 1 || out.Fields[0].ID != "reviewed" {
-		t.Fatal("form did not load the approved schema")
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &out) != nil || len(out.Fields) != 0 || out.PairingCode != "123456" {
+		t.Fatal("unconfirmed form did not load the comparison")
 	}
+	assertFormSessionCookie(t, w)
+}
+
+func assertFormSessionCookie(t *testing.T, w *httptest.ResponseRecorder) {
+	t.Helper()
 	cookies := w.Result().Cookies()
 	if len(cookies) != 1 || cookies[0].SameSite != http.SameSiteStrictMode ||
 		!cookies[0].Secure || !cookies[0].HttpOnly {

@@ -18,16 +18,11 @@ func TestRetiredFormImmediatelyRefusesPairedBrowser(t *testing.T) {
 	s := connectorFormTestBroker(t)
 	ctx := t.Context()
 	b := cv1.ConnectorBinding{Request: "request-retired-browser", Owner: "owner", Space: "space", Recipe: "fixture", Fields: "api_key"}
-	open, err := s.openConnectorForm(ctx, cv1.OpenConnectorFormReq{Binding: b, UserID: 42, ExpiresAt: s.deps.Now().Add(time.Minute).Unix()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	proof := cv1.SubmitConnectorFormReq{Request: b.Request, BrowserTicket: open.BrowserTicket, BrowserSession: rand.Text()}
+	proof := openConfirmedBrowser(t, s, cv1.OpenConnectorFormReq{Binding: b, UserID: 42, ExpiresAt: s.deps.Now().Add(time.Minute).Unix()})
 	view, err := s.connectorFormView(ctx, proof)
 	if err != nil {
 		t.Fatal(err)
 	}
-	proof.BrowserTicket = ""
 	cipher := testkit.SealForm(t, view.PublicKey, view.Context, cv1.FormKeyContext, map[string]string{"api_key": rand.Text()})
 	checkFormSubmission(t, s, proof, cipher)
 	for range 2 {
@@ -51,37 +46,31 @@ func TestBrowserPairingBlocksAndRequiresFreshFormAfterTwelveFailures(t *testing.
 	ctx := t.Context()
 	b := cv1.ConnectorBinding{Request: "request-blocked-browser", Owner: "owner", Space: "space", Recipe: "fixture", Fields: "api_key"}
 	form := cv1.OpenConnectorFormReq{Binding: b, UserID: 42, ExpiresAt: s.deps.Now().Add(time.Minute).Unix()}
-	initial, err := s.openConnectorForm(ctx, form)
-	if err != nil {
-		t.Fatal(err)
-	}
-	proof := cv1.SubmitConnectorFormReq{Request: b.Request, BrowserTicket: "wrong-ticket", BrowserSession: rand.Text()}
+	proof, decision := startBrowserComparison(t, s, form)
+	foreign := cv1.SubmitConnectorFormReq{Request: b.Request, BeginBrowser: true, BrowserSession: rand.Text()}
 	for range 13 {
-		if _, err := s.connectorFormView(ctx, proof); herrors.CodeOf(err) != herrors.CodeForbidden {
-			t.Fatalf("incorrect ticket was not refused: %v", err)
+		if _, err := s.connectorFormView(ctx, foreign); herrors.CodeOf(err) != herrors.CodeForbidden {
+			t.Fatalf("different browser was not refused: %v", err)
 		}
 	}
 	current, err := s.loadConnectorForm(ctx, b.Request)
-	if err != nil || current.pairFailures != 12 {
+	if err != nil || current.pairFailures != 12 || current.state != "pair-blocked" {
 		t.Fatalf("pairing limit was not retained: %d %v", current.pairFailures, err)
 	}
-	proof.BrowserTicket = initial.BrowserTicket
+	if _, err := s.decideConnectorBrowser(ctx, decision); herrors.CodeOf(err) != herrors.CodeForbidden {
+		t.Fatalf("blocked request accepted chat confirmation: %v", err)
+	}
 	if _, err := s.connectorFormView(ctx, proof); herrors.CodeOf(err) != herrors.CodeForbidden {
-		t.Fatalf("blocked request accepted the original ticket: %v", err)
+		t.Fatalf("blocked request accepted the original browser: %v", err)
 	}
 	if _, err := endConnectorForm(s, ctx, b, true); err != nil {
 		t.Fatal(err)
 	}
 	form.Binding.Request = "request-reissued-browser"
-	next, err := s.openConnectorForm(ctx, form)
-	if err != nil {
-		t.Fatal(err)
-	}
-	proof.Request, proof.BrowserTicket = form.Binding.Request, next.BrowserTicket
-	if view, err := s.connectorFormView(ctx, proof); err != nil || len(view.PublicKey) == 0 {
+	next := openConfirmedBrowser(t, s, form)
+	if view, err := s.connectorFormView(ctx, next); err != nil || len(view.PublicKey) == 0 {
 		t.Fatalf("the replacement did not admit its browser: %v", err)
 	}
-	proof.Request, proof.BrowserTicket = b.Request, initial.BrowserTicket
 	if _, err := s.connectorFormView(ctx, proof); herrors.CodeOf(err) != herrors.CodeForbidden {
 		t.Fatalf("reissue reopened the retired request: %v", err)
 	}

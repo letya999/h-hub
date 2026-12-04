@@ -66,6 +66,7 @@ type SubmitConnectorFormReq struct {
 	ExternalRef    string `json:",omitempty"`
 	Ciphertext     []byte `json:",omitempty"`
 	BrowserSession string `json:",omitempty"`
+	BeginBrowser   bool   `json:",omitempty"`
 	StatusOnly     bool   `json:",omitempty"`
 	Cancel         bool   `json:",omitempty"`
 	RetryLaunch    bool   `json:",omitempty"`
@@ -79,8 +80,9 @@ type OpenConnectorFormResp struct {
 
 type ConnectorFormState struct {
 	State    string
-	Request  string `json:",omitempty"`
-	Revision int64  `json:",omitempty"`
+	Request  string          `json:",omitempty"`
+	Revision int64           `json:",omitempty"`
+	Pairing  *BrowserPairing `json:",omitempty"`
 }
 
 type SettleConnectorFormReq struct {

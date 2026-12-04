@@ -97,7 +97,7 @@ func applyFormAction(r *http.Request, req *cv1.SubmitConnectorFormReq) bool {
 func readFormStatus(w http.ResponseWriter, r *http.Request, host string,
 	read func(context.Context, cv1.SubmitConnectorFormReq) (cv1.ConnectorFormView, error)) {
 	oauthBrowserHeaders(w)
-	req := cv1.SubmitConnectorFormReq{Request: r.PathValue("request"), BrowserSession: browserSession(r)}
+	req := cv1.SubmitConnectorFormReq{Request: r.PathValue("request"), BrowserSession: browserSession(r), StatusOnly: true}
 	if !strings.EqualFold(r.Host, host) || !cv1.ValidConnectorRequest(req.Request) || req.BrowserSession == "" {
 		w.WriteHeader(http.StatusForbidden)
 		return

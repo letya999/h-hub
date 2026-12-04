@@ -73,6 +73,7 @@ func (s *Server) Mux() *http.ServeMux {
 		return endConnectorForm(forms, ctx, b, true)
 	})
 	formOps["ObserveConnectorUse"] = credv1.ConnectorOutcomeOp(s.observeConnectorUse)
+	formOps["DecideConnectorBrowser"] = credv1.BrowserPairDecisionOp(forms.decideConnectorBrowser)
 	oauth := connectorOAuthOps{forms}
 	maps.Copy(formOps, credv1.ConnectorOAuthOps(oauth.startConnectorOAuth, oauth.completeConnectorOAuth))
 	for name, op := range formOps {

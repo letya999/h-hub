@@ -128,16 +128,6 @@ func finalizeConnector(ctx context.Context, s *Server, id string) error {
 	return completeConnectorZero(ctx, s, conn)
 }
 
-func closeConnectorSecret(ctx context.Context, s *Server, conn connectorRow) error {
-	if conn.repository == "" {
-		return nil
-	}
-	if err := forgetConnectorCredential(ctx, s, conn); err != nil {
-		return err
-	}
-	return closeConnectorForm(ctx, s, conn.request)
-}
-
 func completeConnectorZero(ctx context.Context, s *Server, conn connectorRow) error {
 	payload, err := json.Marshal(map[string]any{"connector": conn.id, "target": conn.target, "recipe": conn.key, "resources_zero": true, "verified_at": s.deps.Now().UTC()})
 	if err != nil {

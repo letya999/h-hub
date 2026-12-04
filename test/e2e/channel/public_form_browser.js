@@ -2,7 +2,7 @@ const {spawn} = require("node:child_process");
 const {readFileSync, readdirSync} = require("node:fs");
 const {setTimeout: pause} = require("node:timers/promises");
 
-const {link, pin, code, fields} = JSON.parse(readFileSync(0, "utf8"));
+const {link, pin, fields} = JSON.parse(readFileSync(0, "utf8"));
 const installed = readdirSync("/ms-playwright").find(name => name.startsWith("chromium_headless_shell-"));
 const shell = "/ms-playwright/" + installed + "/chrome-headless-shell-linux64/chrome-headless-shell";
 const chrome = spawn(shell, [
@@ -49,12 +49,12 @@ async function run() {
   };
   await send("Page.navigate", {url: link}, sessionId);
   await waitFor(evaluate, "window.isSecureContext && !!document.querySelector('#pair-code')", "public HTTPS form did not load");
-  const pair = value => evaluate(`document.querySelector("#pair-code").value = ${JSON.stringify(value)};
-    document.querySelector("#pair button").click()`);
-  await pair("deliberately-wrong-code");
-  await waitFor(evaluate, "document.querySelector('[role=status]').textContent !== '' && !document.querySelector('#pair').hidden",
-    "wrong browser pairing was not refused");
-  await pair(code);
+  await evaluate(`document.querySelector("#pair button").click()`);
+  await waitFor(evaluate, "!document.querySelector('#pair-comparison').hidden", "browser did not show its comparison");
+  if (!await evaluate("document.querySelector('#credential').hidden && !document.querySelector('#fields').childElementCount")) {
+    throw new Error("browser opened the credential fields before private chat confirmation");
+  }
+  console.log(await evaluate("document.querySelector('#pair-code').textContent"));
   await waitFor(evaluate, "!document.querySelector('#credential').hidden", "paired schema did not open");
   await send("Page.reload", {}, sessionId);
   await waitFor(evaluate, "document.querySelector('#credential') && !document.querySelector('#credential').hidden",
