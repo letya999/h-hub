@@ -30,12 +30,12 @@ type Credentials struct {
 
 func withConnectorLease[T any](ctx context.Context, c Credentials, ask cv1.AcquireConnectorReq,
 	use func(map[string]string) (T, error)) (T, error) {
-	return withBrokerLease(ctx, c, func(broker cv1.Client) (cv1.AcquireResp, error) {
+	return withBrokerLease(ctx, c, ask.Verify, func(broker cv1.Client) (cv1.AcquireResp, error) {
 		return broker.AcquireConnector(ctx, ask)
 	}, use)
 }
 
-func withBrokerLease[T any](ctx context.Context, c Credentials, acquire func(cv1.Client) (cv1.AcquireResp, error),
+func withBrokerLease[T any](ctx context.Context, c Credentials, verify bool, acquire func(cv1.Client) (cv1.AcquireResp, error),
 	use func(map[string]string) (T, error)) (T, error) {
 	var zero T
 	token, err := c.Tokens.Token(ctx, "credential-broker")
@@ -57,26 +57,53 @@ func withBrokerLease[T any](ctx context.Context, c Credentials, acquire func(cv1
 	var observeErr error
 	if lease.Decision != "" {
 		observeErr = broker.ObserveConnectorUse(settle, cv1.ConnectorOutcomeReq{
-			Decision: lease.Decision, Result: connectorUseResult(result, callErr)})
+			Decision: lease.Decision, Result: connectorUseResult(result, callErr, verify)})
 	}
 	_, revokeErr := broker.Revoke(settle, cv1.RevokeReq{Lease: lease.Lease})
 	return result, errors.Join(callErr, observeErr, revokeErr)
 }
 
-func connectorUseResult[T any](result T, err error) string {
+func connectorUseResult[T any](result T, err error, verify bool) string {
 	if err != nil {
-		if herrors.CodeOf(err) == herrors.CodeForbidden {
-			return cv1.ConnectorRejected
-		}
-		return cv1.ConnectorUncertain
+		return connectorUseFailure(err)
 	}
 	switch out := any(result).(type) {
 	case ev1.ConnectorReadResp:
-		return observedConnectorResult(out.Status < 300)
+		if verify || out.Verification != "" {
+			return recordedVerification(out.Verification)
+		}
+		return observedConnectorResult(out.Status >= 200 && out.Status < 300)
+	case ev1.RemoteResp:
+		if verify || out.Verification != "" {
+			return recordedVerification(out.Verification)
+		}
 	case ev1.SSHResult:
 		return observedConnectorResult(out.ExitCode == 0)
 	}
 	return cv1.ConnectorSucceeded
+}
+
+func connectorUseFailure(err error) string {
+	switch herrors.CodeOf(err) {
+	case herrors.CodeForbidden:
+		return cv1.ConnectorRejected
+	case herrors.CodeUnavailable:
+		return cv1.ConnectorUnavailable
+	case herrors.CodeInvalid:
+		return cv1.ConnectorReviewRequired
+	default:
+		return cv1.ConnectorUncertain
+	}
+}
+
+func recordedVerification(result string) string {
+	if result == "confirmed" {
+		return cv1.ConnectorSucceeded
+	}
+	if result != cv1.ConnectorSucceeded && cv1.ValidConnectorOutcome(result) {
+		return result
+	}
+	return cv1.ConnectorReviewRequired
 }
 
 func observedConnectorResult(ok bool) string {

@@ -8,10 +8,24 @@ import (
 )
 
 const (
-	ConnectorSucceeded = "succeeded"
-	ConnectorRejected  = "rejected"
-	ConnectorUncertain = "uncertain"
+	ConnectorSucceeded          = "succeeded"
+	ConnectorRejected           = "rejected"
+	ConnectorUncertain          = "uncertain"
+	ConnectorUnavailable        = "unavailable"
+	ConnectorReviewRequired     = "review-required"
+	ConnectorNeedsField         = "needs-field"
+	ConnectorInsufficientRights = "insufficient-rights"
 )
+
+func ValidConnectorOutcome(result string) bool {
+	switch result {
+	case ConnectorSucceeded, ConnectorRejected, ConnectorUncertain, ConnectorUnavailable,
+		ConnectorReviewRequired, ConnectorNeedsField, ConnectorInsufficientRights:
+		return true
+	default:
+		return false
+	}
+}
 
 type ConnectorOutcomeReq struct {
 	Decision, Result string

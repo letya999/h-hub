@@ -25,6 +25,29 @@ func TestConnectorLeaseRefusesUnavailableAudit(t *testing.T) {
 	assertNoIssuedCredential(t, s)
 }
 
+func TestConnectorAuditRecordsUnverifiedPeer(t *testing.T) {
+	t.Parallel()
+	testkit.Req(t, "adr.credential-lifecycle.auditable-replay")
+	ctx := t.Context()
+	s, req, _ := connectorIssueFixture(t)
+	client, _, _ := connectorLeaseClients(t, s)
+	lease, err := client.AcquireConnector(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	observation := cv1.ConnectorOutcomeReq{Decision: lease.Decision, Result: cv1.ConnectorReviewRequired}
+	for range 2 {
+		if err := client.ObserveConnectorUse(ctx, observation); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var result, verification string
+	if err := s.db.QueryRowContext(ctx, "SELECT result,verification FROM outcomes WHERE decision=?", lease.Decision).
+		Scan(&result, &verification); err != nil || result != cv1.ConnectorRejected || verification != observation.Result {
+		t.Fatalf("unverified peer lost its audit evidence: %q %q %v", result, verification, err)
+	}
+}
+
 func TestConnectorLeaseRechecksRevocationBeforeAuditing(t *testing.T) {
 	t.Parallel()
 	testkit.Req(t, "adr.credential-lifecycle.auditable-replay")

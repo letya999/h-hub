@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 )
 
@@ -44,10 +45,22 @@ func TestReviewedVerificationRejectsAnonymousAndInsufficientRights(t *testing.T)
 			if err != nil || out.Verification != tc.want || len(out.Body) != 0 {
 				t.Fatalf("verified %q, want %q: %v", out.Verification, tc.want, err)
 			}
+			assertVerificationAudit(t, out, tc.want)
 			if tc.want == "needs-field" && out.NeededField != "workspace" {
 				t.Error("the result did not identify the reviewed optional field")
 			}
 		})
+	}
+}
+
+func assertVerificationAudit(t *testing.T, out ev1.ConnectorReadResp, verdict string) {
+	t.Helper()
+	want := verdict
+	if verdict == "confirmed" {
+		want = cv1.ConnectorSucceeded
+	}
+	if got := connectorUseResult(out, nil, true); got != want {
+		t.Errorf("verification audit recorded %q, want %q", got, want)
 	}
 }
 

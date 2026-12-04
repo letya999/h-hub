@@ -31,7 +31,7 @@ func (c Credentials) webSearch(ctx context.Context, req ev1.WebSearchReq) (ev1.W
 	if p.CredentialRef == "" {
 		return fetchWebSearch(ctx, client, address.String(), p.Header, "")
 	}
-	return withBrokerLease(ctx, c, func(broker cv1.Client) (cv1.AcquireResp, error) {
+	return withBrokerLease(ctx, c, false, func(broker cv1.Client) (cv1.AcquireResp, error) {
 		return broker.Acquire(ctx, cv1.AcquireReq{Ref: p.CredentialRef})
 	}, func(fields map[string]string) (ev1.WebSearchResp, error) {
 		return fetchWebSearch(ctx, client, address.String(), p.Header, fields["value"])
