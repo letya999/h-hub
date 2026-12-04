@@ -17,8 +17,6 @@ import (
 	"github.com/letya999/h-hub/shared/locale"
 )
 
-const credentialFormTTL = 4 * time.Minute
-
 var errCredentialRefused = errors.New("connector credential was refused or expired")
 
 func beginReviewedConnector(ctx context.Context, s *Server, c toolCall, review thv1.ConnectorReview) (thv1.BeginConnectorResult, error) {
@@ -54,22 +52,10 @@ func connectorBroker(ctx context.Context, s *Server) (cv1.Client, error) {
 }
 
 func awaitConnectorCredential(ctx context.Context, s *Server, a ownerreq.ApprovedAction, review thv1.ConnectorReview, conn connectorRow) error {
-	broker, err := connectorBroker(ctx, s)
+	binding := connectorBinding(conn)
+	state, err := connectorCredentialState(ctx, s, review, binding)
 	if err != nil {
 		return err
-	}
-	binding := connectorBinding(conn)
-	state, err := broker.ConnectorFormState(ctx, binding)
-	if herrors.CodeOf(err) == herrors.CodeNotFound {
-		state.State = "open"
-	} else if err != nil {
-		return fmt.Errorf("get connector credential state: %w", err)
-	}
-	if state.State == "pending" {
-		state, err = verifyConnectorCredential(ctx, s, broker, review, cv1.SettleConnectorFormReq{Binding: binding, Revision: state.Revision})
-		if err != nil {
-			return err
-		}
 	}
 	switch state.State {
 	case "pending", "uncertain":
@@ -81,6 +67,9 @@ func awaitConnectorCredential(ctx context.Context, s *Server, a ownerreq.Approve
 	case "unpaired", "open":
 		return sendConnectorForm(ctx, s, a, conn, review)
 	case "ready":
+		if state.AccountReview != nil {
+			return deliverCredentialForm(ctx, s, thv1.FirstAccountDelivery(binding, state.AccountReview, a.Conversation, locale.FromCode(a.Language)))
+		}
 		return nil
 	}
 	if err := closeConnectorSecret(ctx, s, conn); err != nil {
@@ -90,9 +79,6 @@ func awaitConnectorCredential(ctx context.Context, s *Server, a ownerreq.Approve
 }
 
 func deliverCredentialForm(ctx context.Context, s *Server, delivery channelv1.DeliverRequestReq) error {
-	if delivery.Request == "" {
-		return herrors.New(herrors.CodeConflict, "err.stale")
-	}
 	client, err := requestChannel(s, ctx)
 	if err != nil {
 		return err
@@ -100,20 +86,36 @@ func deliverCredentialForm(ctx context.Context, s *Server, delivery channelv1.De
 	if _, err := client.DeliverRequest(ctx, delivery); err != nil {
 		return fmt.Errorf("deliver credential prompt: %w", err)
 	}
+	if delivery.Kind == channelv1.FirstAccountReviewKind {
+		return nil
+	}
 	return ownerreq.ErrAwaitingExternalInput
 }
 
-func verifyConnectorCredential(ctx context.Context, s *Server, broker cv1.Client, review thv1.ConnectorReview, check cv1.SettleConnectorFormReq) (cv1.ConnectorFormState, error) {
+func connectorCredentialState(ctx context.Context, s *Server, review thv1.ConnectorReview, binding cv1.ConnectorBinding) (cv1.ConnectorFormState, error) {
+	broker, err := connectorBroker(ctx, s)
+	if err != nil {
+		return cv1.ConnectorFormState{}, err
+	}
+	state, err := broker.ConnectorFormState(ctx, binding)
+	if herrors.CodeOf(err) == herrors.CodeNotFound {
+		return cv1.ConnectorFormState{State: "open"}, nil
+	}
+	if err != nil {
+		return state, fmt.Errorf("get connector credential state: %w", err)
+	}
+	if state.State != "pending" {
+		return state, nil
+	}
 	client, err := connectorEgress(ctx, s)
 	if err != nil {
 		return cv1.ConnectorFormState{}, err
 	}
-	result := review.Recipe.VerifyCredential(ctx, client, check.Binding, check.Revision)
-	if _, err := reviewRights(ctx, s, check.Binding.Owner, check.Binding.Space, &review); err != nil {
+	result := review.Recipe.VerifyCredential(ctx, client, binding, state.Revision)
+	if _, err := reviewRights(ctx, s, binding.Owner, binding.Space, &review); err != nil {
 		return cv1.ConnectorFormState{}, err
 	}
-	state, err := broker.SettleConnectorForm(ctx, result)
-	if err != nil {
+	if state, err = broker.SettleConnectorForm(ctx, result); err != nil {
 		return state, fmt.Errorf("settle connector credential verification: %w", err)
 	}
 	return state, nil
@@ -130,7 +132,8 @@ func sendConnectorForm(ctx context.Context, s *Server, a ownerreq.ApprovedAction
 			return fmt.Errorf("preflight trusted credential delivery: %w", err)
 		}
 	}
-	return deliverCredentialForm(ctx, s, review.FormDelivery(b, conn.id, a.Conversation, s.deps.Now().Add(credentialFormTTL).Unix(), locale.FromCode(a.Language)))
+	deadline := s.deps.Now().Add(4 * time.Minute).Unix()
+	return deliverCredentialForm(ctx, s, review.FormDelivery(b, conn.id, a.Conversation, deadline, locale.FromCode(a.Language)))
 }
 
 func closeConnectorSecret(ctx context.Context, s *Server, conn connectorRow) error {
@@ -148,8 +151,7 @@ func closeConnectorSecret(ctx context.Context, s *Server, conn connectorRow) err
 	if err != nil {
 		return err
 	}
-	_, err = channel.RetractRequest(ctx, channelv1.RetractRequestReq{Request: channelv1.CredentialFormPrefix + conn.request})
-	if err != nil && herrors.CodeOf(err) != herrors.CodeNotFound {
+	if _, err := channel.RetractRequest(ctx, channelv1.RetractRequestReq{Request: channelv1.CredentialFormPrefix + conn.request}); err != nil && herrors.CodeOf(err) != herrors.CodeNotFound {
 		return fmt.Errorf("close connector credential form: %w", err)
 	}
 	return nil
@@ -158,8 +160,7 @@ func closeConnectorSecret(ctx context.Context, s *Server, conn connectorRow) err
 func cleanupCredentialApproval(ctx context.Context, s *Server, a ownerreq.ApprovedAction, review thv1.ConnectorReview) error {
 	conn := connectorRow{request: a.Request, owner: a.Owner, space: a.Space, key: review.Recipe.Ref(),
 		repository: review.Scope(), fields: strings.Join(review.Recipe.CredentialFieldIDs(), ",")}
-	err := s.db.QueryRowContext(ctx, "SELECT credential_fields FROM connectors WHERE request_id=$1", a.Request).Scan(&conn.fields)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	if err := s.db.QueryRowContext(ctx, "SELECT credential_fields FROM connectors WHERE request_id=$1", a.Request).Scan(&conn.fields); err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("read failed credential binding: %w", err)
 	}
 	return closeConnectorSecret(ctx, s, conn)

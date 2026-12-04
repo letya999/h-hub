@@ -12,26 +12,27 @@ import (
 )
 
 func validPairingPrompt(r cv1.DeliverRequestReq) bool {
-	return validFormAddressee(r) && r.Pairing != nil && r.Pairing.Valid() &&
-		r.OAuth == nil && r.Deadline == r.Pairing.ExpiresAt && r.Request == cv1.BrowserPairingPrefix+r.Pairing.ID && len(r.Options) == 2
+	return r.AccountReview == nil && r.Pairing != nil && r.Pairing.Valid() &&
+		matchesCredentialPrompt(r, cv1.BrowserPairingPrefix+r.Pairing.ID, r.Pairing.ExpiresAt, 2)
 }
 
-func browserPairDecision(r inputRow, l linkRow, space string, choice int) (credv1.BrowserPairDecision, bool) {
-	var out credv1.BrowserPairDecision
+func validFirstAccountPrompt(r cv1.DeliverRequestReq) bool {
+	return r.Pairing == nil && r.AccountReview != nil && r.AccountReview.Valid() &&
+		matchesCredentialPrompt(r, cv1.FirstAccountReviewPrefix+r.AccountReview.ID, r.AccountReview.ExpiresAt, 1)
+}
+
+func matchesCredentialPrompt(r cv1.DeliverRequestReq, request string, expires int64, options int) bool {
+	return validFormAddressee(r) && r.OAuth == nil && r.Deadline == expires && r.Request == request && len(r.Options) == options
+}
+
+func credentialChatUser(r inputRow, l linkRow, space string) (int64, bool) {
 	user, err := strconv.ParseInt(r.external, 10, 64)
-	if err != nil || user <= 0 || !l.open || space != l.browserSpace || r.channel != "telegram" ||
-		r.kind != "answer" || r.external != r.chat || r.topic != "" || choice < 1 || choice > 2 {
-		return out, false
-	}
-	id, ok := strings.CutPrefix(l.request, cv1.BrowserPairingPrefix)
-	return credv1.BrowserPairDecision{
-		Request: l.browserRequest, Owner: l.owner, Space: l.browserSpace, UserID: user, Confirm: choice == 1,
-		Pairing: credv1.BrowserPairing{ID: id, ExpiresAt: l.deadline},
-	}, ok
+	return user, err == nil && user > 0 && l.open && space == l.credentialSpace && r.channel == "telegram" &&
+		r.kind == "answer" && r.external == r.chat && r.topic == ""
 }
 
-func (o *requestOps) answerBrowserPairing(ctx context.Context, r inputRow, l linkRow, space string, choice int) error {
-	decision, ok := browserPairDecision(r, l, space, choice)
+func (o *requestOps) answerCredentialPrompt(ctx context.Context, r inputRow, l linkRow, space string, choice int) error {
+	user, ok := credentialChatUser(r, l, space)
 	if !ok {
 		return o.refuseClosed(ctx, r, l.language(r))
 	}
@@ -39,15 +40,37 @@ func (o *requestOps) answerBrowserPairing(ctx context.Context, r inputRow, l lin
 	if err != nil {
 		return err
 	}
-	_, err = broker.DecideConnectorBrowser(ctx, decision)
+	key, err := applyCredentialChatDecision(ctx, broker, l, user, choice)
 	if herrors.CodeOf(err) == herrors.CodeForbidden || herrors.CodeOf(err) == herrors.CodeConflict {
 		return o.refuseClosed(ctx, r, l.language(r))
 	}
 	if err != nil {
-		return fmt.Errorf("apply chat browser decision: %w", err)
+		return fmt.Errorf("apply credential chat decision: %w", err)
+	}
+	return o.completeAnswer(ctx, r, l, key)
+}
+
+func applyCredentialChatDecision(ctx context.Context, broker *credv1.Client, l linkRow, user int64, choice int) (string, error) {
+	if id, ok := strings.CutPrefix(l.request, cv1.FirstAccountReviewPrefix); ok && choice == 1 {
+		if err := broker.RejectConnectorAccount(ctx, credv1.RejectConnectorAccountReq{
+			Request: l.credentialRequest, Owner: l.owner, Space: l.credentialSpace, UserID: user, Review: id,
+		}); err != nil {
+			return "", fmt.Errorf("reject account from private chat: %w", err)
+		}
+		return "form.account-rejected", nil
+	}
+	id, ok := strings.CutPrefix(l.request, cv1.BrowserPairingPrefix)
+	if !ok || choice < 1 || choice > 2 {
+		return "", herrors.New(herrors.CodeForbidden, "err.forbidden")
+	}
+	if _, err := broker.DecideConnectorBrowser(ctx, credv1.BrowserPairDecision{
+		Request: l.credentialRequest, Owner: l.owner, Space: l.credentialSpace, UserID: user, Confirm: choice == 1,
+		Pairing: credv1.BrowserPairing{ID: id, ExpiresAt: l.deadline},
+	}); err != nil {
+		return "", fmt.Errorf("confirm or refuse browser from private chat: %w", err)
 	}
 	if choice == 2 {
-		return o.completeAnswer(ctx, r, l, "channel.request-denied")
+		return "channel.request-denied", nil
 	}
-	return o.completeAnswer(ctx, r, l, "channel.request-accepted")
+	return "channel.request-accepted", nil
 }

@@ -79,19 +79,21 @@ type OpenConnectorFormResp struct {
 }
 
 type ConnectorFormState struct {
-	State    string
-	Request  string          `json:",omitempty"`
-	Revision int64           `json:",omitempty"`
-	Pairing  *BrowserPairing `json:",omitempty"`
+	State         string
+	Request       string              `json:",omitempty"`
+	Revision      int64               `json:",omitempty"`
+	Pairing       *BrowserPairing     `json:",omitempty"`
+	AccountReview *FirstAccountReview `json:",omitempty"`
 }
 
 type SettleConnectorFormReq struct {
-	Binding  ConnectorBinding
-	Verified bool
-	Revision int64  `json:",omitempty"`
-	Outcome  string `json:",omitempty"`
-	Field    string `json:",omitempty"`
-	Account  string `json:",omitempty"`
+	Binding      ConnectorBinding
+	Verified     bool
+	Revision     int64  `json:",omitempty"`
+	Outcome      string `json:",omitempty"`
+	Field        string `json:",omitempty"`
+	Account      string `json:",omitempty"`
+	AccountLabel string `json:",omitempty"`
 }
 
 type AcquireConnectorReq struct {

@@ -1,6 +1,6 @@
 # Render one-time credential forms from the approved schema
 
-Status: accepted (owner decision, 2026-12-03). Invariants `adr.credential-intake.paired-schema`, `adr.credential-intake.attempt-revision` and `adr.credential-intake.registered-provider` in the [proof register](../docs/proof.md).
+Status: accepted (owner decision, 2026-12-03). Invariants `adr.credential-intake.paired-schema`, `adr.credential-intake.attempt-revision`, `adr.credential-intake.registered-provider` and `adr.credential-intake.first-account-rollback` in the [proof register](../docs/proof.md).
 
 Tool-hub supplies the approved recipe and credential field schema. The deterministic renderer uses the approved recipe for fields, types, requiredness, sensitivity, order and plain-text English and Russian labels and help. It shows the approved recipient and rights. The approved presentation is covered by the submission context. OAuth URLs and form actions come from validated server state.
 

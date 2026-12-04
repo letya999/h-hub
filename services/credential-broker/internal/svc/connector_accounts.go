@@ -26,6 +26,7 @@ var credentialVersionMachine = mustConnectorMachine(fsm.Spec{
 		{From: "staged", Event: "discard", To: "discarded"},
 		{From: "staged", Event: "expire", To: "discarded"},
 		{From: "published", Event: "replace", To: "superseded"},
+		{From: "published", Event: "reject-account", To: "discarded"},
 		{From: "published", Event: "lose-outcome", To: "uncertain"},
 	},
 	Deadlines: map[string]fsm.Deadline{"staged": candidateDeadline, "writing": candidateDeadline},
@@ -54,7 +55,7 @@ func mustConnectorMachine(spec fsm.Spec) *fsm.Machine {
 type connectorVersion struct {
 	id, account, sealContext, active string
 	source, item, mode, state        string
-	providerAccount                  string
+	providerAccount, providerLabel   string
 	material                         []byte
 }
 

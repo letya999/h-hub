@@ -74,6 +74,9 @@ func (s *Server) Mux() *http.ServeMux {
 	})
 	formOps["ObserveConnectorUse"] = credv1.ConnectorOutcomeOp(s.observeConnectorUse)
 	formOps["DecideConnectorBrowser"] = credv1.BrowserPairDecisionOp(forms.decideConnectorBrowser)
+	formOps["RejectConnectorAccount"] = credv1.RejectConnectorAccountOp(func(ctx context.Context, r credv1.RejectConnectorAccountReq) (credv1.ConnectorFormState, error) {
+		return rejectConnectorAccount(ctx, forms, r)
+	})
 	oauth := connectorOAuthOps{forms}
 	maps.Copy(formOps, credv1.ConnectorOAuthOps(oauth.startConnectorOAuth, oauth.completeConnectorOAuth))
 	for name, op := range formOps {

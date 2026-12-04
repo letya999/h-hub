@@ -48,7 +48,7 @@ func (o *requestOps) deliverRequest(ctx context.Context, r cv1.DeliverRequestReq
 	if err != nil {
 		return cv1.DeliverRequestResp{}, err
 	}
-	if r.Kind == cv1.BrowserPairingKind {
+	if r.Pairing != nil || r.AccountReview != nil {
 		if _, err := telegramFormUser(t, t.channel == "telegram" && o.deps.TG != nil); err != nil {
 			return cv1.DeliverRequestResp{}, err
 		}
@@ -101,19 +101,25 @@ func validDeliver(r cv1.DeliverRequestReq) error {
 		r.Deadline > 0, "err.invalid-arg"); err != nil {
 		return err //nolint:wrapcheck // shared error form
 	}
-	var valid bool
-	switch r.Kind {
-	case cv1.CredentialFormKind:
-		valid = validCredentialForm(r)
-	case cv1.BrowserPairingKind:
-		valid = validPairingPrompt(r)
-	case orv1.KindQuestion, orv1.KindChoice, orv1.KindApproval:
-		valid = r.Form == nil && r.OAuth == nil && r.Pairing == nil
-	}
-	if !valid {
+	if !validRequestPayload(r) {
 		return herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	return nil
+}
+
+func validRequestPayload(r cv1.DeliverRequestReq) bool {
+	switch r.Kind {
+	case cv1.CredentialFormKind:
+		return validCredentialForm(r)
+	case cv1.BrowserPairingKind:
+		return validPairingPrompt(r)
+	case cv1.FirstAccountReviewKind:
+		return validFirstAccountPrompt(r)
+	case orv1.KindQuestion, orv1.KindChoice, orv1.KindApproval:
+		return r.Form == nil && r.OAuth == nil && r.Pairing == nil && r.AccountReview == nil
+	default:
+		return false
+	}
 }
 
 // verifyAddressee proves the delivery targets the request's owner:
@@ -214,15 +220,15 @@ func insertRequestLink(ctx context.Context, tx *sql.Tx,
 	if err != nil {
 		return fmt.Errorf("link options: %w", err)
 	}
-	browserRequest, browserSpace := "", ""
-	if r.Pairing != nil {
-		browserRequest, browserSpace = r.Form.Request, r.Form.Space
+	credentialRequest, credentialSpace := "", ""
+	if r.Pairing != nil || r.AccountReview != nil {
+		credentialRequest, credentialSpace = r.Form.Request, r.Form.Space
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO request_links
 		(request_id,delivery_id,channel,external_id,chat_id,topic,owner,options,deadline_at,browser_request,browser_space)
 		VALUES($1,$2,$3,$4,$5,$6,$7,$8,to_timestamp($9),$10,$11)`,
 		r.Request, deliveryID, t.channel, t.external, t.chat, t.topic,
-		r.Owner, opts, r.Deadline, browserRequest, browserSpace); err != nil {
+		r.Owner, opts, r.Deadline, credentialRequest, credentialSpace); err != nil {
 		return fmt.Errorf("link insert: %w", err)
 	}
 	return nil
@@ -281,11 +287,11 @@ func (o *requestOps) retireDelivery(ctx context.Context, tx *sql.Tx, id string) 
 }
 
 type linkRow struct {
-	request, owner               string
-	open                         bool
-	prompt                       string
-	browserRequest, browserSpace string
-	deadline                     int64
+	request, owner                     string
+	open                               bool
+	prompt                             string
+	credentialRequest, credentialSpace string
+	deadline                           int64
 }
 
 type replyReceipt struct {
@@ -333,8 +339,8 @@ func (o *requestOps) answerReceipt(ctx context.Context, r inputRow, l linkRow, r
 	if !auth.CanAct(auth.Scope{Owner: resolved.Owner}, auth.Scope{Owner: l.owner}) {
 		return o.refuseClosed(ctx, r, r.telegramLanguage())
 	}
-	if l.browserRequest != "" {
-		return o.answerBrowserPairing(ctx, r, l, resolved.Space, receipt.Choice)
+	if l.credentialRequest != "" {
+		return o.answerCredentialPrompt(ctx, r, l, resolved.Space, receipt.Choice)
 	}
 	raw := r.body
 	if r.kind == "answer" {
@@ -360,7 +366,7 @@ func (o *requestOps) replyLink(ctx context.Context, r inputRow, receipt int64) (
 		args = []any{o.now(), r.chat, receipt, r.topic}
 	}
 	err := o.db.QueryRowContext(ctx, query, args...).Scan(&l.request, &l.owner, &l.open, &l.prompt,
-		&l.browserRequest, &l.browserSpace, &l.deadline)
+		&l.credentialRequest, &l.credentialSpace, &l.deadline)
 	if err != nil {
 		return l, fmt.Errorf("delivery receipt: %w", err)
 	}

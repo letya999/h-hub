@@ -53,6 +53,8 @@ const CredentialFormKind = "credential-form"
 const CredentialFormPrefix = "form-"
 const BrowserPairingKind = "credential-browser"
 const BrowserPairingPrefix = "pair-"
+const FirstAccountReviewKind = "credential-account-review"
+const FirstAccountReviewPrefix = "account-"
 
 type DeliverRequestReq struct {
 	Request        string                   `json:"request"`
@@ -71,6 +73,7 @@ type DeliverRequestReq struct {
 	FormDefinition cv1.FormDefinition       `json:"form_definition,omitzero"`
 	OAuth          *cv1.OAuthProfile        `json:"oauth,omitempty"`
 	Pairing        *cv1.BrowserPairing      `json:"pairing,omitempty"`
+	AccountReview  *cv1.FirstAccountReview  `json:"account_review,omitempty"`
 }
 type DeliverRequestResp struct {
 	Delivery string `json:"delivery"`

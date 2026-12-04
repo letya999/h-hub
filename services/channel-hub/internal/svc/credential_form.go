@@ -15,7 +15,7 @@ import (
 )
 
 func validCredentialForm(r cv1.DeliverRequestReq) bool {
-	return r.Pairing == nil && validFormAddressee(r) && r.Request == cv1.CredentialFormPrefix+r.Form.Request &&
+	return r.Pairing == nil && r.AccountReview == nil && validFormAddressee(r) && r.Request == cv1.CredentialFormPrefix+r.Form.Request &&
 		(r.OAuth == nil || r.Form.Fields == "" && r.Form.Scope == r.OAuth.Scope())
 }
 
@@ -24,7 +24,7 @@ func validFormAddressee(r cv1.DeliverRequestReq) bool {
 }
 
 func (o *requestOps) prepareFormDelivery(ctx context.Context, tx *sql.Tx, t reqTarget, r *cv1.DeliverRequestReq) (string, error) {
-	if r.Kind != cv1.CredentialFormKind && r.Kind != cv1.BrowserPairingKind {
+	if r.Form == nil {
 		return "", nil
 	}
 	id, err := existingFormDelivery(ctx, tx, r.Request)

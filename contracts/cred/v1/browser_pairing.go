@@ -17,8 +17,12 @@ type BrowserPairing struct {
 }
 
 func (p BrowserPairing) Valid() bool {
-	b, err := base64.RawURLEncoding.Strict().DecodeString(p.ID)
-	return err == nil && len(b) == 16 && p.ExpiresAt > 0
+	return validIntakeChallenge(p.ID) && p.ExpiresAt > 0
+}
+
+func validIntakeChallenge(id string) bool {
+	b, err := base64.RawURLEncoding.Strict().DecodeString(id)
+	return err == nil && len(b) == 16
 }
 
 func (p BrowserPairing) Code() string {

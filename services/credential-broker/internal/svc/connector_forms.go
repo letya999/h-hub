@@ -64,7 +64,7 @@ func readConnectorForm(ctx context.Context, db connectorFormReader, request stri
 		m.state,f.browser_ticket,f.oauth_profile,f.oauth_login,f.binding_plan,f.form_definition,f.form_key,f.form_loopback,f.recovery_disposition,
 		f.browser_session,f.pair_failures,f.device_login,f.attempt_revision,f.needed_field,f.received_fields,f.verification_reason,
 		coalesce(v.id,''),coalesce(v.account,''),coalesce(v.seal_context,''),v.material,coalesce(a.active_version,''),
-		coalesce(a.source,''),coalesce(v.source_item,''),coalesce(v.source_mode,''),coalesce(version.state,''),coalesce(a.provider_account,'')
+		coalesce(a.source,''),coalesce(v.source_item,''),coalesce(v.source_mode,''),coalesce(version.state,''),coalesce(a.provider_account,''),coalesce(a.provider_label,'')
 		FROM connector_forms f JOIN fsm_machines m ON m.kind='connector-form' AND m.id=f.request
 		LEFT JOIN connector_bindings b ON b.request=f.request
 		LEFT JOIN connector_accounts a ON a.id=b.account AND a.owner=f.owner AND a.space=f.space
@@ -80,7 +80,7 @@ func readConnectorForm(ctx context.Context, db connectorFormReader, request stri
 		&plan, &definition, &f.formKey, &f.loopback, &f.recovery, &f.browserSession, &f.pairFailures, &f.deviceLogin,
 		&f.revision, &f.needed, &f.received, &f.reason,
 		&f.version.id, &f.version.account, &f.version.sealContext, &f.version.material, &f.version.active,
-		&f.version.source, &f.version.item, &f.version.mode, &f.version.state, &f.version.providerAccount)
+		&f.version.source, &f.version.item, &f.version.mode, &f.version.state, &f.version.providerAccount, &f.version.providerLabel)
 	if errors.Is(err, sql.ErrNoRows) {
 		return f, herrors.New(herrors.CodeNotFound, "err.not-found")
 	}
@@ -169,6 +169,7 @@ func (s connectorFormOps) connectorFormState(ctx context.Context, b cv1.Connecto
 	if err == nil && out.State == "pairing" {
 		out.Pairing = f.browserPairing()
 	}
+	out.AccountReview = firstAccountReview(f, s.deps.Now())
 	return out, err
 }
 
@@ -266,19 +267,23 @@ func (s connectorFormOps) settleConnectorForm(ctx context.Context, r cv1.SettleC
 			return f.status(s.deps.Now()), nil
 		}
 		now := s.deps.Now()
-		if r.Verified && f.status(now).State == "pending" {
-			ok, err := checkProviderAccount(s, ctx, tx, f, r.Account)
-			if err != nil {
-				return cv1.ConnectorFormState{}, err
-			}
-			if !ok {
-				r.Verified, r.Outcome = false, "account-mismatch"
-			}
+		if !r.Verified || f.status(now).State != "pending" {
+			return settleVerificationOutcome(ctx, tx, f, r, now)
+		}
+		ok, err := checkProviderAccount(s, ctx, tx, f, r)
+		if err != nil {
+			return cv1.ConnectorFormState{}, err
+		}
+		if !ok {
+			r.Verified, r.Outcome = false, "account-mismatch"
 		}
 		return settleVerificationOutcome(ctx, tx, f, r, now)
 	})
 	if err != nil {
 		return out, fmt.Errorf("record credential verification: %w", err)
+	}
+	if out.State == "ready" {
+		return s.connectorFormState(ctx, r.Binding)
 	}
 	return out, nil
 }

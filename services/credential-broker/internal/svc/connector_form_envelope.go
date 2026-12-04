@@ -104,8 +104,8 @@ func formViewForState(ctx context.Context, s connectorFormOps, f connectorForm) 
 	if f.plan.Capabilities != "" {
 		out.Rights = strings.Split(f.plan.Capabilities, ",")
 	}
-	if f.state == "ready" && len(f.version.account) >= 12 {
-		out.AccountLabel = f.version.account[len(f.version.account)-12:]
+	if f.state == "ready" {
+		out.AccountLabel = f.version.providerLabel
 	}
 	if f.received != "" {
 		out.Snapshot.Received = cv1.ConnectorFields(f.received)

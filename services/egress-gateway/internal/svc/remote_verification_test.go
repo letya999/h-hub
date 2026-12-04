@@ -1,6 +1,7 @@
 package svc
 
 import (
+	"encoding/base64"
 	"io"
 	"net/http"
 	"strings"
@@ -41,8 +42,19 @@ func TestRemoteCredentialCheckUsesReviewedAccountAndPermissionOperation(t *testi
 		return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
 	})}
 	result, err := useAuthorizedRemote(t.Context(), r, client, map[string]string{"api_key": "fixture-token"})
-	if err != nil || calls != 2 || result.Verification != "confirmed" || result.Account != cv1.ProviderAccount("fixture-user") {
+	if err != nil || calls != 2 || result.Verification != "confirmed" || result.Account != cv1.ProviderAccount("fixture-user") || result.AccountLabel != "fixture-user" {
 		t.Fatalf("account and permission were not verified: %d calls, result %s, %v", calls, result.Verification, err)
+	}
+}
+
+func TestProviderAccountLabelSuppressesCredentialAndUnsafeText(t *testing.T) {
+	t.Parallel()
+	encoded := base64.StdEncoding.EncodeToString([]byte("fixture-user:fixture-token-value"))
+	secrets := []string{"fixture-token-value", encoded}
+	for _, account := range []string{"fixture-token-value", "try-fixture-token-value-again", encoded, "account\u202e", strings.Repeat("x", 97)} {
+		if providerAccountLabel(account, secrets) != "" {
+			t.Fatal("credential or unsafe provider text escaped the account projection")
+		}
 	}
 }
 

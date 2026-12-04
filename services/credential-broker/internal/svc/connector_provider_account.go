@@ -13,8 +13,8 @@ import (
 
 var providerAccountDigest = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
-func checkProviderAccount(s connectorFormOps, ctx context.Context, tx *sql.Tx, f connectorForm, proof string) (bool, error) {
-	proof, ok, err := effectiveAccountProof(s, f, proof)
+func checkProviderAccount(s connectorFormOps, ctx context.Context, tx *sql.Tx, f connectorForm, r cv1.SettleConnectorFormReq) (bool, error) {
+	proof, ok, err := effectiveAccountProof(s, f, r.Account)
 	if err != nil || !ok {
 		return false, err
 	}
@@ -24,14 +24,16 @@ func checkProviderAccount(s connectorFormOps, ctx context.Context, tx *sql.Tx, f
 	if !providerAccountDigest.MatchString(proof) || f.version.providerAccount != "" && proof != f.version.providerAccount {
 		return false, nil
 	}
-	if f.definition.PriorAccount != "" {
-		ok, err := matchesPriorAccount(ctx, tx, f, proof)
-		if err != nil || !ok {
-			return false, err
-		}
+	if ok, err := matchesPriorAccount(ctx, tx, f, proof); err != nil || !ok {
+		return false, err
 	}
-	err = connectorFormWrite(tx.ExecContext(ctx, `UPDATE connector_accounts SET provider_account=?2
-		WHERE id=?1 AND provider_account IN ('',?2)`, f.version.account, proof))
+	label := r.AccountLabel
+	if !cv1.ValidProviderLabel(label) || cv1.ProviderAccount(label) != proof {
+		label = ""
+	}
+	err = connectorFormWrite(tx.ExecContext(ctx, `UPDATE connector_accounts SET provider_account=?2,
+		provider_label=COALESCE(NULLIF(?3,''),provider_label)
+		WHERE id=?1 AND provider_account IN ('',?2)`, f.version.account, proof, label))
 	return err == nil, err
 }
 
@@ -66,6 +68,9 @@ func providerSubject(s connectorFormOps, f connectorForm) (string, bool, error) 
 }
 
 func matchesPriorAccount(ctx context.Context, tx *sql.Tx, f connectorForm, proof string) (bool, error) {
+	if f.definition.PriorAccount == "" {
+		return true, nil
+	}
 	prior, err := readConnectorForm(ctx, tx, f.definition.PriorAccount)
 	if herrors.CodeOf(err) == herrors.CodeNotFound {
 		return false, nil

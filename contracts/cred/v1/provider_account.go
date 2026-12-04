@@ -15,3 +15,9 @@ func ProviderAccount(id string) string {
 	value := sha256.Sum256([]byte("hhub/provider-account/v1\x00" + id))
 	return hex.EncodeToString(value[:])
 }
+
+func ValidProviderLabel(label string) bool {
+	return len(label) <= 96 && ProviderAccount(label) != "" && !strings.ContainsFunc(label, func(r rune) bool {
+		return unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp)
+	})
+}

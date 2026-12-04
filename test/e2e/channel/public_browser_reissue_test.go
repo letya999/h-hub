@@ -41,17 +41,25 @@ func TestPublicBrowserDenialReissuesOnlyAfterChatApproval(t *testing.T) {
 	testkit.Deny(t, publicFormProof, status == http.StatusForbidden)
 	s.bot.approve(t, review)
 	newLink := replacementBrowserLink(t, &s.bot, link)
-	approved := readPublicBrowser(t, browser, http.MethodPost, publicBrowserAction(t, newLink, "/view"), s.origin)
-	if approved.PairingCode == "" || approved.Snapshot.State != "pairing" {
-		t.Fatal("replacement form did not require a new chat confirmation")
-	}
-	s.bot.approve(t, s.bot.wait(t, "Confirm only if it shows this code: "+approved.PairingCode))
-	testkit.Poll(t, 15*time.Second, 200*time.Millisecond, func() bool {
-		updated := readPublicBrowser(t, browser, http.MethodGet, publicBrowserAction(t, newLink, "/status"), s.origin)
-		return updated.Snapshot.State == "open" && len(updated.PublicKey) > 0 && len(updated.Fields) == 2
-	})
+	confirmPublicBrowser(t, s, browser, newLink)
 	status = s.replayStatus(t, browser, firstView, cv1.SubmitConnectorFormReq{})
 	testkit.Deny(t, "adr.credential-intake.attempt-revision", status == http.StatusForbidden)
+}
+
+func confirmPublicBrowser(t *testing.T, s *publicFormStack, browser *http.Client, link string) publicBrowserSnapshot {
+	t.Helper()
+	approved := readPublicBrowser(t, browser, http.MethodPost, publicBrowserAction(t, link, "/view"), s.origin)
+	if approved.PairingCode == "" || approved.Snapshot.State != "pairing" {
+		t.Fatal("the form did not require chat confirmation")
+	}
+	s.bot.approve(t, s.bot.wait(t, "Confirm only if it shows this code: "+approved.PairingCode))
+	var updated publicBrowserSnapshot
+	status := publicBrowserAction(t, link, "/status")
+	testkit.Poll(t, 15*time.Second, 200*time.Millisecond, func() bool {
+		updated = readPublicBrowser(t, browser, http.MethodGet, status, s.origin)
+		return updated.Snapshot.State == "open" && len(updated.PublicKey) > 0 && len(updated.Fields) == 2
+	})
+	return updated
 }
 
 func publicBrowserAction(t *testing.T, link, action string) string {
@@ -84,7 +92,12 @@ func replacementBrowserLink(t *testing.T, bot *publicTelegram, old string) strin
 	return link
 }
 
-func readPublicBrowser(t *testing.T, client *http.Client, method, target, origin string) cv1.ConnectorFormView {
+type publicBrowserSnapshot struct {
+	cv1.ConnectorFormView
+	CSRF string
+}
+
+func readPublicBrowser(t *testing.T, client *http.Client, method, target, origin string) publicBrowserSnapshot {
 	t.Helper()
 	request, err := http.NewRequestWithContext(t.Context(), method, target, strings.NewReader(`{}`))
 	if err != nil {
@@ -97,7 +110,7 @@ func readPublicBrowser(t *testing.T, client *http.Client, method, target, origin
 		t.Fatal(err)
 	}
 	defer response.Body.Close() //nolint:errcheck // the response is only read here
-	var out cv1.ConnectorFormView
+	var out publicBrowserSnapshot
 	if err := json.NewDecoder(response.Body).Decode(&out); err != nil || response.StatusCode != http.StatusOK {
 		t.Fatalf("read public browser %s: status %d, %v", method, response.StatusCode, err)
 	}

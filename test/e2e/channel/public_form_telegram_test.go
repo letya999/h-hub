@@ -31,6 +31,7 @@ type botMessage struct {
 	Text string `json:"text"`
 	Keys struct {
 		Rows [][]struct {
+			Text string `json:"text"`
 			URL  string `json:"url"`
 			Data string `json:"callback_data"`
 		} `json:"inline_keyboard"`

@@ -277,7 +277,7 @@ services:
       - to: model-gateway
         ops: [Usage, Routes]
       - to: credential-broker
-        ops: [Acquire, Revoke, OpenConnectorForm, DecideConnectorBrowser]
+        ops: [Acquire, Revoke, OpenConnectorForm, DecideConnectorBrowser, RejectConnectorAccount]
         credential_refs:
           - cred://builtin/platform/telegram-bot-token
       - to: tool-hub

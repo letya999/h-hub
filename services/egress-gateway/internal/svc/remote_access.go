@@ -69,7 +69,7 @@ func verifyRemoteOAuth(ctx context.Context, client *http.Client, profile ev1.Rem
 
 func verifyRemotePermission(ctx context.Context, client *http.Client, access ev1.ConnectorAccess, fields map[string]string) (ev1.RemoteResp, error) {
 	result, err := verifyReviewedAccess(ctx, client, access, fields)
-	return ev1.RemoteResp{Verification: result.Verification, Account: result.Account, NeededField: result.NeededField}, err
+	return ev1.RemoteResp{Verification: result.Verification, Account: result.Account, AccountLabel: result.AccountLabel, NeededField: result.NeededField}, err
 }
 
 func useRemoteCredential(ctx context.Context, r ev1.RemoteReq, client *http.Client, fields map[string]string) (ev1.RemoteResp, error) {

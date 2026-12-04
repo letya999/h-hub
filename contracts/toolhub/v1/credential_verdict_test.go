@@ -17,7 +17,7 @@ func TestPeerCredentialVerdictRequiresKnownConfirmation(t *testing.T) {
 		{"insufficient-rights", "account", "insufficient-rights", false},
 		{"confirmed", "account", "confirmed", true},
 	} {
-		got := peerCredentialVerdict(tc.outcome, tc.account, "", nil)
+		got := peerCredentialVerdict(tc.outcome, tc.account, "", "", nil)
 		if got.Outcome != tc.want || got.Verified != tc.verified {
 			t.Errorf("outcome %q with account %q: got %+v", tc.outcome, tc.account, got)
 		}

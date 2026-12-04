@@ -65,6 +65,15 @@ func BrowserConfirmationDelivery(b cv1.ConnectorBinding, pair *cv1.BrowserPairin
 	}
 }
 
+func FirstAccountDelivery(b cv1.ConnectorBinding, review *cv1.FirstAccountReview, conversation string, lang locale.Lang) channelv1.DeliverRequestReq {
+	return channelv1.DeliverRequestReq{
+		Request: channelv1.FirstAccountReviewPrefix + review.ID, Owner: b.Owner, Conversation: conversation,
+		Kind: channelv1.FirstAccountReviewKind, Form: &b, AccountReview: review, Deadline: review.ExpiresAt,
+		Prompt:  locale.T(lang, "form.first-account", "account", review.Label),
+		Options: []string{locale.T(lang, "form.wrong-account")},
+	}
+}
+
 // CredentialPlan binds the form to the approved use. Compatibility excludes launch and transport.
 func CredentialPlan(r Recipe, connector string) cv1.ConnectorBindingPlan {
 	if len(r.Requirements) != 1 {

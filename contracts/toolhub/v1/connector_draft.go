@@ -244,12 +244,12 @@ func credentialVerdict(verified bool, outcome string, err error) cv1.SettleConne
 	return cv1.SettleConnectorFormReq{Verified: verified && err == nil, Outcome: outcome}
 }
 
-func peerCredentialVerdict(outcome, account, field string, err error) cv1.SettleConnectorFormReq {
+func peerCredentialVerdict(outcome, account, field, label string, err error) cv1.SettleConnectorFormReq {
 	if outcome == "" || outcome == "confirmed" && account == "" {
 		outcome = "review-required"
 	}
 	result := credentialVerdict(outcome == "confirmed", outcome, err)
-	result.Account, result.Field = account, field
+	result.Account, result.Field, result.AccountLabel = account, field, label
 	return result
 }
 
@@ -267,7 +267,7 @@ func verifyCredential(ctx context.Context, r Recipe, client ev1.Client, binding 
 	}
 	if auth := r.RemoteAuthorization(binding, true); auth != nil {
 		out, err := client.RemoteMCP(ctx, ev1.RemoteReq{URL: r.Packaging.Endpoint, SSE: r.Launch.SSE, Authorization: auth}, key)
-		return peerCredentialVerdict(out.Verification, out.Account, out.NeededField, err)
+		return peerCredentialVerdict(out.Verification, out.Account, out.NeededField, out.AccountLabel, err)
 	}
 	access := r.Access()
 	if access == nil || !r.supportedRequirement() {
@@ -277,7 +277,7 @@ func verifyCredential(ctx context.Context, r Recipe, client ev1.Client, binding 
 	if err == nil && retryableProbeStatus(res.Status) {
 		err = herrors.New(herrors.CodeUnavailable, "err.unavailable")
 	}
-	return peerCredentialVerdict(res.Verification, res.Account, res.NeededField, err)
+	return peerCredentialVerdict(res.Verification, res.Account, res.NeededField, res.AccountLabel, err)
 }
 
 func retryableProbeStatus(status int) bool {
