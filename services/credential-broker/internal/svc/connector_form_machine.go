@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
 )
@@ -23,10 +24,13 @@ func newConnectorFormMachine() *fsm.Machine {
 			{From: "open", Event: "submit", To: "pending"},
 			{From: "pending", Event: "verify", To: "ready"},
 			{From: "pending", Event: "needs-field", To: "open"},
-			{From: "pending", Event: "unknown", To: "uncertain"},
+			{From: "pending", Event: "unknown", To: cv1.FormAwaitingDecision},
+			{From: "open", Event: "unknown", To: cv1.FormAwaitingDecision},
+			{From: cv1.FormAwaitingDecision, Event: "retry-verification", To: "pending"},
+			{From: cv1.FormAwaitingDecision, Event: "retry-sign-in", To: "open"},
 			{From: "ready", Event: "close", To: "rejected"},
 		},
-		Deadlines: map[string]fsm.Deadline{"unpaired": expire, "pairing": expire, "pair-blocked": expire, "open": expire, "pending": expire, "uncertain": expire},
+		Deadlines: map[string]fsm.Deadline{"unpaired": expire, "pairing": expire, "pair-blocked": expire, "open": expire, "pending": expire, cv1.FormAwaitingDecision: expire},
 	}
 	for state := range spec.Deadlines {
 		spec.Edges = append(spec.Edges, fsm.Edge{From: state, Event: "expire", To: "expired"}, fsm.Edge{From: state, Event: "close", To: "rejected"})

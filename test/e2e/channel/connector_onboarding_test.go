@@ -13,6 +13,7 @@ import (
 	"image/png"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -116,7 +117,7 @@ func TestRegisteredProviderOnboardingCompletesOAuthAndDevice(t *testing.T) {
 			if peer.omitQR {
 				mode = "device"
 			}
-			start := beginProviderLogin(t, link, mode)
+			start := beginProviderLogin(t, link, mode, 0)
 			if flow == "authorization-code" {
 				completeProviderLogin(t, link, start, &peer)
 			} else {
@@ -172,11 +173,11 @@ func finishProviderOnboarding(t *testing.T, f *workspaceProof, digest, token str
 	assertFormCanary(t, f, map[string]string{"value": token})
 }
 
-func beginProviderLogin(t *testing.T, link *url.URL, mode string) cv1.StartConnectorOAuthResp {
+func beginProviderLogin(t *testing.T, link *url.URL, mode string, revision int64) cv1.StartConnectorOAuthResp {
 	t.Helper()
 	target := *link
 	target.RawQuery = "action=" + mode
-	response := postMockForm(t, &target, "http://"+link.Host, cv1.SubmitConnectorFormReq{BrowserTicket: link.Fragment})
+	response := postMockForm(t, &target, "http://"+link.Host, cv1.SubmitConnectorFormReq{BrowserTicket: link.Fragment, Revision: revision})
 	defer response.Body.Close()
 	var out cv1.StartConnectorOAuthResp
 	if response.StatusCode != http.StatusOK || json.NewDecoder(response.Body).Decode(&out) != nil {
@@ -235,8 +236,47 @@ func proveDeviceLogin(t *testing.T, link *url.URL, started cv1.StartConnectorOAu
 		t.Fatal("paired device prompt does not contain the approved address and code")
 	}
 	checkDeviceRendering(t, link, peer.omitQR)
+	if peer.omitQR {
+		proveDeviceDecision(t, link, peer)
+	}
 	testkit.Poll(t, 10*time.Second, 100*time.Millisecond, func() bool { return peer.polls.Load() > 0 })
 	peer.complete.Store(true)
+}
+
+func proveDeviceDecision(t *testing.T, link *url.URL, peer *onboardingProvider) {
+	t.Helper()
+	const invariant = "adr.credential-verdict.awaiting-decision"
+	testkit.Req(t, invariant)
+	peer.unknownPoll.Store(true)
+	statusURL := *link
+	statusURL.Path += "/status"
+	var snapshot cv1.FormSnapshot
+	testkit.Poll(t, 15*time.Second, 250*time.Millisecond, func() bool {
+		reply := postMockForm(t, &statusURL, "http://"+link.Host, cv1.SubmitConnectorFormReq{BrowserTicket: link.Fragment})
+		defer reply.Body.Close()
+		var body cv1.ConnectorFormView
+		if reply.StatusCode != http.StatusOK || json.NewDecoder(reply.Body).Decode(&body) != nil {
+			return false
+		}
+		snapshot = body.Snapshot
+		return snapshot.State == cv1.FormAwaitingDecision
+	})
+	if snapshot.Device != nil || !slices.Contains(snapshot.Actions, "retry-intake") {
+		t.Fatal("unknown polling result left the old grant visible or supplied no decision")
+	}
+	retryURL := *link
+	retryURL.RawQuery = "action=retry-intake"
+	reply := postMockForm(t, &retryURL, "http://"+link.Host, cv1.SubmitConnectorFormReq{BrowserTicket: "foreign", Revision: snapshot.Revision})
+	testkit.Deny(t, invariant, reply.StatusCode == http.StatusForbidden)
+	checkFormStatus(t, reply, http.StatusForbidden)
+	proof := cv1.SubmitConnectorFormReq{BrowserTicket: link.Fragment, Revision: snapshot.Revision}
+	checkFormStatus(t, postMockForm(t, &retryURL, "http://"+link.Host, proof), http.StatusNoContent)
+	checkFormStatus(t, postMockForm(t, &retryURL, "http://"+link.Host, proof), http.StatusForbidden)
+	next := beginProviderLogin(t, link, "device", snapshot.Revision+1)
+	if next.Device == nil || peer.issued.Load() != 2 {
+		t.Fatal("the decision failed to authorize a fresh device grant")
+	}
+	checkDeviceRendering(t, link, true)
 }
 
 func checkDeviceRendering(t *testing.T, link *url.URL, codeOnly bool) {
@@ -264,12 +304,12 @@ func checkDeviceRendering(t *testing.T, link *url.URL, codeOnly bool) {
 }
 
 type onboardingProvider struct {
-	access, code     string
-	issuer           string
-	challenge        atomic.Value
-	exchanges, polls atomic.Int32
-	complete         atomic.Bool
-	omitQR           bool
+	access, code             string
+	issuer                   string
+	challenge                atomic.Value
+	exchanges, polls, issued atomic.Int32
+	complete, unknownPoll    atomic.Bool
+	omitQR                   bool
 }
 
 func (p *onboardingProvider) start(t *testing.T) {
@@ -285,7 +325,7 @@ func (p *onboardingProvider) start(t *testing.T) {
 		httpapi.WriteJSON(w, map[string]string{"account": "alice-fixture", "permission": "fixture.read"})
 	})))
 	mux.HandleFunc("POST /device", func(w http.ResponseWriter, _ *http.Request) {
-		device := map[string]any{"device_code": p.code, "user_code": "ONE-TIME", "expires_in": 60, "interval": 1,
+		device := map[string]any{"device_code": fmt.Sprintf("%s-%d", p.code, p.issued.Add(1)), "user_code": "ONE-TIME", "expires_in": 60, "interval": 1,
 			"verification_uri": fixtureIssuer + "/approve"}
 		if !p.omitQR {
 			device["verification_uri_complete"] = fixtureIssuer + "/approve?user_code=ONE-TIME"
@@ -319,11 +359,16 @@ func (p *onboardingProvider) token(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		p.exchanges.Add(1)
-	} else if r.Form.Get("device_code") != p.code {
+	} else if r.Form.Get("device_code") != fmt.Sprintf("%s-%d", p.code, p.issued.Load()) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	} else {
 		p.polls.Add(1)
+		if p.unknownPoll.Swap(false) {
+			w.WriteHeader(http.StatusBadRequest)
+			httpapi.WriteJSON(w, map[string]string{"error": "unexpected-provider-result"})
+			return
+		}
 		if !p.complete.Load() {
 			w.WriteHeader(http.StatusBadRequest)
 			httpapi.WriteJSON(w, map[string]string{"error": "authorization_pending"})

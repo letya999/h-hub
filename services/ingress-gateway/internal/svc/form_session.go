@@ -52,7 +52,9 @@ func credentialFormActions(form cv1.ConnectorFormView) []string {
 		if s.Activation == "launch-failed" {
 			return []string{"retry-launch"}
 		}
-	case "pending", "uncertain":
+	case cv1.FormAwaitingDecision:
+		return []string{"retry-intake", "cancel"}
+	case "pending":
 		return []string{"cancel"}
 	case "open":
 		if !form.OAuth {
@@ -82,13 +84,14 @@ func applyFormAction(r *http.Request, req *cv1.SubmitConnectorFormReq) bool {
 	case "":
 		return req.Loopback
 	case "submit":
-		return !req.Cancel && !req.RetryLaunch
-	case "cancel", "retry-launch":
-		if len(req.Ciphertext) != 0 || req.AccountRef+req.ExternalRef != "" || req.Cancel || req.RetryLaunch {
+		return !req.Cancel && !req.RetryLaunch && !req.RetryIntake
+	case "cancel", "retry-launch", "retry-intake":
+		if len(req.Ciphertext) != 0 || req.AccountRef+req.ExternalRef != "" || req.Cancel || req.RetryLaunch || req.RetryIntake {
 			return false
 		}
 		req.Cancel = r.URL.Query().Get("action") == "cancel"
-		req.RetryLaunch = !req.Cancel
+		req.RetryLaunch = r.URL.Query().Get("action") == "retry-launch"
+		req.RetryIntake = r.URL.Query().Get("action") == "retry-intake"
 		return true
 	}
 	return false

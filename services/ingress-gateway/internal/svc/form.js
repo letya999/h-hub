@@ -132,7 +132,10 @@ async function applySnapshot(current) {
   renderRecipientConfirmation(state === "open" && Boolean(current.Recipient?.Confirm));
   const actions = current.Snapshot.Actions || [];
   const activation = current.Snapshot.Activation;
-  retryLaunch.hidden = !actions.includes("retry-launch");
+  const retryIntake = actions.includes("retry-intake");
+  retryLaunch.hidden = !retryIntake && !actions.includes("retry-launch");
+  retryLaunch.textContent = retryIntake ?
+    (current.Snapshot.Reason === "oauth-uncertain" ? config.retryLogin : config.retryCheck) : config.retryLaunch;
   cancel.hidden = !actions.includes("cancel");
   document.querySelector("#resume").hidden = state !== "pending" && !(state === "ready" && activation === "pending");
   if (state !== "open") {
@@ -368,7 +371,8 @@ retryLaunch.addEventListener("click", async () => {
   retryLaunch.disabled = true;
   statusGeneration++;
   try {
-    if (!(await callForm("?action=retry-launch")).ok) throw new Error();
+    const action = view.Snapshot.Actions.includes("retry-intake") ? "retry-intake" : "retry-launch";
+    if (!(await callForm("?action=" + action)).ok) throw new Error();
     await refreshStatus(true);
   } catch {
     statusText.textContent = config.unavailable;

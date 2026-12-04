@@ -21,6 +21,7 @@ type Start struct {
 	Profile   ev1.RemoteOAuth
 	Callback  string
 	ExpiresAt time.Time
+	Revision  int64
 }
 
 // Login contains secret state and must be sealed before a browser handoff.
@@ -41,7 +42,7 @@ func Begin(ctx context.Context, provider ev1.Client, req Start, now time.Time) (
 	}
 	registration, err := provider.OAuthProvider(ctx, ev1.OAuthProviderReq{
 		Profile: req.Profile, Action: "register", Callback: req.Callback,
-	}, req.Binding.Request+"-oauth-register")
+	}, fmt.Sprintf("%s-oauth-register-%d", req.Binding.Request, req.Revision))
 	if err != nil {
 		return Login{}, "", fmt.Errorf("register OAuth public client: %w", err)
 	}
@@ -80,7 +81,7 @@ func (l Login) Exchange(ctx context.Context, provider ev1.Client, callback Retur
 		return nil, ErrBinding
 	}
 	res, err := provider.OAuthProvider(ctx, ev1.OAuthProviderReq{Profile: l.Profile, Action: "exchange",
-		ClientID: l.ClientID, Callback: l.Callback, Code: callback.Code, Verifier: l.Verifier, Nonce: l.Nonce}, l.Binding.Request+"-oauth-exchange")
+		ClientID: l.ClientID, Callback: l.Callback, Code: callback.Code, Verifier: l.Verifier, Nonce: l.Nonce}, fmt.Sprintf("%s-oauth-exchange-%d", l.Binding.Request, l.Revision))
 	if err != nil {
 		return nil, fmt.Errorf("exchange approved OAuth code: %w", err)
 	}

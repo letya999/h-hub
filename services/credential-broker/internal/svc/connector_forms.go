@@ -70,10 +70,10 @@ func readConnectorForm(ctx context.Context, db connectorFormReader, request stri
 		LEFT JOIN connector_accounts a ON a.id=b.account AND a.owner=f.owner AND a.space=f.space
 		LEFT JOIN fsm_machines binding ON binding.kind='credential-binding' AND binding.id=b.request
 		LEFT JOIN fsm_machines version ON version.kind='credential-version' AND version.id=
-			CASE WHEN (m.state='pending' OR m.state='open' AND f.needed_field<>'') AND binding.state='pending' THEN b.candidate_version
+			CASE WHEN (m.state IN ('pending','awaiting-decision') OR m.state='open' AND f.needed_field<>'') AND binding.state='pending' THEN b.candidate_version
 			     WHEN m.state='ready' AND binding.state='active' THEN a.active_version END
 		LEFT JOIN connector_versions v ON v.account=a.id AND v.id=version.id
-			AND (version.state IN ('writing','staged') AND m.state IN ('open','pending') OR version.state='published' AND v.id=a.active_version)
+			AND (version.state IN ('writing','staged') AND m.state IN ('open','pending','awaiting-decision') OR version.state='published' AND v.id=a.active_version)
 		WHERE f.request=$1`,
 		request).Scan(&f.binding.Owner, &f.binding.Space, &f.binding.Recipe,
 		&f.binding.Scope, &f.binding.Fields, &f.user, &f.expires, &f.state, &f.ticket, &f.oauthProfile, &f.oauthLogin,
@@ -176,13 +176,20 @@ func (s connectorFormOps) connectorFormState(ctx context.Context, b cv1.Connecto
 }
 
 func (s connectorFormOps) submitConnectorForm(ctx context.Context, r cv1.SubmitConnectorFormReq) (cv1.ConnectorFormState, error) {
-	var out cv1.ConnectorFormState
 	switch {
+	case r.RetryIntake:
+		return retryBrowserIntake(s, ctx, r)
 	case r.RetryLaunch:
 		return retryBrowserConnector(s, ctx, r)
 	case r.Cancel:
 		return cancelBrowserIntake(s, ctx, r)
+	default:
+		return submitBrowserCredential(s, ctx, r)
 	}
+}
+
+func submitBrowserCredential(s connectorFormOps, ctx context.Context, r cv1.SubmitConnectorFormReq) (cv1.ConnectorFormState, error) {
+	var out cv1.ConnectorFormState
 	f, err := s.pairedConnectorForm(ctx, r)
 	if err != nil {
 		return out, err
@@ -228,7 +235,7 @@ func cancelBrowserIntake(s connectorFormOps, ctx context.Context, r cv1.SubmitCo
 		}
 		if len(r.Ciphertext) != 0 || r.AccountRef != "" || r.ExternalRef != "" ||
 			f.expires <= s.deps.Now().Unix() || f.revision != r.Revision || !s.verifyFormProof(r, f) ||
-			f.state != "open" && f.state != "pending" && f.state != "uncertain" {
+			f.state != "open" && f.state != "pending" && f.state != cv1.FormAwaitingDecision {
 			return cv1.ConnectorFormState{}, herrors.New(herrors.CodeForbidden, "err.forbidden")
 		}
 		return cv1.ConnectorFormState{State: "rejected"}, closeConnectorForm(ctx, tx, f, s.deps.Now())
@@ -316,7 +323,7 @@ func settleVerificationOutcome(ctx context.Context, tx *sql.Tx, f connectorForm,
 		return f.status(now), nil
 	case cv1.ConnectorUncertain:
 		req := fsm.Request{ID: f.binding.Request, Event: "unknown", Actor: actorOf(ctx), At: now, DeadlineLimit: time.Unix(f.expires, 0)}
-		return cv1.ConnectorFormState{State: "uncertain", Revision: f.revision}, connectorFormMachine.Transition(ctx, tx, req, nil) //nolint:wrapcheck // the settlement transaction wraps the error
+		return cv1.ConnectorFormState{State: cv1.FormAwaitingDecision, Revision: f.revision}, connectorFormMachine.Transition(ctx, tx, req, nil) //nolint:wrapcheck // the settlement transaction wraps the error
 	default:
 		return settleConnectorIntake(ctx, tx, f, r.Outcome == cv1.ConnectorConfirmed, now)
 	}

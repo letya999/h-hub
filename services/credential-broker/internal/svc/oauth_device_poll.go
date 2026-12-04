@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	"github.com/letya999/h-hub/shared/fsm"
 	"github.com/letya999/h-hub/shared/store"
 )
@@ -40,13 +41,17 @@ func (s connectorDeviceOps) pollDeviceAuthorization(ctx context.Context) error {
 		return s.storeDevicePoll(ctx, f, login, 0)
 	}
 	resp, err := s.callDeviceProvider(ctx, login, "device-poll")
-	now = s.deps.Now().Unix()
+	return s.settleDevicePoll(ctx, f, login, resp, err)
+}
+
+func (s connectorDeviceOps) settleDevicePoll(ctx context.Context, f connectorForm, login deviceLogin, resp ev1.OAuthProviderResp, err error) error {
+	now := s.deps.Now().Unix()
 	if login.ExpiresAt <= now || resp.Outcome == "expired_token" {
 		login.ExpiresAt = now
 		return s.storeDevicePoll(ctx, f, login, 0)
 	}
 	if err != nil {
-		return s.storeDevicePoll(ctx, f, login, min(login.ExpiresAt, now+max(login.Grant.Interval, 15)))
+		return s.markOAuthUncertain(ctx, f)
 	}
 	if resp.Outcome == "access_denied" {
 		return s.failOAuth(ctx, f)
@@ -55,8 +60,12 @@ func (s connectorDeviceOps) pollDeviceAuthorization(ctx context.Context) error {
 		credential := oauthCredential{ClientID: login.Profile.ClientID, Token: *resp.Token, ExpiresAt: now + resp.Token.ExpiresIn}
 		return s.saveOAuthCredential(ctx, f, credential)
 	}
-	if resp.Outcome == "slow_down" {
+	switch resp.Outcome {
+	case "authorization_pending":
+	case "slow_down":
 		login.Grant.Interval += 5
+	default:
+		return s.markOAuthUncertain(ctx, f)
 	}
 	return s.storeDevicePoll(ctx, f, login, min(login.ExpiresAt, now+login.Grant.Interval))
 }
@@ -81,9 +90,7 @@ func (s connectorDeviceOps) claimDevicePoll(ctx context.Context) (connectorForm,
 			return f, err
 		}
 		if state == "polling" {
-			if err := oauthMachine.Transition(ctx, tx, oauthRequest(f, "continue-device", "broker", now), nil); err != nil {
-				return f, fmt.Errorf("recover connector device polling: %w", err)
-			}
+			return connectorForm{}, markOAuthUncertainTx(ctx, tx, f, now)
 		}
 		return f, oauthMachine.Transition(ctx, tx, oauthRequest(f, "poll-device", "broker", now),
 			func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {

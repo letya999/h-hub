@@ -58,6 +58,8 @@ type OpenConnectorFormReq struct {
 	Definition FormDefinition `json:",omitzero"`
 }
 
+const FormAwaitingDecision = "awaiting-decision"
+
 type SubmitConnectorFormReq struct {
 	Request          string `json:",omitempty"`
 	BrowserTicket    string
@@ -69,6 +71,7 @@ type SubmitConnectorFormReq struct {
 	BeginBrowser     bool   `json:",omitempty"`
 	StatusOnly       bool   `json:",omitempty"`
 	Cancel           bool   `json:",omitempty"`
+	RetryIntake      bool   `json:",omitempty"`
 	RetryLaunch      bool   `json:",omitempty"`
 	ConfirmRecipient bool   `json:",omitempty"`
 	Revision         int64  `json:",omitempty"`

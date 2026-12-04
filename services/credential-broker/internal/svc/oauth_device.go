@@ -26,6 +26,7 @@ type deviceLogin struct {
 	Profile   cv1.OAuthProfile
 	Grant     ev1.DeviceGrant
 	ExpiresAt int64
+	Revision  int64
 }
 
 func (d deviceLogin) prompt() *cv1.DevicePrompt {
@@ -109,7 +110,7 @@ func (s connectorDeviceOps) requestDeviceGrant(ctx context.Context, f connectorF
 	if err := json.Unmarshal(f.oauthProfile, &config); err != nil || config.Profile.DeviceAuthorization == "" {
 		return deviceLogin{}, herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
-	login := deviceLogin{Binding: f.binding, Profile: config.Profile}
+	login := deviceLogin{Binding: f.binding, Profile: config.Profile, Revision: f.revision}
 	resp, err := s.callDeviceProvider(ctx, login, "device-start")
 	if err != nil {
 		return deviceLogin{}, err
@@ -133,7 +134,7 @@ func (s connectorDeviceOps) callDeviceProvider(ctx context.Context, login device
 	ctx, cancel := context.WithTimeout(ctx, deviceCallTimeout)
 	defer cancel()
 	req := ev1.OAuthProviderReq{Profile: login.Profile, ClientID: login.Profile.ClientID, Action: action, DeviceCode: login.Grant.DeviceCode}
-	out, err := client.OAuthProvider(ctx, req, login.Binding.Request+"-"+action)
+	out, err := client.OAuthProvider(ctx, req, fmt.Sprintf("%s-%s-%d", login.Binding.Request, action, login.Revision))
 	if err != nil {
 		return out, fmt.Errorf("authorize connector device: %w", err)
 	}

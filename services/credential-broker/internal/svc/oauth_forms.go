@@ -85,7 +85,7 @@ func (s connectorOAuthOps) registerOAuthLogin(ctx context.Context, f connectorFo
 	if err != nil {
 		return oauth.Login{}, "", err
 	}
-	start := oauth.Start{Binding: f.binding, Profile: config.Profile, Callback: config.Callback, ExpiresAt: time.Unix(f.expires, 0)}
+	start := oauth.Start{Binding: f.binding, Profile: config.Profile, Callback: config.Callback, ExpiresAt: time.Unix(f.expires, 0), Revision: f.revision}
 	return oauth.Begin(ctx, client, start, s.deps.Now()) //nolint:wrapcheck // keep the provider refusal code
 }
 
@@ -110,8 +110,8 @@ func (s connectorOAuthOps) completeConnectorOAuth(ctx context.Context, req cv1.C
 	}
 	credential, err := s.exchangeOAuthCallback(ctx, claim.login, callback)
 	if err != nil {
-		if herrors.CodeOf(err) == herrors.CodeUnavailable {
-			out.State = "uncertain"
+		if herrors.CodeOf(err) != herrors.CodeForbidden {
+			out.State = cv1.FormAwaitingDecision
 			return out, s.markOAuthUncertain(ctx, claim.form)
 		}
 		return out, errors.Join(err, s.failOAuth(ctx, claim.form))
@@ -186,7 +186,7 @@ func (s connectorOAuthOps) markOAuthUncertain(ctx context.Context, f connectorFo
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
 	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error { //nolint:wrapcheck // preserve the persisted OAuth transition
-		return oauthMachine.Transition(ctx, tx, oauthRequest(f, "uncertain", "broker", s.deps.Now()), nil)
+		return markOAuthUncertainTx(ctx, tx, f, s.deps.Now())
 	})
 }
 

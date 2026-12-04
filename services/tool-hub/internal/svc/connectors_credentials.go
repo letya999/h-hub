@@ -58,7 +58,7 @@ func awaitConnectorCredential(ctx context.Context, s *Server, a ownerreq.Approve
 		return err
 	}
 	switch state.State {
-	case "pending", "uncertain":
+	case "pending", cv1.FormAwaitingDecision:
 		return ownerreq.ErrAwaitingExternalInput
 	case "pairing":
 		return deliverCredentialForm(ctx, s, thv1.BrowserConfirmationDelivery(binding, state.Pairing, a.Conversation, locale.FromCode(a.Language)))

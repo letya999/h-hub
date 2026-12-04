@@ -22,6 +22,8 @@ func newOAuthMachine() *fsm.Machine {
 			{From: "registering", Event: "registered", To: "waiting"},
 			{From: "waiting", Event: "callback", To: "exchanging"},
 			{From: "exchanging", Event: "uncertain", To: "uncertain"},
+			{From: "polling", Event: "uncertain", To: "uncertain"},
+			{From: "uncertain", Event: "retry-sign-in", To: "paired"},
 			{From: "waiting", Event: "poll-device", To: "polling"},
 			{From: "polling", Event: "continue-device", To: "waiting"},
 			{From: "polling", Event: "store-device", To: "complete"},
@@ -46,7 +48,7 @@ func newOAuthMachine() *fsm.Machine {
 func oauthRequest(f connectorForm, event, actor string, now time.Time) fsm.Request {
 	r := fsm.Request{ID: f.binding.Request, Event: event, Actor: actor, At: now}
 	switch event {
-	case "register", "registered", "callback", "uncertain", "poll-device", "continue-device", "renew-device":
+	case "register", "registered", "callback", "uncertain", "poll-device", "continue-device", "renew-device", "retry-sign-in":
 		r.DeadlineLimit = time.Unix(f.expires, 0)
 	}
 	return r

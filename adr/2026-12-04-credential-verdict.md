@@ -1,6 +1,6 @@
 # Share credential verification outcomes across service edges
 
-Status: accepted (owner decisions D1 and D6). Invariant `adr.credential-verdict.typed-result` in the [proof register](../docs/proof.md).
+Status: accepted (owner decisions D1 and D6). Invariants `adr.credential-verdict.typed-result` and `adr.credential-verdict.awaiting-decision` in the [proof register](../docs/proof.md).
 
 Egress classifies protected probes as confirmed, needs-field, insufficient-rights, rejected, review-required, unavailable or uncertain. The result carries only the bounded account evidence or known field required by the outcome. Broker checks the current attempt and the reviewed proof before publishing. The same outcome enters audit. Operational tool success retains its distinct audit value. SSH verification runs the reviewed command with fixed parameters under the pinned account and host key.
 

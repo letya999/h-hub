@@ -23,7 +23,7 @@ func TestDeviceAuthorizationResumesItsProviderScheduleAfterRestart(t *testing.T)
 	s := connectorDeviceOps{connectorOAuthOps{connectorFormTestBroker(t)}}
 	now := time.Now()
 	s.deps.Now = func() time.Time { return now }
-	b, ticket := openDeviceFixture(t, s, now, "")
+	b, ticket := openDeviceFixture(t, s, now, "", "slow_down")
 	checkDeviceAttempt(t, s, b, ticket, &now)
 }
 
@@ -32,7 +32,7 @@ func TestExpiredDeviceGrantIsReplacedUnderNewRevision(t *testing.T) {
 	s := connectorDeviceOps{connectorOAuthOps{connectorFormTestBroker(t)}}
 	now := time.Now()
 	s.deps.Now = func() time.Time { return now }
-	b, ticket := openDeviceFixture(t, s, now, "")
+	b, ticket := openDeviceFixture(t, s, now, "", "slow_down")
 	req := cv1.StartConnectorOAuthReq{Request: b.Request, Loopback: true, Mode: "device", BrowserTicket: ticket}
 	first, err := s.startConnectorOAuth(t.Context(), req)
 	if err != nil || first.Device == nil {
@@ -57,7 +57,7 @@ func TestExpiredDeviceGrantIsReplacedUnderNewRevision(t *testing.T) {
 func TestDeviceGrantRejectsUnreviewedQRCodeDestination(t *testing.T) {
 	t.Parallel()
 	s := connectorDeviceOps{connectorOAuthOps{connectorFormTestBroker(t)}}
-	b, ticket := openDeviceFixture(t, s, s.deps.Now(), "https://unreviewed.example/activate?code=ONE-TIME")
+	b, ticket := openDeviceFixture(t, s, s.deps.Now(), "https://unreviewed.example/activate?code=ONE-TIME", "slow_down")
 	req := cv1.StartConnectorOAuthReq{Request: b.Request, BrowserTicket: ticket, Loopback: true, Mode: "device"}
 	grant, err := s.startConnectorOAuth(t.Context(), req)
 	if herrors.CodeOf(err) != herrors.CodeForbidden || grant.Device != nil {
@@ -69,9 +69,9 @@ func TestDeviceGrantRejectsUnreviewedQRCodeDestination(t *testing.T) {
 	}
 }
 
-func openDeviceFixture(t *testing.T, s connectorDeviceOps, now time.Time, complete string) (cv1.ConnectorBinding, string) {
+func openDeviceFixture(t *testing.T, s connectorDeviceOps, now time.Time, complete, firstOutcome string) (cv1.ConnectorBinding, string) {
 	t.Helper()
-	fixture := deviceProviderFixture(t, s, complete)
+	fixture := deviceProviderFixture(t, s, complete, firstOutcome)
 	profile := cv1.OAuthProfile{ClientID: "device-client", DeviceAuthorization: fixture.URL + "/device",
 		Token: fixture.URL + "/token", Resource: fixture.URL + "/mcp", Issuer: fixture.URL}
 	b := cv1.ConnectorBinding{Request: "req-device-poll-proof", Owner: "alice", Space: "test", Recipe: "remote:device@1", Scope: profile.Scope()}
@@ -120,7 +120,7 @@ func checkDeviceAttempt(t *testing.T, s connectorDeviceOps, b cv1.ConnectorBindi
 	}
 }
 
-func deviceProviderFixture(t *testing.T, s connectorDeviceOps, complete string) *httptest.Server {
+func deviceProviderFixture(t *testing.T, s connectorDeviceOps, complete, firstOutcome string) *httptest.Server {
 	t.Helper()
 	var polls atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -141,7 +141,7 @@ func deviceProviderFixture(t *testing.T, s connectorDeviceOps, complete string) 
 			return
 		}
 		if polls.Add(1) == 1 {
-			httpapi.WriteJSON(w, ev1.OAuthProviderResp{Outcome: "slow_down"})
+			httpapi.WriteJSON(w, ev1.OAuthProviderResp{Outcome: firstOutcome})
 			return
 		}
 		httpapi.WriteJSON(w, ev1.OAuthProviderResp{Token: &ev1.OAuthToken{AccessToken: oauthFixtureAccess, TokenType: "Bearer", ExpiresIn: 60}})

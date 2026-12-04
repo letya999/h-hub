@@ -56,7 +56,7 @@
 <script nonce="{{.Nonce}}">
   const config = {loopback: {{.Loopback}}, language: {{.Language}}, oauth: {{.OAuth}}, success: {{.Success}}, refused: {{.Refused}},
     received: {{.Received}}, verified: {{.Verified}}, unavailable: {{.Unavailable}}, skip: {{.Skip}},
-    waiting: {{.Waiting}}, newCode: {{.NewCode}}, uncertain: {{.Uncertain}}, replace: {{.Replace}}, retained: {{.Retained}},
+    waiting: {{.Waiting}}, newCode: {{.NewCode}}, uncertain: {{.Uncertain}}, retryLaunch: {{.RetryLaunch}}, retryCheck: {{.RetryCheck}}, retryLogin: {{.RetryLogin}}, replace: {{.Replace}}, retained: {{.Retained}},
     connected: {{.Connected}}, launchFailed: {{.LaunchFailed}}};
   {{template "form-script"}}
 </script>

@@ -136,8 +136,8 @@ func renderForm(w http.ResponseWriter, r *http.Request, loopback bool) {
 		"Uncertain": locale.T(lang, "form.oauth-uncertain"),
 		"Replace":   locale.T(lang, "form.replace"), "Retained": locale.T(lang, "form.retained"),
 		"Connected": locale.T(lang, "form.connected"), "LaunchFailed": locale.T(lang, "form.launch-failed"),
-		"RetryLaunch": locale.T(lang, "form.retry-launch"),
-		"Rights":      locale.T(lang, "form.rights"), "AccountLabel": locale.T(lang, "form.account-verified"),
+		"RetryLaunch": locale.T(lang, "form.retry-launch"), "RetryCheck": locale.T(lang, "form.retry-check"), "RetryLogin": locale.T(lang, "form.retry-login"),
+		"Rights": locale.T(lang, "form.rights"), "AccountLabel": locale.T(lang, "form.account-verified"),
 		"Deadline": locale.T(lang, "form.deadline"), "Resume": locale.T(lang, "form.resume"),
 		"ProviderName": locale.T(lang, "form.provider-name"), "RecipientWarning": locale.T(lang, "form.recipient-warning"),
 		"ConfirmRecipient": locale.T(lang, "form.confirm-recipient"),
@@ -200,6 +200,8 @@ func writeFormView(w http.ResponseWriter, r *http.Request, req cv1.SubmitConnect
 
 func formReason(lang locale.Lang, form cv1.ConnectorFormView) string {
 	switch form.Snapshot.Reason {
+	case "oauth-uncertain":
+		return locale.T(lang, "form.oauth-uncertain")
 	case "needs-field":
 		return locale.T(lang, "form.needs-field", "field", form.Snapshot.Needed)
 	case "account-mismatch", "insufficient-rights", "review-required", "unavailable", "uncertain", "rejected":
