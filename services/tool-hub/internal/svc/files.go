@@ -16,14 +16,10 @@ import (
 	"github.com/letya999/h-hub/shared/auth"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/locale"
+	"github.com/letya999/h-hub/shared/workspacefs"
 )
 
-type fileArguments struct {
-	Path   string `json:"path"`
-	Text   string `json:"text"`
-	Before string `json:"before"`
-	Query  string `json:"query"`
-}
+type fileArguments = workspacefs.Arguments
 
 func (s *Server) invokeFiles(ctx context.Context, c toolCall) (json.RawMessage, error) {
 	a, err := decodeFileArguments(c.args)

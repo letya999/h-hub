@@ -5,7 +5,7 @@ control='^(Test(ForgedRunTokenRefused|OwnerApprovalOutcomes|OwnerRequestSelfAnsw
 frozen='^TestFrozenTerminalSessionSurvivesToolHubRestart$'
 terminal="^(Test(CellinitBootInDocker|WorkerFreezeOnlyIdle|WorkerStopQuarantine|TerminalExecInWorkspace|TerminalOwnerApprovalMatrix|TerminalConfinementDeniesKernelOperations|TerminalOOMPreservesCellinitAndSibling))$|$frozen"
 cold_worker='^TestWorkerClaimAndDestroy$'
-connectors='^(Test(ConnectorLifecycle|LocalOCIExecutorsUseReviewedTools|ReferenceMCPConnectors|MockForm(ApprovalToCredentialedCall|BasicAuthCredentialedCall)))$'
+connectors='^(Test(ConnectorLifecycle|LocalOCIExecutorsUseReviewedTools|ReferenceMCPConnectors|PublishedRecipeServesTwoOwners|MockForm(ApprovalToCredentialedCall|BasicAuthCredentialedCall)))$'
 public_catalog='^Test((CatalogLink|DockerCatalog)ConnectsInSameConversation|PostmanOCIReadsThroughItsLoopback)$'
 package_lock='^Test(PackageBuildRequiresReviewedLock|GitPackageBuildsAndRunsThePinnedSource)$'
 remote_mcp='^TestRemoteMCP(ChecksCurrentReview|OAuthReviewsLoginInSameConversation|SmitheryConnectsInSameConversation|RequestsDeclaredCredentials)$'
@@ -45,7 +45,7 @@ case "$group" in
     terminal) include=$terminal; set -- "$@" "$channel" "$lifecycle" ./services/spawn-controller/internal/backend ./test/e2e/disrupt ;;
     worker-start) include=$cold_worker; set -- "$@" "$lifecycle" ;;
     connectors) include=$connectors; set -- "$@" "$channel" ;;
-    public-catalog) include=$public_catalog; set -- "$@" "$channel" "$lifecycle" ;;
+    public-catalog|public_catalog) include=$public_catalog; set -- "$@" "$channel" "$lifecycle" ;;
     package-lock) include=$package_lock; set -- "$@" "$channel" ;;
     remote-mcp) include=$remote_mcp; set -- "$@" "$channel" ;;
     connector-transports) include=$connector_transports; set -- "$@" "$channel" ;;

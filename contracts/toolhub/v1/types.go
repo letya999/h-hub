@@ -130,6 +130,7 @@ type Handlers struct {
 func Ops(h Handlers) map[string]httpapi.Handler {
 	return map[string]httpapi.Handler{
 		"RecipeImport":     op(h.Connectors.RecipeImport),
+		"RecipeExport":     op(h.Connectors.RecipeExport),
 		"ListConnectors":   op(h.Connectors.ListConnectors),
 		"DeleteConnector":  op(h.Connectors.DeleteConnector),
 		"AdmitCall":        op(h.AdmitCall),

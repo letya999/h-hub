@@ -362,7 +362,7 @@ clients:
         ops: [CreateSpace, GetSpace, DestroySpace, DrainRuntime,
               SubmitLayers, Preview, Activate, Rollback, Explain]
       - to: tool-hub
-        ops: [SkillSource, RecipeImport, ListConnectors, DeleteConnector]
+        ops: [SkillSource, RecipeImport, RecipeExport, ListConnectors, DeleteConnector]
       - to: channel-hub
         ops: [Inject, ReadOutbox]
       - to: model-gateway

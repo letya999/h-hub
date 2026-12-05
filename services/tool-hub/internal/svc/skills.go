@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"slices"
-	"strings"
 	"unicode/utf8"
 
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
@@ -15,13 +14,6 @@ import (
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/locale"
 )
-
-const skillPromptBytes = 4096
-
-type skillSummary struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-}
 
 func skillPrompt(s *Server, ctx context.Context, r thv1.SkillPromptReq) (thv1.SkillPromptResp, error) {
 	var out thv1.SkillPromptResp
@@ -38,32 +30,9 @@ func skillPrompt(s *Server, ctx context.Context, r thv1.SkillPromptReq) (thv1.Sk
 	if err != nil {
 		return out, fmt.Errorf("read live skill catalog: %w", err)
 	}
-	out.Text, err = renderSkillPrompt(inventory)
-	return out, err
-}
-
-func renderSkillPrompt(inventory thv1.SkillInventoryResp) (string, error) {
-	if inventory.Total == 0 {
-		return "", nil
-	}
-	heading := locale.T(locale.EN, "tool.skills.catalog", "revision", "")
-	hint := locale.T(locale.EN, "tool.skills.search-hint")
-	var list []string
-	size := len(heading) + len(hint) + 2
-	for _, item := range inventory.Packages {
-		line, err := json.Marshal(skillSummary{Name: item.Name, Description: item.Description})
-		if err != nil {
-			return "", fmt.Errorf("encode skill summary: %w", err)
-		}
-		if size+len(line)+1 > skillPromptBytes {
-			continue
-		}
-		list = append(list, string(line))
-		size += len(line) + 1
-	}
-	out := heading + "\n" + strings.Join(list, "\n")
-	if len(list) < inventory.Total {
-		out += "\n" + hint
+	out.Text, err = thv1.RenderSkillPrompt(inventory)
+	if err != nil {
+		return out, fmt.Errorf("render skill prompt: %w", err)
 	}
 	return out, nil
 }

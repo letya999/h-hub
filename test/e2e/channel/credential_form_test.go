@@ -339,6 +339,7 @@ func awaitMockFormTool(t *testing.T, f *workspaceProof, digest, tool string) {
 
 type mockFormMCP struct {
 	header                     string
+	accepted                   atomic.Value
 	verified, calls, reflected atomic.Int32
 	reflect                    atomic.Bool
 }
@@ -346,6 +347,7 @@ type mockFormMCP struct {
 func serveFormMCP(t *testing.T, peer formPeer) *mockFormMCP {
 	t.Helper()
 	state := &mockFormMCP{header: peer.header}
+	state.accepted.Store(peer.header)
 	api := mcp.NewServer(&mcp.Implementation{Name: peer.name, Version: "1"}, nil)
 	mcp.AddTool(api, &mcp.Tool{Name: "verified_value"}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
 		state.calls.Add(1)
@@ -357,7 +359,7 @@ func serveFormMCP(t *testing.T, peer formPeer) *mockFormMCP {
 	})
 	mcpHTTP := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return api }, &mcp.StreamableHTTPOptions{Stateless: true})
 	serveConnectorSocket(t, peer.name, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != peer.header {
+		if r.Header.Get("Authorization") != state.accepted.Load() {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}

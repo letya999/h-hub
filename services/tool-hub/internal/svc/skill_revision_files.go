@@ -12,6 +12,7 @@ import (
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	"github.com/letya999/h-hub/shared/store"
+	"github.com/letya999/h-hub/shared/workspacefs"
 )
 
 const skillRevisionMarker = ".hhub-revision"
@@ -55,8 +56,8 @@ func readTree(root *os.Root, dir, revision string) (map[string][]byte, error) {
 		return nil, fmt.Errorf("open skill revision: %w", err)
 	}
 	defer folder.Close() //nolint:errcheck // read-only directory
-	marker, err := readBoundedWorkspaceFile(folder, skillRevisionMarker, workspaceFileLimit{
-		bytes: len(revision), formatKey: "err.skill-format", sizeKey: "err.skill-limit",
+	marker, err := workspacefs.ReadBoundedFile(folder, skillRevisionMarker, workspacefs.FileLimit{
+		Bytes: len(revision), FormatKey: "err.skill-format", SizeKey: "err.skill-limit",
 	})
 	if err != nil {
 		return nil, fmt.Errorf("read marker for %s: %w", revision, err)

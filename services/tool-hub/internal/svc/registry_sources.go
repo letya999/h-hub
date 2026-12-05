@@ -5,12 +5,9 @@ import (
 	"database/sql"
 	"fmt"
 	regwire "github.com/letya999/h-hub/contracts/toolhub/registry"
-	"maps"
 	"net/http"
 	"os"
 	"path"
-	"slices"
-	"strings"
 
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
@@ -159,7 +156,7 @@ func harnessSkillSource(s *Server, ctx context.Context, space skillSpace, r thv1
 		out.Candidates, err = installFromArchive(s, ctx, space, r, archive)
 		return out, err
 	}
-	out.Candidates, out.Rejected = listImageSkills(r.Source, archive)
+	out.Candidates, out.Rejected = regwire.ListImageSkills(r.Source, archive)
 	return out, nil
 }
 
@@ -168,7 +165,7 @@ func installFromArchive(s *Server, ctx context.Context, space skillSpace, r thv1
 	if !thv1.ValidSkillPath(r.Folder) || name == platformSkill {
 		return nil, fileRefusal("err.invalid-arg")
 	}
-	tree := packageInArchive(archive, r.Folder)
+	tree := regwire.PackageInArchive(archive, r.Folder)
 	if len(tree) == 0 {
 		return nil, herrors.New(herrors.CodeNotFound, "err.not-found")
 	}
@@ -179,37 +176,8 @@ func installFromArchive(s *Server, ctx context.Context, space skillSpace, r thv1
 	return []thv1.SkillCandidate{{Entry: item.entry, Folder: r.Folder}}, installHarnessSkill(s, ctx, space, item)
 }
 
-func listImageSkills(source string, archive skillTree) ([]thv1.SkillCandidate, []string) {
-	var found []thv1.SkillCandidate
-	var rejected []string
-	for _, file := range slices.Sorted(maps.Keys(archive)) {
-		if path.Base(file) != thv1.SkillFile {
-			continue
-		}
-		dir := path.Dir(file)
-		item, err := newStoredSkill(path.Base(dir), source, packageInArchive(archive, dir))
-		if err != nil {
-			rejected = append(rejected, dir)
-			continue
-		}
-		found = append(found, thv1.SkillCandidate{Entry: item.entry, Folder: dir})
-	}
-	return found, rejected
-}
-
 func installHarnessSkill(s *Server, ctx context.Context, space skillSpace, skill storedSkill) error {
 	return withRegistryMutation(s, ctx, space.id, func(tx *sql.Tx) error {
 		return publishStoredSkill(ctx, tx, space, skill)
 	})
-}
-
-func packageInArchive(archive skillTree, folder string) skillTree {
-	tree := skillTree{}
-	for file, data := range archive {
-		rel, ok := strings.CutPrefix(file, folder+"/")
-		if ok {
-			tree[rel] = data
-		}
-	}
-	return tree
 }

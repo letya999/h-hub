@@ -1,14 +1,9 @@
 package svc
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
-	"encoding/base64"
 	"fmt"
-	"maps"
-	"slices"
-	"strings"
 
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
@@ -55,7 +50,7 @@ func changeOwnSkill(ctx context.Context, tx *sql.Tx, space skillSpace, req thv1.
 	if err != nil {
 		return out, err
 	}
-	out.Approval = skillHasScripts(item.tree)
+	out.Approval = thv1.SkillHasScripts(item.tree)
 	if out.Approval && req.Expected == "" {
 		return out, saveSkillRevision(ctx, tx, space, item)
 	}
@@ -116,8 +111,8 @@ func planSkillChange(ctx context.Context, tx *sql.Tx, space skillSpace, req thv1
 			return out, err
 		}
 		tree = base.tree
-		if err := editSkillTree(tree, req.SkillEdit); err != nil {
-			return out, err
+		if err := thv1.EditSkillTree(tree, req.SkillEdit); err != nil {
+			return out, fmt.Errorf("edit skill tree: %w", err)
 		}
 	default:
 		return out, fileRefusal("err.invalid-arg")
@@ -137,76 +132,12 @@ func importWorkspaceSkill(ctx context.Context, space skillSpace, req thv1.SkillC
 	return skillTree(out.Files), nil
 }
 
-func editSkillTree(tree skillTree, change thv1.SkillEdit) error {
-	if !thv1.ValidSkillPath(change.Path) {
-		return fileRefusal("err.invalid-arg")
-	}
-	old, exists := tree[change.Path]
-	switch change.Action {
-	case "remove":
-		if !exists {
-			return herrors.New(herrors.CodeNotFound, "err.not-found")
-		}
-		delete(tree, change.Path)
-	case "move":
-		if _, taken := tree[change.Source]; !exists || taken || !thv1.ValidSkillPath(change.Source) {
-			return fileRefusal("err.invalid-arg")
-		}
-		tree[change.Source] = old
-		delete(tree, change.Path)
-	case "edit":
-		return replaceSkillText(tree, change)
-	case "write":
-		if change.Content == nil {
-			return fileRefusal("err.invalid-arg")
-		}
-		data, err := skillEditContent(change)
-		if err != nil {
-			return err
-		}
-		tree[change.Path] = data
-	}
-	return nil
-}
-
-func replaceSkillText(tree skillTree, change thv1.SkillEdit) error {
-	old := string(tree[change.Path])
-	if change.Content == nil || change.Before == "" || strings.Count(old, change.Before) != 1 {
-		return fileRefusal("err.workspace-edit")
-	}
-	tree[change.Path] = []byte(strings.Replace(old, change.Before, *change.Content, 1))
-	return nil
-}
-
-func skillEditContent(change thv1.SkillEdit) ([]byte, error) {
-	if change.Encoding == "" || change.Encoding == "text" {
-		return []byte(*change.Content), nil
-	}
-	if change.Encoding != "base64" {
-		return nil, fileRefusal("err.invalid-arg")
-	}
-	data, err := base64.StdEncoding.DecodeString(*change.Content)
-	if err != nil {
-		return nil, fileRefusal("err.invalid-arg")
-	}
-	return data, nil
-}
-
-func skillHasScripts(tree skillTree) bool {
-	for p := range tree {
-		if strings.HasPrefix(p, "scripts/") || p == "hhub.skill.yaml" {
-			return true
-		}
-	}
-	return false
-}
-
 func changedSkillFiles(ctx context.Context, tx *sql.Tx, space skillSpace, candidate storedSkill, base string) ([]string, error) {
 	before, err := beforeSkillChange(ctx, tx, space, candidate.entry.Name, base)
 	if err != nil {
 		return nil, err
 	}
-	return diffSkillFiles(before, candidate.tree), nil
+	return thv1.DiffSkillFiles(before, candidate.tree), nil
 }
 
 func beforeSkillChange(ctx context.Context, tx *sql.Tx, space skillSpace, name, base string) (skillTree, error) {
@@ -215,21 +146,6 @@ func beforeSkillChange(ctx context.Context, tx *sql.Tx, space skillSpace, name, 
 	}
 	item, err := storedOwnSkill(ctx, tx, space, name, base)
 	return item.tree, err
-}
-
-func diffSkillFiles(before, after skillTree) []string {
-	names := map[string][]byte{}
-	maps.Copy(names, before)
-	maps.Copy(names, after)
-	changed := []string{}
-	for _, name := range slices.Sorted(maps.Keys(names)) {
-		old, was := before[name]
-		new, exists := after[name]
-		if was != exists || !bytes.Equal(old, new) {
-			changed = append(changed, name)
-		}
-	}
-	return changed
 }
 
 func validSkillChangeKey(key string) bool { return key != "" && len(key) <= 256 }

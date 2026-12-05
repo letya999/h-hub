@@ -2,6 +2,7 @@ package svc
 
 import (
 	"context"
+	"fmt"
 
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
@@ -14,7 +15,7 @@ func loadSkillResource(ctx context.Context, s *Server, req thv1.SkillResourceReq
 		if err != nil {
 			return thv1.SkillResourceResp{}, err
 		}
-		return readSkillResource(item, req)
+		return readSkillResource(item, req.SkillResource)
 	}
 	item, err := readStoredSkill(space, s.db.QueryRowContext(ctx, `SELECT metadata,revision,origin
 		FROM skill_revisions WHERE space=$1 AND name=$2 AND revision=$3 AND
@@ -27,5 +28,13 @@ func loadSkillResource(ctx context.Context, s *Server, req thv1.SkillResourceReq
 	if err != nil {
 		return thv1.SkillResourceResp{}, err
 	}
-	return readSkillResource(item, req)
+	return readSkillResource(item, req.SkillResource)
+}
+
+func readSkillResource(item storedSkill, req thv1.SkillResource) (thv1.SkillResourceResp, error) {
+	resource, err := thv1.ReadSkillResource(item.entry, item.tree, req)
+	if err != nil {
+		return resource, fmt.Errorf("read skill resource: %w", err)
+	}
+	return resource, nil
 }

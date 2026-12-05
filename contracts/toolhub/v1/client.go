@@ -2,6 +2,8 @@ package v1
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"net/http"
 
@@ -19,7 +21,15 @@ type HTTP struct{ C *httpapi.Client }
 
 // Call posts one operation request.
 func (t HTTP) Call(ctx context.Context, op string, req, resp any) error {
-	err := t.C.Do(ctx, http.MethodPost, "/v1/"+op, req, resp)
+	call := httpapi.Call{Method: http.MethodPost, Path: "/v1/" + op, Req: req, Resp: resp, Limit: httpapi.MaxBody}
+	if op == "RecipeImport" || op == "RecipeExport" {
+		raw, err := json.Marshal(req)
+		if err != nil {
+			return fmt.Errorf("encode recipe request: %w", err)
+		}
+		call.Key = fmt.Sprintf("%s-%x", op, sha256.Sum256(raw))
+	}
+	err := t.C.DoLimit(ctx, call)
 	if err != nil {
 		return fmt.Errorf("call %s: %w", op, err)
 	}

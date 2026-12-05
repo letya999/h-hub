@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
 	"github.com/letya999/h-hub/shared/locale"
+	"github.com/letya999/h-hub/shared/store"
 )
 
 const externalApproval = "external-connector/"
@@ -33,6 +35,16 @@ func connectorEgress(ctx context.Context, s *Server) (ev1.Client, error) {
 }
 
 func beginExternalConnector(ctx context.Context, s *Server, c toolCall, args thv1.ConnectorArgs, target string) (thv1.BeginConnectorResult, error) {
+	recipes, err := installedRecipes(ctx, s.db)
+	if err != nil {
+		return thv1.BeginConnectorResult{}, err
+	}
+	if recipe, err := thv1.PublishedSourceRecipe(recipes, args); herrors.CodeOf(err) != herrors.CodeNotFound {
+		if err != nil {
+			return thv1.BeginConnectorResult{}, fmt.Errorf("match published connector source: %w", err)
+		}
+		return beginReviewedConnector(ctx, s, c, thv1.ConnectorReview{Target: target, Passport: c.specDigest, Recipe: recipe, Installed: true})
+	}
 	client, err := connectorEgress(ctx, s)
 	if err != nil {
 		return thv1.BeginConnectorResult{}, err
@@ -45,20 +57,42 @@ func beginExternalConnector(ctx context.Context, s *Server, c toolCall, args thv
 	if len(draft.Endpoints) > 0 {
 		return thv1.BeginConnectorResult{State: "choose_endpoint", Source: draft.Source, Endpoints: draft.Endpoints}, nil
 	}
-	review := thv1.ConnectorReview{Target: target, Passport: c.specDigest, Source: draft.Source, Recipe: draft.Recipe}
-	installed, err := loadRecipe(ctx, s.db, draft.Recipe.Ref())
-	if err == nil {
-		if !installed.MatchesCatalogLaunch(draft.Recipe) {
-			return thv1.BeginConnectorResult{}, herrors.ErrStale
-		}
-		review.Recipe, review.Installed = installed, true
-	} else if herrors.CodeOf(err) != herrors.CodeNotFound {
+	return beginRecipeDraft(ctx, s, c, thv1.ConnectorReview{Target: target, Passport: c.specDigest, Source: draft.Source, Recipe: draft.Recipe}, true)
+}
+
+func beginRecipeDraft(ctx context.Context, s *Server, c toolCall, review thv1.ConnectorReview, catalog bool) (thv1.BeginConnectorResult, error) {
+	spec, err := connectorRights(ctx, s, c.claims.Owner, c.claims.Space, review.Passport)
+	if err != nil {
 		return thv1.BeginConnectorResult{}, err
 	}
-	return beginReviewedConnector(ctx, s, c, review)
+	revision, err := store.Transaction(ctx, s.db, func(tx *sql.Tx) (recipeRevision, error) {
+		r, err := recordRecipeDraft(ctx, tx, recipeDraftInput{recipe: review.Recipe, now: s.deps.Now(), revision: true, catalog: catalog})
+		if err == nil && r.state != recipePublished && !slices.Contains(spec.Grants.Allow, "connectors.review") {
+			return r, herrors.New(herrors.CodeForbidden, "err.tool-denied")
+		}
+		return r, err
+	})
+	if err != nil {
+		return thv1.BeginConnectorResult{}, fmt.Errorf("stage connector recipe: %w", err)
+	}
+	if revision.state != recipeDraft && revision.state != recipePublished {
+		return thv1.BeginConnectorResult{}, herrors.ErrStale
+	}
+	return beginReviewedConnector(ctx, s, c, reviewForRevision(review, revision))
+}
+
+func reviewForRevision(review thv1.ConnectorReview, r recipeRevision) thv1.ConnectorReview {
+	review.Recipe, review.Installed = r.recipe, r.state == recipePublished
+	if r.state != recipePublished {
+		review.DraftDigest, review.Changes = r.recipe.Digest, r.differences
+	}
+	return review
 }
 
 func requestExternalReview(ctx context.Context, s *Server, c toolCall, review thv1.ConnectorReview) (thv1.BeginConnectorResult, error) {
+	if err := loadReviewBaseline(ctx, s.db, &review); err != nil {
+		return thv1.BeginConnectorResult{}, err
+	}
 	p, err := externalProposal(locale.FromCode(c.language), review)
 	if err != nil {
 		return thv1.BeginConnectorResult{}, err
@@ -69,6 +103,22 @@ func requestExternalReview(ctx context.Context, s *Server, c toolCall, review th
 	}
 	return thv1.BeginConnectorResult{State: approval.State, Request: approval.Request, Deadline: approval.Deadline,
 		Source: review.Source, Durable: true}, nil
+}
+
+func loadReviewBaseline(ctx context.Context, db *sql.DB, review *thv1.ConnectorReview) error {
+	if len(review.Changes) == 0 {
+		return nil
+	}
+	current, err := recipeRevisionByRef(ctx, db, review.Recipe.Ref())
+	if err != nil {
+		return err
+	}
+	base, err := loadRecipe(ctx, db, current.supersedes)
+	if err != nil {
+		return err
+	}
+	review.Baseline = &base
+	return nil
 }
 
 func externalProposal(lang locale.Lang, in thv1.ConnectorReview) (ownerreq.ActionProposal, error) {
@@ -84,15 +134,14 @@ func reviewRights(ctx context.Context, s *Server, owner, space string, review *t
 	if err != nil {
 		return spec, err
 	}
-	if review.Installed {
-		recipe, err := loadRecipe(ctx, s.db, review.Recipe.Ref())
-		if err != nil {
-			return spec, err
+	if err := checkReviewRecipe(ctx, s.db, review); err != nil {
+		return spec, err
+	}
+	if review.Retire {
+		if !slices.Contains(spec.Grants.Allow, "connectors.review") {
+			return spec, herrors.New(herrors.CodeForbidden, "err.tool-denied")
 		}
-		if recipe.Digest != review.Recipe.Digest {
-			return spec, herrors.ErrStale
-		}
-		review.Recipe = recipe
+		return spec, nil
 	}
 	if !review.Recipe.Compatible() {
 		err := herrors.New(herrors.CodeForbidden, "err.connector-needs-review")
@@ -102,7 +151,32 @@ func reviewRights(ctx context.Context, s *Server, owner, space string, review *t
 	if !thv1.ConnectorReviewGranted(review.Recipe, review.Installed, spec.Grants.Allow) {
 		return spec, herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
+	if review.Installed {
+		review.SelectConnectionTools(spec.Grants.Allow, spec.Tools.SelectsConnector(review.Target))
+	}
 	return spec, nil
+}
+
+func checkReviewRecipe(ctx context.Context, db *sql.DB, review *thv1.ConnectorReview) error {
+	if !review.Installed && review.DraftDigest == "" {
+		return nil
+	}
+	current, err := recipeRevisionByRef(ctx, db, review.Recipe.Ref())
+	if err != nil {
+		return err
+	}
+	if !review.Installed {
+		if current.matchesDraft(review.DraftDigest) {
+			return nil
+		}
+		return herrors.ErrStale
+	}
+	allowed := current.state == recipePublished || review.Rotates != "" || review.Retire && current.state == "retired"
+	if !allowed || current.recipe.Digest != review.Recipe.Digest {
+		return herrors.ErrStale
+	}
+	review.Recipe = current.recipe
+	return nil
 }
 
 func applyApprovedToolAction(ctx context.Context, s *Server, a ownerreq.ApprovedAction) (string, error) {
@@ -121,6 +195,9 @@ func applyApprovedToolAction(ctx context.Context, s *Server, a ownerreq.Approved
 		return "", fmt.Errorf("read approved connector review: %w", err)
 	}
 	a.Language = cmp.Or(string(review.Language), a.Language)
+	if review.Retire {
+		return applyRecipeRetirement(ctx, s, a, review)
+	}
 	result, err := connectReviewedImage(ctx, s, a, &review)
 	if errors.Is(err, errCredentialRefused) {
 		return "channel.credential-refused", nil
@@ -218,14 +295,33 @@ func activateReviewedConnector(ctx context.Context, s *Server, a ownerreq.Approv
 	recipe := review.Recipe
 	recipe.Inventory.Digest = probe.Inventory
 	recipe.Digest = recipe.ContentDigest()
+	probe.RecipeKey = review.Recipe.Ref()
 	if !review.Installed {
-		probe.Recipe = &recipe
+		probe.Publication = &recipePublication{recipe: recipe, draftDigest: review.DraftDigest,
+			reviewer: a.Owner, grants: spec.Grants.Allow, now: s.deps.Now()}
 	}
 	probe.Request = conn.request
 	if err := persistConnectorActivation(ctx, s, probe); err != nil {
 		return "", err
 	}
 	return finishConnectorAttempt(ctx, s, conn, thv1.ConnectorReadyMessage(spec.Tools, conn.target))
+}
+
+func applyRecipeRetirement(ctx context.Context, s *Server, a ownerreq.ApprovedAction, review thv1.ConnectorReview) (string, error) {
+	_, err := reviewRights(ctx, s, a.Owner, a.Space, &review)
+	if err == nil {
+		err = store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error {
+			return retireRecipe(ctx, tx, review.Recipe.Ref(), a.Owner, s.deps.Now())
+		})
+	}
+	switch herrors.CodeOf(err) {
+	case herrors.CodeForbidden, herrors.CodeStale, herrors.CodeConflict, herrors.CodeNotFound:
+		return "channel.connector-refused", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("retire recipe after approval: %w", err)
+	}
+	return "channel.connector-recipe-retired", nil
 }
 
 func reviewedSlot(ctx context.Context, s *Server, a ownerreq.ApprovedAction, review thv1.ConnectorReview) (connectorRow, error) {

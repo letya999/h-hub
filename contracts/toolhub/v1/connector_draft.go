@@ -134,7 +134,7 @@ type ConnectorArgs struct {
 }
 
 func (a ConnectorArgs) ValidSourceOptions(git bool) bool {
-	if a.Action == "review" {
+	if a.Action == "review" || a.Action == "retire" {
 		_, err := ParseRecipeRef(a.Recipe)
 		return err == nil && a.Auth == "" && a.Endpoint == "" && a.Source == ""
 	}
@@ -149,6 +149,40 @@ func (a ConnectorArgs) ValidSourceOptions(git bool) bool {
 
 func ExternalRecipeSource(key string) bool {
 	return strings.HasPrefix(key, "https://") || cv1.ParseLoopbackOAuthEndpoint(key) != nil || ev1.CatalogOCIAddress(key)
+}
+
+// PublishedSourceRecipe finds a reviewed direct endpoint or pinned source before resolution.
+func PublishedSourceRecipe(recipes []Recipe, args ConnectorArgs) (Recipe, error) {
+	if repo, revision := GitSourceLink(args.Recipe); repo != "" {
+		return ReviewedGitRecipe(recipes, repo, revision)
+	}
+	var found Recipe
+	if args.Source == "" && args.Endpoint == "" {
+		for _, r := range recipes {
+			if !r.matchesDirectSource(args) {
+				continue
+			}
+			if found.Name != "" {
+				return Recipe{}, herrors.ErrStale
+			}
+			found = r
+		}
+	}
+	if found.Name == "" {
+		return found, herrors.New(herrors.CodeNotFound, "err.not-found")
+	}
+	return found, nil
+}
+
+func (r Recipe) matchesDirectSource(args ConnectorArgs) bool {
+	if r.Packaging.Endpoint != args.Recipe {
+		return args.Auth == "" && strings.Contains(args.Recipe, "@sha256:") && r.Packaging.Image == args.Recipe
+	}
+	if !r.Compatible() {
+		return false
+	}
+	kind := r.auth().Kind
+	return args.Auth == "" || args.Auth == kind
 }
 
 type BeginConnectorResult struct {
@@ -191,7 +225,7 @@ func ReadCatalogDraft(ctx context.Context, client ev1.Client, req ev1.CatalogReq
 
 // MatchesCatalogLaunch compares published launch data. An empty tool list
 // leaves the inventory already discovered and approved by the owner in place.
-func (r Recipe) MatchesCatalogLaunch(candidate Recipe) bool {
+func MatchesCatalogLaunch(r, candidate Recipe) bool {
 	expected := candidate.Packaging
 	if expected.Build != nil && expected.Image == "" {
 		expected.Image = r.Packaging.Image

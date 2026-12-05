@@ -21,17 +21,17 @@ func TestSkillPackageResources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	activation, err := readSkillResource(item, thv1.SkillResourceReq{})
+	activation, err := thv1.ReadSkillResource(item.entry, item.tree, thv1.SkillResource{})
 	if err != nil || len(activation.Files) != 4 || string(activation.Data) != sampleSkill || activation.Entry.AllowedTools != "Read" {
 		t.Fatalf("activation = %+v, %v", activation, err)
 	}
 	req := thv1.SkillResourceReq{SkillResource: thv1.SkillResource{Name: "notes", Path: "templates/asset.bin", Revision: item.entry.Revision}}
-	file, err := readSkillResource(item, req)
+	file, err := thv1.ReadSkillResource(item.entry, item.tree, req.SkillResource)
 	if err != nil || !bytes.Equal(file.Data, tree[req.Path]) {
 		t.Fatalf("binary resource = %v, %v", file.Data, err)
 	}
 	req.Path = "../not-allowed"
-	if _, err := readSkillResource(item, req); herrors.CodeOf(err) != herrors.CodeInvalid {
+	if _, err := thv1.ReadSkillResource(item.entry, item.tree, req.SkillResource); herrors.CodeOf(err) != herrors.CodeInvalid {
 		t.Fatalf("traversal = %v", err)
 	}
 }

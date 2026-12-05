@@ -44,8 +44,8 @@ func importPackageRecipe(ctx context.Context, s *Server, ref thv1.RecipeRef, p t
 		}
 		draft.Packaging.Image = image
 		draft.Digest = draft.ContentDigest()
-		err = putRecipe(ctx, tx, &draft)
-		return thv1.RecipeImportResp{Recipe: draft}, err
+		r, err := recordRecipeDraft(ctx, tx, recipeDraftInput{recipe: draft, now: s.deps.Now()})
+		return thv1.RecipeImportResp{Recipe: r.recipe}, err
 	})
 }
 

@@ -146,6 +146,18 @@ func executeConnectorEdit(ctx context.Context, s *Server, a ownerreq.ApprovedAct
 }
 
 func resumeReissuedForm(ctx context.Context, s *Server, a ownerreq.ApprovedAction, conn connectorRow, review thv1.ConnectorReview) (string, error) {
+	r, err := recipeRevisionByRef(ctx, s.db, conn.key)
+	if err != nil {
+		return "", err
+	}
+	if r.state == recipeDraft {
+		review.DraftDigest, review.Changes = r.recipe.Digest, r.differences
+	} else {
+		review.Installed = true
+		if _, err := reviewRights(ctx, s, a.Owner, a.Space, &review); err != nil {
+			return "", err
+		}
+	}
 	if conn.request != a.Request {
 		if err := reissueConnectorForm(ctx, s, conn, a.Request); err != nil {
 			return "", err

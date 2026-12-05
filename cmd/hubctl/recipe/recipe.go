@@ -1,4 +1,4 @@
-// Package recipe is the thin operator client for connector recipe import.
+// Package recipe is the thin operator client for connector recipe artifacts.
 package recipe
 
 import (
@@ -17,14 +17,25 @@ import (
 	"github.com/letya999/h-hub/shared/httpapi"
 )
 
-// Run imports one pinned registry record. Secret values are never accepted here.
+// Run imports or exports a pinned recipe.
 func Run(ctx context.Context, args []string, out io.Writer) error {
-	if len(args) != 2 || args[0] != "import" {
-		return fmt.Errorf("usage: hubctl recipe import <registry>:<name>@<version> | @<reviewed-json-file>")
+	if len(args) != 2 || args[0] != "import" && args[0] != "export" {
+		return fmt.Errorf("usage: hubctl recipe import <ref> | @<recipe.json>, or hubctl recipe export <ref>")
 	}
-	client, err := recipeClient()
+	op := "RecipeImport"
+	if args[0] == "export" {
+		op = "RecipeExport"
+	}
+	client, err := recipeClient(op)
 	if err != nil {
 		return err
+	}
+	if args[0] == "export" {
+		a, err := client.RecipeExport(ctx, thv1.RecipeExportReq{Ref: args[1]})
+		if err != nil {
+			return fmt.Errorf("export recipe: %w", err)
+		}
+		return writeRecipe(out, a)
 	}
 	req, err := readImport(args[1])
 	if err != nil {
@@ -34,8 +45,12 @@ func Run(ctx context.Context, args []string, out io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("import recipe: %w", err)
 	}
-	if err := json.NewEncoder(out).Encode(res); err != nil {
-		return fmt.Errorf("write recipe import: %w", err)
+	return writeRecipe(out, res)
+}
+
+func writeRecipe(out io.Writer, recipe any) error {
+	if err := json.NewEncoder(out).Encode(recipe); err != nil {
+		return fmt.Errorf("write recipe: %w", err)
 	}
 	return nil
 }
@@ -50,17 +65,16 @@ func readImport(arg string) (thv1.RecipeImportReq, error) {
 	if err != nil {
 		return req, fmt.Errorf("open reviewed recipe: %w", err)
 	}
-	defer r.Close() //nolint:errcheck // scoped recipe reader
-	d := json.NewDecoder(io.LimitReader(r, 1<<16))
-	d.DisallowUnknownFields()
-	if err := d.Decode(&req); err != nil {
-		return req, fmt.Errorf("decode reviewed recipe: %w", err)
+	artifact, err := thv1.ReadRecipeArtifact(r)
+	if err := errors.Join(err, r.Close()); err != nil {
+		return req, fmt.Errorf("read recipe import: %w", err)
 	}
+	req.Artifact = &artifact
 	return req, nil
 }
 
-func recipeClient() (*thv1.Client, error) {
-	token, tokenErr := operator.Token("", "", "RecipeImport", "tool-hub", "/etc/hhub/keys/operator.key")
+func recipeClient(op string) (*thv1.Client, error) {
+	token, tokenErr := operator.Token("", "", op, "tool-hub", "/etc/hhub/keys/operator.key")
 	endpoint, endpointErr := endpoints.URL("tool-hub")
 	if err := errors.Join(tokenErr, endpointErr); err != nil {
 		return nil, fmt.Errorf("recipe client: %w", err)

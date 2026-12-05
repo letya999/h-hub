@@ -34,16 +34,29 @@ type RecipeCandidate struct {
 	Imported   bool   `json:"imported"`
 	Compatible bool   `json:"compatible"`
 	Reason     string `json:"reason,omitempty"`
+	State      string `json:"state,omitempty"`
 }
 
 // RecipeImportReq names one pinned registry record: <registry>:<name>@<version>.
 type RecipeImportReq struct {
-	Ref     string           `json:"ref"`
-	Package *PackageRecipe   `json:"package,omitempty"`
-	CLI     *CLIRecipe       `json:"cli,omitempty"`
-	SSH     *ev1.SSHCommand  `json:"ssh,omitempty"`
-	File    *ev1.FileCommand `json:"file,omitempty"`
-	SSE     *SSERecipe       `json:"sse,omitempty"`
+	Ref      string           `json:"ref"`
+	Package  *PackageRecipe   `json:"package,omitempty"`
+	CLI      *CLIRecipe       `json:"cli,omitempty"`
+	SSH      *ev1.SSHCommand  `json:"ssh,omitempty"`
+	File     *ev1.FileCommand `json:"file,omitempty"`
+	SSE      *SSERecipe       `json:"sse,omitempty"`
+	Artifact *RecipeArtifact  `json:"artifact,omitempty"`
+}
+
+func (r RecipeImportReq) ArtifactRecipe() (Recipe, error) {
+	if r.Artifact == nil || r.Ref != "" || r.Package != nil || r.CLI != nil || r.SSH != nil || r.File != nil || r.SSE != nil {
+		return Recipe{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+	}
+	return r.Artifact.Recipe, r.Artifact.Validate()
+}
+
+func (r RecipeImportReq) PackageOnly() bool {
+	return r.Package != nil && r.CLI == nil && r.SSH == nil && r.File == nil && r.SSE == nil
 }
 
 type CLIRecipe struct {
@@ -215,6 +228,7 @@ type DeleteConnectorResp struct {
 
 type ConnectorHandlers struct {
 	RecipeImport    func(context.Context, RecipeImportReq) (RecipeImportResp, error)
+	RecipeExport    func(context.Context, RecipeExportReq) (RecipeArtifact, error)
 	ListConnectors  func(context.Context, ListConnectorsReq) (ListConnectorsResp, error)
 	DeleteConnector func(context.Context, DeleteConnectorReq) (DeleteConnectorResp, error)
 }
@@ -223,6 +237,13 @@ type ConnectorHandlers struct {
 func (c *Client) RecipeImport(ctx context.Context, r RecipeImportReq) (RecipeImportResp, error) {
 	var out RecipeImportResp
 	err := c.call(ctx, "RecipeImport", r, &out)
+	return out, err
+}
+
+// RecipeExport returns the portable form of one catalog revision.
+func (c *Client) RecipeExport(ctx context.Context, r RecipeExportReq) (RecipeArtifact, error) {
+	var out RecipeArtifact
+	err := c.call(ctx, "RecipeExport", r, &out)
 	return out, err
 }
 

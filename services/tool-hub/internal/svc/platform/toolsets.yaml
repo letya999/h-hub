@@ -97,7 +97,7 @@ toolsets:
           additionalProperties: false
           properties:
             recipe: {type: string}
-            action: {type: string, enum: [review], description: "Open a fresh operator review of a saved MCP recipe inventory."}
+            action: {type: string, enum: [review, retire], description: "Request review of a saved MCP inventory or approval to retire a published recipe for new connections."}
             source: {type: string, description: "Published catalog entry describing the supplied OCI address."}
             endpoint: {type: string, description: "Exact remote MCP URL selected from the catalog entry in recipe."}
             auth: {type: string, enum: [bearer, basic], description: "Use bearer for a Bearer API key or basic for HTTP Basic username and password. Send no credential value."}

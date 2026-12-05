@@ -101,7 +101,7 @@ Agent zone · Postgres. Admit calls and own their durable tool state.
 - Single intended admission owner, invoked toolsets and receipts. Embeds the toolsets and platform skills.
 - Owns durable workspace paths, immutable revision files, selections and the runtime skill view. The database retains a predecessor content column today.
 - The connector catalog feeds each harness turn's admitted tool list. Harness-runtime owns live Hermes registration and spawn-controller renders the effective tools passport.
-- Owns owner_request, terminal-call, terminal-session and connector-attempt machines, plus terminal output, approval and replay receipts.
+- Owns owner_request, terminal-call, terminal-session, connector-attempt and connector-recipe machines, plus terminal output, approval and replay receipts.
 - Owns connector slots, resource verification journal and catalog import. Effects include execute-terminal-once, connector-finalize, connector-refresh-catalog and owner-request delivery and retraction.
 - Boundary. Spawn-controller mounts content and manages worker lifecycle. Credential-broker holds secret values. Memory-hub is the vault owner.
 - Owns normalized recipe facts, immutable recipes and their review. Per-tool capabilities and removal of transfer state and duplicate rights checks remain S4 targets.
@@ -109,13 +109,14 @@ Agent zone · Postgres. Admit calls and own their durable tool state.
 | Status | Kind | Items |
 |---|---|---|
 | built | table | `connector_attempts`, `connector_journal`, `connector_resources`, `connector_slots`, `connector_zero_receipts`, `connectors`, `owner_requests` |
-| built | table | `projection_cache`, `receipts`, `recipe_catalog`, `skill_change_receipts`, `skill_choices`, `skill_imports`, `memory_run_taint` |
+| built | table | `projection_cache`, `receipts`, `skill_change_receipts`, `skill_choices`, `skill_imports`, `memory_run_taint` |
+| built | table | `recipe_catalog` |
 | built | table | `skill_registry_cutover`, `skill_revisions`, `skill_selections`, `skill_session_catalogs`, `skill_sources`, `terminal_calls` |
 | built | table | `terminal_sessions` |
 | built | volume | `keys-tool-hub`, `hhub-workspace`, `hhub-skill-projections` |
 | built | contract | `toolhub`, `ownerreq` |
 | built | operation | `toolhub.AdmitCall`, `toolhub.DeleteConnector`, `toolhub.Invoke`, `toolhub.ListConnectors`, `toolhub.NotifyProjection`, `toolhub.PrepareSkillWorker`, `toolhub.ConnectorFormProgress` |
-| built | operation | `toolhub.PrepareWorkspace`, `toolhub.Projection`, `toolhub.PurgeWorkspace`, `toolhub.RecipeImport`, `toolhub.SkillPrompt`, `toolhub.SkillSource` |
+| built | operation | `toolhub.PrepareWorkspace`, `toolhub.Projection`, `toolhub.PurgeWorkspace`, `toolhub.RecipeExport`, `toolhub.RecipeImport`, `toolhub.SkillPrompt`, `toolhub.SkillSource` |
 | built | operation | `ownerreq.AnswerRequest`, `ownerreq.BindRequest`, `ownerreq.CreateRequest`, `ownerreq.GetRequest` |
 | built | operation | `toolhub.MemoryContext` |
 

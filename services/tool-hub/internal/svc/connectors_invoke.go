@@ -70,7 +70,25 @@ func searchConnectorRecipes(ctx context.Context, s *Server, query string) ([]thv
 	if err != nil {
 		return nil, err
 	}
-	return regwire.Search(installed, query) //nolint:wrapcheck // the catalog reader wraps its errors
+	published, err := regwire.Search(installed, query)
+	if err != nil {
+		return nil, fmt.Errorf("search published recipes: %w", err)
+	}
+	drafts, err := catalogRecipes(ctx, s.db, recipeDraft)
+	if err != nil {
+		return nil, err
+	}
+	pending, err := regwire.Search(drafts, query)
+	if err != nil {
+		return nil, fmt.Errorf("search draft recipes: %w", err)
+	}
+	for i := range published {
+		published[i].State = recipePublished
+	}
+	for i := range pending {
+		pending[i].State = recipeDraft
+	}
+	return append(published, pending...), nil
 }
 
 func connectorRecipeGuidance(ctx context.Context, s *Server, p thv1.ProjectionResp) error {
@@ -91,36 +109,50 @@ func connectorRecipeGuidance(ctx context.Context, s *Server, p thv1.ProjectionRe
 
 func beginConnector(ctx context.Context, s *Server, c toolCall, a thv1.ConnectorArgs) (thv1.BeginConnectorResult, error) {
 	key, target := a.Recipe, thv1.ConnectorTarget(a.Target)
-	repository, revision := thv1.GitSourceLink(key)
+	repository, _ := thv1.GitSourceLink(key)
 	if target == "" || key == "" || !a.ValidSourceOptions(repository != "") {
 		return thv1.BeginConnectorResult{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
-	if repository != "" {
-		recipes, err := installedRecipes(ctx, s.db)
-		if err != nil {
-			return thv1.BeginConnectorResult{}, err
-		}
-		recipe, err := thv1.ReviewedGitRecipe(recipes, repository, revision)
-		if herrors.CodeOf(err) == herrors.CodeNotFound {
-			return beginExternalConnector(ctx, s, c, a, target)
-		}
-		if err != nil {
-			return thv1.BeginConnectorResult{}, fmt.Errorf("match reviewed Git recipe: %w", err)
-		}
-		key = recipe.Ref()
-	}
-	if thv1.ExternalRecipeSource(key) {
+	if repository != "" || thv1.ExternalRecipeSource(key) {
 		return beginExternalConnector(ctx, s, c, a, target)
 	}
-	recipe, err := loadRecipe(ctx, s.db, key)
+	return beginStoredRecipe(ctx, s, c, a, target)
+}
+
+func beginStoredRecipe(ctx context.Context, s *Server, c toolCall, a thv1.ConnectorArgs, target string) (thv1.BeginConnectorResult, error) {
+	revisionRow, err := recipeRevisionByRef(ctx, s.db, a.Recipe)
 	if err != nil {
 		return thv1.BeginConnectorResult{}, err
 	}
-	review, err := (thv1.ConnectorReview{Target: target, Passport: c.specDigest, Recipe: recipe, Installed: true}).ReviewInventory(a.Action, c.claims.Run, c.key)
+	if revisionRow.state != recipePublished && revisionRow.state != recipeDraft {
+		return thv1.BeginConnectorResult{}, herrors.ErrStale
+	}
+	review := reviewForRevision(thv1.ConnectorReview{Target: target, Passport: c.specDigest}, revisionRow)
+	if a.Action == "retire" {
+		if !review.Installed {
+			return thv1.BeginConnectorResult{}, herrors.ErrStale
+		}
+		review.Retire = true
+		if _, err := reviewRights(ctx, s, c.claims.Owner, c.claims.Space, &review); err != nil {
+			return thv1.BeginConnectorResult{}, err
+		}
+		return requestExternalReview(ctx, s, c, review)
+	}
+	return beginRecipeInventory(ctx, s, c, review, a.Action)
+}
+
+func beginRecipeInventory(ctx context.Context, s *Server, c toolCall, review thv1.ConnectorReview, action string) (thv1.BeginConnectorResult, error) {
+	if action == "" {
+		return beginReviewedConnector(ctx, s, c, review)
+	}
+	if !review.Installed {
+		return thv1.BeginConnectorResult{}, herrors.ErrStale
+	}
+	review, err := review.ReviewInventory(action, c.claims.Run, c.key)
 	if err != nil {
 		return thv1.BeginConnectorResult{}, fmt.Errorf("prepare connector inventory review: %w", err)
 	}
-	return beginReviewedConnector(ctx, s, c, review)
+	return beginRecipeDraft(ctx, s, c, review, false)
 }
 
 func probeConnector(ctx context.Context, s *Server, conn connectorRow, recipe thv1.Recipe, digest string) (connectorActivation, error) {
@@ -169,7 +201,8 @@ type connectorActivation struct {
 	Schemas       map[string]json.RawMessage
 	Worker        sv1.ClaimWorkerResp
 	Restart       sv1.RestartReq
-	Recipe        *thv1.Recipe
+	RecipeKey     string
+	Publication   *recipePublication
 }
 
 func persistConnectorActivation(ctx context.Context, s *Server, a connectorActivation) error {
@@ -186,14 +219,12 @@ func persistConnectorActivation(ctx context.Context, s *Server, a connectorActiv
 		return fmt.Errorf("encode connector catalog reload: %w", err)
 	}
 	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error { //nolint:wrapcheck // preserve typed connector refusals
+		if err := a.admitRecipe(ctx, tx); err != nil {
+			return err
+		}
 		effects := []fsm.Effect{{Topic: connectorCatalogTopic, Payload: payload}}
 		if err := connectorMachine().Transition(ctx, tx, fsm.Request{ID: a.ID, Event: "activate", Actor: "probe", Effects: effects}, nil); err != nil {
 			return fmt.Errorf("connector activation transition: %w", err)
-		}
-		if a.Recipe != nil {
-			if err := putRecipe(ctx, tx, a.Recipe); err != nil {
-				return err
-			}
 		}
 		res, err := tx.ExecContext(ctx, `UPDATE connectors SET inventory=$2,inventory_tools=$3,inventory_schemas=$4
 			WHERE id=$1 AND ($5='' OR request_id=$5)`, a.ID, a.Inventory, mapping, schemas, a.Request)
@@ -205,6 +236,16 @@ func persistConnectorActivation(ctx context.Context, s *Server, a connectorActiv
 		}
 		return connectorJournalTx(ctx, tx, a.ID, "probe_passed_activated")
 	})
+}
+
+func (a connectorActivation) admitRecipe(ctx context.Context, tx *sql.Tx) error {
+	if a.Publication != nil {
+		return publishRecipe(ctx, tx, *a.Publication)
+	}
+	if a.RecipeKey != "" {
+		return requirePublishedRecipe(ctx, tx, a.RecipeKey)
+	}
+	return nil
 }
 
 func deleteConnectorRun(ctx context.Context, s *Server, c toolCall, targetRaw string) (thv1.ConnectorInfo, error) {

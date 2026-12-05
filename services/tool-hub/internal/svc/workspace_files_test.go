@@ -29,7 +29,7 @@ func TestWorkspaceWriteRefusesUnsafePaths(t *testing.T) {
 			}
 			text := "attempt"
 			if tc.name == "size" {
-				text = strings.Repeat("a", maxWorkspaceBytes+1)
+				text = strings.Repeat("a", (64<<10)+1)
 			}
 			_, err := s.runWorkspaceAction("space-1", nodes, workspaceRequest{Operation: "write",
 				fileArguments: fileArguments{Path: tc.path, Text: text}})

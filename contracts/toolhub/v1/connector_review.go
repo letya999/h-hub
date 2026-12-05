@@ -21,8 +21,24 @@ type ConnectorReview struct {
 	Source                  string
 	Recipe                  Recipe
 	Installed               bool
+	DraftDigest             string      `json:",omitempty"`
+	Changes                 []string    `json:",omitempty"`
+	Baseline                *Recipe     `json:"-"`
+	Retire                  bool        `json:",omitempty"`
 	Rotates                 string      `json:",omitempty"`
 	Language                locale.Lang `json:",omitempty"`
+	connectionTools         map[string]string
+}
+
+func (r *ConnectorReview) SelectConnectionTools(grants []string, selected bool) {
+	r.connectionTools = make(map[string]string)
+	if selected {
+		for tool, grant := range r.Recipe.Inventory.Tools {
+			if slices.Contains(grants, grant) {
+				r.connectionTools[tool] = grant
+			}
+		}
+	}
 }
 
 func (r ConnectorReview) Scope() string {
@@ -95,7 +111,49 @@ func (r ConnectorReview) Preview(lang locale.Lang) (string, string, error) {
 	if err != nil || len(raw) > 4096 {
 		return "", "", herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
-	tools := strings.Join(slices.Sorted(maps.Keys(r.Recipe.Inventory.Tools)), ", ")
+	if r.Retire {
+		return string(raw), locale.T(lang, "tool.connector-recipe-retire", "recipe", r.Recipe.Ref()), nil
+	}
+	prompt, err := r.previewConnection(lang)
+	return string(raw), r.previewChanges(lang) + prompt, err
+}
+
+func (r ConnectorReview) previewChanges(lang locale.Lang) string {
+	if len(r.Changes) == 0 {
+		return ""
+	}
+	labels := make([]string, 0, len(r.Changes))
+	var details strings.Builder
+	for _, change := range r.Changes {
+		label := locale.T(lang, "tool.connector-change-"+change)
+		labels = append(labels, label)
+		if r.Baseline != nil {
+			before, after := recipeChangeSummary(*r.Baseline, change), recipeChangeSummary(r.Recipe, change)
+			if before != after {
+				fmt.Fprintf(&details, "\n%s: %q → %q", label, limitChangeSummary(before), limitChangeSummary(after))
+			}
+		}
+	}
+	return locale.T(lang, "tool.connector-recipe-changes", "changes", strings.Join(labels, ", ")) + details.String() + "\n"
+}
+
+func (r ConnectorReview) previewConnection(lang locale.Lang) (string, error) {
+	inventory := r.connectionTools
+	if inventory == nil {
+		inventory = r.Recipe.Inventory.Tools
+	}
+	tools := strings.Join(slices.Sorted(maps.Keys(inventory)), ", ")
+	if r.Installed {
+		rights := strings.Join(slices.Compact(slices.Sorted(maps.Values(inventory))), ", ")
+		peer := r.Recipe.Packaging.Endpoint
+		if access := r.Recipe.Access(); access != nil {
+			peer = cmp.Or(peer, access.Origin)
+		}
+		prompt := locale.T(lang, "tool.connector-approval", "target", r.Target, "recipe", r.Recipe.Ref(), "tools", tools,
+			"rights", rights, "peer", peer, "fields", strings.Join(r.Recipe.CredentialFieldIDs(), ", "))
+		details, err := reviewedCredentialDetails(lang, r.Recipe)
+		return prompt + details, err
+	}
 	message := r.launchReviewMessage()
 	peer, issuer, scopes := r.Recipe.Packaging.Endpoint, "", ""
 	if access := r.Recipe.Access(); access != nil && r.Prior == "" {
@@ -105,7 +163,7 @@ func (r ConnectorReview) Preview(lang locale.Lang) (string, string, error) {
 	if ssh := r.Recipe.Launch.SSH; ssh != nil {
 		argv, err := ssh.ProbeArgv()
 		if err != nil {
-			return "", "", herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+			return "", herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 		}
 		message, peer = "tool.ssh-command-review", ssh.User+"@"+ssh.Address()
 		command, probe = fmt.Sprintf("%q", ssh.Launch.Argv), fmt.Sprintf("%q", argv)
@@ -119,9 +177,9 @@ func (r ConnectorReview) Preview(lang locale.Lang) (string, string, error) {
 		"fields", strings.Join(r.Recipe.CredentialFieldIDs(), ", "), "source", r.Source, "issuer", issuer, "scopes", scopes, "command", command, "probe", probe)
 	details, err := reviewedCredentialDetails(lang, r.Recipe)
 	if err != nil {
-		return "", "", err
+		return "", err
 	}
-	return string(raw), prompt + details, nil
+	return prompt + details, nil
 }
 
 func reviewedCredentialDetails(lang locale.Lang, recipe Recipe) (string, error) {
@@ -142,8 +200,8 @@ func (r ConnectorReview) launchReviewMessage() string {
 		return "tool.connector-inventory-review"
 	case r.Recipe.Packaging.Endpoint != "":
 		return "tool.connector-peer-review"
-	case r.Installed:
-		return "tool.connector-approval"
+	case r.Source == "":
+		return "tool.connector-local-recipe-review"
 	default:
 		return "tool.connector-image-review"
 	}

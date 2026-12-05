@@ -151,7 +151,7 @@ func (s *Server) Mux() *http.ServeMux {
 			v = dual
 		case "NotifyProjection", thv1.FormProgressOp:
 			v = svcVer
-		case "RecipeImport":
+		case "RecipeImport", "RecipeExport":
 			v = opVer
 		case "ListConnectors", "DeleteConnector":
 			v = ownerVer

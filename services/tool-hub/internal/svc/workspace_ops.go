@@ -15,6 +15,7 @@ import (
 	"github.com/letya999/h-hub/services/tool-hub/internal/config"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
+	"github.com/letya999/h-hub/shared/workspacefs"
 )
 
 func mountWorkspace(s *Server, mux *http.ServeMux, verify httpapi.Verifier) {
@@ -142,28 +143,28 @@ func (w *workspaceStorage) prepareWorkspaceFiles(req thv1.PrepareWorkspaceReq, n
 }
 
 func makeWorkspaceSpace(root *os.Root, base string) (*os.Root, error) {
-	if err := refuseWorkspaceLinks(root, base); err != nil {
-		return nil, err
+	if err := workspacefs.RefuseLinks(root, base); err != nil {
+		return nil, fmt.Errorf("check workspace directory: %w", err)
 	}
 	if err := root.MkdirAll(base, 0o755); err != nil {
-		return nil, workspaceIO(err)
+		return nil, fmt.Errorf("create workspace directory: %w", workspacefs.IOError(err))
 	}
-	return openWorkspaceNode(root, base)
+	return workspacefs.OpenNode(root, base) //nolint:wrapcheck // preserve the rooted path refusal
 }
 
 func prepareWorkspaceNodes(root *os.Root, base string, nodes []sv1.WorkspaceNode) (thv1.PrepareWorkspaceResp, error) {
 	var out thv1.PrepareWorkspaceResp
 	for _, node := range nodes {
 		rel := strings.TrimPrefix(node.Path, "/")
-		if err := refuseWorkspaceLinks(root, rel); err != nil {
-			return out, err
+		if err := workspacefs.RefuseLinks(root, rel); err != nil {
+			return out, fmt.Errorf("check workspace mount: %w", err)
 		}
 		if err := root.MkdirAll(rel, 0o755); err != nil {
-			return out, workspaceIO(err)
+			return out, fmt.Errorf("create workspace mount: %w", workspacefs.IOError(err))
 		}
 		if node.Mode == "rw" {
 			if err := root.Chmod(rel, 0o777); err != nil {
-				return out, workspaceIO(err)
+				return out, fmt.Errorf("set workspace mount permissions: %w", workspacefs.IOError(err))
 			}
 		}
 		out.Mounts = append(out.Mounts, thv1.WorkspaceMount{
@@ -200,11 +201,11 @@ func (w *workspaceStorage) purgeWorkspaceFiles(space string) error {
 }
 
 func removeWorkspaceTree(root *os.Root, space string) error {
-	if err := refuseWorkspaceLinks(root, space); err != nil {
-		return err
+	if err := workspacefs.RefuseLinks(root, space); err != nil {
+		return fmt.Errorf("check workspace before removal: %w", err)
 	}
 	if err := root.RemoveAll(space); err != nil {
-		return workspaceIO(err)
+		return fmt.Errorf("remove workspace: %w", workspacefs.IOError(err))
 	}
 	return nil
 }

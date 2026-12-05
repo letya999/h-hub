@@ -15,11 +15,16 @@ func TestInstalledRecipeApprovalNamesTheExactRevision(t *testing.T) {
 	const digest = "approved-digest"
 	argv := strings.Repeat("program-data", 300)
 	recipe := Recipe{Registry: "command", Name: "fixture", Version: "1", Digest: digest, Transport: "adapter:cli",
-		Packaging: RecipePackaging{Kind: "oci", Image: "pinned-image"}, Launch: RecipeLaunch{Argv: []string{"/bin/echo", argv}}}
+		Packaging: RecipePackaging{Kind: "oci", Image: "pinned-image"}, Launch: RecipeLaunch{Argv: []string{"/bin/echo", argv}},
+		Inventory: RecipeInventory{Tools: map[string]string{"read": "workspace.read", "write": "workspace.write"}}}
 	review := ConnectorReview{Target: "fixture", Passport: "live-passport", Installed: true, Recipe: recipe}
+	review.SelectConnectionTools([]string{"workspace.read"}, true)
 	key, prompt, err := review.Preview(locale.FromCode("en"))
 	if err != nil || strings.Contains(key, argv) || !strings.Contains(prompt, recipe.Ref()) {
 		t.Fatalf("installed recipe did not produce a bounded approval: %v", err)
+	}
+	if !strings.Contains(prompt, "Tools: read\nRights: workspace.read") || strings.Contains(prompt, "workspace.write") {
+		t.Fatalf("the connection prompt lists the wrong rights: %q", prompt)
 	}
 	got, err := DecodeConnectorReview(key)
 	if err != nil || got.Recipe.Ref() != recipe.Ref() || got.Recipe.Digest != digest || !got.Installed {

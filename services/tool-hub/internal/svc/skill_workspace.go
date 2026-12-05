@@ -1,19 +1,16 @@
 package svc
 
 import (
-	"archive/zip"
-	"bytes"
 	"context"
+	"fmt"
 	"io/fs"
 	"os"
 	"path"
-	"regexp"
 	"strings"
 
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
+	"github.com/letya999/h-hub/shared/workspacefs"
 )
-
-const maxSkillWorkspaceArchive = thv1.MaxSkillTree + (256 << 10)
 
 type skillWorkspaceReadReq struct {
 	Space string
@@ -49,9 +46,9 @@ func (w *workspaceStorage) skillWorkspaceRead(_ context.Context, r skillWorkspac
 		return out, err
 	}
 	defer root.Close() //nolint:errcheck // workspace directory handle
-	subtree, err := openWorkspaceNode(root, node)
+	subtree, err := workspacefs.OpenNode(root, node)
 	if err != nil {
-		return out, err
+		return out, fmt.Errorf("open workspace skill directory: %w", err)
 	}
 	defer subtree.Close() //nolint:errcheck // workspace directory handle
 	return readWorkspaceSkillArtifact(subtree, rel)
@@ -71,17 +68,17 @@ func workspaceSkillPath(r skillWorkspaceReadReq) (string, string, error) {
 
 func readWorkspaceSkillArtifact(subtree *os.Root, rel string) (skillWorkspaceReadResp, error) {
 	var out skillWorkspaceReadResp
-	if err := refuseWorkspaceLinks(subtree, rel); err != nil {
-		return out, err
+	if err := workspacefs.RefuseLinks(subtree, rel); err != nil {
+		return out, fmt.Errorf("check workspace skill path: %w", err)
 	}
 	info, err := subtree.Lstat(rel)
 	if err != nil {
-		return out, workspaceIO(err)
+		return out, fmt.Errorf("inspect workspace skill: %w", workspacefs.IOError(err))
 	}
 	if info.IsDir() {
-		directory, err := openWorkspaceNode(subtree, rel)
+		directory, err := workspacefs.OpenNode(subtree, rel)
 		if err != nil {
-			return out, err
+			return out, fmt.Errorf("open workspace skill artifact: %w", err)
 		}
 		defer directory.Close() //nolint:errcheck // package directory handle
 		out.Files, err = readSkillTree(directory, false)
@@ -114,18 +111,18 @@ func readSkillTree(root *os.Root, revision bool) (map[string][]byte, error) {
 			return fileRefusal("err.skill-limit")
 		}
 		limit := min(thv1.MaxSkillFile, thv1.MaxSkillTree-total)
-		raw, err := readBoundedWorkspaceFile(root, name, workspaceFileLimit{
-			bytes: limit, formatKey: "err.skill-format", sizeKey: "err.skill-limit", singleLink: !revision,
+		raw, err := workspacefs.ReadBoundedFile(root, name, workspacefs.FileLimit{
+			Bytes: limit, FormatKey: "err.skill-format", SizeKey: "err.skill-limit", SingleLink: !revision,
 		})
 		if err != nil {
-			return err
+			return fmt.Errorf("read workspace skill file: %w", err)
 		}
 		total += len(raw)
 		files[name] = raw
 		return nil
 	})
 	if err != nil {
-		return nil, workspaceIO(err)
+		return nil, fmt.Errorf("read workspace skill tree: %w", workspacefs.IOError(err))
 	}
 	return files, nil
 }
@@ -136,25 +133,18 @@ func validSkillTreeNode(name string, entry fs.DirEntry, revision bool) bool {
 }
 
 func readWorkspaceSkillFile(root *os.Root, rel string, limit int) ([]byte, error) {
-	return readBoundedWorkspaceFile(root, rel, workspaceFileLimit{
-		bytes: limit, formatKey: "err.skill-format", sizeKey: "err.skill-limit", singleLink: true,
+	return workspacefs.ReadBoundedFile(root, rel, workspacefs.FileLimit{ //nolint:wrapcheck // preserve the read size and format refusals
+		Bytes: limit, FormatKey: "err.skill-format", SizeKey: "err.skill-limit", SingleLink: true,
 	})
 }
 
 func (w *workspaceStorage) skillWorkspaceWrite(_ context.Context, r skillWorkspaceWriteReq) (skillWorkspaceWriteResp, error) {
 	var out skillWorkspaceWriteResp
-	if !validWorkspaceKey(r.Key) || !validSkillExportFilename(r.Filename) {
+	if !validWorkspaceKey(r.Key) {
 		return out, fileRefusal("err.invalid-arg")
 	}
-	if len(r.Archive) > maxSkillWorkspaceArchive {
-		return out, fileRefusal("err.skill-limit")
-	}
-	archive, err := zip.NewReader(bytes.NewReader(r.Archive), int64(len(r.Archive)))
-	if err != nil {
-		return out, fileRefusal("err.skill-format")
-	}
-	if len(archive.File) == 0 || len(archive.File) > thv1.MaxSkillFiles {
-		return out, fileRefusal("err.skill-limit")
+	if err := thv1.ValidateSkillExport(r.Filename, r.Archive); err != nil {
+		return out, fmt.Errorf("validate workspace skill export: %w", err)
 	}
 	w.write.Lock()
 	defer w.write.Unlock()
@@ -163,20 +153,16 @@ func (w *workspaceStorage) skillWorkspaceWrite(_ context.Context, r skillWorkspa
 		return out, err
 	}
 	defer root.Close() //nolint:errcheck // workspace directory handle
-	files, err := openWorkspaceNode(root, "files")
+	files, err := workspacefs.OpenNode(root, "files")
 	if err != nil {
-		return out, err
+		return out, fmt.Errorf("open skill export directory: %w", err)
 	}
 	defer files.Close() //nolint:errcheck // workspace directory handle
-	if err := refuseWorkspaceLinks(files, r.Filename); err != nil {
-		return out, err
+	if err := workspacefs.RefuseLinks(files, r.Filename); err != nil {
+		return out, fmt.Errorf("check skill export path: %w", err)
 	}
-	return out, atomicWorkspaceWrite(files, r.Filename, r.Archive, maxSkillWorkspaceArchive)
-}
-
-var skillExportName = regexp.MustCompile(`^([a-z0-9-]{1,64})-[a-f0-9]{12}\.zip$`)
-
-func validSkillExportFilename(name string) bool {
-	parts := skillExportName.FindStringSubmatch(name)
-	return len(parts) == 2 && thv1.ValidSkillName(parts[1])
+	if err := workspacefs.AtomicWrite(files, r.Filename, r.Archive, thv1.MaxSkillWorkspaceArchive); err != nil {
+		return out, fmt.Errorf("write workspace skill export: %w", err)
+	}
+	return out, nil
 }

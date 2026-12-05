@@ -2,12 +2,37 @@ package v1
 
 import (
 	"archive/tar"
+	"archive/zip"
+	"bytes"
 	"compress/gzip"
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"strings"
 )
+
+const MaxSkillWorkspaceArchive = MaxSkillTree + (256 << 10)
+
+var skillExportName = regexp.MustCompile(`^([a-z0-9-]{1,64})-[a-f0-9]{12}\.zip$`)
+
+func ValidateSkillExport(name string, raw []byte) error {
+	parts := skillExportName.FindStringSubmatch(name)
+	if len(parts) != 2 || !ValidSkillName(parts[1]) {
+		return packageRefusal("err.invalid-arg")
+	}
+	if len(raw) > MaxSkillWorkspaceArchive {
+		return packageRefusal("err.skill-limit")
+	}
+	archive, err := zip.NewReader(bytes.NewReader(raw), int64(len(raw)))
+	if err != nil {
+		return packageRefusal("err.skill-format")
+	}
+	if len(archive.File) == 0 || len(archive.File) > MaxSkillFiles {
+		return packageRefusal("err.skill-limit")
+	}
+	return nil
+}
 
 // DecodeSkillBundle opens a pinned harness artifact using the skill package limits.
 func DecodeSkillBundle(src io.Reader) (map[string][]byte, error) {

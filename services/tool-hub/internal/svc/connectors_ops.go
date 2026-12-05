@@ -62,6 +62,9 @@ func connectorHandlers(s *Server) thv1.ConnectorHandlers {
 		RecipeImport: func(ctx context.Context, r thv1.RecipeImportReq) (thv1.RecipeImportResp, error) {
 			return recipeImport(ctx, s, r)
 		},
+		RecipeExport: func(ctx context.Context, r thv1.RecipeExportReq) (thv1.RecipeArtifact, error) {
+			return recipeExport(ctx, s, r)
+		},
 		ListConnectors: func(ctx context.Context, r thv1.ListConnectorsReq) (thv1.ListConnectorsResp, error) {
 			return listConnectors(ctx, s, r)
 		},
@@ -76,21 +79,51 @@ func recipeImport(ctx context.Context, s *Server, r thv1.RecipeImportReq) (thv1.
 	if !auth.CanAct(httpapi.CallerScope(ctx), auth.Scope{Purpose: "operator", Subject: "operator"}) {
 		return out, herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
+	if r.Artifact != nil {
+		recipe, err := r.ArtifactRecipe()
+		if err != nil {
+			return out, fmt.Errorf("validate imported recipe: %w", err)
+		}
+		return importRecipeDraft(ctx, s, recipe, true)
+	}
 	ref, err := thv1.ParseRecipeRef(r.Ref)
 	if err != nil {
 		return out, fmt.Errorf("read import reference: %w", err)
 	}
-	if ref.Registry == "package" && r.Package != nil && r.CLI == nil && r.SSH == nil && r.File == nil && r.SSE == nil {
+	if ref.Registry == "package" && r.PackageOnly() {
 		return importPackageRecipe(ctx, s, ref, *r.Package)
 	}
 	recipe, err := regwire.DraftImport(ref, r)
 	if err != nil {
 		return out, fmt.Errorf("draft imported recipe: %w", err)
 	}
-	if err := putRecipe(ctx, s.db, &recipe); err != nil {
-		return out, err
+	return importRecipeDraft(ctx, s, recipe, false)
+}
+
+func importRecipeDraft(ctx context.Context, s *Server, recipe thv1.Recipe, revision bool) (thv1.RecipeImportResp, error) {
+	r, err := store.Transaction(ctx, s.db, func(tx *sql.Tx) (recipeRevision, error) {
+		return recordRecipeDraft(ctx, tx, recipeDraftInput{recipe: recipe, now: s.deps.Now(), revision: revision})
+	})
+	if err != nil {
+		return thv1.RecipeImportResp{}, err //nolint:wrapcheck // preserve import refusal
 	}
-	return thv1.RecipeImportResp{Recipe: recipe}, nil
+	return thv1.RecipeImportResp{Recipe: r.recipe}, nil
+}
+
+func recipeExport(ctx context.Context, s *Server, r thv1.RecipeExportReq) (thv1.RecipeArtifact, error) {
+	if !auth.CanAct(httpapi.CallerScope(ctx), auth.Scope{Purpose: "operator", Subject: "operator"}) {
+		return thv1.RecipeArtifact{}, herrors.New(herrors.CodeForbidden, "err.forbidden")
+	}
+	recipe, err := loadRecipe(ctx, s.db, r.Ref)
+	if err != nil {
+		return thv1.RecipeArtifact{}, err
+	}
+	recipe.Digest = recipe.ContentDigest()
+	artifact := thv1.RecipeArtifact{Recipe: recipe}
+	if err := artifact.Validate(); err != nil {
+		return thv1.RecipeArtifact{}, fmt.Errorf("validate recipe export: %w", err)
+	}
+	return artifact, nil
 }
 
 func connectorInfo(c connectorRow, receipt bool) thv1.ConnectorInfo {

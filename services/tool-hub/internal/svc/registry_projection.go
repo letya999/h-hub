@@ -11,6 +11,7 @@ import (
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/store"
+	"github.com/letya999/h-hub/shared/workspacefs"
 )
 
 const registrySkillDir = "skills"
@@ -49,13 +50,13 @@ func seedRegistrySpace(s *Server, ctx context.Context, space string, root *os.Ro
 }
 
 func ensureRegistrySkillDir(root *os.Root) (*os.Root, error) {
-	if err := refuseWorkspaceLinks(root, registrySkillDir); err != nil {
-		return nil, err
+	if err := workspacefs.RefuseLinks(root, registrySkillDir); err != nil {
+		return nil, fmt.Errorf("check skill directory: %w", err)
 	}
 	if err := root.MkdirAll(registrySkillDir, 0o755); err != nil {
-		return nil, workspaceIO(err)
+		return nil, fmt.Errorf("create skill directory: %w", workspacefs.IOError(err))
 	}
-	return openWorkspaceNode(root, registrySkillDir)
+	return workspacefs.OpenNode(root, registrySkillDir) //nolint:wrapcheck // preserve the rooted directory refusal
 }
 
 func reconcileRegistrySkills(ctx context.Context, db *sql.DB, space string, root *os.Root) error {
@@ -106,13 +107,13 @@ func reconcileSkillView(root *os.Root, visible map[string]string) error {
 func removeUnselectedSkillProjections(root *os.Root, visible map[string]string) error {
 	entries, err := fs.ReadDir(root.FS(), ".")
 	if err != nil {
-		return workspaceIO(err)
+		return fmt.Errorf("list projected skills: %w", workspacefs.IOError(err))
 	}
 	for _, entry := range entries {
 		name := entry.Name()
 		if visible[name] == "" && (thv1.ValidSkillName(name) || strings.HasPrefix(name, ".hhub-stage-")) {
 			if err := root.RemoveAll(name); err != nil {
-				return workspaceIO(err)
+				return fmt.Errorf("remove unselected skill: %w", workspacefs.IOError(err))
 			}
 		}
 	}

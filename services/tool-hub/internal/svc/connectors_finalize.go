@@ -25,6 +25,9 @@ func connectorFinalizerLoop(s *Server, ctx context.Context, l *log.L) {
 		case <-tick.C:
 			runConnectorFinalizerPass(s, ctx, l)
 		case <-retention.C:
+			if _, err := recipeMachine.Sweep(ctx, s.db, s.deps.Now(), 128, nil); err != nil {
+				l.Error(ctx, "recipe review deadline", err)
+			}
 			if err := pruneConnectorHistory(ctx, s.db, s.deps.Now().Add(-30*24*time.Hour)); err != nil {
 				l.Error(ctx, "connector history retention", err)
 			}

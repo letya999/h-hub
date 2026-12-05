@@ -61,6 +61,9 @@ func runSkillFiles(ctx context.Context, dsn, volume string, verify bool) error {
 }
 
 func prepareSkillFiles(ctx context.Context, db *sql.DB, volume string, verify bool) (int, error) {
+	if err := fsm.EnsureSchema(ctx, db, "fsm"); err != nil {
+		return 0, fmt.Errorf("fsm schema: %w", err)
+	}
 	if err := store.Migrate(ctx, db, svc.Migrations(), "migrations"); err != nil {
 		return 0, fmt.Errorf("migrations: %w", err)
 	}
@@ -84,11 +87,11 @@ func run(ctx context.Context, l *log.L) error {
 		return fmt.Errorf("store: %w", err)
 	}
 	defer db.Close() //nolint:errcheck // best-effort close
-	if err := fsm.EnsureSchema(ctx, db, "fsm"); err != nil {
-		return fmt.Errorf("fsm schema: %w", err)
-	}
 	if _, err := prepareSkillFiles(ctx, db, cfg.SkillProjectionsDir, false); err != nil {
 		return err
+	}
+	if err := svc.LoadShippedRecipes(ctx, db, os.DirFS("/usr/share/hhub/recipes"), time.Now()); err != nil {
+		return fmt.Errorf("shipped recipes: %w", err)
 	}
 	if err := svc.RestoreSkillViews(ctx, db, cfg.SkillProjectionsDir); err != nil {
 		return fmt.Errorf("restore registry views: %w", err)

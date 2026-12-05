@@ -3,12 +3,16 @@
 package svc
 
 import (
+	"database/sql"
 	"reflect"
 	"slices"
 	"testing"
+	"time"
 
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
+	"github.com/letya999/h-hub/shared/fsm"
+	"github.com/letya999/h-hub/shared/store"
 	"github.com/letya999/h-hub/shared/testkit"
 )
 
@@ -20,10 +24,7 @@ func TestConnectorProjectionGuidesWithInstalledLocalRecipeReferences(t *testing.
 	remote := local
 	remote.Name, remote.Launch.Hosts = "remote-clock", []string{"example.com"}
 	for _, recipe := range []thv1.Recipe{remote, local} {
-		recipe.Digest = recipe.ContentDigest()
-		if err := putRecipe(ctx, db, &recipe); err != nil {
-			t.Fatal(err)
-		}
+		publishCatalogFixture(t, db, recipe)
 	}
 	spec := specView{
 		catalog: registry,
@@ -110,9 +111,7 @@ func TestRetiredAccessCannotBlockTheApprovedCatalog(t *testing.T) {
 	approved := thv1.Recipe{Registry: "reviewed", Name: "approved", Version: "1", Transport: "stdio",
 		Packaging: thv1.RecipePackaging{Kind: "oci", Image: "clock@reviewed"}, Launch: thv1.RecipeLaunch{Argv: []string{"/clock"}}}
 	approved.Digest = approved.ContentDigest()
-	if err := putRecipe(ctx, db, &approved); err != nil {
-		t.Fatal(err)
-	}
+	publishCatalogFixture(t, db, approved)
 	const retired = `{"registry":"remote","name":"retired","version":"1","packaging":{"kind":"remote"},"requirements":[{"id":"http","auth":[{"kind":"basic","http":{"basic":{"username":"user","password":"pass"}}}]}]}`
 	if _, err := db.ExecContext(ctx, `INSERT INTO recipe_catalog(registry,name,version,digest,recipe) VALUES ('remote','retired','1','old',$1)`, retired); err != nil {
 		t.Fatal(err)
@@ -123,4 +122,14 @@ func TestRetiredAccessCannotBlockTheApprovedCatalog(t *testing.T) {
 	}
 	_, err = loadRecipe(ctx, db, "remote:retired@1")
 	testkit.Deny(t, invariant, err != nil)
+}
+
+func publishCatalogFixture(t *testing.T, db *sql.DB, recipe thv1.Recipe) {
+	t.Helper()
+	r := stageRecipeForTest(t, db, recipe)
+	if err := store.ExecTransaction(t.Context(), db, func(tx *sql.Tx) error {
+		return stepRecipe(t.Context(), tx, fsm.Request{ID: r.recipe.Ref(), Event: "publish", Actor: "test-fixture", At: time.Now()}, &r.recipe)
+	}); err != nil {
+		t.Fatal(err)
+	}
 }
