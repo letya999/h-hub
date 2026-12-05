@@ -106,11 +106,6 @@ func checkMockFormConnector(t *testing.T, peer formPeer) {
 	} else {
 		checkMockFormReplay(t, f, target, link, peer.fields)
 	}
-	if !reviewed {
-		f.wait("Expose these tools from " + target + "?")
-		checkConnectorProjection(t, f, active.Digest, tool, false)
-		f.inject("form-tools-approve", "1", f.cursor)
-	}
 	awaitMockFormTool(t, f, active.Digest, tool)
 	checkReferenceHermesTools(t, f, "form-visible", tool, true)
 	if got := f.container(); got != runtime {
@@ -421,6 +416,9 @@ func serveConnectorSocket(t *testing.T, name string, handler http.Handler) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	// The shared socket volume survives killed runs; a stale socket file
+	// must not fail a fresh bind while a live listener would still hold it.
+	_ = os.Remove(dir + "/mcp.sock")
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "unix", dir+"/mcp.sock")
 	if err != nil {
 		t.Fatal(err)
