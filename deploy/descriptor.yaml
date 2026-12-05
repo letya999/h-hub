@@ -204,7 +204,7 @@ services:
       - to: identity-hub
         ops: [Resolve]
       - to: channel-hub
-        ops: [DeliverRequest, RetractRequest]
+        ops: [DeliverRequest, PublishStatus, RetractRequest]
       - to: task-engine
         ops: [GetRequestTurn]
       - to: memory-hub

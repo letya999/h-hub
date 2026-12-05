@@ -106,6 +106,7 @@ func checkMockFormConnector(t *testing.T, peer formPeer) {
 	}
 	f.script("form-verified-call-"+peer.auth, []workspaceCheck{{tool, "{}", "credential-verified-in-mock"}})
 	checkCredentialedCallBoundary(t, f, active.Digest, tool, mcp)
+	assertStatusCards(t, f, target)
 	finish()
 	assertFormCanary(t, f, peer.fields)
 	deleteConnectorAndVerifyZero(t, f, active.Digest, target, tool)
@@ -240,6 +241,38 @@ func assertFormCanary(t *testing.T, f *workspaceProof, fields map[string]string)
 	}
 	assertServiceCanaries(t, canaries)
 	assertCanariesAbsent(t, "runtime environment", DockerOutput(t, "inspect", f.container()), canaries)
+}
+
+
+// assertStatusCards proves the operation projection reached the owner as
+// living cards: the final card is terminal, carries the elapsed total and
+// keeps every step visible. A failure prints the outbox so the real
+// rendering is visible in the test output.
+func assertStatusCards(t *testing.T, f *workspaceProof, target string) {
+	t.Helper()
+	out, err := MockClient(t, f.scope.Owner, "ReadOutbox").ReadOutbox(t.Context(), cv1.ReadOutboxReq{External: f.scope.Owner})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cards, bodies []string
+	for _, m := range out.Messages {
+		line := m.Body
+		if len(line) > 200 {
+			line = line[:200]
+		}
+		bodies = append(bodies, line)
+		if strings.Contains(m.Body, "Installing "+target) {
+			cards = append(cards, m.Body)
+		}
+	}
+	if len(cards) == 0 {
+		t.Fatalf("no status card for %s; outbox:\n%s", target, strings.Join(bodies, "\n---\n"))
+	}
+	final := cards[len(cards)-1]
+	if !strings.Contains(final, "connected in") || !strings.Contains(final, "✓ Prepare") {
+		t.Fatalf("final card not terminal or misses steps:\n%s\nall cards:\n%s", final, strings.Join(cards, "\n---\n"))
+	}
+	testkit.Req(t, "adr.operation-status.projection")
 }
 
 func formCanaryValues(fields map[string]string) []string {
