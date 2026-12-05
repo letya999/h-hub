@@ -2,17 +2,24 @@ package v1
 
 import (
 	"encoding/json"
+	"errors"
 	"testing"
 
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
+	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/testkit"
 )
 
 func TestStoredFlatCredentialRecipeRequiresNewReview(t *testing.T) {
 	t.Parallel()
 	const flat = `{"registry":"remote","name":"clock","version":"1","executor":"remote-mcp","remote_url":"https://example.com/mcp","access":{"remote_endpoint":"https://example.com/mcp","headers":{"Authorization":"api_key"}},"secret_fields":["api_key"],"digest":"old-approval"}`
-	if recipe, err := DecodeRecipe([]byte(flat)); err == nil {
+	recipe, err := DecodeRecipe([]byte(flat))
+	if err == nil {
 		t.Fatalf("a flat credential recipe recovered its previous approval: %+v", recipe)
+	}
+	var refusal *herrors.Error
+	if !errors.As(err, &refusal) || refusal.Code != herrors.CodeInvalid || refusal.Key != "err.connector-needs-review" || refusal.Args["part"] != "access" {
+		t.Fatalf("flat credential access did not fail as a reviewable access defect: %v", err)
 	}
 }
 

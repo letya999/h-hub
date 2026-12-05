@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
+	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/locale"
 )
 
@@ -32,9 +33,20 @@ type legacyRecipe struct {
 }
 
 func (r *Recipe) UnmarshalJSON(raw []byte) error {
-	var shape struct{ Packaging json.RawMessage }
+	var shape struct {
+		Packaging json.RawMessage
+		Access    json.RawMessage `json:"access"`
+		OAuth     json.RawMessage `json:"oauth"`
+	}
 	if err := json.Unmarshal(raw, &shape); err != nil {
 		return fmt.Errorf("identify recipe encoding: %w", err)
+	}
+	if shape.Packaging == nil && (shape.Access != nil || shape.OAuth != nil) {
+		// The flat shape cannot name a reviewed recipient, so its access is
+		// not carried forward: the recipe is reviewed again instead.
+		needs := herrors.New(herrors.CodeInvalid, "err.connector-needs-review")
+		needs.Args = map[string]any{"part": "access"}
+		return needs
 	}
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
