@@ -67,7 +67,14 @@ func serve(ctx context.Context, verify httpapi.Verifier, credentials svc.Credent
 	server := &http.Server{Addr: ":9000", ReadHeaderTimeout: 5 * time.Second,
 		Handler: svc.Mux(verify, credentials)}
 	protected := []string{"ReadCatalog", "ResolveImage", "RemoteMCP", "ConnectorRead", "OAuthProvider", "SSHExec", "FileExec", "WebSearch"}
-	if err := credentials.Peer.Serve(ctx, server, protected); err != nil {
+	errCh := make(chan error, 2)
+	go func() {
+		errCh <- credentials.Peer.Serve(ctx, server, protected)
+	}()
+	go func() {
+		errCh <- svc.ServeConnectProxy(ctx, credentials)
+	}()
+	if err := <-errCh; err != nil {
 		return fmt.Errorf("serve egress: %w", err)
 	}
 	return nil
