@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -305,20 +306,50 @@ func assertFailedProbeLeavesNoActiveConnector(t *testing.T, f *workspaceProof, d
 	f.wait("Connect local target broken")
 	f.inject("brokenprobe-yes", "1", f.cursor)
 	db := AdminDB(t, "tool_hub")
-	testkit.Poll(t, 150*time.Second, 250*time.Millisecond, func() bool {
-		var state string
-		err := db.QueryRowContext(t.Context(), `SELECT m.state FROM connectors c
-			JOIN fsm.machines m ON m.kind='connector' AND m.id=c.id WHERE c.target='broken' AND c.owner=$1 AND c.space=$2`,
-			f.scope.Owner, f.scope.Space).Scan(&state)
-		return err == nil && state == "failed"
-	})
+	failed := awaitBrokenAttempt(t, db, f, 0)
 	checkConnectorProjection(t, f, digest, "conn_broken_get_current_time", false)
 	c, run := connectorRunClient(t, f, digest)
-	raw, err := invokeConnectorTool(t, c, run, digest, "connectors_begin",
+	_, err := invokeConnectorTool(t, c, run, digest, "connectors_begin",
 		fmt.Sprintf(`{"recipe":%q,"target":"broken"}`, replacement))
-	if err != nil || !bytes.Contains(raw, []byte(`"state":"pending"`)) {
-		t.Fatalf("failed probe did not free the target slot: %s %v", raw, err)
+	if herrors.CodeOf(err) != herrors.CodeConflict {
+		t.Fatalf("retryable probe failure did not keep the target slot: %v", err)
 	}
+	approveConnectorRetry(f, "broken")
+	if retried := awaitBrokenAttempt(t, db, f, failed); retried == failed {
+		t.Fatal("connector retry reused the failed attempt")
+	}
+	deleteConnectorAndVerifyZero(t, f, digest, "broken", "conn_broken_get_current_time")
+}
+
+func awaitBrokenAttempt(t *testing.T, db *sql.DB, f *workspaceProof, after int64) int64 {
+	t.Helper()
+	var id, found int64
+	testkit.Poll(t, 150*time.Second, 250*time.Millisecond, func() bool {
+		var state string
+		err := db.QueryRowContext(t.Context(), `SELECT a.id,m.state FROM connector_attempts a
+			JOIN connectors c ON c.id=a.connector JOIN fsm.machines m ON m.kind='connector-attempt' AND m.id=a.id::text
+			WHERE c.target='broken' AND c.owner=$1 AND c.space=$2 ORDER BY a.id DESC LIMIT 1`,
+			f.scope.Owner, f.scope.Space).Scan(&id, &state)
+		if err == nil && id != after && state == "failed" {
+			found = id
+			return true
+		}
+		return false
+	})
+	return found
+}
+
+func approveConnectorRetry(f *workspaceProof, target string) {
+	f.t.Helper()
+	call := workspaceCall{"connectors_edit", fmt.Sprintf(`{"target":%q,"action":"retry"}`, target)}
+	input := f.load("retry-connector-"+target, []workspaceStep{
+		{Calls: []workspaceCall{call}},
+		{ToolResult: `"state":"pending"`, Respond: "waiting for retry approval"},
+	})
+	f.inject("retry-connector-"+target, input, 0)
+	f.wait("Retry the failed step for " + target + "?")
+	f.inject("retry-connector-yes", "1", f.cursor)
+	f.wait("The failed step will resume with the approved recipe.")
 }
 
 func approveConnectorDeletion(f *workspaceProof, target string) {
