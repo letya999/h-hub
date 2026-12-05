@@ -248,9 +248,6 @@ func (r Recipe) WorkerProfile() wv1.Profile {
 	delivery := r.delivery()
 	oci := &wv1.OCI{Executor: executor, Argv: r.Launch.Argv, WorkDir: r.Launch.WorkDir, Environment: r.Launch.Environment, Tools: r.Inventory.Tools,
 		Credential: delivery.Builtin, Probe: executor == "mcp", PeerEnv: delivery.Environment, Command: r.Launch.CLI}
-	if access := r.Access(); access != nil {
-		oci.PeerURLEnv, oci.PeerFileEnv, oci.PeerJSONKey = access.PeerURLEnv, access.PeerFileEnv, access.PeerJSONKey
-	}
 	return wv1.Profile{Image: r.Packaging.Image, Entrypoint: "/cellinit", Memory: 128 << 20, CPU: 500000000, PIDs: 256,
 		OCI: oci}
 }

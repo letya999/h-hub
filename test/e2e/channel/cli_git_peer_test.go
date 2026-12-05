@@ -89,7 +89,7 @@ func checkCredentialRedirectRefused(t *testing.T, f *workspaceProof, digest stri
 
 func gitCLIRecipe() thv1.CLIRecipe {
 	return thv1.CLIRecipe{Image: gitCLIImage, Tool: "read_refs", Environment: "GIT_AUTH",
-		Access: &ev1.ConnectorAccess{ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationGit, Origin: gitPeerOrigin, Paths: []string{"/reviewed.git/info/refs", "/reviewed.git/HEAD"}, PeerURLEnv: "GIT_PEER"},
+		Access: &ev1.ConnectorAccess{ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationGit, Origin: gitPeerOrigin, Paths: []string{"/reviewed.git/info/refs", "/reviewed.git/HEAD"}, },
 			ConnectorApplication: ev1.ConnectorApplication{Basic: &ev1.ConnectorBasic{Username: "username", Password: "password"}},
 			Verification:         &ev1.ConnectorVerification{Path: "/reviewed.git/access", AccountKey: "account", PermissionKey: "permission", Permission: "git.read"}},
 		Launch: wv1.CommandTemplate{Argv: []string{"/bin/sh", "-ec", gitProofArgv, "git-proof", "{repo}"},

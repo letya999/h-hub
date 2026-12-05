@@ -38,13 +38,6 @@ func TestWorkerPeerLaunchUsesDeclaredPlaceholder(t *testing.T) {
 	if got := workerSpec("hhub", launch).WorkingDir; got != "/app" {
 		t.Fatalf("published working directory was lost: %q", got)
 	}
-	launch.Profile.OCI.PeerURLEnv = "EXAMPLE_API_BASE"
-	launch.Profile.OCI.PeerEnv = "EXAMPLE_ACCESS_KEY,EXAMPLE_APP_KEY"
-	withURL := workerSpec("hhub", launch)
-	want := []string{"/cellinit", "mcp-peer-url", "EXAMPLE_ACCESS_KEY,EXAMPLE_APP_KEY", "EXAMPLE_API_BASE", "/app/mcp", "--stdio"}
-	if !slices.Equal(withURL.Entrypoint, want) || !slices.Equal(withURL.Env, spec.Env) {
-		t.Fatal("bridge URL variable changed the Docker environment or lost its launch binding")
-	}
 }
 
 func TestWorkerLeaseLaunchJoinsTheSpaceNetwork(t *testing.T) {

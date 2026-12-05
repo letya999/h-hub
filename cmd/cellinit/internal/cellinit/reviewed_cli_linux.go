@@ -35,7 +35,7 @@ func reviewedCLIHandler(token, config string, cancel context.CancelCauseFunc) (h
 		if !used.CompareAndSwap(false, true) {
 			return herrors.New(herrors.CodeConflict, "err.machine-state")
 		}
-		out, err := runReviewedCLI(r.Context(), program, argv, key)
+		out, err := runReviewedCLI(r.Context(), program, argv)
 		if err != nil {
 			if errors.Is(err, ErrUnclean) {
 				cancel(err)
@@ -56,16 +56,9 @@ func reviewedCLIArgs(r *http.Request, command wv1.CommandTemplate, key string) (
 	return command.Bind(input) //nolint:wrapcheck // the reviewed worker handler labels the error
 }
 
-func runReviewedCLI(ctx context.Context, p wv1.CLIProgram, argv []string, key string) (_ wv1.ExecResp, retErr error) {
+func runReviewedCLI(ctx context.Context, p wv1.CLIProgram, argv []string) (_ wv1.ExecResp, retErr error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(p.Command.TimeoutMillis)*time.Millisecond)
 	defer cancel()
-	if p.Peer.UsesProxy() {
-		closeBridge, err := connectorLoopback(ctx, key)
-		if err != nil {
-			return wv1.ExecResp{}, err
-		}
-		defer closeBridge()
-	}
 	cmd, err := mcpCommand(ctx, wv1.MCPProgram{Argv: argv, Peer: p.Peer})
 	if err != nil {
 		return wv1.ExecResp{}, err

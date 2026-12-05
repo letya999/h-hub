@@ -22,9 +22,6 @@ type OCI struct {
 	WorkDir     string            `yaml:"work_dir,omitempty" json:"work_dir,omitempty"`
 	Probe       bool              `yaml:"probe,omitempty" json:"probe,omitempty"`
 	PeerEnv     string            `yaml:"peer_env,omitempty" json:"peer_env,omitempty"`
-	PeerURLEnv  string            `yaml:"peer_url_env,omitempty" json:"peer_url_env,omitempty"`
-	PeerFileEnv string            `yaml:"peer_file_env,omitempty" json:"peer_file_env,omitempty"`
-	PeerJSONKey string            `yaml:"peer_json_key,omitempty" json:"peer_json_key,omitempty"`
 	Command     *CommandTemplate  `yaml:"command,omitempty" json:"command,omitempty"`
 	// ProxyLease is the signed egress capability minted by tool-hub at launch.
 	// The controller places it in the worker's proxy variables; the recipe
@@ -78,7 +75,7 @@ func allowedMCPEnvName(name string, peer PeerBinding) bool {
 	if !ValidPeerEnv(name) || strings.HasPrefix(name, "HHUB_") || name == "PATH" || name == "HOME" || name == "TMPDIR" {
 		return false
 	}
-	return name != peer.URL && name != peer.FileEnv && !slices.Contains(peer.Credentials(), name)
+	return !slices.Contains(peer.Credentials(), name)
 }
 
 func (r OCI) validEnvironment() bool {
@@ -107,7 +104,7 @@ func (r OCI) validPeer() bool {
 }
 
 func (r OCI) PeerBinding() PeerBinding {
-	return PeerBinding{Credential: r.PeerEnv, URL: r.PeerURLEnv, FileEnv: r.PeerFileEnv, JSONKey: r.PeerJSONKey}
+	return PeerBinding{Credential: r.PeerEnv}
 }
 
 func (r OCI) validTools() bool {

@@ -27,7 +27,7 @@ func TestPostmanOCIReadsThroughItsLoopback(t *testing.T) {
 		Entrypoint: "/cellinit", Memory: 128 << 20, CPU: 500000000, PIDs: 256,
 		OCI: &wv1.OCI{Executor: "mcp", Argv: []string{"/bin/sh", "-c", launch, "postman-proof", "/usr/local/bin/node", "dist/src/index.js"},
 			WorkDir: "/app", Probe: true, Tools: map[string]string{"getWorkspaces": "connectors.manage"},
-			PeerEnv: "HHUB_FIXTURE_KEY,POSTMAN_API_KEY", PeerURLEnv: "POSTMAN_API_BASE_URL"}}
+			PeerEnv: "POSTMAN_API_KEY"}}
 	ctx := t.Context()
 	worker := claimPostmanFixtureWorker(t, &profile)
 	transport := mcpv1.Worker{Slot: worker.SocketSlot, Token: worker.Token, Key: Idem("postman-worker-probe")}

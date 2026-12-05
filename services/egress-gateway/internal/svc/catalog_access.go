@@ -54,8 +54,8 @@ func (p catalogAccess) valid() bool {
 }
 
 func (p catalogAccess) validPeer() bool {
-	binding := wv1.PeerBinding{Credential: p.PeerEnv, URL: p.Access.PeerURLEnv, FileEnv: p.Access.PeerFileEnv, JSONKey: p.Access.PeerJSONKey}
-	return binding.UsesProxy() && binding.Valid() && wv1.ValidMCPEnvironment(p.Environment, binding)
+	binding := wv1.PeerBinding{Credential: p.PeerEnv}
+	return binding.Credential != "" && binding.Valid() && wv1.ValidMCPEnvironment(p.Environment, binding)
 }
 
 func (p catalogAccess) record(ref, endpoint string) ev1.CatalogRecord {

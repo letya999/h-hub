@@ -175,7 +175,7 @@ func bundleAccessMatches(p PackageRecipe) bool {
 	if len(mapping) == 0 {
 		return true
 	}
-	if p.Access == nil || p.Access.PeerURLEnv == "" || p.PeerEnv != strings.Join(slices.Sorted(maps.Keys(mapping)), ",") {
+	if p.Access == nil || p.PeerEnv != strings.Join(slices.Sorted(maps.Keys(mapping)), ",") {
 		return false
 	}
 	required := slices.Compact(slices.Sorted(maps.Values(mapping)))

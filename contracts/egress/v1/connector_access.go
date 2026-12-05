@@ -13,7 +13,6 @@ import (
 	"strings"
 
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
-	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 )
 
 // ConnectorAccess pins where credentials go, how Egress applies them, and how access is established.
@@ -32,9 +31,6 @@ type ConnectorDestination struct {
 	Paths          []string     `json:"paths,omitempty"`
 	QueryKeys      []string     `json:"query_keys,omitempty" yaml:"query_keys,omitempty"`
 	RemoteEndpoint string       `json:"remote_endpoint,omitempty" yaml:"remote_endpoint,omitempty"`
-	PeerURLEnv     string       `json:"peer_url_env,omitempty" yaml:"peer_url_env,omitempty"`
-	PeerFileEnv    string       `json:"peer_file_env,omitempty" yaml:"peer_file_env,omitempty"`
-	PeerJSONKey    string       `json:"peer_json_key,omitempty" yaml:"peer_json_key,omitempty"`
 	SSH            *SSHCommand  `json:"ssh,omitempty" yaml:"-"`
 	CLI            *FileCommand `json:"cli,omitempty" yaml:"-"`
 }
@@ -252,7 +248,7 @@ func (d ConnectorDestination) validCommandDestination() bool {
 }
 
 func (d ConnectorDestination) noReadRoutes() bool {
-	return d.Origin+d.Prefix+d.PeerURLEnv+d.PeerFileEnv+d.PeerJSONKey == "" && len(d.Paths)+len(d.QueryKeys) == 0
+	return d.Origin+d.Prefix == "" && len(d.Paths)+len(d.QueryKeys) == 0
 }
 
 func (d ConnectorDestination) validReadDestination() bool {
@@ -330,10 +326,7 @@ func (a ConnectorAccess) AcceptsRemoteAuth(kind string) bool {
 }
 
 func (a ConnectorDestination) validLocalPeer() bool {
-	if a.PeerFileEnv != "" || a.PeerJSONKey != "" {
-		return (wv1.PeerBinding{URL: a.PeerURLEnv, FileEnv: a.PeerFileEnv, JSONKey: a.PeerJSONKey}).Valid()
-	}
-	return a.PeerURLEnv == "" || wv1.ValidPeerEnv(a.PeerURLEnv)
+	return true
 }
 
 func (a ConnectorDestination) validQueryKeys() bool {

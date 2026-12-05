@@ -33,10 +33,6 @@ func WorkerCommand(args []string) bool {
 		return len(args) == 2
 	case "mcp-peer":
 		return len(args) >= 3 && validPeerCommand(args[1], wv1.PeerBinding{Credential: args[1]})
-	case "mcp-peer-url":
-		return len(args) >= 4 && validPeerCommand(args[2], wv1.PeerBinding{Credential: args[1], URL: args[2]})
-	case "mcp-peer-file":
-		return len(args) >= 6 && validPeerCommand(args[3], peerFileBinding(args))
 	default:
 		return false
 	}
@@ -63,17 +59,9 @@ func WorkerHandler(token string, args []string, cancel context.CancelCauseFunc) 
 		return MCPHandler(token, program)
 	case "mcp-peer":
 		return MCPHandler(token, wv1.MCPProgram{Argv: args[2:], Peer: wv1.PeerBinding{Credential: args[1]}})
-	case "mcp-peer-url":
-		return MCPHandler(token, wv1.MCPProgram{Argv: args[3:], Peer: wv1.PeerBinding{Credential: args[1], URL: args[2]}})
-	case "mcp-peer-file":
-		return MCPHandler(token, wv1.MCPProgram{Argv: args[5:], Peer: peerFileBinding(args)})
 	default:
 		return MCPHandler(token, wv1.MCPProgram{Argv: args[1:]})
 	}
-}
-
-func peerFileBinding(args []string) wv1.PeerBinding {
-	return wv1.PeerBinding{Credential: args[1], URL: args[2], FileEnv: args[3], JSONKey: args[4]}
 }
 
 // MCPHandler starts only the reviewed command passed by spawn-controller.
@@ -137,14 +125,6 @@ func (m *mcpBridge) serve(w http.ResponseWriter, r *http.Request) error {
 	defer conn.Close() //nolint:errcheck // close upgraded connection after child exit
 	ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
 	defer cancel()
-	if m.program.Peer.UsesProxy() {
-		closeBridge, err := connectorLoopback(ctx, r.Header.Get("Idempotency-Key"))
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "Connector worker bridge failed to start")
-			return nil
-		}
-		defer closeBridge()
-	}
 	at, _ := ctx.Deadline()
 	if err := conn.SetDeadline(at); err != nil {
 		fmt.Fprintln(os.Stderr, "MCP stream deadline failed")
@@ -203,29 +183,46 @@ func runMCP(ctx context.Context, program wv1.MCPProgram, input io.Reader, output
 
 func mcpCommand(ctx context.Context, program wv1.MCPProgram) (*exec.Cmd, error) {
 	argv, pathEnv := mcpPath(program.Argv)
-	peer := program.Peer
-	files := 0
-	if peer.FileEnv != "" {
-		files = 1
-	}
-	cmd := hardenedCommand(ctx, argv, files)
+	cmd := hardenedCommand(ctx, argv, 0)
 	env, err := wv1.MCPEnvironment(program.Environment, os.Environ())
 	if err != nil {
 		return nil, fmt.Errorf("read reviewed STDIO environment: %w", err)
 	}
 	cmd.Env = append([]string{pathEnv, "HOME=/tmp", "TMPDIR=/tmp"}, env...)
-	for _, field := range peer.Credentials() {
-		cmd.Env = append(cmd.Env, field+"=hhub-placeholder")
+	credentials, err := readCredentialEnv(program.Peer)
+	if err != nil {
+		return nil, err
 	}
-	if peer.URL != "" {
-		cmd.Env = append(cmd.Env, peer.URL+"=http://"+wv1.PeerLoopback)
-	}
-	if files != 0 {
-		if err := setConnectorPeerFile(cmd, peer, credentialDirectory); err != nil {
-			return nil, err
-		}
-	}
+	cmd.Env = append(cmd.Env, credentials...)
 	return cmd, nil
+}
+
+// readCredentialEnv maps the slot credential lease file onto exactly the
+// environment names the reviewed recipe declared. The file is written by
+// tool-hub through the host side of the worker slot before the first use;
+// a connector declared with credentials cannot start without it.
+func readCredentialEnv(peer wv1.PeerBinding) ([]string, error) {
+	names := peer.Credentials()
+	if len(names) == 0 {
+		return nil, nil
+	}
+	raw, err := os.ReadFile(wv1.CredentialEnvFile(wv1.WorkerSocket))
+	if err != nil {
+		return nil, fmt.Errorf("read connector credential lease: %w", err)
+	}
+	var values map[string]string
+	if err := json.Unmarshal(raw, &values); err != nil || len(values) > 8 {
+		return nil, errors.New("decode connector credential lease")
+	}
+	var out []string
+	for _, name := range names {
+		value := values[name]
+		if value == "" || strings.IndexByte(value, 0) >= 0 {
+			return nil, errors.New("connector credential lease misses a declared environment value")
+		}
+		out = append(out, name+"="+value)
+	}
+	return out, nil
 }
 
 func mcpPath(argv []string) ([]string, string) {
@@ -236,22 +233,4 @@ func mcpPath(argv []string) ([]string, string) {
 		pathEnv, argv = argv[1], argv[2:]
 	}
 	return argv, pathEnv
-}
-
-func setConnectorPeerFile(cmd *exec.Cmd, peer wv1.PeerBinding, dir string) error {
-	value := "hhub-placeholder"
-	if peer.JSONKey != "" {
-		raw, err := json.Marshal(map[string]string{peer.JSONKey: value})
-		if err != nil {
-			return fmt.Errorf("encode connector file: %w", err)
-		}
-		value = string(raw)
-	}
-	file, err := makeSkillDescriptor(dir, value)
-	if err != nil {
-		return err
-	}
-	cmd.ExtraFiles = []*os.File{file}
-	cmd.Env = append(cmd.Env, peer.FileEnv+"=/proc/self/fd/3")
-	return nil
 }

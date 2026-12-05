@@ -94,10 +94,11 @@ func TestTerminalSessionUsesChildIsolation(t *testing.T) {
 func TestMCPImagePathDoesNotRequireEnvBinary(t *testing.T) {
 	t.Parallel()
 	args := []string{"/usr/bin/env", "PATH=/server:/usr/bin", "/server/mcp", "stdio"}
-	peer := wv1.PeerBinding{Credential: "EXAMPLE_KEY,EXAMPLE_TOKEN", URL: "EXAMPLE_API_BASE"}
-	if !WorkerCommand([]string{"mcp-peer-url", peer.Credential, peer.URL, "/server/mcp"}) {
-		t.Fatal("worker refused multiple reviewed placeholders")
+	peer := wv1.PeerBinding{Credential: "EXAMPLE_KEY"}
+	if !WorkerCommand([]string{"mcp-peer", peer.Credential, "/server/mcp"}) {
+		t.Fatal("worker refused the reviewed credential binding")
 	}
+	writeCredentialLease(t)
 	cmd, err := mcpCommand(t.Context(), wv1.MCPProgram{Argv: args, Peer: peer})
 	if err != nil {
 		t.Fatal(err)
@@ -105,31 +106,25 @@ func TestMCPImagePathDoesNotRequireEnvBinary(t *testing.T) {
 	if want := []string{"/proc/self/exe", "shim", "0", "/server/mcp", "stdio"}; !slices.Equal(cmd.Args, want) {
 		t.Fatalf("MCP child arguments = %q, want %q", cmd.Args, want)
 	}
-	if want := []string{"PATH=/server:/usr/bin", "HOME=/tmp", "TMPDIR=/tmp", "EXAMPLE_KEY=hhub-placeholder", "EXAMPLE_TOKEN=hhub-placeholder",
-		"EXAMPLE_API_BASE=http://" + wv1.PeerLoopback}; !slices.Equal(cmd.Env, want) {
+	if want := []string{"PATH=/server:/usr/bin", "HOME=/tmp", "TMPDIR=/tmp", "EXAMPLE_KEY=secret-value"}; !slices.Equal(cmd.Env, want) {
 		t.Fatalf("MCP child environment = %q, want %q", cmd.Env, want)
+	}
+	if _, err := mcpCommand(t.Context(), wv1.MCPProgram{Argv: args, Peer: wv1.PeerBinding{Credential: "MISSING_KEY"}}); err == nil {
+		t.Fatal("a credentialed connector started without its lease value")
 	}
 }
 
-func TestMCPChildReadsReviewedTextAndJSONFile(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct{ key, content string }{
-		{"", "hhub-placeholder"},
-		{"token", `{"token":"hhub-placeholder"}`},
-	} {
-		peer := wv1.PeerBinding{URL: "API_BASE", FileEnv: "TOKEN_FILE", JSONKey: tc.key}
-		argv := []string{"/bin/sh", "-ec", `test "$(cat "$TOKEN_FILE")" = "$1"`, "fixture", tc.content}
-		if !WorkerCommand(append([]string{"mcp-peer-file", "", peer.URL, peer.FileEnv, peer.JSONKey}, argv...)) {
-			t.Fatal("worker refused the approved file-only binding")
-		}
-		cmd := hardenedCommand(t.Context(), argv, 1)
-		if err := setConnectorPeerFile(cmd, peer, t.TempDir()); err != nil {
-			t.Fatal(err)
-		}
-		out, err := cmd.CombinedOutput()
-		if err := errors.Join(err, closeSkillDescriptors(cmd)); err != nil {
-			t.Fatalf("connector child could not read its credential file: %v: %s", err, out)
-		}
+// writeCredentialLease installs the shared fixture lease. Every writer uses
+// identical bytes, so parallel tests never observe a partially written or
+// rewritten file; removal happens only when the last consumer finishes.
+func writeCredentialLease(t *testing.T) {
+	t.Helper()
+	file := wv1.CredentialEnvFile(wv1.WorkerSocket)
+	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte(`{"EXAMPLE_KEY":"secret-value","API_KEY":"lease-secret"}`), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -173,6 +168,7 @@ func TestMCPChildEnvironmentReadsOnlyApprovedNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	writeCredentialLease(t)
 	probe := exec.CommandContext(t.Context(), exe, "inspect-mcp-env")
 	probe.Env = []string{"APP_REGION=fixture-region", "HOST_FIXTURE=environment-from-test", "API_KEY=opaque-image-default"}
 	out, err := probe.CombinedOutput()
@@ -183,7 +179,7 @@ func inspectMCPEnvironment() error {
 	program := wv1.MCPProgram{Environment: []string{"APP_REGION"}, Peer: wv1.PeerBinding{Credential: "API_KEY"},
 		Argv: []string{"/bin/sh", "-ec", `test "$APP_REGION" = fixture-region
 			test -z "${HOST_FIXTURE+x}"
-			test "$API_KEY" = hhub-placeholder
+			test "$API_KEY" = lease-secret
 			printf 'checked isolated STDIO environment'`}}
 	cmd, err := mcpCommand(context.Background(), program)
 	if err != nil {

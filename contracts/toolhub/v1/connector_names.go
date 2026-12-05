@@ -145,8 +145,8 @@ func (r Recipe) compatibleAccess(executor string, access *ev1.ConnectorAccess) b
 	}
 	env := r.delivery().Environment
 	if access.RemoteEndpoint == "" {
-		peer := wv1.PeerBinding{Credential: env, URL: access.PeerURLEnv, FileEnv: access.PeerFileEnv, JSONKey: access.PeerJSONKey}
-		return (executor == "mcp" || r.Launch.CLI != nil) && r.Packaging.Endpoint == "" && peer.UsesProxy() && peer.Valid()
+		peer := wv1.PeerBinding{Credential: env}
+		return (executor == "mcp" || r.Launch.CLI != nil) && r.Packaging.Endpoint == "" && env != "" && peer.Valid()
 	}
 	return executor == "remote-mcp" && r.Packaging.Endpoint == access.RemoteEndpoint && env == ""
 }

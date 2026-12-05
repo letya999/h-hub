@@ -23,6 +23,8 @@ type MCPBInput struct {
 	PythonLib bool              `json:"python_lib,omitempty"`
 }
 
+var mcpbFieldName = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{0,63}$`)
+
 var mcpbMember = regexp.MustCompile(`^[a-zA-Z0-9_@.()+ -][a-zA-Z0-9_@.()/+ -]{0,511}$`)
 
 func ValidBundlePath(name string) bool {
@@ -73,7 +75,7 @@ func (b MCPBInput) validateEnvironment() error {
 		return fmt.Errorf("unsupported MCPB environment")
 	}
 	for name, field := range b.SecretEnv {
-		if !ValidPeerEnv(name) || name == "PYTHONPATH" || !peerJSONKey.MatchString(field) {
+		if !ValidPeerEnv(name) || name == "PYTHONPATH" || !mcpbFieldName.MatchString(field) {
 			return fmt.Errorf("invalid MCPB credential placeholder")
 		}
 	}

@@ -140,7 +140,7 @@ func HTTPRequirement(access *ev1.ConnectorAccess, environment string) RecipeRequ
 	kind, delivery := httpCredentialKind(access)
 	operation := "mcp"
 	if access.RemoteEndpoint == "" {
-		operation, delivery = "GET", "bridge-placeholder"
+		operation, delivery = "GET", "container-env"
 	}
 	return RecipeRequirement{ID: "http", Scope: access.Scope(),
 		Recipient: RecipeRecipient{Destination: cmp.Or(access.RemoteEndpoint, access.Origin), Operation: operation, Routes: access.Paths},

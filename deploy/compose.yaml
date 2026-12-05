@@ -267,6 +267,7 @@ services:
       keydist: {condition: service_completed_successfully}
     networks:
       hhub:
+      hhub-space:
       hhub-egress:
   model-gateway:
     image: hhub-model-gateway:${HHUB_IMAGE_TAG:-local}

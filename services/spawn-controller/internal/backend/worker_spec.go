@@ -145,12 +145,6 @@ func workerSpec(installation string, l WorkerLaunch) createReq {
 		if recipe.PeerEnv != "" {
 			prefix = []string{l.Profile.Entrypoint, "mcp-peer", recipe.PeerEnv}
 		}
-		if recipe.PeerURLEnv != "" {
-			prefix = []string{l.Profile.Entrypoint, "mcp-peer-url", recipe.PeerEnv, recipe.PeerURLEnv}
-		}
-		if recipe.PeerFileEnv != "" {
-			prefix = []string{l.Profile.Entrypoint, "mcp-peer-file", recipe.PeerEnv, recipe.PeerURLEnv, recipe.PeerFileEnv, recipe.PeerJSONKey}
-		}
 		spec.Entrypoint = append(prefix, recipe.Argv...)
 		spec.HostConfig.Mounts = append(spec.HostConfig.Mounts, mount{Type: "image", Source: l.Adapter,
 			Target: "/cellinit", ReadOnly: true, ImageOptions: &mountPath{Subpath: "cellinit"}})
