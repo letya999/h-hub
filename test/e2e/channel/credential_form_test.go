@@ -71,11 +71,22 @@ func checkMockFormConnector(t *testing.T, peer formPeer) {
 	tool := "conn_" + target + "_verified_value"
 	checkReferenceHermesTools(t, f, "before-form", tool, false)
 	runtime := f.container()
+	if peer.auth == "basic" {
+		// The provider identity and the reviewed field text used to come from
+		// an operator declaration; they now travel inside the recipe.
+		importReferenceRecipe(t, "mock-form-basic")
+	}
 	reviewed := reviewedFormRecipe(t, endpoint, peer.auth == "basic")
 	call := workspaceCall{"connectors_begin", `{"recipe":"` + endpoint + `","target":"` + target + `","auth":"` + peer.auth + `"}`}
 	input := f.load("form-start-"+peer.auth, []workspaceStep{{Calls: []workspaceCall{call}}, {ToolResult: `"state":"pending"`, Respond: "review pending"}})
 	f.inject("form-start", input, 0)
-	f.wait("Connect " + target + " " + peer.prompt)
+	// A published recipe is approved as a reviewed one; only a first review
+	// names the credential the peer will ask for.
+	begin := "Connect " + target + " " + peer.prompt
+	if reviewed {
+		begin = "Connect local target " + target + " with reviewed recipe"
+	}
+	f.wait(begin)
 	checkConnectorProjection(t, f, active.Digest, tool, false)
 	f.inject("form-approve", "1", f.cursor)
 	link := awaitMockForm(t, f)
@@ -146,11 +157,15 @@ func mockSubmissionStatus(t *testing.T, link *url.URL, origin string, proof cred
 func reviewedFormRecipe(t *testing.T, endpoint string, branded bool) bool {
 	t.Helper()
 	var reviewed bool
+	// A draft is not a review: only a published revision spares the caller
+	// the tool-exposure approval.
 	if err := AdminDB(t, "tool_hub").QueryRowContext(t.Context(), `SELECT EXISTS (
-		SELECT 1 FROM recipe_catalog WHERE registry='remote' AND version LIKE '%+access.%'
-		AND recipe#>>'{packaging,endpoint}'=$1
-		AND recipe#>'{requirements,0,auth,0,http,destination}' IS NOT NULL
-		AND (NOT $2 OR recipe#>>'{requirements,0,auth,0,http,provider,name}'='GitHub'))`, endpoint, branded).Scan(&reviewed); err != nil {
+		SELECT 1 FROM recipe_catalog r JOIN fsm.machines m
+		ON m.kind='connector-recipe' AND m.id=r.recipe_ref AND m.state='published'
+		WHERE r.registry='remote'
+		AND COALESCE(r.recipe#>>'{packaging,endpoint}', r.recipe->>'remote_url')=$1
+		AND r.recipe#>'{requirements,0,auth,0,http,destination}' IS NOT NULL
+		AND (NOT $2 OR r.recipe#>>'{requirements,0,auth,0,http,provider,name}'='GitHub'))`, endpoint, branded).Scan(&reviewed); err != nil {
 		t.Fatal(err)
 	}
 	return reviewed

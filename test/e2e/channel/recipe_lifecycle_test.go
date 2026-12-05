@@ -91,7 +91,7 @@ func installLifecycleRecipe(t *testing.T, f *workspaceProof, install lifecycleIn
 	submitMockForm(t, link, "http://"+link.Host, map[string]string{"api_key": install.key}, http.StatusNoContent)
 	tool := "conn_" + install.target + "_verified_value"
 	awaitMockFormTool(t, f, install.digest, tool)
-	f.script("own-credential", []workspaceCheck{{tool, "{}", "credential-verified-in-mock"}})
+	f.script("own-credential-"+install.target, []workspaceCheck{{tool, "{}", "credential-verified-in-mock"}})
 }
 
 func beginLifecycleRecipe(f *workspaceProof, ref, target, prompt string) {

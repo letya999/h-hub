@@ -6,8 +6,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -20,9 +18,8 @@ import (
 	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/testkit"
 	. "github.com/letya999/h-hub/test/e2e/harness"
+	"github.com/letya999/h-hub/test/reference"
 )
-
-const connectorTimeRecipe = "mcp:io.github.modelcontextprotocol/server-time@2026.11.27"
 
 func TestConnectorLifecycle(t *testing.T) {
 	t.Parallel()
@@ -32,22 +29,23 @@ func TestConnectorLifecycle(t *testing.T) {
 	without := f.activate("user", `{"grants":{"allow":["tools.use"]},"config":{"approvals":{"mode":"ask"}}}`)
 	checkConnectorProjection(t, f, without.Digest, "connectors_search", false)
 	f.denyCall(without.Digest, "connectors", "connectors_search", "cap.connectors.manage")
-	f.activate("platform", `{"tools":{"core":["probe","ownerreq","connectors","skills"]},"grants":{"allow":["tools.use","connectors.manage","gitlab.read","skills.read"]}}`)
-	activation := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","gitlab.read","skills.read"]},"config":{"approvals":{"mode":"ask"}}}`)
+	f.activate("platform", `{"tools":{"core":["probe","ownerreq","connectors","skills"]},"grants":{"allow":["tools.use","connectors.manage","connectors.review","gitlab.read","skills.read"]}}`)
+	activation := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.review","gitlab.read","skills.read"]},"config":{"approvals":{"mode":"ask"}}}`)
 	digest := activation.Digest
 	assertUnapprovedConnectorRefused(t, f, digest)
-	imported := importConnectorRecipe(t, connectorTimeRecipe)
-	repeated := importConnectorRecipe(t, connectorTimeRecipe)
+	imported := importReferenceRecipe(t, "reference-time")
+	repeated := importReferenceRecipe(t, "reference-time")
 	if !reflect.DeepEqual(imported, repeated) || imported.Digest == "" {
 		t.Fatalf("recipe import is not deterministic: %+v vs %+v", imported, repeated)
 	}
-	github := importConnectorRecipe(t, "toolhive:io.github.stacklok/github@1.0.0")
-	if !containsString(github.CredentialFieldIDs(), "GITHUB_PERSONAL_ACCESS_TOKEN") || !containsString(github.Launch.Hosts, ".github.com") {
-		t.Fatalf("registry hosts or secret fields missing: %+v", github)
+	timeRecipe := imported.Ref()
+	gitlab := importReferenceRecipe(t, "local-gitlab")
+	if !containsString(gitlab.CredentialFieldIDs(), "GITLAB_TOKEN") || !containsString(gitlab.Launch.Hosts, "localhost") {
+		t.Fatalf("recipe hosts or secret fields missing: %+v", gitlab)
 	}
 	proveConnectorSearchAndSkill(f)
 	assertConnectorSearchSources(t, f, digest)
-	approveConnector(f, "time", connectorTimeRecipe, "clock")
+	approveConnector(f, "time", timeRecipe, "clock")
 	targetTool := "conn_clock_get_current_time"
 	checkConnectorProjection(t, f, digest, targetTool, true)
 	f.script("conncall", []workspaceCheck{{targetTool, `{"timezone":"UTC"}`, "+00:00"}})
@@ -55,10 +53,10 @@ func TestConnectorLifecycle(t *testing.T) {
 	f.script("conncall-after-restart", []workspaceCheck{{targetTool, `{"timezone":"Asia/Tokyo"}`, "+09:00"}})
 	assertConnectorCallReplay(t, f, digest, targetTool)
 	f.chat("slash-connectors", "/connectors", "clock — live")
-	assertConnectorSlotConflict(t, f, digest)
+	assertConnectorSlotConflict(t, f, digest, gitlab.Ref())
 	assertRemoteConnectorRefused(t, f, digest)
-	assertCLICredentialConnector(t, f, digest, secret)
-	assertFailedProbeLeavesNoActiveConnector(t, f, digest)
+	assertCLICredentialConnector(t, f, digest, gitlab.Ref(), secret)
+	assertFailedProbeLeavesNoActiveConnector(t, f, digest, timeRecipe)
 	digest = verifyConnectorSelection(t, f, targetTool)
 	deleteConnectorAndVerifyZero(t, f, digest, "clock", targetTool)
 	checkReferenceHermesTools(t, f, "deleted-clock-hidden", targetTool, false)
@@ -80,17 +78,30 @@ func verifyConnectorSelection(t *testing.T, f *workspaceProof, tool string) stri
 	return visible
 }
 
-func importConnectorRecipe(t *testing.T, ref string) thv1.Recipe {
+// importReferenceRecipe installs one of the acceptance recipes kept under
+// test/reference/recipes. The platform ships no connector recipe of its own,
+// so a stand gets these the way any operator gets one: as a recipe artifact
+// through the service API.
+func importReferenceRecipe(t *testing.T, name string) thv1.Recipe {
 	t.Helper()
-	out := HubctlExit(t, "recipe", "import", ref)
-	var res thv1.RecipeImportResp
-	if err := json.Unmarshal([]byte(out), &res); err != nil {
-		t.Fatalf("decode recipe import %q: %v", out, err)
+	recipe, ok := reference.Recipes()[name]
+	if !ok {
+		t.Fatalf("no acceptance recipe named %q", name)
 	}
-	if bytes.Contains([]byte(out), []byte("secret")) && bytes.Contains([]byte(out), []byte("value")) {
-		t.Fatalf("recipe import output carries a secret value shape: %s", out)
+	res, err := operatorPackageClient(t).RecipeImport(t.Context(),
+		thv1.RecipeImportReq{Artifact: &thv1.RecipeArtifact{Recipe: recipe}})
+	if err != nil {
+		t.Fatalf("import acceptance recipe %s: %v", name, err)
 	}
 	return res.Recipe
+}
+
+// recipeArtifactName turns operator:reference-time@2026.7.10 into the file
+// name that carries it under test/reference/recipes.
+func recipeArtifactName(ref string) string {
+	_, rest, _ := strings.Cut(ref, ":")
+	name, _, _ := strings.Cut(rest, "@")
+	return name
 }
 
 func approveConnector(f *workspaceProof, mark, recipe, target string) {
@@ -230,11 +241,11 @@ func checkConnectorProjection(t *testing.T, f *workspaceProof, digest, tool stri
 	}
 }
 
-func assertConnectorSlotConflict(t *testing.T, f *workspaceProof, digest string) {
+func assertConnectorSlotConflict(t *testing.T, f *workspaceProof, digest, recipe string) {
 	t.Helper()
 	c, run := connectorRunClient(t, f, digest)
 	_, err := invokeConnectorTool(t, c, run, digest, "connectors_begin",
-		`{"recipe":"operator:local-gitlab@1","target":"clock"}`)
+		fmt.Sprintf(`{"recipe":%q,"target":"clock"}`, recipe))
 	if herrors.CodeOf(err) != herrors.CodeConflict {
 		t.Fatalf("second connector slot claim: %v", err)
 	}
@@ -250,9 +261,9 @@ func assertRemoteConnectorRefused(t *testing.T, f *workspaceProof, digest string
 	}
 }
 
-func assertCLICredentialConnector(t *testing.T, f *workspaceProof, digest, secret string) {
+func assertCLICredentialConnector(t *testing.T, f *workspaceProof, digest, recipe, secret string) {
 	t.Helper()
-	approveConnector(f, "cli", "operator:local-gitlab@1", "gitlab")
+	approveConnector(f, "cli", recipe, "gitlab")
 	c, run := connectorRunClient(t, f, digest)
 	raw, err := invokeConnectorTool(t, c, run, digest, "conn_gitlab_gitlab_credential_check", `{}`)
 	if err != nil || !bytes.Contains(raw, []byte(`"exit_code":0`)) {
@@ -263,35 +274,24 @@ func assertCLICredentialConnector(t *testing.T, f *workspaceProof, digest, secre
 	}
 }
 
-func connectorRecipeDigest(recipe thv1.Recipe) string {
-	recipe.Digest = ""
-	raw, err := json.Marshal(recipe)
-	if err != nil {
-		panic(err)
-	}
-	sum := sha256.Sum256(raw)
-	return hex.EncodeToString(sum[:])
-}
-
 func installBrokenConnectorRecipe(t *testing.T) thv1.Recipe {
 	t.Helper()
-	base := importConnectorRecipe(t, connectorTimeRecipe)
+	base := importReferenceRecipe(t, "reference-time")
 	base.Name += "-broken-probe-" + strings.ToLower(Nonce)
 	base.Version = "broken"
 	base.Launch.Argv = []string{"/bin/sh"}
-	base.Digest = connectorRecipeDigest(base)
-	raw, err := json.Marshal(base)
+	base.Digest = base.ContentDigest()
+	// The recipe enters through the service so it gets a lifecycle row like
+	// any other; writing the catalog table directly would leave it stateless.
+	res, err := operatorPackageClient(t).RecipeImport(t.Context(),
+		thv1.RecipeImportReq{Artifact: &thv1.RecipeArtifact{Recipe: base}})
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("install broken probe recipe: %v", err)
 	}
-	if _, err := AdminDB(t, "tool_hub").ExecContext(context.Background(), `INSERT INTO recipe_catalog(registry,name,version,digest,recipe)
-		VALUES($1,$2,$3,$4,$5)`, base.Registry, base.Name, base.Version, base.Digest, raw); err != nil {
-		t.Fatal(err)
-	}
-	return base
+	return res.Recipe
 }
 
-func assertFailedProbeLeavesNoActiveConnector(t *testing.T, f *workspaceProof, digest string) {
+func assertFailedProbeLeavesNoActiveConnector(t *testing.T, f *workspaceProof, digest, replacement string) {
 	t.Helper()
 	bad := installBrokenConnectorRecipe(t)
 	key := bad.Registry + ":" + bad.Name + "@" + bad.Version
@@ -315,7 +315,7 @@ func assertFailedProbeLeavesNoActiveConnector(t *testing.T, f *workspaceProof, d
 	checkConnectorProjection(t, f, digest, "conn_broken_get_current_time", false)
 	c, run := connectorRunClient(t, f, digest)
 	raw, err := invokeConnectorTool(t, c, run, digest, "connectors_begin",
-		fmt.Sprintf(`{"recipe":%q,"target":"broken"}`, connectorTimeRecipe))
+		fmt.Sprintf(`{"recipe":%q,"target":"broken"}`, replacement))
 	if err != nil || !bytes.Contains(raw, []byte(`"state":"pending"`)) {
 		t.Fatalf("failed probe did not free the target slot: %s %v", raw, err)
 	}

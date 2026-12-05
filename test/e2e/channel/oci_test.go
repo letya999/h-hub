@@ -30,6 +30,7 @@ func TestLocalOCIExecutorsUseReviewedTools(t *testing.T) {
 	t.Parallel()
 	testkit.Req(t, "cap.gitlab.read")
 	secret := installCLITestSecret(t)
+	importReferenceRecipe(t, "local-gitlab")
 	f := newWorkspaceProof(t, "oci_"+Nonce)
 	f.activate("user", `{"grants":{"allow":["tools.use","workspace.read","workspace.write"]},"config":{"approvals":{"mode":"auto"}}}`)
 	f.activate("platform", `{"tools":{"core":["files","local-gitlab"],"executors":{"local-gitlab":{"executor":"cli"}}},

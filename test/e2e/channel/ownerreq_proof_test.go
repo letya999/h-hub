@@ -86,10 +86,10 @@ func openRunQuestion(t *testing.T, owner, space, mark string, ttl int64) (string
 	return res.Request, job.ID
 }
 
-func openConnectorApproval(f *workspaceProof, target string) string {
+func openConnectorApproval(f *workspaceProof, target, recipe string) string {
 	f.t.Helper()
 	call := workspaceCall{"connectors_begin",
-		fmt.Sprintf(`{"recipe":"operator:reference-time@2026.7.10","target":%q}`, target)}
+		fmt.Sprintf(`{"recipe":%q,"target":%q}`, recipe, target)}
 	steps := []workspaceStep{
 		{Calls: []workspaceCall{call}},
 		{ToolResult: `"state":"pending"`, Respond: "waiting for approval"},
@@ -131,14 +131,15 @@ func TestOwnerApprovalOutcomes(t *testing.T) {
 	mark := "appr"
 	f := newWorkspaceProof(t, "mock_orp_"+mark+Nonce)
 	f.activate("user", `{"grants":{"allow":["tools.use"]}}`)
-	f.activate("platform", `{"tools":{"core":["probe","ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage"]}}`)
-	f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage"]},"config":{"approvals":{"mode":"ask"}}}`)
+	f.activate("platform", `{"tools":{"core":["probe","ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage","connectors.review"]}}`)
+	f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.review"]},"config":{"approvals":{"mode":"ask"}}}`)
+	recipe := importReferenceRecipe(t, "reference-time").Ref()
 	owner := f.scope.Owner
 	cl := svcToolClient(t, "task-engine", mark)
-	yesID := openConnectorApproval(f, "approval-yes")
+	yesID := openConnectorApproval(f, "approval-yes", recipe)
 	cursor := f.cursor
 	f.chat("second-thread", "/new", "New conversation started.")
-	noID := openConnectorApproval(f, "approval-no")
+	noID := openConnectorApproval(f, "approval-no", recipe)
 	next := f.cursor
 	if _, err := MockClient(t, owner, "Inject").Inject(context.Background(),
 		cv1.InjectReq{External: owner, UpdateID: Idem("yes"), Text: "1", ReplyTo: cursor}); err != nil {

@@ -23,9 +23,10 @@ func TestReferenceMCPConnectors(t *testing.T) {
 	}
 	f := newWorkspaceProof(t, "reference_mcp_"+Nonce)
 	f.activate("user", `{"grants":{"allow":["tools.use","workspace.read","workspace.write"]}}`)
-	f.activate("platform", `{"tools":{"core":["connectors","ownerreq","files"]},"grants":{"allow":["tools.use","connectors.manage","workspace.read","workspace.write"]}}`)
-	active := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","workspace.read","workspace.write"]},"config":{"approvals":{"mode":"ask"}}}`)
+	f.activate("platform", `{"tools":{"core":["connectors","ownerreq","files"]},"grants":{"allow":["tools.use","connectors.manage","connectors.review","workspace.read","workspace.write"]}}`)
+	active := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.review","workspace.read","workspace.write"]},"config":{"approvals":{"mode":"ask"}}}`)
 	for _, server := range servers {
+		server.Recipe = importReferenceRecipe(t, recipeArtifactName(server.Recipe)).Ref()
 		approveConnector(f, server.Target, server.Recipe, server.Target)
 		verifyReferenceConnector(t, f, server)
 		checks := referenceToolChecks(server.Target)
