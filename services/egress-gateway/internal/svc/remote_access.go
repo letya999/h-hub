@@ -19,8 +19,7 @@ func reviewedRemoteAccess(r ev1.RemoteReq) (ev1.ConnectorAccess, bool) {
 		return ev1.ConnectorAccess{}, false
 	}
 	access, ok := boundRemoteAccess(a)
-	return access, ok && access.Kind == ev1.DestinationRemoteMCP && access.RemoteEndpoint == r.URL &&
-		(!a.Verify || access.CanVerify())
+	return access, ok && access.Kind == ev1.DestinationRemoteMCP && access.RemoteEndpoint == r.URL
 }
 
 func boundRemoteAccess(a *ev1.RemoteAuthorization) (ev1.ConnectorAccess, bool) {
@@ -47,9 +46,38 @@ func (c Credentials) remoteAuthorized(ctx context.Context, r ev1.RemoteReq, clie
 	})
 }
 
+func verifyRemoteMCPAccess(ctx context.Context, r ev1.RemoteReq, client *http.Client,
+	access ev1.ConnectorAccess, fields map[string]string) cv1.ConnectorOutcome {
+	bound, err := connectorSecurityClient(client, access, fields)
+	if err != nil {
+		return cv1.ConnectorRejected
+	}
+	headers, _, err := connectorCredentialHeaders(access, fields)
+	if err != nil {
+		return cv1.ConnectorRejected
+	}
+	anonymous := r
+	anonymous.Authorization = nil
+	if _, err := useRemoteHeaders(ctx, anonymous, bound, nil); err == nil {
+		return cv1.ConnectorReviewRequired
+	}
+	if _, err := useRemoteHeaders(ctx, r, bound, headers); err == nil {
+		return cv1.ConnectorAuthenticated
+	} else if herrors.CodeOf(err) == herrors.CodeForbidden {
+		return cv1.ConnectorRejected
+	} else if herrors.CodeOf(err) == herrors.CodeUnavailable {
+		return cv1.ConnectorUnavailable
+	}
+	return cv1.ConnectorUncertain
+}
+
 func useAuthorizedRemote(ctx context.Context, r ev1.RemoteReq, client *http.Client,
 	access ev1.ConnectorAccess, fields map[string]string) (ev1.RemoteResp, error) {
 	if r.Authorization.Verify {
+		if !access.CanVerify() {
+			outcome := verifyRemoteMCPAccess(ctx, r, client, access, fields)
+			return ev1.RemoteResp{Verification: outcome}, nil
+		}
 		result, err := verifyReviewedAccess(ctx, client, access, fields)
 		return ev1.RemoteResp{Verification: result.Verification, Account: result.Account, AccountLabel: result.AccountLabel, NeededField: result.NeededField}, err
 	}

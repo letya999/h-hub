@@ -26,7 +26,7 @@ func TestOIDCSubjectMustMatchReviewedPermissionAccount(t *testing.T) {
 		}
 		stageVerifiedOIDCSubject(t, s, b)
 		testkit.Req(t, "adr.credential-verdict.typed-result")
-		for _, outcome := range []cv1.ConnectorOutcome{"", cv1.ConnectorSucceeded, "authenticated"} {
+		for _, outcome := range []cv1.ConnectorOutcome{"", cv1.ConnectorSucceeded} {
 			_, err := s.settleConnectorForm(t.Context(), cv1.SettleConnectorFormReq{Binding: b, Outcome: outcome})
 			testkit.Deny(t, "adr.credential-verdict.typed-result", herrors.CodeOf(err) == herrors.CodeInvalid)
 		}
@@ -57,4 +57,19 @@ func stageVerifiedOIDCSubject(t *testing.T, s connectorOAuthOps, binding cv1.Con
 	}); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestAuthenticatedTransportProofDoesNotConfirmTheProviderAccount(t *testing.T) {
+	t.Parallel()
+	s := connectorOAuthOps{connectorFormTestBroker(t)}
+	profile := cv1.OAuthProfile{JWKS: "https://fixture.example/jwks", VerifyPath: "/permission"}
+	b := cv1.ConnectorBinding{Request: "request-provider-authenticated", Owner: "owner", Space: "fixture", Recipe: "remote:oidc@1", Scope: profile.Scope()}
+	req := cv1.OpenConnectorFormReq{Binding: b, Loopback: true, ExpiresAt: s.deps.Now().Add(time.Minute).Unix(), OAuth: &profile,
+		Callback: "http://localhost:18719" + cv1.ConnectorOAuthCallback, Definition: cv1.FormDefinition{AccountProof: true}}
+	if _, err := s.openConnectorForm(t.Context(), req); err != nil {
+		t.Fatal(err)
+	}
+	stageVerifiedOIDCSubject(t, s, b)
+	state, err := s.settleConnectorForm(t.Context(), cv1.SettleConnectorFormReq{Binding: b, Outcome: cv1.ConnectorAuthenticated})
+	testkit.Deny(t, "adr.verification-ladder.graded-proof", err == nil && state.State == "rejected")
 }

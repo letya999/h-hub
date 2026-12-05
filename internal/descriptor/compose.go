@@ -346,9 +346,6 @@ func (s Service) mounts() []string {
 	if s.Name == "identity-hub" || s.Name == "credential-broker" {
 		mounts = append(mounts, "${HHUB_DATA_DIR:-./../../h-hub-data}/secrets:/run/hhub-secrets")
 	}
-	if s.Name == "tool-hub" {
-		mounts = append(mounts, "${HHUB_DATA_DIR:-./../../h-hub-data}/connector-recipes:/run/hhub-connector-config:ro")
-	}
 	return mounts
 }
 

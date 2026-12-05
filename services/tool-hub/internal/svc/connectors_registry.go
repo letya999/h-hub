@@ -7,25 +7,10 @@ import (
 	"errors"
 	"fmt"
 
-	regwire "github.com/letya999/h-hub/contracts/toolhub/registry"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/store"
 )
-
-// SeedOperatorRecipes installs the bundled approved recipes in the catalog.
-func SeedOperatorRecipes(ctx context.Context, db *sql.DB) error {
-	recipes, err := regwire.ReadOperatorCatalog(platformFS)
-	if err != nil {
-		return fmt.Errorf("load operator recipe catalog: %w", err)
-	}
-	for _, recipe := range recipes {
-		if err := putRecipe(ctx, db, &recipe); err != nil {
-			return err
-		}
-	}
-	return nil
-}
 
 func putRecipe(ctx context.Context, db recipeWriter, r *thv1.Recipe) error {
 	raw, err := json.Marshal(r)

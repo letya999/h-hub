@@ -62,7 +62,7 @@ func remoteCatalogRecord(endpoint string) ev1.CatalogRecord {
 
 func (c Credentials) remoteMCP(ctx context.Context, r ev1.RemoteReq) (ev1.RemoteResp, error) {
 	if r.SSE != nil && (!r.SSE.Valid(r.URL) || r.DiscoverOAuth) {
-		return ev1.RemoteResp{}, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+		return ev1.RemoteResp{}, connectorUnsupportedProtocol("sse")
 	}
 	client, err := c.remoteClient(r.URL)
 	if err != nil {

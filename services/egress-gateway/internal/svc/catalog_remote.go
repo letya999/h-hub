@@ -23,12 +23,12 @@ func catalogRemote(out ev1.CatalogRecord, entries []catalogRemoteEntry, chosen s
 			continue
 		}
 		if _, duplicate := options[option.RemoteURL]; duplicate {
-			return ev1.CatalogRecord{}, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+			return ev1.CatalogRecord{}, connectorNeedsReview("remote endpoint")
 		}
 		options[option.RemoteURL] = option
 	}
 	if len(options) == 0 {
-		return ev1.CatalogRecord{}, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+		return ev1.CatalogRecord{}, herrors.New(herrors.CodeInvalid, "err.connector-missing-hosts")
 	}
 	endpoints := slices.Sorted(maps.Keys(options))
 	if len(endpoints) == 1 {
@@ -49,7 +49,7 @@ func catalogRemote(out ev1.CatalogRecord, entries []catalogRemoteEntry, chosen s
 func publishedRemote(entry catalogRemoteEntry) (ev1.CatalogRecord, error) {
 	var out ev1.CatalogRecord
 	if entry.Type != "streamable-http" && entry.Type != "sse" {
-		return out, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+		return out, connectorUnsupportedProtocol(entry.Type)
 	}
 	endpoint, err := remoteURL(entry.URL)
 	if err != nil {
@@ -66,7 +66,7 @@ func publishedRemote(entry catalogRemoteEntry) (ev1.CatalogRecord, error) {
 		}
 		out.SSE = &ev1.SSEMessages{Path: u.Path, Query: "sessionid"}
 		if !out.SSE.Valid(endpoint) {
-			return out, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+			return out, connectorUnsupportedProtocol("sse")
 		}
 	}
 	out.Access, err = remoteCatalogAccess(endpoint, entry.Headers)

@@ -13,7 +13,7 @@ import (
 func downloadGitArtifact(ctx context.Context, target string) ([]byte, error) {
 	raw, err := downloadLimit(ctx, publicClient(), target, nil, int64(packageSizeLimit(wv1.PackageLock{})))
 	if errors.Is(err, upstreamStatus(http.StatusNotFound)) {
-		return nil, herrors.New(herrors.CodeNotFound, "err.git-recipe-review")
+		return nil, herrors.New(herrors.CodeNotFound, "err.not-found")
 	}
 	if err != nil {
 		return nil, fmt.Errorf("download pinned Git artifact: %w", err)

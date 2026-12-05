@@ -37,10 +37,7 @@ func beginExternalConnector(ctx context.Context, s *Server, c toolCall, args thv
 	if err != nil {
 		return thv1.BeginConnectorResult{}, err
 	}
-	req := ev1.CatalogReq{URL: args.Recipe, Source: args.Source, Auth: args.Auth, Endpoint: args.Endpoint, Reviewed: s.deps.ReviewedAccess}
-	if err := req.SignReview(s.deps.SelfKey, s.deps.Now()); err != nil {
-		return thv1.BeginConnectorResult{}, fmt.Errorf("prepare signed catalog request: %w", err)
-	}
+	req := ev1.CatalogReq{URL: args.Recipe, Source: args.Source, Auth: args.Auth, Endpoint: args.Endpoint}
 	draft, err := thv1.ReadCatalogDraft(ctx, client, req)
 	if err != nil {
 		return thv1.BeginConnectorResult{}, fmt.Errorf("prepare catalog draft: %w", err)
@@ -98,10 +95,9 @@ func reviewRights(ctx context.Context, s *Server, owner, space string, review *t
 		review.Recipe = recipe
 	}
 	if !review.Recipe.Compatible() {
-		return spec, herrors.New(herrors.CodeForbidden, "err.connector-launch-config")
-	}
-	if !thv1.HasReviewedVerification(review.Recipe) {
-		return spec, herrors.New(herrors.CodeForbidden, "err.connector-proof")
+		err := herrors.New(herrors.CodeForbidden, "err.connector-needs-review")
+		err.Args = map[string]any{"part": "launch"}
+		return spec, err
 	}
 	if !thv1.ConnectorReviewGranted(review.Recipe, review.Installed, spec.Grants.Allow) {
 		return spec, herrors.New(herrors.CodeForbidden, "err.tool-denied")

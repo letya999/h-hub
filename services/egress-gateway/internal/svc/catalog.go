@@ -113,16 +113,13 @@ type catalogPackage struct {
 
 func (c CatalogRecipes) readCatalog(ctx context.Context, r ev1.CatalogReq) (ev1.CatalogRecord, error) {
 	if repository, revision := ev1.GitSourceLink(r.URL); repository != "" && r.Auth == "" && r.Endpoint == "" && r.Source == "" {
-		return gitsource.Read(ctx, repository, revision, r.Reviewed, downloadGitArtifact) //nolint:wrapcheck // preserve the operator's exact revision gap
+		return gitsource.Read(ctx, repository, revision, downloadGitArtifact) //nolint:wrapcheck // preserve the operator's exact revision gap
 	}
 	if r.Auth != "" || r.Endpoint != "" {
 		return c.readCatalogSelection(ctx, r)
 	}
 	if r.Source != "" {
 		return c.readCatalogOCI(ctx, r)
-	}
-	if p, ok := c.references[r.URL]; ok {
-		return c.readKnownImage(ctx, p, r.URL)
 	}
 	if ev1.CatalogOCIAddress(r.URL) {
 		return c.discoverCatalogOCI(ctx, r.URL)
@@ -199,7 +196,7 @@ func (c CatalogRecipes) catalogRecord(source, endpoint string, record catalogSer
 	}
 	review := record.Meta.Publisher.ToolHive[pkg.Identifier]
 	if !review.offline() {
-		return ev1.CatalogRecord{}, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+		return ev1.CatalogRecord{}, connectorNeedsReview("network")
 	}
 	if source == "toolhive" {
 		out.Tools = slices.Clone(review.Tools)
@@ -215,8 +212,11 @@ func offlinePackage(packages []catalogPackage) (*catalogPackage, error) {
 		if pkg.RegistryType != "oci" || pkg.Transport.Type != "stdio" {
 			continue
 		}
-		if selected != nil || !pkg.offline() {
-			return nil, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+		if selected != nil {
+			return nil, connectorNeedsReview("packaging")
+		}
+		if !pkg.offline() {
+			return nil, connectorMissingConfig(pkg.missingFields())
 		}
 		selected = pkg
 	}
@@ -242,6 +242,26 @@ func (p catalogPackage) image() (string, error) {
 func (p catalogPackage) offline() bool {
 	return p.Identifier != "" && len(p.RuntimeArguments)+len(p.PackageArguments)+len(p.EnvironmentVariables) == 0 &&
 		slices.Contains([]string{"", "docker"}, p.RuntimeHint)
+}
+
+func (p catalogPackage) missingFields() string {
+	fields := []string{}
+	if len(p.RuntimeArguments) != 0 {
+		fields = append(fields, "runtimeArguments")
+	}
+	if len(p.PackageArguments) != 0 {
+		fields = append(fields, "packageArguments")
+	}
+	if len(p.EnvironmentVariables) != 0 {
+		fields = append(fields, "environmentVariables")
+	}
+	if !slices.Contains([]string{"", "docker"}, p.RuntimeHint) {
+		fields = append(fields, "runtimeHint")
+	}
+	if len(fields) == 0 {
+		fields = append(fields, "identifier")
+	}
+	return strings.Join(fields, ", ")
 }
 
 func (r toolhiveReview) offline() bool {

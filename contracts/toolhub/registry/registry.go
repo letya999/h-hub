@@ -123,7 +123,7 @@ func runtimeDefaults(p *registryPkg) ([]string, error) {
 	out := make([]string, 0, len(p.RuntimeArgs))
 	for _, arg := range p.RuntimeArgs {
 		if arg.IsSecret {
-			return nil, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+			return nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 		}
 		if arg.Default != "" {
 			out = append(out, arg.Default)

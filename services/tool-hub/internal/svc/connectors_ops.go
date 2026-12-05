@@ -83,7 +83,7 @@ func recipeImport(ctx context.Context, s *Server, r thv1.RecipeImportReq) (thv1.
 	if ref.Registry == "package" && r.Package != nil && r.CLI == nil && r.SSH == nil && r.File == nil && r.SSE == nil {
 		return importPackageRecipe(ctx, s, ref, *r.Package)
 	}
-	recipe, err := regwire.DraftImport(platformFS, ref, r)
+	recipe, err := regwire.DraftImport(ref, r)
 	if err != nil {
 		return out, fmt.Errorf("draft imported recipe: %w", err)
 	}

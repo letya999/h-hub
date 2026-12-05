@@ -30,29 +30,44 @@ func (s *Server) settleConnectorUse(ctx context.Context, r cv1.ConnectorOutcomeR
 	}
 	actor, now := actorOf(ctx), s.deps.Now()
 	err := store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error {
-		var exists bool
-		var mode string
-		err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM outcomes WHERE decision=?1
-			AND COALESCE(NULLIF(verification,''),result)=?3),mode
-			FROM issue_decisions WHERE id=?1 AND consumer=?2`, r.Decision, actor, r.Result).Scan(&exists, &mode)
-		if errors.Is(err, sql.ErrNoRows) {
-			return herrors.New(herrors.CodeForbidden, "err.forbidden")
-		}
-		if err != nil {
-			return fmt.Errorf("find connector issuance receipt: %w", err)
-		}
-		if r.Result == cv1.ConnectorConfirmed && mode != "verify" || r.Result == cv1.ConnectorSucceeded && mode != "call" {
-			return herrors.New(herrors.CodeForbidden, "err.forbidden")
-		}
-		if exists {
-			return nil
-		}
-		return settleConnectorOutcome(ctx, tx, r, now)
+		return observeConnectorOutcome(ctx, tx, r, actor, now)
 	})
 	if err != nil {
 		return cv1.RevokeResp{}, fmt.Errorf("commit connector outcome: %w", err)
 	}
 	return cv1.RevokeResp{OK: true}, nil
+}
+
+func observeConnectorOutcome(ctx context.Context, tx *sql.Tx, r cv1.ConnectorOutcomeReq, actor string, at time.Time) error {
+	var exists bool
+	var mode string
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM outcomes WHERE decision=?1
+		AND COALESCE(NULLIF(verification,''),result)=?3),mode
+		FROM issue_decisions WHERE id=?1 AND consumer=?2`, r.Decision, actor, r.Result).Scan(&exists, &mode)
+	if errors.Is(err, sql.ErrNoRows) {
+		return herrors.New(herrors.CodeForbidden, "err.forbidden")
+	}
+	if err != nil {
+		return fmt.Errorf("find connector issuance receipt: %w", err)
+	}
+	if !validConnectorOutcomeMode(r.Result, mode) {
+		return herrors.New(herrors.CodeForbidden, "err.forbidden")
+	}
+	if exists {
+		return nil
+	}
+	return settleConnectorOutcome(ctx, tx, r, at)
+}
+
+func validConnectorOutcomeMode(result cv1.ConnectorOutcome, mode string) bool {
+	switch result {
+	case cv1.ConnectorConfirmed, cv1.ConnectorAuthenticated:
+		return mode == "verify"
+	case cv1.ConnectorSucceeded:
+		return mode == "call"
+	default:
+		return true
+	}
 }
 
 func settleConnectorOutcome(ctx context.Context, tx *sql.Tx, r cv1.ConnectorOutcomeReq, at time.Time) error {
@@ -72,7 +87,7 @@ func settleConnectorOutcome(ctx context.Context, tx *sql.Tx, r cv1.ConnectorOutc
 func recordConnectorOutcome(ctx context.Context, tx *sql.Tx, ch fsm.Change, result cv1.ConnectorOutcome, at time.Time) error {
 	var detail cv1.ConnectorOutcome
 	switch result {
-	case cv1.ConnectorConfirmed:
+	case cv1.ConnectorAuthenticated, cv1.ConnectorConfirmed:
 		result, detail = cv1.ConnectorSucceeded, result
 	case cv1.ConnectorUnavailable, cv1.ConnectorReviewRequired, cv1.ConnectorNeedsField, cv1.ConnectorInsufficientRights:
 		result, detail = cv1.ConnectorRejected, result

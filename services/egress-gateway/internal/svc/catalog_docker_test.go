@@ -42,16 +42,16 @@ func TestDockerCatalogAcceptsTheHubImageLink(t *testing.T) {
 	}
 }
 
-func TestDockerCatalogNamesTheDeclarationsItCannotLaunch(t *testing.T) {
+func TestDockerCatalogNamesTheConfigurationItCannotLaunch(t *testing.T) {
 	t.Parallel()
 	server := dockerCatalogServer{Volumes: []string{"workspace:/data"}, User: "root", LongLived: true}
-	_, err := dockerBridgeRecord(ev1.CatalogRecord{}, server)
+	err := missingDockerFields(server.missingLaunchFields())
 	var refusal *herrors.Error
-	if !errors.As(err, &refusal) || refusal.Key != "err.connector-launch-fields" {
+	if !errors.As(err, &refusal) || refusal.Key != "err.connector-missing-config" {
 		t.Fatalf("the refusal did not carry the launch reason: %v", err)
 	}
 	if got := refusal.Args["fields"]; got != "volumes, user, longLived" {
-		t.Fatalf("the refusal did not name the blocking declarations: %v", got)
+		t.Fatalf("the refusal did not name the missing launch parts: %v", got)
 	}
 }
 
@@ -72,18 +72,5 @@ func TestDockerCatalogChecksRemoteAgainstTheSnapshot(t *testing.T) {
 	entry.Endpoint = "https://other.example/mcp"
 	if _, err := dockerRemoteRecord(source, "", entry); herrors.CodeOf(err) != herrors.CodeInvalid {
 		t.Fatalf("remote endpoint differed from the published snapshot: %v", err)
-	}
-}
-
-func TestDockerCatalogMatchesAllDeclaredCredentialEnv(t *testing.T) {
-	t.Parallel()
-	server := dockerCatalogServer{Secrets: []struct{ Env string }{{"FIXTURE_TOKEN"}, {"FIXTURE_BASE"}, {"FIXTURE_KEY"}}}
-	profile := catalogAccess{PeerEnv: "FIXTURE_KEY,FIXTURE_TOKEN", Access: ev1.ConnectorAccess{ConnectorDestination: ev1.ConnectorDestination{PeerURLEnv: "FIXTURE_BASE"}}}
-	if !server.matchesPeerEnv(profile) {
-		t.Fatal("refused two credentials and the reviewed local base URL")
-	}
-	profile.PeerEnv = "FIXTURE_TOKEN"
-	if server.matchesPeerEnv(profile) {
-		t.Fatal("approved a catalog entry with a missing credential")
 	}
 }

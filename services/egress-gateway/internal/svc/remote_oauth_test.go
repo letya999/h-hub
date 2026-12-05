@@ -55,21 +55,20 @@ func TestRemoteOAuthUsesOnlyTheReviewedPeerAndDropsReflectedTokens(t *testing.T)
 	}
 }
 
-func TestRemoteOAuthRefusesIncompatibleAccessBeforeLeasing(t *testing.T) {
+func TestRemoteOAuthRefusesMixedAccessBeforeLeasing(t *testing.T) {
 	t.Parallel()
 	const invariant = "adr.credential-application.typed-access"
 	testkit.Req(t, invariant)
-	for _, both := range []bool{false, true} {
-		profile := oauthProviderFixture()
-		binding := cv1.ConnectorBinding{Request: "req-bound-connector", Recipe: "remote:provider@1", Owner: "owner", Space: "space", Scope: profile.Scope()}
-		auth := &ev1.RemoteAuthorization{Profile: &profile, Binding: binding, Verify: true}
-		if both {
-			access := ev1.OAuthConnectorAccess(profile)
-			auth.Access = &access
-		}
-		_, err := (Credentials{}).remoteAuthorized(t.Context(), ev1.RemoteReq{URL: profile.Resource, Authorization: auth}, nil)
-		testkit.Deny(t, invariant, herrors.CodeOf(err) == herrors.CodeForbidden)
+	profile := oauthProviderFixture()
+	binding := cv1.ConnectorBinding{Request: "req-bound-connector", Recipe: "remote:provider@1", Owner: "owner", Space: "space", Scope: profile.Scope()}
+	auth := &ev1.RemoteAuthorization{Profile: &profile, Binding: binding, Verify: true}
+	if _, ok := reviewedRemoteAccess(ev1.RemoteReq{URL: profile.Resource, Authorization: auth}); !ok {
+		t.Fatal("an approved OAuth profile waited for a provider-specific proof declaration")
 	}
+	access := ev1.OAuthConnectorAccess(profile)
+	auth.Access = &access
+	_, err := (Credentials{}).remoteAuthorized(t.Context(), ev1.RemoteReq{URL: profile.Resource, Authorization: auth}, nil)
+	testkit.Deny(t, invariant, herrors.CodeOf(err) == herrors.CodeForbidden)
 }
 
 func fixtureRemoteReader(text string) *mcp.Server {

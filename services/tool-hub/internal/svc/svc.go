@@ -17,7 +17,6 @@ import (
 
 	cv1 "github.com/letya999/h-hub/contracts/channel/v1"
 	keyring "github.com/letya999/h-hub/contracts/cred/v1"
-	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
 	mv1 "github.com/letya999/h-hub/contracts/memory/v1"
 	orv1 "github.com/letya999/h-hub/contracts/ownerreq/v1"
@@ -46,7 +45,6 @@ type Deps struct {
 	TaskURL             string
 	MemoryURL           string
 	EgressURL           string
-	ReviewedAccess      []ev1.DeclaredAccess
 	BrokerURL           string
 	WorkspaceDir        string
 	SkillProjectionsDir string

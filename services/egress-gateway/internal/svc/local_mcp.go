@@ -50,41 +50,21 @@ func localMCPAddress(raw string) bool {
 }
 
 func (c Credentials) readCatalog(ctx context.Context, r ev1.CatalogReq) (ev1.CatalogRecord, error) {
-	if err := r.VerifyReview(c.Reviewer, time.Now()); err != nil {
-		return ev1.CatalogRecord{}, fmt.Errorf("verify catalog review: %w", err)
-	}
-	catalog, err := catalogWithReview(c.Catalog, r.Reviewed)
-	if err != nil {
-		return ev1.CatalogRecord{}, herrors.Wrap(herrors.CodeInvalid, "err.connector-launch-config", err)
-	}
-	if r.Auth == "oauth" {
-		if catalog.logins[r.URL] == nil {
-			return ev1.CatalogRecord{}, herrors.New(herrors.CodeForbidden, "err.tool-denied")
-		}
-		r.Auth = ""
-	}
+	catalog := CatalogRecipes{Sources: c.Catalog}
 	if localMCPAddress(r.URL) {
-		return readLocalCatalog(catalog, r, c.Local)
+		return readLocalCatalog(r, c.Local)
 	}
-	record, err := catalog.readCatalog(ctx, r)
-	if err != nil {
-		return record, err
-	}
-	return catalog.applyRemoteAccess(r, record)
+	return catalog.readCatalog(ctx, r)
 }
 
-func readLocalCatalog(c CatalogRecipes, r ev1.CatalogReq, local LocalMCP) (ev1.CatalogRecord, error) {
+func readLocalCatalog(r ev1.CatalogReq, local LocalMCP) (ev1.CatalogRecord, error) {
 	if local[r.URL] == "" || r.Source+r.Endpoint != "" {
 		return ev1.CatalogRecord{}, herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
 	if r.Auth == "" {
-		return c.applyRemoteAccess(r, remoteCatalogRecord(r.URL))
+		return remoteCatalogRecord(r.URL), nil
 	}
-	record, err := directRemote(r.URL, r.Auth)
-	if err != nil {
-		return record, err
-	}
-	return c.applyRemoteAccess(r, record)
+	return directRemote(r.URL, r.Auth)
 }
 
 type localMCPTransport struct{ *http.Transport }

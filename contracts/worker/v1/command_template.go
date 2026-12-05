@@ -55,13 +55,13 @@ func (p CommandTemplate) Validate() error {
 	schema, err := p.parameterSchema()
 	if err != nil || p.TimeoutMillis <= 0 || p.TimeoutMillis > 12000 || p.OutputBytes <= 0 || p.OutputBytes > 64<<10 ||
 		!ValidGitProgram(p.Argv) {
-		return herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+		return herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	for _, arg := range p.Argv[1:] {
 		if slot := argumentSlot.FindStringSubmatch(arg); slot != nil {
 			property := schema.Schema().Properties[slot[1]]
 			if property == nil || property.Type != "string" || !slices.Contains(schema.Schema().Required, slot[1]) {
-				return herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+				return herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 			}
 		}
 	}
@@ -71,15 +71,15 @@ func (p CommandTemplate) Validate() error {
 func (p CommandTemplate) parameterSchema() (*jsonschema.Resolved, error) {
 	var root jsonschema.Schema
 	if len(p.Parameters) == 0 || len(p.Parameters) > 12<<10 || json.Unmarshal(p.Parameters, &root) != nil || root.Type != "object" || len(root.PatternProperties) != 0 {
-		return nil, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+		return nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	additional, err := json.Marshal(root.AdditionalProperties)
 	if err != nil || string(additional) != "false" {
-		return nil, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+		return nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	resolved, err := root.Resolve(nil)
 	if err != nil {
-		return nil, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+		return nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	return resolved, nil
 }

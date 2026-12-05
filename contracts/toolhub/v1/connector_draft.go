@@ -35,16 +35,13 @@ func DraftCatalogRecipe(source ev1.CatalogRecord, pin ev1.Image) (Recipe, error)
 		return recipe, err
 	}
 	recipe.Packaging.Image = pin.Reference
-	recipe.Launch = RecipeLaunch{Argv: pin.Argv, WorkDir: pin.WorkDir, Environment: source.LaunchEnv}
+	recipe.Launch = RecipeLaunch{Argv: append(slices.Clone(pin.Argv), source.LaunchArgs...), WorkDir: pin.WorkDir, Environment: source.LaunchEnv}
 	recipe.Inventory.Tools = make(map[string]string)
 	if source.Access != nil {
 		if (source.Git == nil && pin.Reference != source.ApprovedPin) || source.Access.RemoteEndpoint != "" || !source.Access.Valid() {
 			return recipe, herrors.ErrStale
 		}
 		recipe.Requirements = []RecipeRequirement{HTTPRequirement(source.Access, source.PeerEnv)}
-		if source.Git == nil {
-			recipe.Launch.Argv = append(slices.Clone(recipe.Launch.Argv), source.LaunchArgs...)
-		}
 	}
 	for _, name := range source.Tools {
 		if !ValidToolName(name) || recipe.Inventory.Tools[name] != "" {
@@ -61,7 +58,7 @@ func applySourcePackaging(recipe *Recipe, source ev1.CatalogRecord, pin *ev1.Ima
 		return nil
 	}
 	if lock.Git == nil || lock.URL != source.Provenance {
-		return herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+		return herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	recipe.Packaging = RecipePackaging{Kind: "git", Lock: lock.Key(), Commit: lock.Git.Commit, Build: lock}
 	pin.Argv, pin.WorkDir = source.LaunchArgs, wv1.GitSourceDir
@@ -100,13 +97,13 @@ func draftRemoteCatalog(recipe Recipe, source ev1.CatalogRecord) (Recipe, error)
 	}
 	if source.Access != nil {
 		if !source.Access.Valid() || source.Access.RemoteEndpoint != source.RemoteURL {
-			return recipe, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+			return recipe, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 		}
 		recipe.Requirements = []RecipeRequirement{HTTPRequirement(source.Access, "")}
 	}
 	if source.OAuth != nil {
 		if source.Access != nil || source.OAuth.Resource != source.RemoteURL {
-			return recipe, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+			return recipe, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 		}
 		recipe.SetOAuth(source.OAuth)
 	}
@@ -230,26 +227,7 @@ func (r Recipe) VerifyCredential(ctx context.Context, client ev1.Client, binding
 	return result
 }
 
-func HasReviewedVerification(r Recipe) bool {
-	if ssh := r.Launch.SSH; ssh != nil {
-		return ssh.CredentialAccess().CanVerify()
-	}
-	if file := r.Launch.File; file != nil {
-		return file.CredentialAccess().CanVerify()
-	}
-	if access := r.Access(); access != nil {
-		return access.CanVerify()
-	}
-	if oauth := r.OAuth(); oauth != nil {
-		return ev1.OAuthConnectorAccess(*oauth).CanVerify()
-	}
-	return true
-}
-
 func verifyCredential(ctx context.Context, r Recipe, client ev1.Client, binding cv1.ConnectorBinding, key string) cv1.SettleConnectorFormReq {
-	if !HasReviewedVerification(r) {
-		return cv1.SettleConnectorFormReq{Outcome: cv1.ConnectorReviewRequired}
-	}
 	if file := r.Launch.File; file != nil {
 		out, err := client.FileExec(ctx, ev1.FileExecReq{Binding: binding, Command: *file, Verify: true}, key)
 		return cv1.SettleConnectorFormReq{Outcome: ev1.CredentialVerification(out.Verification, err)}

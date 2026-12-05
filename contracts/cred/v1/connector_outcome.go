@@ -11,6 +11,7 @@ type ConnectorOutcome string
 
 const (
 	ConnectorSucceeded          ConnectorOutcome = "succeeded"
+	ConnectorAuthenticated      ConnectorOutcome = "authenticated"
 	ConnectorConfirmed          ConnectorOutcome = "confirmed"
 	ConnectorRejected           ConnectorOutcome = "rejected"
 	ConnectorUncertain          ConnectorOutcome = "uncertain"
@@ -22,7 +23,7 @@ const (
 
 func (o ConnectorOutcome) IsVerification() bool {
 	switch o {
-	case ConnectorConfirmed, ConnectorRejected, ConnectorUncertain, ConnectorUnavailable,
+	case ConnectorAuthenticated, ConnectorConfirmed, ConnectorRejected, ConnectorUncertain, ConnectorUnavailable,
 		ConnectorReviewRequired, ConnectorNeedsField, ConnectorInsufficientRights:
 		return true
 	default:

@@ -15,12 +15,18 @@ import (
 )
 
 type CatalogReq struct {
-	URL        string           `json:"url"`
-	Source     string           `json:"source,omitempty"`
-	Auth       string           `json:"auth,omitempty"`
-	Endpoint   string           `json:"endpoint,omitempty"`
-	Reviewed   []DeclaredAccess `json:"reviewed,omitempty"`
-	ReviewSeal string           `json:"review_seal,omitempty"`
+	URL      string `json:"url"`
+	Source   string `json:"source,omitempty"`
+	Auth     string `json:"auth,omitempty"`
+	Endpoint string `json:"endpoint,omitempty"`
+}
+
+func (r CatalogReq) reviewBytes() ([]byte, error) {
+	raw, err := json.Marshal(r)
+	if err != nil {
+		return nil, fmt.Errorf("encode catalog request: %w", err)
+	}
+	return raw, nil
 }
 
 func CatalogOCIAddress(raw string) bool {

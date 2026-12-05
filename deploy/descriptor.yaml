@@ -88,9 +88,7 @@ services:
         rw: true
     edges:
       - to: credential-broker
-        ops: [Acquire, AcquireSkill, Revoke]
-        credential_refs:
-          - cred://builtin/platform/cli-gitlab
+        ops: [AcquireSkill, Revoke]
       - to: tool-hub
         ops: [Projection, NotifyProjection, PrepareWorkspace, PurgeWorkspace, PrepareSkillWorker]
       - to: harness-runtime

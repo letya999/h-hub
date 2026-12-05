@@ -13,7 +13,7 @@ import (
 
 func TrustedFileRecipe(name, version string, command ev1.FileCommand) (Recipe, error) {
 	if !command.Valid() || !ValidToolName(command.Tool) {
-		return Recipe{}, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+		return Recipe{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	return Recipe{Registry: "command", Name: name, Version: version, Transport: "adapter:trusted-cli",
 		Packaging: RecipePackaging{Kind: "package", Lock: command.Digest}, Launch: RecipeLaunch{File: &command},

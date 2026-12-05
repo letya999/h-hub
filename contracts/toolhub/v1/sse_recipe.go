@@ -16,7 +16,7 @@ func (s SSERecipe) Draft(name, version string) (Recipe, error) {
 	r, err := DraftCatalogRecipe(ev1.CatalogRecord{Source: "remote", Name: name, Version: version,
 		RemoteURL: s.Endpoint, SSE: &s.Messages, Access: s.Access}, ev1.Image{})
 	if err != nil || !r.Compatible() {
-		return Recipe{}, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+		return Recipe{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	r.Inventory.Tools, err = reviewedConnectorTools(s.Tools)
 	if err != nil {

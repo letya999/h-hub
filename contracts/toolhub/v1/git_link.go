@@ -14,7 +14,7 @@ func GitSourceLink(raw string) (repository, revision string) { return ev1.GitSou
 func ReviewedGitRecipe(installed []Recipe, repository, revision string) (Recipe, error) {
 	var selected Recipe
 	if revision != "" && !wv1.ValidGitCommit(revision) {
-		return selected, herrors.New(herrors.CodeInvalid, "err.git-recipe-review")
+		return selected, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	prefix := "https://codeload.github.com/" + repository + "/tar.gz/"
 	for _, candidate := range installed {
@@ -24,12 +24,12 @@ func ReviewedGitRecipe(installed []Recipe, repository, revision string) (Recipe,
 			continue
 		}
 		if selected.Digest != "" && selected.Digest != candidate.Digest {
-			return Recipe{}, herrors.New(herrors.CodeConflict, "err.git-recipe-review")
+			return Recipe{}, herrors.New(herrors.CodeConflict, "err.invalid-arg")
 		}
 		selected = candidate
 	}
 	if selected.Digest == "" {
-		return selected, herrors.New(herrors.CodeNotFound, "err.git-recipe-review")
+		return selected, herrors.New(herrors.CodeNotFound, "err.invalid-arg")
 	}
 	return selected, nil
 }

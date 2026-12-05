@@ -45,13 +45,13 @@ func (c CatalogRecipes) readCatalogSelection(ctx context.Context, r ev1.CatalogR
 
 func catalogCredential(record ev1.CatalogRecord, auth string) (ev1.CatalogRecord, error) {
 	if record.RemoteURL == "" {
-		return ev1.CatalogRecord{}, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+		return ev1.CatalogRecord{}, connectorUnsupportedProtocol(auth)
 	}
 	if access := record.Access; access != nil {
 		if auth == "bearer" && access.Headers["Authorization"] != "" || auth == "basic" && access.Basic != nil {
 			return record, nil
 		}
-		return ev1.CatalogRecord{}, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+		return ev1.CatalogRecord{}, connectorMissingConfig(auth)
 	}
 	result, err := directRemote(record.RemoteURL, auth)
 	result.Provenance = record.Provenance
@@ -69,12 +69,12 @@ func remoteCatalogAccess(endpoint string, headers []catalogHeader) (*ev1.Connect
 		name := http.CanonicalHeaderKey(h.Name)
 		field, ok := h.credentialField(name)
 		if !ok || access.Headers[name] != "" {
-			return nil, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+			return nil, connectorMissingConfig("header " + name)
 		}
 		access.Headers[name] = field
 	}
 	if !access.Valid() || len(headers) > 8 {
-		return nil, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+		return nil, connectorMissingConfig("headers")
 	}
 	return access, nil
 }

@@ -64,14 +64,14 @@ func (c CLIRecipe) Draft(name, version string) (Recipe, error) {
 		r.Requirements = []RecipeRequirement{HTTPRequirement(c.Access, c.Environment)}
 	}
 	if (c.Access == nil && c.Environment != "") || !r.Compatible() {
-		return Recipe{}, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+		return Recipe{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	return r, nil
 }
 
 func SSHRecipe(name, version string, command ev1.SSHCommand) (Recipe, error) {
 	if !command.Valid() || !ValidToolName(command.Tool) {
-		return Recipe{}, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+		return Recipe{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	recipe := Recipe{Registry: "command", Name: name, Version: version, Transport: "adapter:ssh",
 		Packaging: RecipePackaging{Kind: "remote", Endpoint: "ssh://" + command.Address()},
@@ -108,7 +108,7 @@ func (p PackageRecipe) Draft(name, version string) (Recipe, error) {
 		return draftBundleLaunch(out, p)
 	}
 	if p.Access != nil || p.PeerEnv != "" {
-		return Recipe{}, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+		return Recipe{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	if p.Lock.Git != nil {
 		return draftGitLaunch(out, p)
@@ -135,7 +135,7 @@ func reviewedConnectorTools(names []string) (map[string]string, error) {
 
 func draftBundleLaunch(r Recipe, p PackageRecipe) (Recipe, error) {
 	if p.Module != "" || len(p.Argv) != 0 || p.Access == nil && p.PeerEnv != "" {
-		return Recipe{}, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+		return Recipe{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	r.Source, r.Packaging.Kind = p.Lock.URL, "mcpb"
 	r.Launch = RecipeLaunch{Argv: p.Lock.MCPB.Program(), WorkDir: wv1.BundleDir}
@@ -143,15 +143,15 @@ func draftBundleLaunch(r Recipe, p PackageRecipe) (Recipe, error) {
 		r.Launch.Argv = append([]string{"/usr/bin/env", "PYTHONPATH=" + wv1.BundleDir + "/server/lib"}, r.Launch.Argv...)
 	}
 	if !bundleAccessMatches(p) {
-		return Recipe{}, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+		return Recipe{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	if p.Access != nil {
 		if !p.Access.Valid() || p.Access.RemoteEndpoint != "" {
-			return Recipe{}, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+			return Recipe{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 		}
 		r.Requirements = []RecipeRequirement{HTTPRequirement(p.Access, p.PeerEnv)}
 		if !r.compatibleAccess("mcp", p.Access) {
-			return Recipe{}, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+			return Recipe{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 		}
 	}
 	return r, nil

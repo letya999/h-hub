@@ -150,7 +150,6 @@ services:
       - hhub-space-worker-sockets:/run/hhub-worker-slots
       - hhub-workspace:/workspace-data
       - hhub-skill-projections:/skill-projections
-      - ${HHUB_DATA_DIR:-./../../h-hub-data}/connector-recipes:/run/hhub-connector-config:ro
     depends_on:
       postgres: {condition: service_healthy}
       keydist: {condition: service_completed_successfully}

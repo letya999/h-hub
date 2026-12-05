@@ -354,7 +354,8 @@ func settleVerificationOutcome(ctx context.Context, tx *sql.Tx, f connectorForm,
 		req := fsm.Request{ID: f.binding.Request, Event: "unknown", Actor: actorOf(ctx), At: now, DeadlineLimit: time.Unix(f.expires, 0)}
 		return cv1.ConnectorFormState{State: cv1.FormAwaitingDecision, Revision: f.revision}, connectorFormMachine.Transition(ctx, tx, req, nil) //nolint:wrapcheck // the settlement transaction wraps the error
 	default:
-		return settleConnectorIntake(ctx, tx, f, r.Outcome == cv1.ConnectorConfirmed, now)
+		verified := r.Outcome == cv1.ConnectorConfirmed || r.Outcome == cv1.ConnectorAuthenticated && !f.definition.AccountProof
+		return settleConnectorIntake(ctx, tx, f, verified, now)
 	}
 }
 

@@ -5,18 +5,17 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
-	"crypto/sha256"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"testing"
 
-	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 )
 
-func TestGitCatalogPinsTheArchiveBeforeUsingADeclaration(t *testing.T) {
+func TestGitCatalogDerivesThePinnedLaunchWithoutADeclaration(t *testing.T) {
 	t.Parallel()
 	commit := strings.Repeat("a", 40)
 	source := "https://codeload.github.com/acme/fixture/tar.gz/" + commit
@@ -31,18 +30,33 @@ func TestGitCatalogPinsTheArchiveBeforeUsingADeclaration(t *testing.T) {
 			return nil, fmt.Errorf("unexpected source %q", url)
 		}
 	}
-	declaration := ev1.DeclaredAccess{Source: source, Pin: fmt.Sprintf("%x", sha256.Sum256(archive))}
-	got, err := Read(t.Context(), "acme/fixture", "", []ev1.DeclaredAccess{declaration}, fetch)
-	if err != nil || got.Git == nil || got.Git.Validate() != nil || got.Git.Git.Commit != commit ||
-		!slices.Equal(got.LaunchArgs, []string{"/usr/local/bin/python3", "-I", wv1.GitSourceDir + "/server.py"}) {
-		t.Fatalf("Git discovery failed to pin the reviewed entry: %+v %v", got, err)
+	for _, revision := range []string{"", commit} {
+		got, err := Read(t.Context(), "acme/fixture", revision, fetch)
+		if err != nil || got.Git == nil || got.Git.Validate() != nil || got.Git.Git.Commit != commit ||
+			!slices.Equal(got.LaunchArgs, []string{"/usr/local/bin/python3", "-I", wv1.GitSourceDir + "/server.py"}) {
+			t.Fatalf("Git discovery failed to derive the pinned entry: %+v %v", got, err)
+		}
+		if got.Access != nil || got.PeerEnv != "" {
+			t.Fatalf("Git discovery invented access facts: %+v", got)
+		}
 	}
-	if _, err := Read(t.Context(), "acme/fixture", commit, nil, fetch); herrors.CodeOf(err) != herrors.CodeNotFound {
-		t.Fatalf("Git accepted an undeclared authentication mode: %v", err)
+}
+
+func TestGitCatalogNamesALaunchGap(t *testing.T) {
+	t.Parallel()
+	commit := strings.Repeat("b", 40)
+	source := "https://codeload.github.com/acme/fixture/tar.gz/" + commit
+	archive := gitCatalogFixture(t, "fixture-"+commit+"/README.md")
+	fetch := func(_ context.Context, url string) ([]byte, error) {
+		if url != source {
+			return nil, fmt.Errorf("unexpected source %q", url)
+		}
+		return archive, nil
 	}
-	archive = gitCatalogFixture(t, "fixture-"+commit+"/mcp_server.py")
-	if _, err := Read(t.Context(), "acme/fixture", commit, []ev1.DeclaredAccess{declaration}, fetch); herrors.CodeOf(err) != herrors.CodeConflict {
-		t.Fatalf("Git accepted a declaration for different bytes: %v", err)
+	_, err := Read(t.Context(), "acme/fixture", commit, fetch)
+	var refusal *herrors.Error
+	if !errors.As(err, &refusal) || refusal.Key != "err.connector-needs-review" || refusal.Args["part"] != "launch" {
+		t.Fatalf("Git launch gap was not typed: %v", err)
 	}
 }
 

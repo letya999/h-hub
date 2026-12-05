@@ -110,9 +110,6 @@ func run(ctx context.Context, l *log.L) error {
 }
 
 func openServer(ctx context.Context, cfg config.C, db *sql.DB, l *log.L, peer *peertls.Identity) (*svc.Server, error) {
-	if err := svc.SeedOperatorRecipes(ctx, db); err != nil {
-		return nil, fmt.Errorf("seed operator recipes: %w", err)
-	}
 	keys, err := httpapi.LoadServiceMaterial(cfg.Keys, cfg.Sub)
 	if err != nil {
 		return nil, fmt.Errorf("tool service identity: %w", err)
@@ -125,7 +122,6 @@ func openServer(ctx context.Context, cfg config.C, db *sql.DB, l *log.L, peer *p
 		TaskURL:             cfg.TaskURL,
 		MemoryURL:           cfg.MemoryURL,
 		EgressURL:           cfg.EgressURL,
-		ReviewedAccess:      cfg.ReviewedAccess,
 		BrokerURL:           cfg.BrokerURL,
 		WorkspaceDir:        cfg.WorkspaceDir,
 		SkillProjectionsDir: cfg.SkillProjectionsDir,

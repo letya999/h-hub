@@ -41,11 +41,11 @@ func (c SSHCommand) Address() string { return net.JoinHostPort(c.Host, strconv.I
 
 func (c SSHCommand) PinnedHostKey() (ssh.PublicKey, []string, error) {
 	if len(c.HostKey) > 4096 {
-		return nil, nil, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+		return nil, nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	key, _, _, _, err := ssh.ParseAuthorizedKey([]byte(c.HostKey))
 	if err != nil || strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key))) != c.HostKey {
-		return nil, nil, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+		return nil, nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	switch key.Type() {
 	case ssh.KeyAlgoED25519, ssh.KeyAlgoECDSA256, ssh.KeyAlgoECDSA384, ssh.KeyAlgoECDSA521:
@@ -53,7 +53,7 @@ func (c SSHCommand) PinnedHostKey() (ssh.PublicKey, []string, error) {
 	case ssh.KeyAlgoRSA:
 		return key, []string{ssh.KeyAlgoRSASHA256, ssh.KeyAlgoRSASHA512}, nil
 	default:
-		return nil, nil, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+		return nil, nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 }
 
@@ -115,7 +115,7 @@ type SSHRequest struct {
 
 func (r SSHRequest) ReviewedArgv() ([]string, error) {
 	if !r.Command.Valid() {
-		return nil, herrors.New(herrors.CodeInvalid, "err.connector-launch-config")
+		return nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	if !r.Command.CredentialAccess().Binds(r.Binding) {
 		return nil, herrors.New(herrors.CodeForbidden, "err.tool-denied")

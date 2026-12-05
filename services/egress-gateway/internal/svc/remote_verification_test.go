@@ -18,8 +18,8 @@ func TestRemoteCredentialCheckUsesReviewedAccountAndPermissionOperation(t *testi
 	binding := cv1.ConnectorBinding{Request: "req-proof-op", Owner: "owner", Space: "space",
 		Recipe: "remote:proof@1", Scope: access.Scope(), Fields: access.Fields()}
 	r := ev1.RemoteReq{URL: access.RemoteEndpoint, Authorization: &ev1.RemoteAuthorization{Access: access, Binding: binding, Verify: true}}
-	if _, ok := reviewedRemoteAccess(r); ok {
-		t.Fatal("the transport admitted verification without an approved check")
+	if _, ok := reviewedRemoteAccess(r); !ok {
+		t.Fatal("the transport waited for a provider-specific verification declaration")
 	}
 	access.Verification = &ev1.ConnectorVerification{Path: "/permissions/read",
 		AccountKey: "account", PermissionKey: "permission", Permission: "tools.read",
@@ -58,19 +58,14 @@ func TestProviderAccountLabelSuppressesCredentialAndUnsafeText(t *testing.T) {
 	}
 }
 
-func TestLocalCatalogKeepsReviewedVerification(t *testing.T) {
+func TestLocalCatalogDerivesBearerAccessWithoutADeclaration(t *testing.T) {
 	t.Parallel()
 	const endpoint = "https://fixture.mcp.hhub.invalid/mcp"
-	const permission = "tools.read"
-	access := ev1.ConnectorAccess{ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationRemoteMCP, RemoteEndpoint: endpoint},
-		ConnectorApplication: ev1.ConnectorApplication{Headers: map[string]string{"Authorization": "api_key"}},
-		Verification:         &ev1.ConnectorVerification{Path: "/permissions", AccountKey: "account", PermissionKey: "permission", Permission: permission}}
-	catalog, err := catalogWithReview(ev1.CatalogSources{}, []ev1.DeclaredAccess{{Source: endpoint, Access: access}})
-	if err != nil {
-		t.Fatal(err)
+	got, err := readLocalCatalog(ev1.CatalogReq{URL: endpoint, Auth: "bearer"}, LocalMCP{endpoint: "/fixture.sock"})
+	if err != nil || got.Access == nil || got.Access.RemoteEndpoint != endpoint || got.Access.Headers["Authorization"] != "api_key" {
+		t.Fatalf("local catalog did not derive bearer access: %+v, %v", got, err)
 	}
-	got, err := readLocalCatalog(catalog, ev1.CatalogReq{URL: endpoint, Auth: "bearer"}, LocalMCP{endpoint: "/fixture.sock"})
-	if err != nil || got.Access == nil || got.Access.Scope() != access.Scope() || !strings.Contains(got.Version, "+access.") {
-		t.Fatalf("local catalog dropped the reviewed access policy: %v", err)
+	if got.Access.Verification != nil {
+		t.Fatal("local catalog invented a provider-specific verification profile")
 	}
 }

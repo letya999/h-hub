@@ -5,9 +5,6 @@ services:
   ingress-gateway:
     environment:
       HHUB_FORM_ORIGIN: ${HHUB_FORM_ORIGIN:-http://127.0.0.1:18719}
-  tool-hub:
-    volumes:
-      - ../services/egress-gateway/internal/svc/testdata:/run/hhub-connector-config:ro
   egress-gateway:
     environment:
       HHUB_EGRESS_LOCAL_MCP: mock-form-proof,mock-form-basic,git-http-proof,web-search-proof,recipe-evidence-proof,sse-proof,mcpb-proof,oauth-proof,oauth-code-proof,git-onboarding,mcp-inventory-proof${HHUB_EGRESS_LOCAL_MCP:+,${HHUB_EGRESS_LOCAL_MCP}}

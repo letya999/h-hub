@@ -72,10 +72,10 @@ func (c CatalogRecipes) catalogOCIRecord(source, endpoint string, image inspecte
 	server.Packages = []catalogPackage{candidate.pkg}
 	record, err := c.catalogRecord(source, endpoint, server, "")
 	if err != nil {
-		return out, herrors.Wrap(herrors.CodeInvalid, "err.connector-launch-config", err)
+		return out, err
 	}
 	if record.Image != candidate.ref && record.Image != image.Reference {
-		return out, herrors.New(herrors.CodeConflict, "err.stale")
+		return out, herrors.New(herrors.CodeConflict, "err.connector-pin-mismatch")
 	}
 	record.Image = image.Reference
 	return record, requireReviewedPin(record)

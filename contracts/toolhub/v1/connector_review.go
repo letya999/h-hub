@@ -105,7 +105,7 @@ func (r ConnectorReview) Preview(lang locale.Lang) (string, string, error) {
 	if ssh := r.Recipe.Launch.SSH; ssh != nil {
 		argv, err := ssh.ProbeArgv()
 		if err != nil {
-			return "", "", herrors.New(herrors.CodeInvalid, "err.connector-proof")
+			return "", "", herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 		}
 		message, peer = "tool.ssh-command-review", ssh.User+"@"+ssh.Address()
 		command, probe = fmt.Sprintf("%q", ssh.Launch.Argv), fmt.Sprintf("%q", argv)
@@ -129,7 +129,7 @@ func reviewedCredentialDetails(lang locale.Lang, recipe Recipe) (string, error) 
 	if access := recipe.Access(); access != nil && access.RemoteEndpoint != "" {
 		authority := cv1.RecipientAuthority(access.RemoteEndpoint)
 		if authority == "" {
-			return "", herrors.New(herrors.CodeInvalid, "err.connector-proof")
+			return "", herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 		}
 		text = "\n" + locale.T(lang, "tool.credential-recipient", "authority", authority) + text
 	}

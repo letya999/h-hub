@@ -70,7 +70,7 @@ func searchConnectorRecipes(ctx context.Context, s *Server, query string) ([]thv
 	if err != nil {
 		return nil, err
 	}
-	return regwire.Search(platformFS, installed, query) //nolint:wrapcheck // the catalog reader wraps its errors
+	return regwire.Search(installed, query) //nolint:wrapcheck // the catalog reader wraps its errors
 }
 
 func connectorRecipeGuidance(ctx context.Context, s *Server, p thv1.ProjectionResp) error {

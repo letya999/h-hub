@@ -2,19 +2,13 @@
 package config
 
 import (
-	_ "embed"
 	"fmt"
 	"os"
 	"path"
 
-	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 	"github.com/letya999/h-hub/shared/endpoints"
-	"github.com/letya999/h-hub/shared/store"
 )
-
-//go:embed remote-access.yaml
-var remoteAccess []byte
 
 type C struct {
 	Sub, DSN, Keys, IdentityURL, SpawnURL, ChannelURL, TaskURL, MemoryURL string
@@ -23,7 +17,6 @@ type C struct {
 	BrokerURL                                                             string
 	SkillProjectionsDir                                                   string
 	Workers                                                               wv1.Policy
-	ReviewedAccess                                                        []ev1.DeclaredAccess
 }
 
 func Env() (C, error) {
@@ -51,14 +44,6 @@ func Env() (C, error) {
 	c.Workers, err = readWorkerPolicy()
 	if err != nil {
 		return c, err
-	}
-	raw, err := store.ReadOptionalBoundedFile("/run/hhub-connector-config", "access.yaml", 64<<10)
-	if err != nil {
-		return c, fmt.Errorf("read connector declarations: %w", err)
-	}
-	c.ReviewedAccess, err = ev1.MergeDeclaredAccess(remoteAccess, raw)
-	if err != nil {
-		return c, fmt.Errorf("decode connector declarations: %w", err)
 	}
 	return c, nil
 }
