@@ -58,7 +58,6 @@ type formPeer struct {
 
 func checkMockFormConnector(t *testing.T, peer formPeer) {
 	t.Helper()
-	endpoint := "https://" + peer.name + ".mcp.hhub.invalid/mcp"
 	mcp := serveFormMCP(t, peer)
 	f := newWorkspaceProof(t, peer.name+"-e2e-"+Nonce)
 	canaries := formCanaryValues(peer.fields)
@@ -71,16 +70,10 @@ func checkMockFormConnector(t *testing.T, peer formPeer) {
 	tool := "conn_" + target + "_verified_value"
 	checkReferenceHermesTools(t, f, "before-form", tool, false)
 	runtime := f.container()
-	source := endpoint
-	if peer.auth == "basic" {
-		// The provider identity and the reviewed field text used to come from
-		// an operator declaration; they now travel inside the recipe.
-		source = importReferenceRecipe(t, "mock-form-basic").Ref()
-	}
-	reviewed := reviewedFormRecipe(t, endpoint, peer.auth == "basic")
-	if peer.auth == "basic" {
-		reviewed = publishedRecipeRef(t, source)
-	}
+	// The provider identity, verification probe and reviewed field text used
+	// to come from an operator declaration; they now travel inside the recipe.
+	source := importReferenceRecipe(t, "mock-form-"+peer.auth).Ref()
+	reviewed := publishedRecipeRef(t, source)
 	// A recipe reference carries its credential plan inside, so the call
 	// must not repeat the mode; a direct endpoint still takes the hint.
 	args := `{"recipe":"` + source + `","target":"` + target + `"`

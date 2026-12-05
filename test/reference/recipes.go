@@ -24,7 +24,8 @@ func Recipes() map[string]thv1.Recipe {
 			description: "Record an entity in a workspace graph file.", image: memoryImage, inventory: memoryInventory,
 			argv:  []string{"/usr/bin/env", "MEMORY_FILE_PATH=/workspace/files/reference-memory.jsonl", "/usr/local/bin/node", "/app/dist/index.js"},
 			tools: map[string]string{"create_entities": "workspace.write"}}),
-		"mock-form-basic": brandedBasicRecipe(),
+		"mock-form-basic":  brandedBasicRecipe(),
+		"mock-form-bearer": unbrandedBearerRecipe(),
 	}
 	for name, recipe := range out {
 		recipe.Digest = recipe.ContentDigest()
@@ -72,6 +73,28 @@ func gitlabCLIRecipe() thv1.Recipe {
 			Fields: []thv1.RecipeField{{ID: "GITLAB_TOKEN", Kind: "text", Required: true, Sensitive: true, Max: 2048,
 				Label: cv1.CredentialFieldLabel("GITLAB_TOKEN")}},
 			Delivery: thv1.RecipeDelivery{Kind: "builtin-cli", Builtin: "cred://builtin/platform/cli-gitlab"}}}}
+}
+
+// unbrandedBearerRecipe carries no provider evidence at all, so the form must
+// require the paired recipient confirmation before any submission is accepted.
+func unbrandedBearerRecipe() thv1.Recipe {
+	endpoint := "https://mock-form-proof.mcp.hhub.invalid/mcp"
+	access := &ev1.ConnectorAccess{
+		ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationRemoteMCP, RemoteEndpoint: endpoint},
+		ConnectorApplication: ev1.ConnectorApplication{Headers: map[string]string{"Authorization": "api_key"}},
+		Verification: &ev1.ConnectorVerification{Path: "/permission", AccountKey: "account",
+			PermissionKey: "permission", Permission: "fixture.read"},
+		FieldText: map[string]ev1.ConnectorFieldText{"api_key": {
+			Label: cv1.FormText{EN: "Read-only API key", RU: "Ключ API только для чтения"},
+			Help: cv1.FormText{EN: "Paste the key issued for this read-only connection",
+				RU: "Вставьте ключ, выданный для подключения с правом чтения"}}},
+	}
+	return thv1.Recipe{Registry: "remote", Name: "d4b1776c4b68c8be4f648e4ba1e240afc3b1a2ecbf2c183ba170a147e2905aa9",
+		Version: "1", Source: endpoint,
+		Packaging:    thv1.RecipePackaging{Kind: "remote", Endpoint: endpoint},
+		Transport:    "streamable-http",
+		Inventory:    thv1.RecipeInventory{Tools: map[string]string{"verified_value": "tools.use"}},
+		Requirements: []thv1.RecipeRequirement{thv1.HTTPRequirement(access, "")}}
 }
 
 // brandedBasicRecipe names a provider whose reviewed domains exclude the mock
