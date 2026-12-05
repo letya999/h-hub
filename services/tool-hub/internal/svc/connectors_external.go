@@ -351,7 +351,7 @@ func reviewedSlot(ctx context.Context, s *Server, a ownerreq.ApprovedAction, rev
 }
 
 func reviewDiscoveredTools(ctx context.Context, s *Server, a ownerreq.ApprovedAction, review thv1.ConnectorReview, probe connectorActivation) error {
-	review, err := review.DiscoveredTools(a.Request, probe.Inventory, probe.Schemas)
+	review, err := review.DiscoveredTools(a.Request, probe.Inventory, probe.Schemas, probe.Descriptions)
 	if err != nil {
 		return fmt.Errorf("validate discovered connector tools: %w", err)
 	}
@@ -375,7 +375,7 @@ func probeRemoteConnector(ctx context.Context, s *Server, conn connectorRow, rec
 	if probe.OAuth != nil {
 		return connectorActivation{}, &connectorOAuth{profile: probe.OAuth}
 	}
-	return connectorActivation{ID: conn.id, Inventory: probe.Inventory, Mapping: recipe.ToolMapping(conn.target), Schemas: probe.Schemas,
+	return connectorActivation{ID: conn.id, Inventory: probe.Inventory, Mapping: recipe.ToolMapping(conn.target), Schemas: probe.Schemas, Descriptions: probe.Descriptions,
 		Restart: sv1.RestartReq{Space: conn.space, Digest: digest, Key: key, CatalogChanged: true}}, nil
 }
 

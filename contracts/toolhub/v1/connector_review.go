@@ -81,7 +81,7 @@ func (r ConnectorReview) MatchesOAuthDraft(raw []byte) bool {
 		draft.OAuth().Scope() == r.Recipe.OAuth().Scope()
 }
 
-func (r ConnectorReview) DiscoveredTools(prior, inventory string, schemas map[string]json.RawMessage) (ConnectorReview, error) {
+func (r ConnectorReview) DiscoveredTools(prior, inventory string, schemas map[string]json.RawMessage, descriptions map[string]string) (ConnectorReview, error) {
 	r.Prior, r.Recipe.Inventory.Digest = cmp.Or(r.Prior, prior), inventory
 	r.Recipe.Inventory.Tools = make(map[string]string, len(schemas))
 	for name := range schemas {
@@ -90,6 +90,7 @@ func (r ConnectorReview) DiscoveredTools(prior, inventory string, schemas map[st
 		}
 		r.Recipe.Inventory.Tools[name] = "connectors.manage"
 	}
+	r.Recipe.Inventory.Descriptions = descriptions
 	return r, nil
 }
 
@@ -108,7 +109,7 @@ func ConnectorReviewGranted(r Recipe, installed bool, grants []string) bool {
 func (r ConnectorReview) Preview(lang locale.Lang) (string, string, error) {
 	r.Language = lang
 	raw, err := json.Marshal(r.approval())
-	if err != nil || len(raw) > 4096 {
+	if err != nil || len(raw) > 16384 {
 		return "", "", herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	if r.Retire {
@@ -132,9 +133,24 @@ func (r ConnectorReview) previewChanges(lang locale.Lang) string {
 			if before != after {
 				fmt.Fprintf(&details, "\n%s: %q → %q", label, limitChangeSummary(before), limitChangeSummary(after))
 			}
+			if change == "inventory" {
+				details.WriteString(descriptionChanges(r.Baseline.Inventory.Descriptions, r.Recipe.Inventory.Descriptions))
+			}
 		}
 	}
 	return locale.T(lang, "tool.connector-recipe-changes", "changes", strings.Join(labels, ", ")) + details.String() + "\n"
+}
+
+// descriptionChanges shows how the reviewed tool text changed between the
+// approved baseline and the revision under review.
+func descriptionChanges(before, after map[string]string) string {
+	var text strings.Builder
+	for _, name := range slices.Sorted(maps.Keys(after)) {
+		if before[name] != after[name] {
+			fmt.Fprintf(&text, "\n%s: %q → %q", name, limitChangeSummary(before[name]), limitChangeSummary(after[name]))
+		}
+	}
+	return text.String()
 }
 
 func (r ConnectorReview) previewConnection(lang locale.Lang) (string, error) {
@@ -152,7 +168,7 @@ func (r ConnectorReview) previewConnection(lang locale.Lang) (string, error) {
 		prompt := locale.T(lang, "tool.connector-approval", "target", r.Target, "recipe", r.Recipe.Ref(), "tools", tools,
 			"rights", rights, "peer", peer, "fields", strings.Join(r.Recipe.CredentialFieldIDs(), ", "))
 		details, err := reviewedCredentialDetails(lang, r.Recipe)
-		return prompt + details, err
+		return prompt + details + r.previewDescriptions(lang), err
 	}
 	message := r.launchReviewMessage()
 	peer, issuer, scopes := r.Recipe.Packaging.Endpoint, "", ""
@@ -179,7 +195,27 @@ func (r ConnectorReview) previewConnection(lang locale.Lang) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return prompt + details, nil
+	return prompt + details + r.previewDescriptions(lang), nil
+}
+
+// previewDescriptions renders every reviewed tool description with the
+// scanner findings it trips, so the owner reads what the model will read.
+func (r ConnectorReview) previewDescriptions(lang locale.Lang) string {
+	descriptions := r.Recipe.Inventory.Descriptions
+	if len(descriptions) == 0 {
+		return ""
+	}
+	peers := slices.Collect(maps.Keys(r.Recipe.Inventory.Tools))
+	var text strings.Builder
+	for _, name := range slices.Sorted(maps.Keys(descriptions)) {
+		description := descriptions[name]
+		key, flags := "tool.connector-tool-description", ""
+		if findings := ScanToolDescription(name, description, peers); len(findings) != 0 {
+			key, flags = "tool.connector-tool-scan", strings.Join(findings, ", ")
+		}
+		text.WriteString("\n" + locale.T(lang, key, "tool", name, "flags", flags, "description", limitChangeSummary(description)))
+	}
+	return text.String()
 }
 
 func reviewedCredentialDetails(lang locale.Lang, recipe Recipe) (string, error) {

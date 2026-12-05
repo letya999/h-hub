@@ -43,7 +43,7 @@ func ConnectorToolName(target, tool string) string {
 
 func (r Recipe) Compatible() bool {
 	executor := r.Executor()
-	if !r.validLaunch(executor) || !r.supportedRequirement() || !validLaunchEnvironment(r, executor) {
+	if !r.validLaunch(executor) || !r.supportedRequirement() || !validLaunchEnvironment(r, executor) || !validDescriptions(r) {
 		return false
 	}
 	if access := r.Access(); access != nil {
@@ -156,4 +156,20 @@ func (r Recipe) CompatibilityReason() string {
 		return ""
 	}
 	return "network access has no reviewed executor"
+}
+
+// validDescriptions bounds reviewed inventory text: descriptions may only
+// accompany a declared tool and stay inside the per-tool review limit.
+func validDescriptions(r Recipe) bool {
+	total := 0
+	for name, description := range r.Inventory.Descriptions {
+		if r.Inventory.Tools[name] == "" || description == "" || len([]rune(description)) > 2048 {
+			return false
+		}
+		total += len(description)
+		if total > 4096 {
+			return false
+		}
+	}
+	return true
 }

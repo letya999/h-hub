@@ -32,8 +32,9 @@ type RecipeLaunch struct {
 }
 
 type RecipeInventory struct {
-	Digest string            `json:"digest,omitempty"`
-	Tools  map[string]string `json:"tools,omitempty"`
+	Digest       string            `json:"digest,omitempty"`
+	Tools        map[string]string `json:"tools,omitempty"`
+	Descriptions map[string]string `json:"descriptions,omitempty"`
 }
 
 type RecipeRequirement struct {

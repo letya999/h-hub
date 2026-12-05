@@ -16,27 +16,35 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func ProbeWorkerRecipe(ctx context.Context, recipe Recipe, worker mcpv1.Worker) (string, map[string]json.RawMessage, error) {
+// WorkerProbe is the reviewed inventory a freshly launched connector worker reports.
+type WorkerProbe struct {
+	Digest       string
+	Schemas      map[string]json.RawMessage
+	Descriptions map[string]string
+}
+
+func ProbeWorkerRecipe(ctx context.Context, recipe Recipe, worker mcpv1.Worker) (WorkerProbe, error) {
 	if recipe.Executor() == "cli" {
 		sum := sha256.Sum256([]byte("cli\x00" + recipe.Digest))
 		inventory := hex.EncodeToString(sum[:])
 		if recipe.Launch.CLI != nil {
-			return inventory, CommandSchemas(recipe), nil
+			return WorkerProbe{Digest: inventory, Schemas: CommandSchemas(recipe)}, nil
 		}
-		return inventory, nil, wv1.ProbeCLI(ctx, worker.Slot, worker.Token, worker.Key) //nolint:wrapcheck // assigned worker labels failure
+		probe := WorkerProbe{Digest: inventory}
+		return probe, wv1.ProbeCLI(ctx, worker.Slot, worker.Token, worker.Key) //nolint:wrapcheck // assigned worker labels failure
 	}
 	found, err := mcpv1.Probe(ctx, worker)
 	if err != nil {
-		return "", nil, fmt.Errorf("probe connector worker: %w", err)
+		return WorkerProbe{}, fmt.Errorf("probe connector worker: %w", err)
 	}
 	if recipe.Inventory.Digest != "" && found.Digest != recipe.Inventory.Digest {
-		return "", nil, herrors.New(herrors.CodeConflict, "err.stale")
+		return WorkerProbe{}, herrors.New(herrors.CodeConflict, "err.stale")
 	}
 	schemas, err := found.SchemasFor(recipe.Inventory.Tools)
 	if err != nil {
-		return "", nil, fmt.Errorf("validate discovered tools: %w", err)
+		return WorkerProbe{}, fmt.Errorf("validate discovered tools: %w", err)
 	}
-	return found.Digest, schemas, nil
+	return WorkerProbe{Digest: found.Digest, Schemas: schemas, Descriptions: found.DescriptionsFor(schemas)}, nil
 }
 
 type WorkerToolCall struct {

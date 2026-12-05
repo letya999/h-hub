@@ -61,6 +61,23 @@ func (i Inventory) SchemasFor(reviewed map[string]string) (map[string]json.RawMe
 	return out, nil
 }
 
+// DescriptionsFor projects the descriptions of the schema-reviewed tools so
+// the owner reviews the text the model will read.
+func (i Inventory) DescriptionsFor(schemas map[string]json.RawMessage) map[string]string {
+	var out map[string]string
+	for name := range schemas {
+		tool := i.Tools[name]
+		if tool == nil || tool.Description == "" {
+			continue
+		}
+		if out == nil {
+			out = make(map[string]string, len(schemas))
+		}
+		out[name] = tool.Description
+	}
+	return out
+}
+
 // Probe initializes a fresh MCP session and reads every tools/list page.
 func Probe(ctx context.Context, transport mcp.Transport) (Inventory, error) {
 	session, err := connect(ctx, transport)
