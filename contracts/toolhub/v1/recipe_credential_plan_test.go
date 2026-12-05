@@ -48,3 +48,23 @@ func TestReviewRendersCredentialFormFromApprovedRecipe(t *testing.T) {
 		t.Fatal("form did not render the reviewed field and deterministic screens")
 	}
 }
+
+func TestUnbrandedCredentialRecipientRequiresConfirmation(t *testing.T) {
+	t.Parallel()
+	testkit.Req(t, "adr.connector-recipient-approval.exact-address")
+	access := ev1.ConnectorAccess{ConnectorDestination: ev1.ConnectorDestination{RemoteEndpoint: "https://api.example/mcp"}}
+	recipient := CredentialFormDefinition(Recipe{Requirements: []RecipeRequirement{HTTPRequirement(&access, "TOKEN")}}, nil).Recipient
+	if !recipient.Confirm || recipient.Provider != "" || recipient.Authority != "https://api.example" {
+		t.Fatalf("unbranded recipient did not require explicit confirmation: %+v", recipient)
+	}
+	access.Provider = &ev1.ConnectorProvider{Name: "Example", Hosts: []string{"api.example"}}
+	recipient = CredentialFormDefinition(Recipe{Requirements: []RecipeRequirement{HTTPRequirement(&access, "TOKEN")}}, nil).Recipient
+	if recipient.Confirm {
+		t.Fatal("a recipient inside the reviewed provider hosts still required confirmation")
+	}
+	access.Provider.Hosts = []string{"other.example"}
+	recipient = CredentialFormDefinition(Recipe{Requirements: []RecipeRequirement{HTTPRequirement(&access, "TOKEN")}}, nil).Recipient
+	if !recipient.Confirm {
+		t.Fatal("a recipient outside the reviewed provider hosts did not require confirmation")
+	}
+}

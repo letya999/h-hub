@@ -43,7 +43,7 @@ func credentialFormRecipient(access *ev1.ConnectorAccess) cv1.FormRecipient {
 	if access == nil || access.RemoteEndpoint == "" {
 		return cv1.FormRecipient{}
 	}
-	out := cv1.FormRecipient{Authority: cv1.RecipientAuthority(access.RemoteEndpoint)}
+	out := cv1.FormRecipient{Authority: cv1.RecipientAuthority(access.RemoteEndpoint), Confirm: true}
 	if provider := access.Provider; provider != nil {
 		out.Provider = provider.Name
 		u, err := url.Parse(access.RemoteEndpoint)

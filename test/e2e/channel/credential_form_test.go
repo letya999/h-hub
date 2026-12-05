@@ -71,13 +71,17 @@ func checkMockFormConnector(t *testing.T, peer formPeer) {
 	tool := "conn_" + target + "_verified_value"
 	checkReferenceHermesTools(t, f, "before-form", tool, false)
 	runtime := f.container()
+	source := endpoint
 	if peer.auth == "basic" {
 		// The provider identity and the reviewed field text used to come from
 		// an operator declaration; they now travel inside the recipe.
-		importReferenceRecipe(t, "mock-form-basic")
+		source = importReferenceRecipe(t, "mock-form-basic").Ref()
 	}
 	reviewed := reviewedFormRecipe(t, endpoint, peer.auth == "basic")
-	call := workspaceCall{"connectors_begin", `{"recipe":"` + endpoint + `","target":"` + target + `","auth":"` + peer.auth + `"}`}
+	if peer.auth == "basic" {
+		reviewed = publishedRecipeRef(t, source)
+	}
+	call := workspaceCall{"connectors_begin", `{"recipe":"` + source + `","target":"` + target + `","auth":"` + peer.auth + `"}`}
 	input := f.load("form-start-"+peer.auth, []workspaceStep{{Calls: []workspaceCall{call}}, {ToolResult: `"state":"pending"`, Respond: "review pending"}})
 	f.inject("form-start", input, 0)
 	// A published recipe is approved as a reviewed one; only a first review
@@ -169,6 +173,18 @@ func reviewedFormRecipe(t *testing.T, endpoint string, branded bool) bool {
 		t.Fatal(err)
 	}
 	return reviewed
+}
+
+func publishedRecipeRef(t *testing.T, ref string) bool {
+	t.Helper()
+	var published bool
+	if err := AdminDB(t, "tool_hub").QueryRowContext(t.Context(), `SELECT EXISTS (
+		SELECT 1 FROM recipe_catalog r JOIN fsm.machines m
+		ON m.kind='connector-recipe' AND m.id=r.recipe_ref AND m.state='published'
+		WHERE r.recipe_ref=$1)`, ref).Scan(&published); err != nil {
+		t.Fatal(err)
+	}
+	return published
 }
 
 func approveExternalProvider(t *testing.T, link *url.URL, fields map[string]string) {
@@ -305,7 +321,12 @@ func sealMockForm(t *testing.T, link *url.URL, fields map[string]string) credv1.
 	if view.StatusCode != http.StatusOK || json.NewDecoder(view.Body).Decode(&shape) != nil {
 		t.Fatalf("paired form schema was unavailable, status %d", view.StatusCode)
 	}
-	proof.Ciphertext = testkit.SealForm(t, shape.PublicKey, shape.Context, credv1.FormKeyContext, fields)
+	values := any(fields)
+	if shape.Recipient.Confirm {
+		values = map[string]any{"Values": fields, "ConfirmRecipient": true}
+		proof.ConfirmRecipient = true
+	}
+	proof.Ciphertext = testkit.SealForm(t, shape.PublicKey, shape.Context, credv1.FormKeyContext, values)
 	return proof
 }
 

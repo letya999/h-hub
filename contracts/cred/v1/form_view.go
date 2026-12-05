@@ -40,8 +40,13 @@ func (r FormRecipient) Valid(destination string) bool {
 	if r == (FormRecipient{}) {
 		return true
 	}
-	return r.Authority != "" && r.Authority == RecipientAuthority(destination) &&
-		(r.Provider == "" && !r.Confirm || ValidProviderLabel(r.Provider))
+	if r.Authority == "" || r.Authority != RecipientAuthority(destination) {
+		return false
+	}
+	if r.Provider == "" {
+		return r.Confirm
+	}
+	return ValidProviderLabel(r.Provider)
 }
 
 func (r FormRecipient) AllowsSubmission(confirmed bool) bool {
