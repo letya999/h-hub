@@ -2,10 +2,31 @@ package svc
 
 import (
 	"encoding/json"
+	"fmt"
+	"io/fs"
+	"strings"
 	"testing"
 
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 )
+
+// The binary ships native toolsets and skills, never a connector recipe or a
+// catalog snapshot for a named provider: those come from the reviewed recipe.
+func TestPlatformBundleShipsNoConnectorRecipe(t *testing.T) {
+	t.Parallel()
+	allowed := map[string]bool{"platform/toolsets.yaml": true}
+	if err := fs.WalkDir(platformFS, "platform", func(path string, entry fs.DirEntry, err error) error {
+		switch {
+		case err != nil || entry.IsDir() || strings.HasPrefix(path, "platform/skills/"):
+			return err
+		case allowed[path]:
+			return nil
+		}
+		return fmt.Errorf("the binary ships %s; a connector recipe belongs in the reviewed catalog", path)
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
 
 // TestRegistryLoads proves the shipped registry parses: every tool
 // names a capability and carries an argument schema.

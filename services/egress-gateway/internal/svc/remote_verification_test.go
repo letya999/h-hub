@@ -4,8 +4,13 @@ import (
 	"encoding/base64"
 	"io"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
@@ -68,4 +73,65 @@ func TestLocalCatalogDerivesBearerAccessWithoutADeclaration(t *testing.T) {
 	if got.Access.Verification != nil {
 		t.Fatal("local catalog invented a provider-specific verification profile")
 	}
+}
+
+// A provider that publishes no permission endpoint still proves the
+// credential: the reviewed call is refused without it and accepted with it.
+// That is the authenticated rung, the least rung that activates a connection.
+func TestRemoteMCPWithoutAPermissionEndpointReachesTheAuthenticatedRung(t *testing.T) {
+	t.Parallel()
+	const secret = "fixture-provider-token"
+	r, plan := bearerRemoteFixture(t)
+	client := remoteCredentialClient(t, fixtureRemoteReader(secret), r.URL,
+		http.Header{"Authorization": {"Bearer " + secret}}, http.StatusOK)
+	out, err := useAuthorizedRemote(t.Context(), r, client, plan, map[string]string{"api_key": secret})
+	if err != nil || out.Verification != cv1.ConnectorAuthenticated {
+		t.Fatalf("the credential did not reach the authenticated rung: %q, %v", out.Verification, err)
+	}
+	if out.Account != "" || out.AccountLabel != "" {
+		t.Fatal("a provider that proved no account still reported one")
+	}
+}
+
+// An endpoint that answers without any credential proves nothing, so the
+// credential must not be treated as verified there.
+func TestRemoteMCPThatAnswersAnonymouslyNeedsReview(t *testing.T) {
+	t.Parallel()
+	r, plan := bearerRemoteFixture(t)
+	client := openRemotePeerClient(t, fixtureRemoteReader("open"))
+	out, err := useAuthorizedRemote(t.Context(), r, client, plan, map[string]string{"api_key": "fixture-token"})
+	if err != nil || out.Verification != cv1.ConnectorReviewRequired {
+		t.Fatalf("an unprotected endpoint was accepted as proof: %q, %v", out.Verification, err)
+	}
+}
+
+func bearerRemoteFixture(t *testing.T) (ev1.RemoteReq, ev1.ConnectorAccess) {
+	t.Helper()
+	access := &ev1.ConnectorAccess{
+		ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationRemoteMCP, RemoteEndpoint: "https://api.githubcopilot.com/mcp"},
+		ConnectorApplication: ev1.ConnectorApplication{Headers: map[string]string{"Authorization": "api_key"}}}
+	binding := cv1.ConnectorBinding{Request: "req-rung-proof", Owner: "owner", Space: "space",
+		Recipe: "remote:provider@1", Scope: access.Scope(), Fields: access.Fields()}
+	r := ev1.RemoteReq{URL: access.RemoteEndpoint,
+		Authorization: &ev1.RemoteAuthorization{Access: access, Binding: binding, Verify: true}}
+	plan, ok := reviewedRemoteAccess(r)
+	if !ok {
+		t.Fatal("a provider that publishes no permission endpoint was refused before any call")
+	}
+	return r, plan
+}
+
+func openRemotePeerClient(t *testing.T, server *mcp.Server) *http.Client {
+	t.Helper()
+	peer := httptest.NewServer(mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, nil))
+	t.Cleanup(peer.Close)
+	actual, err := url.Parse(peer.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &http.Client{Timeout: 3 * time.Second, Transport: fixtureTransport(func(r *http.Request) (*http.Response, error) {
+		r = r.Clone(r.Context())
+		r.URL.Scheme, r.URL.Host, r.Host = actual.Scheme, actual.Host, actual.Host
+		return peer.Client().Transport.RoundTrip(r)
+	})}
 }

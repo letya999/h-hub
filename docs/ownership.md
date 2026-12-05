@@ -239,7 +239,7 @@ Agent zone · Postgres service.
 Egress zone · stateless service.
 
 - Boundary. Model-gateway owns model traffic. Tool-hub owns tool admission.
-- Enforce tool network boundaries. Read installation-reviewed MCP sockets and verify OCI access declarations signed by tool-hub for each catalog request. For `sys.recipe-hosts`, tool-hub declares the peers and signs connector dispatches. Egress verifies the signature and checks the actual peer.
+- Enforce tool network boundaries. Read installation-reviewed MCP sockets and resolve each catalog request against the approved recipe, which carries the launch and access facts an operator declaration used to supply. For `sys.recipe-hosts`, tool-hub declares the peers and signs connector dispatches. Egress verifies the signature and checks the actual peer.
 
 | Status | Kind | Items |
 |---|---|---|
