@@ -10,12 +10,14 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	regwire "github.com/letya999/h-hub/contracts/toolhub/registry"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	mcpv1 "github.com/letya999/h-hub/contracts/worker/mcp"
+	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 	"github.com/letya999/h-hub/services/tool-hub/internal/ownerreq"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
@@ -165,6 +167,9 @@ func probeConnector(ctx context.Context, s *Server, conn connectorRow, recipe th
 		return probeRemoteConnector(ctx, s, conn, recipe, digest)
 	}
 	profile := recipe.WorkerProfile()
+	if err := leaseConnectorProxy(s, recipe, &profile); err != nil {
+		return connectorActivation{}, err
+	}
 	req := sv1.ClaimWorkerReq{Owner: conn.owner, Space: conn.space, Digest: digest,
 		Profile: "connector", Key: conn.probeKey(), Launch: &profile, Scope: connectorScopeOf(conn.id)}
 	probe := connectorActivation{ID: conn.id,
@@ -321,6 +326,9 @@ func dispatchProjectedConnector(ctx context.Context, s *Server, c toolCall, conn
 		profile.OCI.Inventory = conn.inventory
 		profile.OCI.Probe = false
 	}
+	if err := leaseConnectorProxy(s, recipe, &profile); err != nil {
+		return nil, err
+	}
 	req := sv1.ClaimWorkerReq{Owner: c.claims.Owner, Space: c.claims.Space, Digest: c.specDigest,
 		Profile: "connector", Key: key, Launch: &profile, Scope: connectorScopeOf(conn.id)}
 	return useOCIOnce(ctx, s, req, receipt, func(w sv1.ClaimWorkerResp) (json.RawMessage, error) {
@@ -366,4 +374,21 @@ type connectorWorkerCall struct {
 	worker         sv1.ClaimWorkerResp
 	key, inventory string
 	args           json.RawMessage
+}
+
+// leaseConnectorProxy mints the egress capability for one worker launch and
+// places it in the profile. The expiry matches the worker machine's maximum
+// age, so the lease never outlives its container. A recipe without approved
+// hosts leaves the worker fully isolated: no lease, no route.
+func leaseConnectorProxy(s *Server, recipe thv1.Recipe, profile *wv1.Profile) error {
+	if len(recipe.Launch.Hosts) == 0 {
+		return nil
+	}
+	token, err := ev1.MintProxyLease(s.deps.SelfKey, ev1.ProxyLease{Recipe: recipe.ContentDigest(),
+		Hosts: recipe.Launch.Hosts, Expires: s.deps.Now().Add(2 * time.Hour).Unix()})
+	if err != nil {
+		return fmt.Errorf("connector egress lease: %w", err)
+	}
+	profile.OCI.ProxyLease = token
+	return nil
 }

@@ -26,6 +26,10 @@ type OCI struct {
 	PeerFileEnv string            `yaml:"peer_file_env,omitempty" json:"peer_file_env,omitempty"`
 	PeerJSONKey string            `yaml:"peer_json_key,omitempty" json:"peer_json_key,omitempty"`
 	Command     *CommandTemplate  `yaml:"command,omitempty" json:"command,omitempty"`
+	// ProxyLease is the signed egress capability minted by tool-hub at launch.
+	// The controller places it in the worker's proxy variables; the recipe
+	// itself never carries one.
+	ProxyLease string `yaml:"proxy_lease,omitempty" json:"proxy_lease,omitempty"`
 }
 
 type MCPProgram struct {
@@ -86,7 +90,15 @@ var digestHex = regexp.MustCompile(`^[0-9a-f]{64}$`)
 var ociPin = regexp.MustCompile(`^[a-z0-9]+([.-][a-z0-9]+)*(:[0-9]+)?(/[a-z0-9]+([._-]+[a-z0-9]+)*)+@sha256:[0-9a-f]{64}$`)
 
 func (r OCI) valid(image string) bool {
-	return ociPin.MatchString(image) && r.validTools() && r.validCommand() && r.validPeer() && r.validEnvironment() && ValidOCIWorkDir(r.WorkDir)
+	return ociPin.MatchString(image) && r.validTools() && r.validCommand() && r.validPeer() && r.validEnvironment() &&
+		ValidOCIWorkDir(r.WorkDir) && validProxyLease(r.ProxyLease)
+}
+
+// validProxyLease bounds the minted lease the controller copies into the
+// worker environment. Verification is the proxy's task; the contract only
+// keeps the value environment-safe.
+func validProxyLease(lease string) bool {
+	return lease == "" || len(lease) <= 8192 && !strings.ContainsAny(lease, "\x00\r\n\t ")
 }
 
 func (r OCI) validPeer() bool {
