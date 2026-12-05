@@ -8,11 +8,9 @@ import (
 	"strings"
 )
 
-// docsMaxLines bounds product documentation plus ADRs. Seventy-five ADRs
-// already fit in about ten lines each; the ceiling rose for the connector
-// recipe programme, which records its owner decisions as ADRs, and it still
-// refuses an essay.
-const docsMaxLines = 1800
+// docsMaxLines is the measured documentation fact. The ratchet refuses
+// growth and stale slack; lowering it belongs with the deletion.
+const docsMaxLines = 1619
 
 // DocsBudget limits product documentation and allows ADRs under adr/.
 func DocsBudget(root string) error {
@@ -35,6 +33,9 @@ func DocsBudget(root string) error {
 	}
 	if lines > docsMaxLines {
 		return fmt.Errorf("docs-budget: %d lines, max %d", lines, docsMaxLines)
+	}
+	if docsMaxLines*100 >= lines*103 {
+		return fmt.Errorf("docs-budget: budget %d is at least 3%% above fact %d; lower the budget to %d", docsMaxLines, lines, lines)
 	}
 	return nil
 }

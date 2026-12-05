@@ -47,6 +47,10 @@ its own commit. Keep invariant IDs stable.
 
 ## Code and verification
 
+- A change plan names removals and merged paths before additions.
+- A ceiling is met by deleting code, not by splitting it.
+- A new mechanism's ADR says why the existing primitive cannot do it.
+- Each stage reports the line-budget delta it leaves behind.
 - Limits are 60 lines per function, 500 per file, 20 methods or fields per
   type and five parameters. A service declares up to ten `HHUB_*` variables
   in one config package and passes typed config to callers.

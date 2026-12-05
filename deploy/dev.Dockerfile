@@ -11,6 +11,7 @@ ARG GITLEAKS_VERSION=8.30.1
 ARG GITLEAKS_SHA256=551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
 ARG JUST_VERSION=1.59.0
 ARG JUST_SHA256=409044617b6f06517c1035e55ca38c8c856ff8b650e41bc2aa1ef82d5903a23e
+ARG DEADCODE_VERSION=0.48.0
 
 # SQLCipher comes from the pinned GHCR base (deploy/sqlcipher-base.ref);
 # the libsqlite3 build tag links every check binary against it.
@@ -35,6 +36,7 @@ RUN set -eu; \
 
 WORKDIR /src
 
-RUN GOBIN=/usr/local/bin go install gotest.tools/gotestsum@v1.13.0
+RUN GOBIN=/usr/local/bin go install gotest.tools/gotestsum@v1.13.0 && \
+    GOBIN=/usr/local/bin go install "golang.org/x/tools/cmd/deadcode@v${DEADCODE_VERSION}"
 COPY go.mod go.sum /tmp/hhub-mod/
 RUN cd /tmp/hhub-mod && go mod download

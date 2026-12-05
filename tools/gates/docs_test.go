@@ -3,6 +3,7 @@ package gates
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -46,5 +47,18 @@ func writeFixture(t *testing.T, root, rel, content string) {
 	}
 	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestDocsBudgetRatchetRejectsSlack(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	writeFixture(t, root, "AGENTS.md", "# ok\n")
+	for _, rel := range []string{"docs/ownership.md", "docs/passports.md", "docs/pitfalls.md", "docs/proof.md", "docs/threat-model.md", "docs/vision.md"} {
+		writeFixture(t, root, rel, "x\n")
+	}
+	err := DocsBudget(root)
+	if err == nil || !strings.Contains(err.Error(), "lower the budget") {
+		t.Fatalf("docs budget slack was not refused: %v", err)
 	}
 }

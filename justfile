@@ -65,6 +65,13 @@ e2e group: _disk-room
     @{{ if group == "keyring-sources" { "docker image inspect --format '{{.Id}}' hhub-keyring:local" } else { "docker volume inspect --format '{{.Name}}' " + e2evols } }}
     {{ run }}--cpus 4 --memory 6g -e GOMAXPROCS=4 -e HHUB_PROJECT -e HHUB_CONTAINER_PREFIX -e HHUB_RESTORE_SUBNET -v /var/run/docker.sock:/var/run/docker.sock {{ if group == "keyring-sources" { "--network none -v /run/hhub-keyring " } else { e2erun } }}{{ if group == "terminal" { "-v /run/test-docker " } else { "" } }}{{ img }} sh tools/ci/e2e-runner.sh {{ quote(group) }}
 
+e2e-one test: _disk-room
+    @docker volume inspect --format '{{"{{.Name}}"}}' {{ e2evols }}
+    {{ run }}--cpus 4 --memory 6g -e GOMAXPROCS=4 -e HHUB_PROJECT -e HHUB_CONTAINER_PREFIX -v /var/run/docker.sock:/var/run/docker.sock {{ e2erun }}{{ img }} sh -ec 'case "{{ test }}" in *[!A-Za-z0-9_]*|"") echo "bad test name" >&2; exit 2;; esac; work=$(mktemp -d); kd=$(docker ps -aq --filter label=com.docker.compose.project=${HHUB_PROJECT} --filter label=com.docker.compose.service=keydist); docker cp "$kd:/usr/local/bin/hubctl" "$work/hubctl"; export PATH="$work:$PATH"; go test -tags hhube2e -count=1 -timeout 5m -run "^{{ test }}$" -v ./test/e2e/channel/'
+
+stand-reset: _disk-room
+    {{ run }}-e HHUB_PROJECT -e HHUB_CONTAINER_PREFIX -v /var/run/docker.sock:/var/run/docker.sock -v hhub_{{ HHUB_PROJECT }}-space-worker-sockets:/run/hhub-worker-slots -v {{ HHUB_PROJECT }}_local-mcp-sockets:/run/hhub-local-mcp {{ img }} sh tools/ci/stand-reset.sh
+
 load: (e2e "load")
 
 # Reuse the base image and mount the rebuilt executable.
