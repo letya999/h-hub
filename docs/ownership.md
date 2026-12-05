@@ -92,7 +92,7 @@ Edge zone · Postgres. Receive, render and deliver channel-specific messages.
 | built | table | `tg_status`, `tg_threads` |
 | built | volume | `keys-channel-hub` |
 | built | contract | `channel` |
-| built | operation | `channel.Alert`, `channel.DeliverRequest`, `channel.Inject`, `channel.ReadOutbox`, `channel.RetractRequest` |
+| built | operation | `channel.Alert`, `channel.DeliverRequest`, `channel.Inject`, `channel.PublishStatus`, `channel.ReadOutbox`, `channel.RetractRequest` |
 
 ## tool-hub
 

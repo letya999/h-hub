@@ -94,6 +94,7 @@ type Handlers struct {
 	Alert          func(context.Context, AlertReq) (AlertResp, error)
 	DeliverRequest func(context.Context, DeliverRequestReq) (DeliverRequestResp, error)
 	RetractRequest func(context.Context, RetractRequestReq) (RetractRequestResp, error)
+	PublishStatus  func(context.Context, PublishStatusReq) (PublishStatusResp, error)
 }
 
 func Ops(h Handlers) map[string]httpapi.Handler {
@@ -102,7 +103,8 @@ func Ops(h Handlers) map[string]httpapi.Handler {
 		"ReadOutbox":     op(h.ReadOutbox),
 		"Alert":          op(h.Alert),
 		"DeliverRequest": op(h.DeliverRequest),
-		"RetractRequest": op(h.RetractRequest)}
+		"RetractRequest": op(h.RetractRequest),
+		"PublishStatus":  op(h.PublishStatus)}
 }
 
 func op[Req, Resp any](fn func(context.Context, Req) (Resp, error)) httpapi.Handler {

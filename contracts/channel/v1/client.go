@@ -62,3 +62,11 @@ func (c *Client) RetractRequest(ctx context.Context, r RetractRequestReq) (Retra
 	}
 	return out, nil
 }
+
+func (c *Client) PublishStatus(ctx context.Context, r PublishStatusReq) (PublishStatusResp, error) {
+	var out PublishStatusResp
+	if err := c.T.Call(ctx, "PublishStatus", r, &out); err != nil {
+		return out, fmt.Errorf("publish status: %w", err)
+	}
+	return out, nil
+}
