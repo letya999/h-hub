@@ -70,6 +70,10 @@ func runConnectorFinalizerPass(s *Server, ctx context.Context, l *log.L) {
 	fsm.DispatchOutbox(ctx, s.db, pass, fsm.ApplyEffect(func(ctx context.Context, effect fsm.OutEffect) error {
 		return runConnectorEffect(ctx, s, effect)
 	}), l)
+	attemptPass := fsm.OutboxPass{Now: s.deps.Now, Kind: attemptKind, Limit: 8, Retry: time.Second}
+	fsm.DispatchOutbox(ctx, s.db, attemptPass, fsm.ApplyEffect(func(ctx context.Context, effect fsm.OutEffect) error {
+		return publishAttemptOperation(ctx, s, effect)
+	}), l)
 }
 
 func connectorDeadlineHook(ctx context.Context, tx *sql.Tx, ch fsm.Change) error {

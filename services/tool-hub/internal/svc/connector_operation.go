@@ -1,9 +1,18 @@
 package svc
 
 import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
 	"time"
 
 	chv1 "github.com/letya999/h-hub/contracts/channel/v1"
+	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
+	herrors "github.com/letya999/h-hub/shared/errors"
+	"github.com/letya999/h-hub/shared/fsm"
 )
 
 // The connector-install operation projects the attempt machine into
@@ -171,4 +180,104 @@ func projectAttemptOperation(v attemptOperationView, created time.Time) chv1.Ope
 		status.Notify = true
 	}
 	return status
+}
+
+const attemptStatusTopic = "operation-status"
+
+// queueAttemptStatusTx records the publication intent in the transition's
+// own transaction, so a snapshot can neither be lost nor published for a
+// state that never committed.
+func queueAttemptStatusTx(ctx context.Context, tx *sql.Tx, id int64) error {
+	key := strconv.FormatInt(id, 10)
+	_, err := tx.ExecContext(ctx, `INSERT INTO fsm.outbox(kind,machine_id,topic,payload)
+		VALUES($1,$2,$3,convert_to($4,'UTF8'))`, attemptKind, key, attemptStatusTopic, key)
+	if err != nil {
+		return fmt.Errorf("queue operation status: %w", err)
+	}
+	return nil
+}
+
+func loadAttemptHistory(ctx context.Context, db *sql.DB, key string) ([]attemptTransition, time.Time, error) {
+	rows, err := db.QueryContext(ctx, `SELECT to_state,event,at FROM fsm.history
+		WHERE kind=$1 AND id=$2 ORDER BY seq`, attemptKind, key)
+	if err != nil {
+		return nil, time.Time{}, fmt.Errorf("read attempt history: %w", err)
+	}
+	defer rows.Close()
+	var history []attemptTransition
+	var created time.Time
+	for rows.Next() {
+		var row attemptTransition
+		if err := rows.Scan(&row.toState, &row.event, &row.at); err != nil {
+			return nil, time.Time{}, fmt.Errorf("scan attempt history: %w", err)
+		}
+		if row.event == "create" {
+			created = row.at
+		}
+		history = append(history, row)
+	}
+	return history, created, rows.Err()
+}
+
+func loadAttemptOperationView(ctx context.Context, db *sql.DB, key string) (attemptOperationView, time.Time, error) {
+	var view attemptOperationView
+	a, err := scanAttempt(db.QueryRowContext(ctx, attemptSelect+" WHERE a.id=$1::bigint", key))
+	if errors.Is(err, sql.ErrNoRows) || herrors.CodeOf(err) == herrors.CodeNotFound {
+		return view, time.Time{}, nil
+	}
+	if err != nil {
+		return view, time.Time{}, err
+	}
+	var owner, conv, action string
+	err = db.QueryRowContext(ctx, `SELECT owner,conversation,action_key FROM owner_requests WHERE id=$1`,
+		a.approval).Scan(&owner, &conv, &action)
+	if err != nil {
+		return view, time.Time{}, fmt.Errorf("read attempt approval: %w", err)
+	}
+	target := a.slot
+	if raw, ok := strings.CutPrefix(action, externalApproval); ok {
+		if review, decErr := thv1.DecodeConnectorReview(raw); decErr == nil && review.Target != "" {
+			target = review.Target
+		}
+	}
+	var revision int64
+	if err := db.QueryRowContext(ctx, `SELECT version FROM fsm.machines WHERE kind=$1 AND id=$2`,
+		attemptKind, key).Scan(&revision); err != nil {
+		return view, time.Time{}, fmt.Errorf("read attempt revision: %w", err)
+	}
+	history, created, err := loadAttemptHistory(ctx, db, key)
+	if err != nil {
+		return view, time.Time{}, err
+	}
+	view = attemptOperationView{id: key, target: target, owner: owner, conversation: conv,
+		stage: a.stage, expires: a.expires, history: history, revision: revision}
+	return view, created, nil
+}
+
+// publishAttemptOperation projects the current machine state and delivers it
+// to the channel. Intermediate revisions may be coalesced away because the
+// highest revision always wins at the renderer.
+func publishAttemptOperation(ctx context.Context, s *Server, effect fsm.OutEffect) error {
+	view, created, err := loadAttemptOperationView(ctx, s.db, effect.MachineID)
+	if err != nil {
+		return err
+	}
+	if view.id == "" {
+		return nil
+	}
+	status := projectAttemptOperation(view, created)
+	if !status.Valid() {
+		return fmt.Errorf("attempt %s projected an invalid status", effect.MachineID)
+	}
+	client, err := requestChannel(s, ctx)
+	if err != nil {
+		return err
+	}
+	_, err = client.PublishStatus(ctx, chv1.PublishStatusReq{Status: status})
+	switch herrors.CodeOf(err) {
+	case herrors.CodeInvalid, herrors.CodeNotFound, herrors.CodeForbidden:
+		s.l.Error(ctx, "operation status refused", err)
+		return nil
+	}
+	return err
 }

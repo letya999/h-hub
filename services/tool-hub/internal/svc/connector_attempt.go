@@ -114,6 +114,9 @@ func insertConnectorAttempt(ctx context.Context, tx *sql.Tx, a connectorAttempt,
 	if err != nil {
 		return a, fmt.Errorf("open connector attempt: %w", err)
 	}
+	if err := queueAttemptStatusTx(ctx, tx, a.id); err != nil {
+		return a, err
+	}
 	return a, nil
 }
 
@@ -131,7 +134,16 @@ func stepConnectorAttempt(ctx context.Context, s *Server, a *connectorAttempt, s
 	if !attemptMachine.Terminal(step.next) {
 		req.DeadlineLimit = a.expires
 	}
-	err := store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error { return attemptMachine.Transition(ctx, tx, req, step.save) })
+	err := store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		return attemptMachine.Transition(ctx, tx, req, func(ctx context.Context, tx *sql.Tx, ch fsm.Change) error {
+			if step.save != nil {
+				if err := step.save(ctx, tx, ch); err != nil {
+					return err
+				}
+			}
+			return queueAttemptStatusTx(ctx, tx, a.id)
+		})
+	})
 	if err != nil {
 		return fmt.Errorf("move connector attempt to %s: %w", step.next, err)
 	}
@@ -158,6 +170,9 @@ func reserveAttemptSlot(ctx context.Context, s *Server, a *connectorAttempt, con
 			if err == nil && !attemptMachine.Terminal(previous.stage) {
 				if err := attemptMachine.Transition(ctx, tx, fsm.Request{ID: previous.key(), Event: "cancel", Actor: "tool-hub"}, nil); err != nil {
 					return fmt.Errorf("supersede connector attempt: %w", err)
+				}
+				if err := queueAttemptStatusTx(ctx, tx, previous.id); err != nil {
+					return err
 				}
 			}
 			if _, err := tx.ExecContext(ctx, "UPDATE connector_attempts SET connector=$2 WHERE id=$1", a.id, conn); err != nil {
@@ -236,6 +251,11 @@ func retryConnectorAttempt(ctx context.Context, s *Server, conn string, revision
 }
 
 func expireConnectorAttempt(ctx context.Context, tx *sql.Tx, ch fsm.Change) error {
+	if seq, parseErr := strconv.ParseInt(ch.ID, 10, 64); parseErr == nil {
+		if err := queueAttemptStatusTx(ctx, tx, seq); err != nil {
+			return err
+		}
+	}
 	var id string
 	err := tx.QueryRowContext(ctx, `SELECT a.connector FROM connector_attempts a JOIN fsm.machines m
 		ON m.kind='connector' AND m.id=a.connector AND m.state='pending'
