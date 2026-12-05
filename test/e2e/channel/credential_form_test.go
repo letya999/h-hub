@@ -81,7 +81,13 @@ func checkMockFormConnector(t *testing.T, peer formPeer) {
 	if peer.auth == "basic" {
 		reviewed = publishedRecipeRef(t, source)
 	}
-	call := workspaceCall{"connectors_begin", `{"recipe":"` + source + `","target":"` + target + `","auth":"` + peer.auth + `"}`}
+	// A recipe reference carries its credential plan inside, so the call
+	// must not repeat the mode; a direct endpoint still takes the hint.
+	args := `{"recipe":"` + source + `","target":"` + target + `"`
+	if strings.HasPrefix(source, "https://") {
+		args += `,"auth":"` + peer.auth + `"`
+	}
+	call := workspaceCall{"connectors_begin", args + `}`}
 	input := f.load("form-start-"+peer.auth, []workspaceStep{{Calls: []workspaceCall{call}}, {ToolResult: `"state":"pending"`, Respond: "review pending"}})
 	f.inject("form-start", input, 0)
 	// A published recipe is approved as a reviewed one; only a first review
