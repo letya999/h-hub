@@ -250,23 +250,37 @@ func AddUser(t *testing.T, id string) (string, string) {
 	return fields[1], fields[2]
 }
 
+// WaitMock waits for one chat message. On timeout it reports what it waited
+// for and what the channel actually said, because a bare deadline tells a
+// reader nothing about which step of a conversation stalled.
 func WaitMock(t *testing.T, external string, after int64, want string, timeout time.Duration) int64 {
 	t.Helper()
-	var seq int64
-	testkit.Poll(t, timeout, 250*time.Millisecond, func() bool {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	tick := time.NewTicker(250 * time.Millisecond)
+	defer tick.Stop()
+	var seen []string
+	var readErr error
+	for {
 		res, err := MockClient(t, external, "ReadOutbox").ReadOutbox(context.Background(), cv1.ReadOutboxReq{External: external, After: after})
 		if err != nil {
-			return false
-		}
-		for _, m := range res.Messages {
-			if strings.Contains(m.Body, want) {
-				seq = m.Seq
-				return true
+			readErr = err
+		} else {
+			readErr = nil
+			seen = seen[:0]
+			for _, m := range res.Messages {
+				if strings.Contains(m.Body, want) {
+					return m.Seq
+				}
+				seen = append(seen, m.Body)
 			}
 		}
-		return false
-	})
-	return seq
+		select {
+		case <-ctx.Done():
+			t.Fatalf("chat never said %q to %s within %s; it said: %s; last read error: %v", want, external, timeout, strings.Join(seen, " | "), readErr)
+		case <-tick.C:
+		}
+	}
 }
 
 func ForgedMock(t *testing.T, owner string) *cv1.Client {
