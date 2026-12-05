@@ -20,21 +20,6 @@ import (
 
 type statusOps struct{ *Server }
 
-// adapterCapabilities declares what a channel can do once, for every
-// operation rendered through it.
-type adapterCapabilities struct {
-	CanEdit        bool
-	MinEditSeconds int
-	TextLimit      int
-}
-
-func channelCapabilities(channel string) adapterCapabilities {
-	if channel == "telegram" {
-		return adapterCapabilities{CanEdit: true, MinEditSeconds: 5, TextLimit: 4096}
-	}
-	return adapterCapabilities{TextLimit: 4096}
-}
-
 func stepMark(state string) string {
 	switch state {
 	case cv1.StepDone:
@@ -49,6 +34,20 @@ func stepMark(state string) string {
 	return "○"
 }
 
+func outcomeTitle(lang locale.Lang, st cv1.OperationStatus, now int64) string {
+	if st.Outcome == nil {
+		return ""
+	}
+	if st.Outcome.State == "done" {
+		return " — " + locale.T(lang, "status.outcome-done", "elapsed", formatElapsed(now-st.StartedAt))
+	}
+	out := " — " + locale.T(lang, "status.outcome-"+st.Outcome.State)
+	if st.Outcome.Detail != "" {
+		out += ": " + st.Outcome.Detail
+	}
+	return out
+}
+
 // renderStatusCard lowers a snapshot into the adapter's plain text within
 // its limit. Elapsed time comes only from step timestamps; a waiting step
 // names the user's action and the remaining hard bound instead of guessing.
@@ -58,17 +57,7 @@ func renderStatusCard(lang locale.Lang, st cv1.OperationStatus, now int64) strin
 	if st.Kind == "connector-install" {
 		title = locale.T(lang, "status.operation-install", "target", st.Title)
 	}
-	if st.Outcome != nil {
-		elapsed := formatElapsed(now - st.StartedAt)
-		if st.Outcome.State == "done" {
-			title += " — " + locale.T(lang, "status.outcome-done", "elapsed", elapsed)
-		} else {
-			title += " — " + locale.T(lang, "status.outcome-"+st.Outcome.State)
-			if st.Outcome.Detail != "" {
-				title += ": " + st.Outcome.Detail
-			}
-		}
-	}
+	title += outcomeTitle(lang, st, now)
 	b.WriteString(title)
 	for _, step := range st.Steps {
 		b.WriteString("\n" + stepMark(step.State) + " " + localizeStep(lang, step))
@@ -112,7 +101,7 @@ func formatElapsed(seconds int64) string {
 func (o *statusOps) publishStatus(ctx context.Context, r cv1.PublishStatusReq) (cv1.PublishStatusResp, error) {
 	st := r.Status
 	if !st.Valid() {
-		return cv1.PublishStatusResp{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("field", "status")
+		return cv1.PublishStatusResp{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("field", "status") //nolint:wrapcheck // shared error form
 	}
 	t, err := o.statusTarget(ctx, st)
 	if err != nil {
@@ -148,14 +137,21 @@ func execStatusTx(ctx context.Context, o *statusOps, t reqTarget, st cv1.Operati
 	post, err := mergeStatusCard(ctx, tx, t, st, raw)
 	if err != nil || !post {
 		if err == nil {
-			err = tx.Commit()
+			err = wrapStatusCommit(tx.Commit())
 		}
 		return err
 	}
 	if err := enqueueStatusCard(ctx, tx, o, t, st); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return wrapStatusCommit(tx.Commit())
+}
+
+func wrapStatusCommit(err error) error {
+	if err != nil {
+		return fmt.Errorf("commit status card: %w", err)
+	}
+	return nil
 }
 
 // mergeStatusCard applies the highest-revision-wins rule and reports

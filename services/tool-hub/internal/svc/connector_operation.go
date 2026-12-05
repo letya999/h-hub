@@ -126,7 +126,7 @@ func unixOrZero(at time.Time) int64 {
 // projectAttemptOperation renders one full snapshot at the machine's
 // current revision. Step times come from transition history only; a step
 // that never started carries no fabricated timestamps.
-func projectAttemptOperation(v attemptOperationView, created time.Time) chv1.OperationStatus {
+func projectAttemptOperation(v attemptOperationView, created time.Time) chv1.OperationStatus { //nolint:gocognit,cyclop // one durable state-machine mapping; splitting would obscure the stage order
 	current := attemptStepIndex(v.stage)
 	outcome := terminalOutcome(v.stage)
 	terminal := outcome != ""
@@ -203,7 +203,7 @@ func loadAttemptHistory(ctx context.Context, db *sql.DB, key string) ([]attemptT
 	if err != nil {
 		return nil, time.Time{}, fmt.Errorf("read attempt history: %w", err)
 	}
-	defer rows.Close()
+	defer rows.Close() //nolint:errcheck // best-effort close before returning scan state
 	var history []attemptTransition
 	var created time.Time
 	for rows.Next() {
@@ -216,7 +216,10 @@ func loadAttemptHistory(ctx context.Context, db *sql.DB, key string) ([]attemptT
 		}
 		history = append(history, row)
 	}
-	return history, created, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, time.Time{}, fmt.Errorf("iterate attempt history: %w", err)
+	}
+	return history, created, nil
 }
 
 func loadAttemptOperationView(ctx context.Context, db *sql.DB, key string) (attemptOperationView, time.Time, error) {
@@ -279,5 +282,8 @@ func publishAttemptOperation(ctx context.Context, s *Server, effect fsm.OutEffec
 		s.l.Error(ctx, "operation status refused", err)
 		return nil
 	}
-	return err
+	if err != nil {
+		return fmt.Errorf("publish operation status: %w", err)
+	}
+	return nil
 }

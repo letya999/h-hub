@@ -68,23 +68,35 @@ func (s OperationStatus) Valid() bool {
 		len(s.Steps) == 0 || strings.ContainsAny(s.Kind+s.Title, "\x00") {
 		return false
 	}
+	active, ok := s.validSteps()
+	if !ok {
+		return false
+	}
+	if s.Outcome == nil {
+		return active <= 1
+	}
+	return s.validOutcome(active)
+}
+
+func (s OperationStatus) validSteps() (int, bool) {
 	active := 0
 	ids := map[string]bool{}
 	for _, step := range s.Steps {
 		if step.ID == "" || !stepStateValid(step.State) || ids[step.ID] {
-			return false
+			return 0, false
 		}
 		ids[step.ID] = true
 		if step.State == StepRunning || step.State == StepWaitingUser {
 			active++
 		}
 		if step.Finished != 0 && step.Started != 0 && step.Finished < step.Started {
-			return false
+			return 0, false
 		}
 	}
-	if s.Outcome == nil {
-		return active <= 1
-	}
+	return active, true
+}
+
+func (s OperationStatus) validOutcome(active int) bool {
 	switch s.Outcome.State {
 	case "done", "failed", "cancelled", "expired":
 	default:

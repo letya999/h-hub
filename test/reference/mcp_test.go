@@ -27,7 +27,7 @@ func TestOfficialRegistrySnapshots(t *testing.T) {
 func TestAcceptanceRecipesValidateAsArtifacts(t *testing.T) {
 	t.Parallel()
 	recipes := Recipes()
-	if len(recipes) != 5 {
+	if len(recipes) != 6 {
 		t.Fatalf("acceptance recipes=%d", len(recipes))
 	}
 	for name, recipe := range recipes {

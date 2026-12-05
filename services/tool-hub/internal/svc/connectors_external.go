@@ -202,6 +202,9 @@ func applyApprovedToolAction(ctx context.Context, s *Server, a ownerreq.Approved
 	if errors.Is(err, errCredentialRefused) {
 		return "channel.credential-refused", nil
 	}
+	if err != nil {
+		s.l.Error(ctx, "connector begin application", err)
+	}
 	switch herrors.CodeOf(err) {
 	case herrors.CodeConflict, herrors.CodeInvalid, herrors.CodeForbidden, herrors.CodeStale, herrors.CodeNotFound:
 		if review.Recipe.Access() != nil {

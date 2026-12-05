@@ -151,7 +151,7 @@ func stepConnectorAttempt(ctx context.Context, s *Server, a *connectorAttempt, s
 	return nil
 }
 
-func reserveAttemptSlot(ctx context.Context, s *Server, a *connectorAttempt, conn string) error {
+func reserveAttemptSlot(ctx context.Context, s *Server, a *connectorAttempt, conn string) error { //nolint:gocognit // one durable state-machine mapping; splitting would obscure the stage order
 	if a.slot == conn {
 		return nil
 	}

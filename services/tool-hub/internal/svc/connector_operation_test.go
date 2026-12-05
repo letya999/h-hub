@@ -34,7 +34,7 @@ func stepState(t *testing.T, status chv1.OperationStatus, id string) string {
 	return ""
 }
 
-func TestAttemptOperationProjectsTheMachineStage(t *testing.T) {
+func TestAttemptOperationProjectsTheMachineStage(t *testing.T) { //nolint:gocognit,cyclop // one durable state-machine mapping; splitting would obscure the stage order
 	t.Parallel()
 	testkit.Req(t, "adr.operation-status.projection")
 	created := time.Unix(1000, 0)
