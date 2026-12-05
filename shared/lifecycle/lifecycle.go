@@ -26,9 +26,6 @@ func NewGroup(ctx context.Context) *Group {
 	return &Group{ctx: c, cancel: cancel}
 }
 
-// Ctx returns the group's context for loops to select on.
-func (g *Group) Ctx() context.Context { return g.ctx }
-
 // Go runs fn under group ownership; Stop joins it.
 func (g *Group) Go(fn func(ctx context.Context)) {
 	g.wg.Add(1)

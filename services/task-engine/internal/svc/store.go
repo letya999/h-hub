@@ -270,20 +270,6 @@ type eventRow struct {
 	data string
 }
 
-// lastEventData returns the newest journal payload for a run.
-func lastEventData(ctx context.Context, tx *sql.Tx, run string) (string, error) {
-	var data string
-	err := tx.QueryRowContext(ctx, `SELECT data FROM run_events
-		WHERE run=$1 ORDER BY seq DESC LIMIT 1`, run).Scan(&data)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	if err != nil {
-		return "", fmt.Errorf("last event: %w", err)
-	}
-	return data, nil
-}
-
 // setHold upserts the hold row and bumps its epoch.
 func setHold(ctx context.Context, db *sql.DB, space string, active bool, note string) (int64, error) {
 	var epoch int64

@@ -53,12 +53,6 @@ func ScopeFrom(ctx context.Context) (OwnerClaims, error) {
 	return ParseOwnerClaims(p.Payload)
 }
 
-// OwnerFrom returns the owner from a verified request principal.
-func OwnerFrom(ctx context.Context) (string, error) {
-	c, err := ScopeFrom(ctx)
-	return c.Owner, err
-}
-
 // ActAsReq asks identity to issue an owner-scoped token.
 type ActAsReq struct {
 	Owner string `json:"owner"`

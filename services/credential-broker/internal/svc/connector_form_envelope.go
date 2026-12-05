@@ -187,10 +187,6 @@ func (s connectorFormOps) openFormFields(f connectorForm, ciphertext []byte) (ma
 	return decodeAttemptFields(f, raw)
 }
 
-func decodeFormFields(definition cv1.FormDefinition, raw []byte) (map[string]string, error) {
-	return decodeAttemptFields(connectorForm{definition: definition}, raw)
-}
-
 func decodeAttemptFields(f connectorForm, raw []byte) (map[string]string, error) {
 	definition := f.definition
 	var fields map[string]string

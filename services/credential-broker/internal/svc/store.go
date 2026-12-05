@@ -31,17 +31,6 @@ func refName(ref string) (string, error) {
 	return ref[len(pre):], nil
 }
 
-// The credential-type registry is code-owned from day one (brief).
-// api-key stores one "value" field; oauth and file are registered so
-// references resolve, their field sets land with their writers.
-var credTypes = map[string][]string{
-	"api-key": {"value"},
-	"oauth":   {"access_token", "refresh_token", "expires_at"},
-	"file":    {"path"},
-}
-
-func validType(t string) bool { _, ok := credTypes[t]; return ok }
-
 // credVersion is the newest non-deleted sealed blob of a credential.
 type credVersion struct {
 	v    int

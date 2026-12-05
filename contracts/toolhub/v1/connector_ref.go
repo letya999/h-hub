@@ -14,8 +14,6 @@ type RecipeRef struct {
 	Registry, Name, Version string
 }
 
-func (r RecipeRef) Bundled() bool { return r.Registry == "mcp" || r.Registry == "toolhive" }
-
 var recipePart = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._+/-]{0,180}$`)
 
 func ParseRecipeRef(raw string) (RecipeRef, error) {

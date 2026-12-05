@@ -204,12 +204,3 @@ func drillRunBlock(lines []string, service string) string {
 	}
 	return b.String()
 }
-
-func scriptContents(t *testing.T, name string) string {
-	t.Helper()
-	data, err := os.ReadFile(name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(data)
-}

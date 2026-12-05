@@ -115,21 +115,6 @@ func insertRuntime(ctx context.Context, tx *sql.Tx, r runtimeRow) error {
 	return nil
 }
 
-func getRuntime(ctx context.Context, db *sql.DB, id string) (runtimeRow, error) {
-	var r runtimeRow
-	err := db.QueryRowContext(ctx, `SELECT id, space, digest, container,
-		endpoint FROM runtimes WHERE id=$1`, id).Scan(
-		&r.id, &r.space, &r.digest, &r.container, &r.endpoint)
-	if errors.Is(err, sql.ErrNoRows) {
-		return r, herrors.New(herrors.CodeNotFound, "err.not-found"). //nolint:wrapcheck // shared error form
-										With("runtime", id)
-	}
-	if err != nil {
-		return r, fmt.Errorf("get runtime: %w", err)
-	}
-	return r, nil
-}
-
 // runtimeForSpace returns the space's latest runtime, "" when none.
 func runtimeForSpace(ctx context.Context, tx *sql.Tx, space string) (runtimeRow, bool, error) {
 	var r runtimeRow
