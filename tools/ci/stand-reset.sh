@@ -24,6 +24,17 @@ bad=0
 for id in $(docker ps -aq --filter "name=$prefix"); do
     found=1
     name=$(docker inspect --format '{{.Name}}' "$id")
+    svc=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.service"}}' "$id")
+    if [ -n "$svc" ]; then
+        want=$(docker image inspect --format '{{.Id}}' "hhub-$svc:local" 2>/dev/null || echo no-local)
+        if [ "$want" != no-local ]; then
+            image=$(docker inspect --format '{{.Image}}' "$id")
+            if [ "$image" != "$want" ]; then
+                echo "STALE $svc" >&2
+                bad=1
+            fi
+        fi
+    fi
     status=$(docker inspect --format '{{.State.Status}}' "$id")
     health=$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$id")
     exitcode=$(docker inspect --format '{{.State.ExitCode}}' "$id")
