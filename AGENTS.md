@@ -69,7 +69,7 @@ its own commit. Keep invariant IDs stable.
   acceptance tests. Use `just images` to build the pinned stack and
   `just up`, `just down` or `just dev <svc>` to operate it.
 - Keep Hermes upstream unpatched. A necessary exception ships with an
-  upstream issue and PR. Build h-hub code from scratch.
+  upstream issue and PR. Borrow code only per [the borrowing ADR](adr/2026-12-05-code-borrowing.md).
 
 ## Local Docker
 
