@@ -89,6 +89,19 @@ func selectMCPEnvironment(spec *createReq, oci wv1.OCI, imageEnv []string, entry
 	return nil
 }
 
+// applyProxyLease connects a leased connector to the space network: its only
+// outbound path is the egress proxy the lease authorizes. Without a lease the
+// worker keeps no route anywhere, exactly as before.
+func applyProxyLease(spec *createReq, oci *wv1.OCI, network string) {
+	if oci.ProxyLease == "" {
+		return
+	}
+	spec.HostConfig.NetworkMode = network
+	proxy := "http://lease:" + oci.ProxyLease + "@egress-gateway:9080"
+	spec.Env = append(spec.Env, "HTTPS_PROXY="+proxy, "https_proxy="+proxy,
+		"HTTP_PROXY="+proxy, "http_proxy="+proxy, "NODE_USE_ENV_PROXY=1")
+}
+
 func validWorkerResources(l WorkerLaunch) bool {
 	p := l.Profile
 	if p.OCI != nil && !imageID.MatchString(l.Adapter) {
@@ -127,6 +140,7 @@ func workerSpec(installation string, l WorkerLaunch) createReq {
 	}
 	if recipe := l.Profile.OCI; recipe != nil {
 		spec.WorkingDir = cmp.Or(recipe.WorkDir, "/workspace")
+		applyProxyLease(&spec, recipe, installation)
 		prefix := []string{l.Profile.Entrypoint, recipe.Executor}
 		if recipe.PeerEnv != "" {
 			prefix = []string{l.Profile.Entrypoint, "mcp-peer", recipe.PeerEnv}

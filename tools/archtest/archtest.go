@@ -53,7 +53,7 @@ var budgets = map[string]lineBudget{
 	"services/ingress-gateway":            {prod: 755, test: 325},
 	"services/memory-hub":                 {prod: 3247, test: 792},
 	"services/model-gateway":              {prod: 766, test: 328},
-	"services/spawn-controller":           {prod: 7436, test: 2010},
+	"services/spawn-controller":           {prod: 7450, test: 2032},
 	"services/task-engine":                {prod: 2209, test: 1135},
 	"services/tool-hub":                   {prod: 7494, test: 2979},
 	"services/tool-hub/internal/ownerreq": {prod: 800, test: 0},

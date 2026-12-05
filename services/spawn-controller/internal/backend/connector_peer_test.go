@@ -47,6 +47,28 @@ func TestWorkerPeerLaunchUsesDeclaredPlaceholder(t *testing.T) {
 	}
 }
 
+func TestWorkerLeaseLaunchJoinsTheSpaceNetwork(t *testing.T) {
+	t.Parallel()
+	launch := WorkerLaunch{WorkspaceVol: "workspace", Slot: 1, Profile: wv1.Profile{
+		Entrypoint: "/cellinit",
+		OCI:        &wv1.OCI{Executor: "mcp", Argv: []string{"/app/mcp", "--stdio"}, ProxyLease: "hhub_connector-egress.payload.sig"},
+	}}
+	spec := workerSpec("hhub-space", launch)
+	if spec.HostConfig.NetworkMode != "hhub-space" {
+		t.Fatalf("a leased connector did not join the space network: %q", spec.HostConfig.NetworkMode)
+	}
+	proxy := "http://lease:hhub_connector-egress.payload.sig@egress-gateway:9080"
+	for _, pair := range []string{"HTTPS_PROXY=" + proxy, "https_proxy=" + proxy, "HTTP_PROXY=" + proxy, "http_proxy=" + proxy, "NODE_USE_ENV_PROXY=1"} {
+		if !slices.Contains(spec.Env, pair) {
+			t.Fatalf("leased worker misses %q in %q", pair, spec.Env)
+		}
+	}
+	launch.Profile.OCI.ProxyLease = ""
+	if spec := workerSpec("hhub-space", launch); spec.HostConfig.NetworkMode != "none" {
+		t.Fatalf("an unleased connector left isolation: %q", spec.HostConfig.NetworkMode)
+	}
+}
+
 func TestWorkerExecCanInspectExitWhenOutputStaysOpen(t *testing.T) {
 	t.Parallel()
 	path := filepath.Join(t.TempDir(), "docker.sock")
