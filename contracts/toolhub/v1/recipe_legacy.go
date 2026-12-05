@@ -3,6 +3,7 @@ package v1
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
@@ -30,6 +31,12 @@ type legacyRecipe struct {
 	SecretFields []string          `json:"secret_fields"`
 	Credential   string            `json:"credential"`
 	Digest       string            `json:"digest"`
+}
+
+func RecipeNeedsReview(err error) bool {
+	var refusal *herrors.Error
+	return errors.As(err, &refusal) && refusal.Code == herrors.CodeInvalid &&
+		refusal.Key == "err.connector-needs-review" && refusal.Args["part"] == "access"
 }
 
 func (r *Recipe) UnmarshalJSON(raw []byte) error {

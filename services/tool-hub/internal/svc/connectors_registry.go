@@ -138,8 +138,11 @@ func recipeRevisionByRef(ctx context.Context, db recipeWriter, key string) (reci
 }
 
 func publishedRecipe(ctx context.Context, db recipeWriter, source string) (recipeRevision, error) {
-	return readRecipeRevision(db.QueryRowContext(ctx, recipeRevisionSelect+
-		"WHERE r.source_key=$1 AND m.state='published' ORDER BY r.reviewed_at DESC, r.version DESC LIMIT 1", source))
+	r, err := readRecipeRevision(db.QueryRowContext(ctx, recipeRevisionSelect+"WHERE r.source_key=$1 AND m.state='published' ORDER BY r.reviewed_at DESC, r.version DESC LIMIT 1", source))
+	if thv1.RecipeNeedsReview(err) {
+		return recipeRevision{}, herrors.New(herrors.CodeNotFound, "err.not-found")
+	}
+	return r, err
 }
 
 func lockRecipeSource(ctx context.Context, tx *sql.Tx, source string) error {

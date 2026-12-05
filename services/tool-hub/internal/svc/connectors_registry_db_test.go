@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
@@ -122,6 +123,78 @@ func TestRetiredAccessCannotBlockTheApprovedCatalog(t *testing.T) {
 	}
 	_, err = loadRecipe(ctx, db, "remote:retired@1")
 	testkit.Deny(t, invariant, err != nil)
+}
+
+func TestFlatCredentialRecipeDoesNotBlockStructuredReplacement(t *testing.T) {
+	t.Parallel()
+	ctx, db := toolDB(t)
+	flats := map[string]string{
+		"access": `{"registry":"remote","name":"flat-access","version":"1","executor":"remote-mcp","remote_url":"https://old.example/mcp","access":{"remote_endpoint":"https://old.example/mcp","headers":{"Authorization":"api_key"}},"digest":"old"}`,
+		"oauth":  `{"registry":"remote","name":"flat-oauth","version":"1","executor":"remote-mcp","remote_url":"https://old.example/mcp","oauth":{"resource":"https://old.example/mcp"},"digest":"old"}`,
+	}
+	for part, flat := range flats {
+		name := "flat-" + part
+		insertFlatPublishedRecipe(t, db, name, flat)
+		replacement := remoteReplacementRecipe(name)
+		draft, err := store.Transaction(ctx, db, func(tx *sql.Tx) (recipeRevision, error) {
+			return recordRecipeDraft(ctx, tx, recipeDraftInput{recipe: replacement, now: time.Now(), revision: true})
+		})
+		if err != nil || draft.state != recipeDraft || draft.supersedes != "" {
+			t.Fatalf("%s replacement did not enter review: %+v, %v", part, draft, err)
+		}
+		err = store.ExecTransaction(ctx, db, func(tx *sql.Tx) error {
+			return publishRecipe(ctx, tx, recipePublication{recipe: draft.recipe, draftDigest: draft.recipe.Digest,
+				reviewer: "owner", grants: []string{"connectors.review"}, now: time.Now()})
+		})
+		if err != nil {
+			t.Fatalf("%s replacement did not publish: %v", part, err)
+		}
+		assertReplacementStates(t, db, "remote:"+name+"@1", "remote:"+name+"@2")
+	}
+}
+
+func insertFlatPublishedRecipe(t *testing.T, db *sql.DB, name, raw string) {
+	t.Helper()
+	_, err := db.ExecContext(t.Context(), `INSERT INTO recipe_catalog(registry,name,version,digest,recipe,source_key)
+		VALUES('remote',$1,'1','old',$2,'remote:'||$1)`, name, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.ExecContext(t.Context(), `INSERT INTO fsm.machines(kind,id,state,actor)
+		VALUES('connector-recipe','remote:'||$1||'@1','published','migration')`, name)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func remoteReplacementRecipe(name string) thv1.Recipe {
+	endpoint := "https://" + name + ".example/mcp"
+	access := &ev1.ConnectorAccess{
+		ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationRemoteMCP, RemoteEndpoint: endpoint},
+		ConnectorApplication: ev1.ConnectorApplication{Headers: map[string]string{"Authorization": "token"}},
+	}
+	return thv1.Recipe{Registry: "remote", Name: name, Version: "2", Source: endpoint,
+		Packaging:    thv1.RecipePackaging{Kind: "remote", Endpoint: endpoint},
+		Transport:    "streamable-http",
+		Inventory:    thv1.RecipeInventory{Tools: map[string]string{"verified_value": "tools.use"}},
+		Requirements: []thv1.RecipeRequirement{thv1.HTTPRequirement(access, "")}}
+}
+
+func assertReplacementStates(t *testing.T, db *sql.DB, oldRef, newRef string) {
+	t.Helper()
+	states := map[string]string{}
+	for _, ref := range []string{oldRef, newRef} {
+		var state string
+		err := db.QueryRowContext(t.Context(), `SELECT state FROM fsm.machines
+			WHERE kind='connector-recipe' AND id=$1`, ref).Scan(&state)
+		if err != nil {
+			t.Fatal(err)
+		}
+		states[ref] = state
+	}
+	if states[oldRef] != "superseded" || states[newRef] != recipePublished {
+		t.Fatalf("replacement lifecycle states: %+v", states)
+	}
 }
 
 func publishCatalogFixture(t *testing.T, db *sql.DB, recipe thv1.Recipe) {
