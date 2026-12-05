@@ -14,18 +14,26 @@ func TestE2ERunnerReusesStackAndRemovesFailedFixture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, tc := range []struct{ group, want string }{
-		{"public-form", "public-form\n"},
-		{"keyring-sources", "keyring-sources: fixture removed\n"},
+	for _, tc := range []struct {
+		name, group, stand, want string
+		wantErr                  bool
+	}{
+		{name: "public-form", group: "public-form", want: "public-form\n"},
+		{name: "keyring-sources", group: "keyring-sources", want: "keyring-sources: fixture removed\n", wantErr: true},
+		{name: "stand-without-test-overlay", group: "public-form", stand: "HHUB_SUB=egress-gateway",
+			want: "must already be running with deploy/compose-test.yaml", wantErr: true},
 	} {
-		t.Run(tc.group, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			root := e2eRunnerFixture(t)
 			cmd := exec.CommandContext(t.Context(), "sh", runner, tc.group)
 			cmd.Dir = root
 			cmd.Env = []string{"PATH=" + root + ":/usr/bin:/bin", "HOSTNAME=runner", "HHUB_PROJECT=test-project"}
+			if tc.stand != "" {
+				cmd.Env = append(cmd.Env, "E2E_STAND_ENV="+tc.stand)
+			}
 			out, err := cmd.CombinedOutput()
-			if (err != nil) != (tc.group == "keyring-sources") || !strings.Contains(string(out), tc.want) {
+			if (err != nil) != tc.wantErr || !strings.Contains(string(out), tc.want) {
 				t.Fatalf("runner: %v\n%s", err, out)
 			}
 		})
@@ -58,7 +66,7 @@ ps) case "$*" in
     esac ;;
 inspect) case "$*" in
     */run/hhub-keyring*) printf 'anonymous-volume\n' ;;
-    *) printf 'bind\n' ;;
+    *) printf '%s\n' "${E2E_STAND_ENV:-HHUB_EGRESS_PRIVATE_SSH=ssh-proof:2222}" ;;
     esac ;;
 cp) : ;;
 run) case "$*" in

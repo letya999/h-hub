@@ -38,10 +38,13 @@ stack_container() {
 
 prepare_stack() {
     model=$(service=scripted-model stack_container)
-    toolhub=$(service=tool-hub stack_container)
+    egress=$(service=egress-gateway stack_container)
     keydist=$(service=keydist stack_container -a)
-    if [ -z "$model" ] || [ -z "$toolhub" ] || [ -z "$keydist" ] ||
-        [ "$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/run/hhub-connector-config"}}{{.Type}}{{end}}{{end}}' "$toolhub")" != bind ]; then
+    # scripted-model proves the test profile; the private SSH peer is only
+    # ever set by deploy/compose-test.yaml.
+    if [ -z "$model" ] || [ -z "$egress" ] || [ -z "$keydist" ] ||
+        ! docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$egress" |
+            grep -q '^HHUB_EGRESS_PRIVATE_SSH='; then
         echo "e2e: $project must already be running with deploy/compose-test.yaml and the test profile" >&2
         exit 2
     fi
