@@ -12,6 +12,7 @@ import (
 	"github.com/letya999/h-hub/shared/auth"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
+	"github.com/letya999/h-hub/shared/secretscan"
 )
 
 func operatorScope(ctx context.Context, external, op string) error {
@@ -42,7 +43,7 @@ func (s *Server) inject(ctx context.Context, r cv1.InjectReq) (cv1.InjectResp, e
 		return cv1.InjectResp{}, err
 	}
 	kind := "text"
-	if containsChatSecret(r.Text) {
+	if secretscan.Contains(r.Text) {
 		kind, r.Text = "secret", ""
 	}
 	id, err := randomID("in-")

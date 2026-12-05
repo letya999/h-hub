@@ -14,6 +14,7 @@ import (
 	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/log"
 	"github.com/letya999/h-hub/shared/peertls"
+	"github.com/letya999/h-hub/shared/secretscan"
 )
 
 // telegramTokenRef is the broker object the owner installs with
@@ -143,7 +144,7 @@ func normalizeUpdate(u tgRawUpdate) tgUpdate {
 	out.ChatID = m.Chat.ID
 	out.Topic = messageTopic(m)
 	switch {
-	case containsChatSecret(m.Text) || containsChatSecret(m.Caption):
+	case secretscan.Contains(m.Text) || secretscan.Contains(m.Caption):
 		out.Kind = "secret"
 	case len(m.Photo) > 0:
 		big := largestPhoto(m)

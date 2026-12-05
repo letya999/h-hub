@@ -6,16 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"regexp"
 	"time"
 
 	mv1 "github.com/letya999/h-hub/contracts/memory/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
+	"github.com/letya999/h-hub/shared/secretscan"
 	"github.com/letya999/h-hub/shared/store"
 )
-
-var secretPattern = regexp.MustCompile(`(?i)(cred://|-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:gh[pousr]_|github_pat_|sk-(?:proj-)?|xox[baprs]-|AKIA)[a-z0-9_-]{12,}|\bbearer\s+\S{8,}|(?:password|passwd|secret|token|api[_ -]?key|пароль)\s*[:=]\s*\S+|://[^\s:/]+:[^\s/@]+@|\b[0-9]{7,12}:[a-z0-9_-]{25,})`)
 
 type proposal struct {
 	mv1.StageReq
@@ -28,7 +26,7 @@ func (s *Server) stage(ctx context.Context, req mv1.StageReq, key string) (mv1.P
 	if !req.Valid(key) {
 		return mv1.Proposal{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
-	if secretPattern.MatchString(req.Text) || secretPattern.MatchString(req.Summary) {
+	if secretscan.Contains(req.Text) || secretscan.Contains(req.Summary) {
 		return mv1.Proposal{}, herrors.New(herrors.CodeForbidden, "err.memory-sensitive")
 	}
 	id := digest(req.Owner + "\x00" + req.Space + "\x00" + req.Job + "\x00" + key)

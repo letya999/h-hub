@@ -3,6 +3,8 @@ package svc
 import (
 	"strings"
 	"testing"
+
+	"github.com/letya999/h-hub/shared/secretscan"
 )
 
 func TestSecretTextOrCaptionNeverEntersTelegramUpdate(t *testing.T) {
@@ -26,7 +28,7 @@ func TestSecretTextOrCaptionNeverEntersTelegramUpdate(t *testing.T) {
 			t.Fatal("a detected secret entered photo intake")
 		}
 	}
-	if containsChatSecret("Review commit 61e60db9c75c578b98a527fd4f02f10b4b919fc0") {
+	if secretscan.Contains("Review commit 61e60db9c75c578b98a527fd4f02f10b4b919fc0") {
 		t.Fatal("an ordinary hex revision was mistaken for a credential")
 	}
 }

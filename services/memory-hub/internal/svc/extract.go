@@ -15,6 +15,7 @@ import (
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
 	"github.com/letya999/h-hub/shared/httpapi"
+	"github.com/letya999/h-hub/shared/secretscan"
 	"github.com/letya999/h-hub/shared/store"
 )
 
@@ -54,7 +55,7 @@ func extractTurn(ctx context.Context, s *Server, req mv1.ExtractReq, key string)
 	switch {
 	case err != nil:
 		outcome.State = "uncertain"
-	case !erased && !secretPattern.MatchString(req.Input):
+	case !erased && !secretscan.Contains(req.Input):
 		outcome = extractCandidates(ctx, s, req)
 	}
 	return outcome, completeExtraction(ctx, s, id, outcome)
@@ -183,7 +184,7 @@ func decodeCandidates(raw json.RawMessage) ([]memoryCandidate, error) {
 }
 
 func storeCandidate(ctx context.Context, s *Server, req mv1.ExtractReq, c memoryCandidate) (bool, error) {
-	if !validVaultPath(c.Path) || !validText(c.Line, 280) || !validText(c.Summary, 120) || secretPattern.MatchString(c.Quote) {
+	if !validVaultPath(c.Path) || !validText(c.Line, 280) || !validText(c.Summary, 120) || secretscan.Contains(c.Quote) {
 		return false, nil
 	}
 	proof := mv1.CandidateProof{Topic: c.Path, Summary: c.Summary}
