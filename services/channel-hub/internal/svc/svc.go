@@ -52,11 +52,11 @@ func (s *Server) Mux() *http.ServeMux {
 	reqOps := &requestOps{s}
 	ops := cv1.Ops(cv1.Handlers{Inject: s.inject, ReadOutbox: s.readOutbox,
 		Alert: (&alertOps{s}).alert, DeliverRequest: reqOps.deliverRequest,
-		RetractRequest: reqOps.retractRequest})
+		RetractRequest: reqOps.retractRequest, PublishStatus: (&statusOps{s}).publishStatus})
 	ver := httpapi.EdgeVerifier(s.deps.OperatorPub, "operator", s.sub, s.deps.Edges, s.deps.Now)
 	serviceVer := httpapi.ServiceVerifier(s.deps.Issuer, s.sub, s.deps.Edges, s.deps.Now)
 	for name, op := range ops {
-		if name == "Alert" || name == "DeliverRequest" || name == "RetractRequest" {
+		if name == "Alert" || name == "DeliverRequest" || name == "RetractRequest" || name == "PublishStatus" {
 			mux.Handle("/v1/"+name, httpapi.HandleAuth(serviceVer, func(w http.ResponseWriter, r *http.Request, _ httpapi.Principal) error { return op(w, r) }))
 			continue
 		}
