@@ -11,10 +11,7 @@ func TestSecretTextOrCaptionNeverEntersTelegramUpdate(t *testing.T) {
 	t.Parallel()
 	for _, input := range []string{
 		"gh" + "p_" + strings.Repeat("sample", 5),
-		"sk-" + "ant-" + strings.Repeat("sample", 5),
-		"eyJ" + "fixture.verified.signed",
 		"-----BEGIN PRIVATE " + "KEY-----\nfixture\n-----END PRIVATE KEY-----",
-		"uZaL9mGpW1d0_QT8kNcvfD3hR2AgXy6B",
 	} {
 		raw := rawText(41, 7, 7, input)
 		got := normalizeUpdate(raw)

@@ -45,7 +45,7 @@ var budgets = map[string]lineBudget{
 	"contracts/toolhub":                   {prod: 4315, test: 417},
 	"contracts/worker":                    {prod: 1731, test: 336},
 	"internal/descriptor":                 {prod: 1071, test: 311},
-	"services/channel-hub":                {prod: 3353, test: 1544},
+	"services/channel-hub":                {prod: 3353, test: 1542},
 	"services/credential-broker":          {prod: 5951, test: 3014},
 	"services/egress-gateway":             {prod: 4019, test: 2587},
 	"services/harness-runtime":            {prod: 2342, test: 723},
@@ -78,7 +78,7 @@ var budgets = map[string]lineBudget{
 	"test/fixtures":                       {prod: 20, test: 0},
 	"test/reference":                      {prod: 257, test: 121},
 	"test/scripted-model":                 {prod: 454, test: 119},
-	"tools/archtest":                      {prod: 347, test: 34},
+	"tools/archtest":                      {prod: 345, test: 33},
 	"tools/backup":                        {prod: 74, test: 331},
 	"tools/descriptor":                    {prod: 110, test: 0},
 	"tools/devenv":                        {prod: 131, test: 0},
@@ -122,7 +122,7 @@ func Check(root string) error {
 			return err
 		}
 	}
-	return budgetLines(root, files)
+	return budgetLines(root, files, budgets)
 }
 
 // skip reports whether a walk path is excluded (.git, broken examples).
@@ -130,10 +130,7 @@ func skip(rel string, d fs.DirEntry) bool {
 	if d.IsDir() && rel == ".git" {
 		return true
 	}
-	if rel == brokenPrefix || strings.HasPrefix(rel, brokenPrefix+"/") {
-		return true
-	}
-	return false
+	return rel == brokenPrefix || strings.HasPrefix(rel, brokenPrefix+"/")
 }
 
 type typeInfo struct {
@@ -262,15 +259,15 @@ func info(types map[string]*typeInfo, name string) *typeInfo {
 }
 
 // budgetLines enforces coverage, ceiling and ratchet for every Go file.
-func budgetLines(root string, files []string) error {
+func budgetLines(root string, files []string, table map[string]lineBudget) error {
 	use := map[string]*lineBudget{}
 	for _, p := range files {
 		if err := accountLineFile(root, p, use); err != nil {
 			return err
 		}
 	}
-	keys := make([]string, 0, len(budgets))
-	for key := range budgets {
+	keys := make([]string, 0, len(table))
+	for key := range table {
 		keys = append(keys, key)
 	}
 	sort.Strings(keys)
@@ -279,11 +276,18 @@ func budgetLines(root string, files []string) error {
 		if u == nil {
 			u = &lineBudget{}
 		}
-		if err := checkLineBudget(key, *u, budgets[key]); err != nil {
+		if err := checkLineBudget(key, *u, table[key]); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func checkLineBudget(key string, got, budget lineBudget) error {
+	if err := checkLineKind(key, "production", got.prod, budget.prod); err != nil {
+		return err
+	}
+	return checkLineKind(key, "test", got.test, budget.test)
 }
 
 func accountLineFile(root, p string, use map[string]*lineBudget) error {
@@ -327,13 +331,6 @@ func budgetKey(rel string) string {
 		}
 	}
 	return best
-}
-
-func checkLineBudget(key string, got, budget lineBudget) error {
-	if err := checkLineKind(key, "production", got.prod, budget.prod); err != nil {
-		return err
-	}
-	return checkLineKind(key, "test", got.test, budget.test)
 }
 
 func checkLineKind(key, kind string, got, budget int) error {
