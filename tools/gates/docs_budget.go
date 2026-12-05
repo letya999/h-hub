@@ -8,7 +8,11 @@ import (
 	"strings"
 )
 
-const docsMaxLines = 1500
+// docsMaxLines bounds product documentation plus ADRs. Seventy-five ADRs
+// already fit in about ten lines each; the ceiling rose for the connector
+// recipe programme, which records its owner decisions as ADRs, and it still
+// refuses an essay.
+const docsMaxLines = 1800
 
 // DocsBudget limits product documentation and allows ADRs under adr/.
 func DocsBudget(root string) error {
