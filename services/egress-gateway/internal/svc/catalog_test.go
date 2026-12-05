@@ -33,6 +33,32 @@ func TestCatalogSelectsAnOfflineOCIWithoutLocalRegistration(t *testing.T) {
 	}
 }
 
+func TestToolhiveOutboundBecomesLaunchHosts(t *testing.T) {
+	t.Parallel()
+	const image = "ghcr.io/example/live-clock:1"
+	meta := `"_meta":{"io.modelcontextprotocol.registry/publisher-provided":{"io.github.stacklok":{"` + image + `":{"status":"Active","permissions":{"network":{"outbound":%s}}}}}}`
+	server := `{"name":"io.example/live-clock","version":"1","packages":[{"registryType":"oci","identifier":"` + image + `","transport":{"type":"stdio"}}],` + meta + `}`
+	record, err := (CatalogRecipes{}).parseCatalog("toolhive", toolhiveRaw+"live-clock/server.json",
+		[]byte(fmt.Sprintf(server, `{"allow_host":[".example.com","api.other.io"],"allow_port":[443,8443]}`)), "")
+	if err != nil {
+		t.Fatalf("declared outbound refused: %v", err)
+	}
+	want := []string{".example.com:443", ".example.com:8443", "api.other.io:443", "api.other.io:8443"}
+	if fmt.Sprint(record.Hosts) != fmt.Sprint(want) {
+		t.Fatalf("outbound did not fold into launch hosts: %v", record.Hosts)
+	}
+	for _, outbound := range []string{
+		`{"insecure_allow_all":true,"allow_host":[".example.com"]}`,
+		`{"allow_host":["*.example.com"]}`,
+		`{"allow_host":["https://example.com"]}`,
+		`{"allow_host":[".example.com"],"allow_port":[0]}`,
+	} {
+		if _, err := (CatalogRecipes{}).parseCatalog("toolhive", toolhiveRaw+"live-clock/server.json", []byte(fmt.Sprintf(server, outbound)), ""); err == nil {
+			t.Fatalf("outbound %s accepted without review", outbound)
+		}
+	}
+}
+
 func TestOfficialRegistryBrowserLinkPinsPublishedVersion(t *testing.T) {
 	t.Parallel()
 	const host = "https://registry.modelcontextprotocol.io"

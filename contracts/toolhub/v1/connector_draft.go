@@ -35,7 +35,7 @@ func DraftCatalogRecipe(source ev1.CatalogRecord, pin ev1.Image) (Recipe, error)
 		return recipe, err
 	}
 	recipe.Packaging.Image = pin.Reference
-	recipe.Launch = RecipeLaunch{Argv: append(slices.Clone(pin.Argv), source.LaunchArgs...), WorkDir: pin.WorkDir, Environment: source.LaunchEnv}
+	recipe.Launch = RecipeLaunch{Argv: append(slices.Clone(pin.Argv), source.LaunchArgs...), WorkDir: pin.WorkDir, Environment: source.LaunchEnv, Hosts: slices.Clone(source.Hosts)}
 	recipe.Inventory.Tools = make(map[string]string)
 	if source.Access != nil {
 		if (source.Git == nil && pin.Reference != source.ApprovedPin) || source.Access.RemoteEndpoint != "" || !source.Access.Valid() {

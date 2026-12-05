@@ -101,8 +101,55 @@ type toolhiveReview struct {
 	Tools       []string
 	Status      string
 	Permissions struct {
-		Network struct{ Outbound map[string]json.RawMessage }
+		Network struct {
+			Outbound struct {
+				InsecureAllowAll bool     `json:"insecure_allow_all"`
+				AllowHost        []string `json:"allow_host"`
+				AllowPort        []int    `json:"allow_port"`
+			}
+		}
 	}
+}
+
+var outboundHost = regexp.MustCompile(`^\.?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$`)
+
+// outboundHosts folds the declared ToolHive network fact into launch
+// hosts as host:port pairs; a leading dot admits subdomains, wildcards
+// do not exist, and a missing port list means 443.
+func (r toolhiveReview) outboundHosts() ([]string, bool) {
+	out := r.Permissions.Network.Outbound
+	ports, ok := outboundPorts(out.AllowPort, len(out.AllowHost))
+	if out.InsecureAllowAll || len(out.AllowHost) > 16 || !ok {
+		return nil, false
+	}
+	hosts := make([]string, 0, len(out.AllowHost)*len(ports))
+	for _, host := range out.AllowHost {
+		if len(host) > 253 || !outboundHost.MatchString(host) {
+			return nil, false
+		}
+		for _, port := range ports {
+			if len(hosts) >= 32 {
+				return nil, false
+			}
+			hosts = append(hosts, fmt.Sprintf("%s:%d", host, port))
+		}
+	}
+	return hosts, true
+}
+
+func outboundPorts(raw []int, hosts int) ([]int, bool) {
+	if len(raw) > 8 {
+		return nil, false
+	}
+	if len(raw) == 0 && hosts != 0 {
+		raw = []int{443}
+	}
+	for _, port := range raw {
+		if port < 1 || port > 65535 {
+			return nil, false
+		}
+	}
+	return raw, true
 }
 
 type catalogPackage struct {
@@ -198,6 +245,8 @@ func (c CatalogRecipes) catalogRecord(source, endpoint string, record catalogSer
 	if !review.offline() {
 		return ev1.CatalogRecord{}, connectorNeedsReview("network")
 	}
+	hosts, _ := review.outboundHosts()
+	out.Hosts = hosts
 	if source == "toolhive" {
 		out.Tools = slices.Clone(review.Tools)
 	}
@@ -265,7 +314,8 @@ func (p catalogPackage) missingFields() string {
 }
 
 func (r toolhiveReview) offline() bool {
-	return len(r.Permissions.Network.Outbound) == 0 && len(r.Tools) <= 32 && slices.Contains([]string{"", "Active"}, r.Status)
+	_, ok := r.outboundHosts()
+	return ok && len(r.Tools) <= 32 && slices.Contains([]string{"", "Active"}, r.Status)
 }
 
 func decodeCatalog(source, endpoint string, raw []byte) (catalogServer, error) {

@@ -36,6 +36,7 @@ func CatalogOCIAddress(raw string) bool {
 type CatalogRecord struct {
 	Source, Name, Version string
 	Image                 string
+	Hosts                 []string `json:",omitempty"`
 	RemoteURL             string
 	SSE                   *SSEMessages `json:",omitempty"`
 	Endpoints             []string     `json:",omitempty"`
