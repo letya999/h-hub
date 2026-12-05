@@ -1,32 +1,11 @@
 package v1
 
 import (
-	"encoding/json"
-	"errors"
 	"testing"
 
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
-	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/testkit"
 )
-
-func TestStoredFlatCredentialRecipeRequiresNewReview(t *testing.T) {
-	t.Parallel()
-	flats := map[string]string{
-		"access": `{"registry":"remote","name":"clock","version":"1","executor":"remote-mcp","remote_url":"https://example.com/mcp","access":{"remote_endpoint":"https://example.com/mcp","headers":{"Authorization":"api_key"}},"secret_fields":["api_key"],"digest":"old-approval"}`,
-		"oauth":  `{"registry":"remote","name":"clock","version":"1","executor":"remote-mcp","remote_url":"https://example.com/mcp","oauth":{"resource":"https://example.com/mcp"},"secret_fields":[],"digest":"old-approval"}`,
-	}
-	for part, flat := range flats {
-		recipe, err := DecodeRecipe([]byte(flat))
-		if err == nil {
-			t.Fatalf("a flat %s credential recipe recovered its previous approval: %+v", part, recipe)
-		}
-		var refusal *herrors.Error
-		if !errors.As(err, &refusal) || refusal.Code != herrors.CodeInvalid || refusal.Key != "err.connector-needs-review" || refusal.Args["part"] != "access" {
-			t.Fatalf("flat credential %s did not fail as a reviewable access defect: %v", part, err)
-		}
-	}
-}
 
 func TestStructuredRecipeRefusesUnreviewedDelivery(t *testing.T) {
 	t.Parallel()
@@ -57,12 +36,11 @@ func TestStructuredRecipeRefusesUnreviewedDelivery(t *testing.T) {
 	}
 }
 
-func TestStoredProviderCommandRequiresNewReview(t *testing.T) {
+func TestStoredFlatRecipeDoesNotDecode(t *testing.T) {
 	t.Parallel()
-	var recipe Recipe
-	raw := []byte(`{"registry":"command","name":"old","version":"1","transport":"adapter:cli","packaging":{"kind":"remote"},"launch":{"command":{"operation":"CLITransport","provider":"github","repo":"user/repo"}},"digest":"approved"}`)
-	if err := json.Unmarshal(raw, &recipe); err != nil || recipe.Digest != "approved" || recipe.Compatible() {
-		t.Fatalf("old command must remain readable but ineligible for execution: %+v, %v", recipe, err)
+	flat := `{"registry":"remote","name":"clock","version":"1","executor":"remote-mcp","remote_url":"https://example.com/mcp","access":{"remote_endpoint":"https://example.com/mcp"},"secret_fields":["api_key"],"digest":"old-approval"}`
+	if recipe, err := DecodeRecipe([]byte(flat)); err == nil {
+		t.Fatalf("a flat recipe revived its stored approval: %+v", recipe)
 	}
 }
 

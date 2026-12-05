@@ -58,17 +58,16 @@ type RecipeAuth struct {
 }
 
 type RecipeField struct {
-	ID             string       `json:"id"`
-	Kind           string       `json:"kind"`
-	Required       bool         `json:"required"`
-	Sensitive      bool         `json:"sensitive"`
-	Max            int          `json:"max"`
-	Label          cv1.FormText `json:"label,omitzero" yaml:"label"`
-	Help           cv1.FormText `json:"help,omitzero" yaml:"help,omitempty"`
-	LegacyLabelKey string       `json:"label_key,omitempty" yaml:"-"`
-	Mode           string       `json:"mode,omitempty"`
-	SourceRule     string       `json:"source_rule,omitempty"`
-	Provenance     string       `json:"provenance,omitempty"`
+	ID         string       `json:"id"`
+	Kind       string       `json:"kind"`
+	Required   bool         `json:"required"`
+	Sensitive  bool         `json:"sensitive"`
+	Max        int          `json:"max"`
+	Label      cv1.FormText `json:"label,omitzero" yaml:"label"`
+	Help       cv1.FormText `json:"help,omitzero" yaml:"help,omitempty"`
+	Mode       string       `json:"mode,omitempty"`
+	SourceRule string       `json:"source_rule,omitempty"`
+	Provenance string       `json:"provenance,omitempty"`
 }
 
 type RecipeDelivery struct {
@@ -261,7 +260,7 @@ func matchesRequirement(got, expected RecipeRequirement) bool {
 
 func validRecipeFormText(fields []RecipeField) bool {
 	for _, field := range fields {
-		if field.LegacyLabelKey != "" || !cv1.ValidFormText(field.Label, field.Help) {
+		if !cv1.ValidFormText(field.Label, field.Help) {
 			return false
 		}
 	}
