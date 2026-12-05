@@ -209,6 +209,18 @@ func RecipeFields(names []string) []RecipeField {
 	return fields
 }
 
+// builtinCLIRequirement stays a function rather than a method: Recipe sits
+// at the repository's method budget. It answers a reviewed CLI recipe that takes its
+// credential from the installation. A release ships its recipes under the
+// platform registry, so both reviewed origins qualify.
+func builtinCLIRequirement(r Recipe, got RecipeRequirement) bool {
+	if r.Registry != "operator" && r.Registry != "platform" {
+		return false
+	}
+	return r.Executor() == "cli" && got.Delivery.Kind == "builtin-cli" &&
+		got.Delivery.Builtin != "" && validRecipeFormText(got.Fields)
+}
+
 func (r Recipe) supportedRequirement() bool {
 	if r.Launch.File != nil {
 		return soleRequirementMatches(r.Requirements, fileRequirement(*r.Launch.File))
@@ -229,7 +241,7 @@ func (r Recipe) supportedRequirement() bool {
 	case r.OAuth() != nil:
 		return matchesRequirement(got, oauthRequirement(r.OAuth()))
 	default:
-		return r.Registry == "operator" && r.Executor() == "cli" && got.Delivery.Kind == "builtin-cli" && got.Delivery.Builtin != "" && validRecipeFormText(got.Fields)
+		return builtinCLIRequirement(r, got)
 	}
 }
 
