@@ -73,7 +73,7 @@ func (f memoryFixture) search(query string) []mv1.Evidence {
 func TestMemoryRejectsSensitiveIntake(t *testing.T) {
 	t.Parallel()
 	f := openMemory(t)
-	for _, text := range []string{"password: local-canary-value", "cred://builtin/fixture", "Пароль = местная-метка"} {
+	for _, text := range []string{"password: kX9v2mQ7pLzR4w", "cred://builtin/fixture", "Пароль = jq7Xk2M9zP"} {
 		_, err := f.s.stage(t.Context(), mv1.StageReq{Scope: f.scope, Job: "job", Run: "run",
 			Change: mv1.Change{Kind: mv1.Capture, Text: text}}, "sensitive")
 		if herrors.CodeOf(err) != herrors.CodeForbidden {

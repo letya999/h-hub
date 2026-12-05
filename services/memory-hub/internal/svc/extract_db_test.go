@@ -43,7 +43,7 @@ func TestExtractionRefusesSensitiveAndErasedSources(t *testing.T) {
 	calls := extractionFixture(t, f)
 	req := extractionRequest(f)
 	sensitive := req
-	sensitive.Run, sensitive.Input = "sensitive", "password: fixture-must-stay-out"
+	sensitive.Run, sensitive.Input = "sensitive", "password: mQ9xK2vL7pRw4z"
 	out, err := extractTurn(t.Context(), f.s, sensitive, sensitive.Run)
 	check(t, err)
 	testkit.Deny(t, "adr.memory-source-text.derived-facts", out.State == "refused" && calls.Load() == 0)

@@ -70,7 +70,7 @@ var budgets = map[string]lineBudget{
 	"shared/peertls":                      {prod: 197, test: 79},
 	"shared/proctree":                     {prod: 32, test: 41},
 	"shared/seal":                         {prod: 79, test: 111},
-	"shared/secretscan":                   {prod: 39, test: 44},
+	"shared/secretscan":                   {prod: 39, test: 42},
 	"shared/store":                        {prod: 633, test: 175},
 	"shared/testkit":                      {prod: 532, test: 66},
 	"shared/workspacefs":                  {prod: 301, test: 0},
