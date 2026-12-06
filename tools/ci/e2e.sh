@@ -79,7 +79,9 @@ if [ "$mode" = list ]; then
 fi
 limit=6m
 if [ "$group" = hermes ]; then limit=10m; fi
-set -- -tags hhube2e -count=1 -parallel 2 -timeout "$limit" -run "$include" -skip "$exclude" "$@"
+parallel=2
+if [ "$group" = connectors ]; then parallel=4; fi
+set -- -tags hhube2e -count=1 -parallel "$parallel" -timeout "$limit" -run "$include" -skip "$exclude" "$@"
 case "$group" in
     terminal|memory) set -- -p 1 "$@" ;;
 esac
