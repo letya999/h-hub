@@ -66,9 +66,8 @@ func TestReviewedCLIReadsGitThroughApprovedPeer(t *testing.T) {
 	finish()
 }
 
-// checkConnectorEgressLeaseRefused proves the lease host boundary end to end:
-// the connector follows a redirect like any client, the proxy refuses the
-// tunnel, and the target never observes a connection, let alone the credential.
+// checkConnectorEgressLeaseRefused proves the lease host boundary: the proxy
+// refuses the redirect tunnel and the target never observes a connection.
 func checkConnectorEgressLeaseRefused(t *testing.T, f *workspaceProof, digest string, peer *gitCredentialPeer) {
 	t.Helper()
 	var other atomic.Int32
@@ -97,8 +96,7 @@ func gitCLIRecipe() thv1.CLIRecipe {
 }
 
 // The connector receives the real credential in its environment — the reviewed
-// delivery — and uses it against the reviewed origin; fixture TLS verification
-// is not the property under test, the lease and credential boundary are.
+// delivery; fixture TLS verification is not the property under test.
 const gitProofArgv = `test -n "$GIT_AUTH"
 if grep -rsq 'hhub-secr[e]t-canary-' /tmp /var/tmp; then exit 92; fi
 export GIT_SMART_HTTP=0 GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_SSL_NO_VERIFY=true
@@ -148,8 +146,7 @@ type gitCredentialPeer struct {
 	reflect, redirect atomic.Bool
 }
 
-// serveGitPeer registers the fixture on the local socket for server-side
-// verification; the connector-traffic network fixture lands with step 1.
+// serveGitPeer registers the fixture socket for server-side verification.
 func serveGitPeer(t *testing.T, upstream *url.URL, secret string) *gitCredentialPeer {
 	t.Helper()
 	var peer gitCredentialPeer
