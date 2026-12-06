@@ -4,18 +4,7 @@ The service headings name the owner. Built entries describe current code and tar
 
 ## Service edges
 
-[The deployment descriptor](../deploy/descriptor.yaml) owns the exact
-operation edges. Each edge names the caller, callee and approved operations.
-Channel-hub calls identity, task, tool, model, spawn and broker. Task calls
-identity, spawn, channel, harness and tool. Spawn calls broker, tool and
-harness. Harness calls task, model and tool. Tool calls spawn, identity,
-channel and task. Model calls spawn and broker. Hubctl is the operator client.
-
-The path starts at channel intake, queues a job in task-engine, and enters
-Hermes through the pinned adapter. Model and tool calls take their separate
-paths. Run receipts return to task-engine for channel delivery.
-See `TestServiceEdgeMatrix`, `TestSpaceTCPMatchesDescriptorMatrix`
-and `TestProductDockerSocketOnlySpawnController`.
+[The deployment descriptor](../deploy/descriptor.yaml) names the caller, callee and authorized operations. Channel intake queues a task-engine job. Hermes uses the pinned adapter. Run receipts return to task-engine for channel delivery. `TestServiceEdgeMatrix`, `TestSpaceTCPMatchesDescriptorMatrix` and `TestProductDockerSocketOnlySpawnController` check these boundaries.
 
 ## identity-hub
 
