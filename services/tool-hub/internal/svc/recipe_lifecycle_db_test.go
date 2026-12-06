@@ -102,6 +102,9 @@ func TestRecipePublicationRequiresReviewAndKeepsEarlierRevision(t *testing.T) {
 	if err := apply(recipePublication{recipe: next.recipe, draftDigest: next.recipe.Digest, reviewer: p.reviewer, grants: p.grants, now: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
+	if repeated := stageRecipeForTest(t, db, changed); repeated.recipe.Ref() != next.recipe.Ref() || repeated.state != recipePublished {
+		t.Fatalf("reimport of the same content replaced its published revision: %+v", repeated)
+	}
 	old, err := recipeRevisionByRef(ctx, db, first.recipe.Ref())
 	if err != nil || old.state != "superseded" || old.recipe.Digest != first.recipe.Digest {
 		t.Fatalf("earlier connection revision: %+v, %v", old, err)

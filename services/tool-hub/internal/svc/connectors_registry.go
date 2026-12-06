@@ -160,7 +160,7 @@ func recordRecipeDraft(ctx context.Context, tx *sql.Tx, in recipeDraftInput) (re
 	if err != nil && herrors.CodeOf(err) != herrors.CodeNotFound {
 		return base, err
 	}
-	if in.catalog && catalogMatchesRevision(base, r, content) {
+	if matchesPublishedRevision(base, r, content, in.catalog) {
 		return base, nil
 	}
 	current, err := findRecipeDraft(ctx, tx, &r, draftIdentity{content: content, base: recipeBaseRef(base), revised: in.revision})
@@ -192,11 +192,12 @@ func recipeSource(ctx context.Context, tx *sql.Tx, in recipeDraftInput) (string,
 	return source, nil
 }
 
-func catalogMatchesRevision(base recipeRevision, r thv1.Recipe, content string) bool {
+func matchesPublishedRevision(base recipeRevision, r thv1.Recipe, content string, catalog bool) bool {
 	if base.state != recipePublished {
 		return false
 	}
-	return base.sourceRevision == content || base.sourceRevision == "" && base.recipe.Ref() == r.Ref() && thv1.MatchesCatalogLaunch(base.recipe, r)
+	return base.sourceRevision == content || catalog && base.sourceRevision == "" &&
+		base.recipe.Ref() == r.Ref() && thv1.MatchesCatalogLaunch(base.recipe, r)
 }
 
 type draftIdentity struct {
