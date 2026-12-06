@@ -54,6 +54,7 @@ func TestReviewedCLIReadsGitThroughApprovedPeer(t *testing.T) {
 	checkConnectorEgressLeaseRefused(t, f, digest, peer)
 	observation = peer.seen.Load()
 	peer.reflect.Store(true)
+	client, run = probeClient(t, f, digest)
 	raw, err = invokeConnectorTool(t, client, run, digest, tool, `{"repo":"reviewed"}`)
 	testkit.Deny(t, "adr.credential-application.approved-recipient", peer.seen.Load() > observation && !strings.Contains(string(raw), secret) &&
 		(err != nil || json.Unmarshal(raw, &out) == nil && out.ExitCode != 0))

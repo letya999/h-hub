@@ -30,8 +30,8 @@ func TestReviewedCLIBindsOnlyDeclaredWorkerArguments(t *testing.T) {
 	}
 	f := newWorkspaceProof(t, "reviewed-cli-"+Nonce)
 	f.activate("user", `{"grants":{"allow":["tools.use"]}}`)
-	f.activate("platform", `{"tools":{"core":["ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage"]}}`)
-	active := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage"]}}`)
+	f.activate("platform", `{"tools":{"core":["ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage","connectors.review"]}}`)
+	active := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.review"]}}`)
 	input := f.load("connect-reviewed-cli", []workspaceStep{
 		{Calls: []workspaceCall{{"connectors_begin", fmt.Sprintf(`{"recipe":%q,"target":"clitest"}`, ref)}}},
 		{ToolResult: `"state":"pending"`, Respond: "CLI recipe confirmation pending."},
