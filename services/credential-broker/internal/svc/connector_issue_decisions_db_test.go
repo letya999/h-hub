@@ -55,28 +55,30 @@ func TestConnectorAuditRecordsUnverifiedPeer(t *testing.T) {
 	}
 }
 
-func TestConnectorAuditPersistsConfirmedVerification(t *testing.T) {
+func TestConnectorAuditPersistsVerification(t *testing.T) {
 	t.Parallel()
 	testkit.Req(t, "adr.credential-verdict.typed-result")
-	s, req, proof := stagedConnectorIssueFixture(t)
-	client, _, _ := connectorLeaseClients(t, s)
-	req.Verify = true
 	ctx := t.Context()
-	lease, err := client.AcquireConnector(ctx, req)
-	if err != nil || lease.Fields["api_key"] != proof {
-		t.Fatalf("issue verification lease: %v", err)
-	}
-	err = client.SettleConnectorUse(ctx, cv1.ConnectorOutcomeReq{Decision: lease.Decision, Result: cv1.ConnectorSucceeded})
-	testkit.Deny(t, "adr.credential-verdict.typed-result", herrors.CodeOf(err) == herrors.CodeForbidden)
-	observation := cv1.ConnectorOutcomeReq{Decision: lease.Decision, Result: cv1.ConnectorConfirmed}
-	for range 2 {
-		if err := client.SettleConnectorUse(ctx, observation); err != nil {
-			t.Fatal(err)
+	for _, verification := range []cv1.ConnectorOutcome{cv1.ConnectorConfirmed, cv1.ConnectorAuthenticated} {
+		s, req, proof := stagedConnectorIssueFixture(t)
+		client, _, _ := connectorLeaseClients(t, s)
+		req.Verify = true
+		lease, err := client.AcquireConnector(ctx, req)
+		if err != nil || lease.Fields["api_key"] != proof {
+			t.Fatalf("issue verification lease: %v", err)
 		}
-	}
-	var count int
-	if err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM outcomes WHERE decision=? AND verification='confirmed'", lease.Decision).Scan(&count); err != nil || count != 1 {
-		t.Fatalf("the confirmed proof was not recorded exactly once: %d %v", count, err)
+		err = client.SettleConnectorUse(ctx, cv1.ConnectorOutcomeReq{Decision: lease.Decision, Result: cv1.ConnectorSucceeded})
+		testkit.Deny(t, "adr.credential-verdict.typed-result", herrors.CodeOf(err) == herrors.CodeForbidden)
+		observation := cv1.ConnectorOutcomeReq{Decision: lease.Decision, Result: verification}
+		for range 2 {
+			if err := client.SettleConnectorUse(ctx, observation); err != nil {
+				t.Fatalf("record verification %q: %v", verification, err)
+			}
+		}
+		var count int
+		if err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM outcomes WHERE decision=? AND result='succeeded' AND verification=?", lease.Decision, verification).Scan(&count); err != nil || count != 1 {
+			t.Fatalf("verification %q was not recorded exactly once: %d %v", verification, count, err)
+		}
 	}
 }
 
