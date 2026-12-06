@@ -145,9 +145,9 @@ func failConnector(ctx context.Context, tx *sql.Tx, conn connectorRow) error {
 }
 
 func liveConnectors(ctx context.Context, db *sql.DB, space string) ([]connectorRow, error) {
-	rows, err := db.QueryContext(ctx, connectorSelect+`
-		JOIN connector_slots sl ON sl.connector=c.id
-		WHERE c.space=$1 AND m.state='live' ORDER BY c.target`, space)
+	rows, err := db.QueryContext(ctx, connectorSelect+` JOIN connector_slots sl ON sl.connector=c.id
+		LEFT JOIN recipe_catalog r ON r.recipe_ref=c.recipe_key
+		WHERE c.space=$1 AND m.state='live' AND (r.recipe IS NULL OR (`+currentCatalogShape+`)) ORDER BY c.target`, space)
 	if err != nil {
 		return nil, fmt.Errorf("live connector read: %w", err)
 	}
