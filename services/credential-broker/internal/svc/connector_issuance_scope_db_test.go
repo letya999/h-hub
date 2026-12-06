@@ -85,6 +85,21 @@ func TestSealedWorkerLeaseChecksRecipientAndCurrentGrant(t *testing.T) {
 	}
 }
 
+func TestWorkerLeaseUsesOnlyReviewedFieldsInLaunchOrder(t *testing.T) {
+	t.Parallel()
+	r := cv1.WorkerCredentialReq{Fields: []string{"password", "username", "password"}}
+	r.Binding.Fields = "password,username"
+	material := map[string]string{"password": "fixture-token", "username": "fixture-user"}
+	value, err := reviewedWorkerValue(r, material)
+	if err != nil || value != `["fixture-token","fixture-user","fixture-token"]` {
+		t.Fatal("worker fields lost their reviewed launch order")
+	}
+	r.Fields[0] = "other"
+	if _, err := reviewedWorkerValue(r, material); herrors.CodeOf(err) != herrors.CodeInvalid {
+		t.Fatal("worker request accepted a field outside the binding")
+	}
+}
+
 func connectorIssueFixture(t *testing.T) (connectorFormOps, cv1.AcquireConnectorReq, string) {
 	t.Helper()
 	s, req, secret := stagedConnectorIssueFixture(t)

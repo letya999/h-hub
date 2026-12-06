@@ -75,7 +75,11 @@ func runReviewedCLI(ctx context.Context, p wv1.CLIProgram, argv []string, creden
 	if err := finishCommand(ctx, cmd); err != nil {
 		return wv1.ExecResp{}, err
 	}
-	if workerValueReflected(out.buf, string(credential)) || workerValueReflected(stderr.buf, string(credential)) {
+	_, values, err := workerCredentialValues(p.CredentialEnv, credential)
+	if err != nil {
+		return wv1.ExecResp{}, err
+	}
+	if workerValuesReflected(out.buf, values) || workerValuesReflected(stderr.buf, values) {
 		return wv1.ExecResp{}, herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
 	result := commandOutput(ctx, cmd, out, stderr)

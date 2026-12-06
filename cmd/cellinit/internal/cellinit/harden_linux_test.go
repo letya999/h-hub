@@ -110,6 +110,21 @@ func TestMCPImagePathDoesNotRequireEnvBinary(t *testing.T) {
 	}
 }
 
+func TestMCPWorkerUsesEverySealedField(t *testing.T) {
+	t.Parallel()
+	program := wv1.MCPProgram{Argv: []string{"/server/mcp"}, CredentialEnv: "EXAMPLE_KEY,EXAMPLE_USER"}
+	cmd, err := mcpCommand(t.Context(), program, []byte(`["fixture-token","fixture-user"]`))
+	if err != nil || !slices.Contains(cmd.Env, "EXAMPLE_KEY=fixture-token") || !slices.Contains(cmd.Env, "EXAMPLE_USER=fixture-user") {
+		t.Fatal("reviewed values were not assigned to their worker variables")
+	}
+	if _, err := mcpCommand(t.Context(), program, []byte(`["fixture-token"]`)); err == nil {
+		t.Fatal("worker command accepted a partial credential envelope")
+	}
+	if !workerValuesReflected([]byte(`{"value":"fixture-user"}`), []string{"fixture-token", "fixture-user"}) {
+		t.Fatal("worker output leaked an additional credential field")
+	}
+}
+
 func privateFixture(t *testing.T) *os.File {
 	t.Helper()
 	f, err := os.CreateTemp("/dev/shm", "hhub-private-")

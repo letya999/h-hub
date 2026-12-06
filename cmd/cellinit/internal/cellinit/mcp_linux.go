@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"syscall"
 	"time"
@@ -120,7 +121,11 @@ func runMCP(ctx context.Context, program wv1.MCPProgram, input io.Reader, output
 	cmd.WaitDelay = time.Second
 	cmd.Stdout = output
 	if len(value) != 0 {
-		finish := protectMCPOutput(cmd, output, string(value))
+		_, values, err := workerCredentialValues(program.CredentialEnv, value)
+		if err != nil {
+			return err
+		}
+		finish := protectMCPOutput(cmd, output, values)
 		defer finish()
 	}
 	pipe, err := cmd.StdinPipe()
@@ -144,7 +149,7 @@ func runMCP(ctx context.Context, program wv1.MCPProgram, input io.Reader, output
 	return errors.Join(waitErr, cleanup)
 }
 
-func protectMCPOutput(cmd *exec.Cmd, output io.Writer, value string) func() {
+func protectMCPOutput(cmd *exec.Cmd, output io.Writer, values []string) func() {
 	r, w := io.Pipe()
 	cmd.Stdout = w
 	done := make(chan struct{})
@@ -153,7 +158,7 @@ func protectMCPOutput(cmd *exec.Cmd, output io.Writer, value string) func() {
 		defer r.Close() //nolint:errcheck // release child stdout on refusal
 		reader := bufio.NewScanner(r)
 		reader.Buffer(nil, 256<<10)
-		for reader.Scan() && !workerValueReflected(reader.Bytes(), value) {
+		for reader.Scan() && !workerValuesReflected(reader.Bytes(), values) {
 			if _, err := output.Write(append(reader.Bytes(), '\n')); err != nil {
 				return
 			}
@@ -163,6 +168,10 @@ func protectMCPOutput(cmd *exec.Cmd, output io.Writer, value string) func() {
 		w.Close() //nolint:errcheck // signal end of child stdout
 		<-done
 	}
+}
+
+func workerValuesReflected(raw []byte, values []string) bool {
+	return slices.ContainsFunc(values, func(value string) bool { return workerValueReflected(raw, value) })
 }
 
 func workerValueReflected(raw []byte, value string) bool {
@@ -189,13 +198,31 @@ func mcpCommand(ctx context.Context, program wv1.MCPProgram, credential []byte) 
 			cmd.Env = append(cmd.Env, entry)
 		}
 	}
-	if name := program.CredentialEnv; name != "" {
-		if len(credential) == 0 || strings.IndexByte(string(credential), 0) >= 0 {
-			return nil, herrors.New(herrors.CodeForbidden, "err.forbidden")
-		}
-		cmd.Env = append(cmd.Env, name+"="+string(credential))
+	names, values, err := workerCredentialValues(program.CredentialEnv, credential)
+	if err != nil {
+		return nil, err
+	}
+	for i, name := range names {
+		cmd.Env = append(cmd.Env, name+"="+values[i])
 	}
 	return cmd, nil
+}
+
+func workerCredentialValues(environment string, raw []byte) ([]string, []string, error) {
+	if environment == "" {
+		return nil, nil, nil
+	}
+	names := strings.Split(environment, ",")
+	values := []string{string(raw)}
+	if len(names) > 1 && json.Unmarshal(raw, &values) != nil {
+		return nil, nil, herrors.New(herrors.CodeForbidden, "err.forbidden")
+	}
+	if len(values) != len(names) || slices.ContainsFunc(values, func(value string) bool {
+		return value == "" || strings.ContainsRune(value, 0)
+	}) {
+		return nil, nil, herrors.New(herrors.CodeForbidden, "err.forbidden")
+	}
+	return names, values, nil
 }
 
 func mcpPath(argv []string) ([]string, string) {
@@ -224,7 +251,7 @@ func credentialRoutes(mux *http.ServeMux, token string, credentialEnv string) (*
 	}
 	_, encoded, _ := strings.Cut(selected[0], "=")
 	issuer, err := base64.RawStdEncoding.DecodeString(encoded)
-	if err != nil || len(issuer) != ed25519.PublicKeySize || strings.ContainsRune(credentialEnv, ',') {
+	if err != nil || len(issuer) != ed25519.PublicKeySize {
 		return nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	key, err := ecdh.P256().GenerateKey(rand.Reader)

@@ -15,7 +15,7 @@ func sealWorkerCredential(s connectorFormOps, ctx context.Context, r cv1.WorkerC
 	if err := verifyWorkerRecipient(s, ctx, r); err != nil {
 		return cv1.WorkerCredential{}, err
 	}
-	lease, err := acquireConnectorLease(s, ctx, r.AcquireConnectorReq, &r.Recipient)
+	lease, err := acquireConnectorLease(s, ctx, r.AcquireConnectorReq, &r)
 	return cv1.WorkerCredential{Envelope: lease.envelope, Decision: lease.Decision}, err
 }
 

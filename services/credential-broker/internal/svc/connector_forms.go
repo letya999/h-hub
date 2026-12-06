@@ -407,18 +407,18 @@ func (s connectorFormOps) acquireConnector(ctx context.Context, r cv1.AcquireCon
 	return lease.AcquireResp, err
 }
 
-func acquireConnectorLease(s connectorFormOps, ctx context.Context, r cv1.AcquireConnectorReq, recipient *cv1.WorkerRecipient) (connectorLease, error) {
+func acquireConnectorLease(s connectorFormOps, ctx context.Context, r cv1.AcquireConnectorReq, worker *cv1.WorkerCredentialReq) (connectorLease, error) {
 	f, err := s.boundConnectorForm(ctx, r.Binding)
 	if err != nil {
 		return connectorLease{}, err
 	}
-	if recipient != nil && f.plan.WorkerPin != recipient.Launch {
+	if worker != nil && f.plan.WorkerPin != worker.Recipient.Launch {
 		return connectorLease{}, herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
 	state := f.status(s.deps.Now()).State
 	switch {
 	case r.Verify && state == "pending", !r.Verify && state == "ready":
-		return issueConnectorLease(s, ctx, f, r, recipient)
+		return issueConnectorLease(s, ctx, f, r, worker)
 	case f.recovery == "relink":
 		return connectorLease{}, herrors.New(herrors.CodeForbidden, "err.credential-recovery-relink")
 	case f.recovery == "reauthorize", !r.Verify && state == "rejected" && len(f.oauthProfile) != 0:

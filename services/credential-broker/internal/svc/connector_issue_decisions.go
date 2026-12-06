@@ -3,7 +3,10 @@ package svc
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
@@ -30,7 +33,7 @@ type connectorLease struct {
 	envelope string
 }
 
-func issueConnectorLease(s connectorFormOps, ctx context.Context, f connectorForm, req cv1.AcquireConnectorReq, recipient *cv1.WorkerRecipient) (connectorLease, error) {
+func issueConnectorLease(s connectorFormOps, ctx context.Context, f connectorForm, req cv1.AcquireConnectorReq, worker *cv1.WorkerCredentialReq) (connectorLease, error) {
 	var out connectorLease
 	passport, err := authorizeConnectorLease(s, ctx, f, req)
 	if err != nil {
@@ -48,14 +51,13 @@ func issueConnectorLease(s connectorFormOps, ctx context.Context, f connectorFor
 	}
 	now, consumer := s.deps.Now(), actorOf(ctx)
 	id, exp := "lease-"+randHex(16), now.Add(leaseTTL).Unix()
-	if recipient != nil {
+	if worker != nil {
 		exp = now.Add(20 * time.Second).Unix()
-		if len(material.fields) != 1 {
-			return out, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+		value, err := reviewedWorkerValue(*worker, material.fields)
+		if err != nil {
+			return out, err
 		}
-		for _, value := range material.fields {
-			out.envelope, err = cv1.SealWorkerValue(s.deps.SelfKey, *recipient, value, exp)
-		}
+		out.envelope, err = cv1.SealWorkerValue(s.deps.SelfKey, worker.Recipient, value, exp)
 		if err != nil {
 			return connectorLease{}, fmt.Errorf("encrypt connector lease: %w", err)
 		}
@@ -67,6 +69,27 @@ func issueConnectorLease(s connectorFormOps, ctx context.Context, f connectorFor
 	}
 	out.AcquireResp = cv1.AcquireResp{Lease: id, ExpiresAt: exp, Fields: material.fields, Decision: id}
 	return out, nil
+}
+
+func reviewedWorkerValue(worker cv1.WorkerCredentialReq, fields map[string]string) (string, error) {
+	if value := fields[worker.Binding.Fields]; len(worker.Fields) == 0 && len(fields) == 1 && value != "" {
+		return value, nil
+	}
+	if len(worker.Fields) < 2 || len(worker.Fields) > 8 ||
+		strings.Join(slices.Compact(slices.Sorted(slices.Values(worker.Fields))), ",") != worker.Binding.Fields {
+		return "", herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+	}
+	values := make([]string, len(worker.Fields))
+	for i, field := range worker.Fields {
+		if values[i] = fields[field]; values[i] == "" {
+			return "", herrors.New(herrors.CodeForbidden, "err.forbidden")
+		}
+	}
+	raw, err := json.Marshal(values)
+	if err != nil {
+		return "", fmt.Errorf("encode worker fields: %w", err)
+	}
+	return string(raw), nil
 }
 
 func recordConnectorIssue(ctx context.Context, tx *sql.Tx, issue connectorIssue) error {

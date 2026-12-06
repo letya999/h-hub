@@ -27,6 +27,7 @@ type WorkerCredentialReq struct {
 	AcquireConnectorReq
 	Recipient WorkerRecipient
 	Proof     string
+	Fields    []string `json:"fields,omitempty"`
 }
 
 type WorkerCredential struct{ Envelope, Decision string }

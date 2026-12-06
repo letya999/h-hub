@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"time"
 
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
@@ -24,7 +26,7 @@ func useConnectorPeer(ctx context.Context, s *Server, conn connectorRow, in conn
 	if err != nil {
 		return nil, err
 	}
-	lease, err := broker.SealWorkerCredential(ctx, cv1.WorkerCredentialReq{Recipient: *in.worker.Recipient, Proof: in.worker.Proof,
+	lease, err := broker.SealWorkerCredential(ctx, cv1.WorkerCredentialReq{Recipient: *in.worker.Recipient, Proof: in.worker.Proof, Fields: workerFields(in.recipe),
 		AcquireConnectorReq: cv1.AcquireConnectorReq{Binding: thv1.ConnectorOperationBinding(in.recipe, connectorBinding(conn), in.actual),
 			Destination: plan.Destination, Operation: plan.Operation}})
 	if err != nil {
@@ -32,6 +34,18 @@ func useConnectorPeer(ctx context.Context, s *Server, conn connectorRow, in conn
 	}
 	raw, err := use(lease.Envelope)
 	return raw, errors.Join(err, reportWorkerCredential(ctx, broker, lease.Decision, workerCredentialResult(raw, err)))
+}
+
+func workerFields(recipe thv1.Recipe) []string {
+	access := recipe.Access()
+	if access == nil || len(access.Environment) < 2 {
+		return nil
+	}
+	fields := make([]string, 0, len(access.Environment))
+	for _, name := range slices.Sorted(maps.Keys(access.Environment)) {
+		fields = append(fields, access.Environment[name])
+	}
+	return fields
 }
 
 func reportWorkerCredential(ctx context.Context, broker cv1.Client, decision string, result cv1.ConnectorOutcome) error {
