@@ -41,9 +41,7 @@ Control plane · Postgres. Orchestrate durable jobs, run admission and receipts.
 
 Control plane · Postgres. Own the Docker lifecycle of spaces and workers.
 
-- Passport compilation, effective digest, layers, activation, registry.yaml, capabilities.yaml and platform templates.
-- Runtime, worker and worker-scope machines cover intent-first launch, worker generation and lease, socket slots, restart and reconciliation. Spawn-controller attests cellinit keys.
-- Effects docker-create, docker-rm, worker create/stop, notify-restart, restart-idle, render-reset and remove-sessions.
+- Owns passport compilation, effective digest, layers, activation, registry.yaml, capabilities.yaml and platform templates. Runtime, worker and worker-scope machines cover intent-first launch, worker generations and leases, socket slots, restart and reconciliation. Spawn-controller attests cellinit keys. Effects cover Docker create and remove, worker create and stop, restart notification and idle restart, render reset and session removal.
 - Owns the lifecycle of each Docker-managed Hermes session volume. Its contents are interpreted by harness-runtime.
 - Tool-hub supplies signed worker admission. Spawn-controller checks the owner, digest and signature and records the installed image ID.
 - Boundary. Tool-hub owns content and admission. Harness-runtime owns Hermes paths, masks and formats. Identity-hub owns tokens.
@@ -128,8 +126,7 @@ Secret zone · SQLCipher. Hold secrets and issue short-lived leases.
 
 Space zone · no database. Supervise the pinned Hermes process.
 
-- Hermes config translation, native inventory and masks, plugin, /opt/hermes paths, admission bridge and session format.
-- Publishes the mount manifest in the adapter image and the pinned skill archives as build artifacts.
+- Owns Hermes config translation, native inventory and masks, the plugin, /opt/hermes paths, the admission bridge and session format. Publishes the mount manifest in the adapter image and the pinned skill archives as build artifacts.
 - Send run receipts to task-engine, model requests to model-gateway and tool requests to tool-hub.
 - Boundary. Spawn-controller launches and mounts. Tool-hub decides admission. Model-gateway owns model routing.
 - Target. Publish the adapter mount manifest and keep rendered Hermes config read-only to the upstream process.
