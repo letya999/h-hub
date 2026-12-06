@@ -83,8 +83,13 @@ func TestRetiredAccessCannotBlockTheApprovedCatalog(t *testing.T) {
 	approved.Digest = approved.ContentDigest()
 	publishCatalogFixture(t, db, approved)
 	const retired = `{"registry":"remote","name":"retired","version":"1","packaging":{"kind":"remote"},"requirements":[{"id":"http","auth":[{"kind":"basic","http":{"basic":{"username":"user","password":"pass"}}}]}]}`
-	if _, err := db.ExecContext(ctx, `INSERT INTO recipe_catalog(registry,name,version,digest,recipe) VALUES ('remote','retired','1','old',$1)`, retired); err != nil {
-		t.Fatal(err)
+	for name, body := range map[string]string{"retired": retired, "flat": `{"registry":"remote","name":"flat","version":"1","argv":[]}`} {
+		if _, err := db.ExecContext(ctx, `INSERT INTO recipe_catalog(registry,name,version,digest,recipe) VALUES ('remote',$1,'1','old',$2)`, name, body); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.ExecContext(ctx, `INSERT INTO fsm.machines(kind,id,state,version,updated_at) VALUES ('connector-recipe',$1,'published',1,now())`, "remote:"+name+"@1"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	got, err := installedRecipes(ctx, db)
 	if err != nil || len(got) != 1 || got[0].Digest != approved.Digest {

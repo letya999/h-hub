@@ -111,7 +111,7 @@ func CredentialPlan(r Recipe, connector string) cv1.ConnectorBindingPlan {
 		Connector: connector, Digest: cmp.Or(r.Digest, r.ContentDigest()), Requirement: requirement.ID,
 		Provider: credentialProvider(r), Purpose: fmt.Sprintf("%x", sha256.Sum256(shape)),
 		Destination: requirement.Recipient.Destination, Operation: requirement.Recipient.Operation, Consumer: "egress-gateway",
-		Capabilities: credentialCapabilities(r),
+		Capabilities: credentialCapabilities(r), WorkerPin: r.WorkerProfile().WorkerCredentialPin(),
 	}
 }
 

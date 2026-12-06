@@ -47,7 +47,7 @@ Control plane · Postgres. Orchestrate durable jobs, run admission and receipts.
 Control plane · Postgres. Own the Docker lifecycle of spaces and workers.
 
 - Passport compilation, effective digest, layers, activation, registry.yaml, capabilities.yaml and platform templates.
-- Runtime, worker and worker-scope machines cover intent-first launch, worker generation and lease, socket slots, restart and reconciliation.
+- Runtime, worker and worker-scope machines cover intent-first launch, worker generation and lease, socket slots, restart and reconciliation. Spawn-controller attests cellinit keys.
 - Effects docker-create, docker-rm, worker create/stop, notify-restart, restart-idle, render-reset and remove-sessions.
 - Owns the lifecycle of each Docker-managed Hermes session volume. Its contents are interpreted by harness-runtime.
 - Tool-hub supplies signed worker admission. Spawn-controller checks the owner, digest and signature and records the installed image ID.
@@ -139,7 +139,7 @@ Secret zone · SQLCipher. Hold secrets and issue short-lived leases.
 | built | contract | `cred` |
 | built | operation | `cred.Acquire`, `cred.AcquireSkill`, `cred.BindSkill`, `cred.ListConnections`, `cred.Revoke`, `cred.SetSecret` |
 | built | operation | `cred.SetSkillCredential`, `cred.Snapshot` |
-| built | operation | `cred.OpenConnectorForm`, `cred.ConnectorFormView`, `cred.ConnectorFormAccounts`, `cred.DecideConnectorBrowser`, `cred.RejectConnectorAccount`, `cred.SubmitConnectorForm`, `cred.ConnectorFormState`, `cred.SettleConnectorForm`, `cred.AcquireConnector`, `cred.ObserveConnectorUse`, `cred.ForgetConnectorCredential`, `cred.RetireConnectorForm` |
+| built | operation | `cred.OpenConnectorForm`, `cred.ConnectorFormView`, `cred.ConnectorFormAccounts`, `cred.DecideConnectorBrowser`, `cred.RejectConnectorAccount`, `cred.SubmitConnectorForm`, `cred.ConnectorFormState`, `cred.SettleConnectorForm`, `cred.AcquireConnector`, `cred.SealWorkerCredential`, `cred.ObserveConnectorUse`, `cred.ForgetConnectorCredential`, `cred.RetireConnectorForm` |
 | built | operation | `cred.StartConnectorOAuth`, `cred.CompleteConnectorOAuth` |
 
 ## harness-runtime
@@ -161,7 +161,7 @@ Space zone · no database. Supervise the pinned Hermes process.
 
 Worker PID 1. Execute the approved terminal, MCP or CLI request inside its generation.
 
-- Worker socket HTTP protocol, process supervision, per-session buffers, Landlock and seccomp enforcement.
+- Worker socket HTTP protocol, process supervision, per-session buffers, Landlock and seccomp enforcement. Opens encrypted account credentials for the reviewed child.
 - Boundary. Spawn-controller owns containers and leases. Tool-hub owns terminal sessions and tool rights.
 
 | Status | Kind | Items |

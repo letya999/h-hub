@@ -403,25 +403,29 @@ func publishVerifiedIntake(ctx context.Context, tx *sql.Tx, f connectorForm, now
 }
 
 func (s connectorFormOps) acquireConnector(ctx context.Context, r cv1.AcquireConnectorReq) (cv1.AcquireResp, error) {
+	lease, err := acquireConnectorLease(s, ctx, r, nil)
+	return lease.AcquireResp, err
+}
+
+func acquireConnectorLease(s connectorFormOps, ctx context.Context, r cv1.AcquireConnectorReq, recipient *cv1.WorkerRecipient) (connectorLease, error) {
 	f, err := s.boundConnectorForm(ctx, r.Binding)
 	if err != nil {
-		return cv1.AcquireResp{}, err
+		return connectorLease{}, err
 	}
-	now := s.deps.Now()
-	state := f.status(now).State
-	if r.Verify && state != "pending" || !r.Verify && state != "ready" {
-		if f.recovery == "relink" {
-			return cv1.AcquireResp{}, herrors.New(herrors.CodeForbidden, "err.credential-recovery-relink")
-		}
-		if f.recovery == "reauthorize" {
-			return cv1.AcquireResp{}, oauthSignInAgain()
-		}
-		if !r.Verify && state == "rejected" && len(f.oauthProfile) != 0 {
-			return cv1.AcquireResp{}, oauthSignInAgain()
-		}
-		return cv1.AcquireResp{}, herrors.New(herrors.CodeForbidden, "err.forbidden")
+	if recipient != nil && f.plan.WorkerPin != recipient.Launch {
+		return connectorLease{}, herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
-	return issueConnectorLease(s, ctx, f, r)
+	state := f.status(s.deps.Now()).State
+	switch {
+	case r.Verify && state == "pending", !r.Verify && state == "ready":
+		return issueConnectorLease(s, ctx, f, r, recipient)
+	case f.recovery == "relink":
+		return connectorLease{}, herrors.New(herrors.CodeForbidden, "err.credential-recovery-relink")
+	case f.recovery == "reauthorize", !r.Verify && state == "rejected" && len(f.oauthProfile) != 0:
+		return connectorLease{}, oauthSignInAgain()
+	default:
+		return connectorLease{}, herrors.New(herrors.CodeForbidden, "err.forbidden")
+	}
 }
 
 func (s connectorFormOps) readConnectorAccess(ctx context.Context, f connectorForm, verify bool) (connectorLeaseMaterial, error) {

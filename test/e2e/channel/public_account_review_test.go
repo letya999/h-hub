@@ -19,9 +19,8 @@ func TestPrivateChatCanRejectVerifiedFirstAccount(t *testing.T) {
 	const invariant = "adr.credential-intake.first-account-rollback"
 	testkit.Req(t, invariant)
 	s := startPublicFormStack(t)
-	_, upstream := startGitHTTPFixture(t)
 	secret := "hhub-account-check-" + rand.Text()
-	peer := serveGitPeer(t, upstream, secret)
+	peer := serveGitPeer(t, secret)
 	ref := "command:public-account-" + Nonce + "@1"
 	draft := gitCLIRecipe()
 	if _, err := operatorPackageClient(t).RecipeImport(t.Context(), thv1.RecipeImportReq{Ref: ref, CLI: &draft}); err != nil {

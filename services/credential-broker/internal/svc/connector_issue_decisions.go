@@ -7,6 +7,7 @@ import (
 	"time"
 
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
+	"github.com/letya999/h-hub/shared/clock"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
 	"github.com/letya999/h-hub/shared/store"
@@ -24,8 +25,13 @@ type connectorIssue struct {
 	expires                      int64
 }
 
-func issueConnectorLease(s connectorFormOps, ctx context.Context, f connectorForm, req cv1.AcquireConnectorReq) (cv1.AcquireResp, error) {
-	var out cv1.AcquireResp
+type connectorLease struct {
+	cv1.AcquireResp
+	envelope string
+}
+
+func issueConnectorLease(s connectorFormOps, ctx context.Context, f connectorForm, req cv1.AcquireConnectorReq, recipient *cv1.WorkerRecipient) (connectorLease, error) {
+	var out connectorLease
 	passport, err := authorizeConnectorLease(s, ctx, f, req)
 	if err != nil {
 		return out, err
@@ -42,11 +48,25 @@ func issueConnectorLease(s connectorFormOps, ctx context.Context, f connectorFor
 	}
 	now, consumer := s.deps.Now(), actorOf(ctx)
 	id, exp := "lease-"+randHex(16), now.Add(leaseTTL).Unix()
+	if recipient != nil {
+		exp = now.Add(20 * time.Second).Unix()
+		if len(material.fields) != 1 {
+			return out, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+		}
+		for _, value := range material.fields {
+			out.envelope, err = cv1.SealWorkerValue(s.deps.SelfKey, *recipient, value, exp)
+		}
+		if err != nil {
+			return connectorLease{}, fmt.Errorf("encrypt connector lease: %w", err)
+		}
+		material.fields = nil
+	}
 	issue := connectorIssue{request: req, id: id, version: material.version, passport: passport, actor: consumer, now: now, expires: exp}
 	if err := store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error { return recordConnectorIssue(ctx, tx, issue) }); err != nil {
-		return out, fmt.Errorf("commit connector lease decision: %w", err)
+		return connectorLease{}, fmt.Errorf("commit connector lease decision: %w", err)
 	}
-	return cv1.AcquireResp{Lease: id, ExpiresAt: exp, Fields: material.fields, Decision: id}, nil
+	out.AcquireResp = cv1.AcquireResp{Lease: id, ExpiresAt: exp, Fields: material.fields, Decision: id}
+	return out, nil
 }
 
 func recordConnectorIssue(ctx context.Context, tx *sql.Tx, issue connectorIssue) error {
@@ -67,14 +87,10 @@ func recordConnectorIssue(ctx context.Context, tx *sql.Tx, issue connectorIssue)
 		r.Destination, r.Operation, r.Route, issue.passport, r.Binding.Capability, mode, issue.now.Unix(), issue.expires); err != nil {
 		return fmt.Errorf("record authorized issuance: %w", err)
 	}
-	if err := connectorIssueMachine.Create(ctx, tx, fixedIssueClock{issue.now}, fsm.CreateReq{
+	if err := connectorIssueMachine.Create(ctx, tx, clock.NewFake(issue.now), fsm.CreateReq{
 		ID: issue.id, Initial: "awaiting-outcome", Actor: issue.actor, Deadline: time.Unix(issue.expires, 0),
 	}); err != nil {
 		return fmt.Errorf("await connector use outcome: %w", err)
 	}
 	return nil
 }
-
-type fixedIssueClock struct{ at time.Time }
-
-func (c fixedIssueClock) Now() time.Time { return c.at }

@@ -76,7 +76,7 @@ func run(ctx context.Context, l *log.L, args []string) error {
 	if err != nil {
 		return fmt.Errorf("operator key: %w", err)
 	}
-	refs, sources, err := credentialConfiguration(cfg.Keys)
+	credentials, err := credentialConfiguration(cfg.Keys)
 	if err != nil {
 		return err
 	}
@@ -90,17 +90,17 @@ func run(ctx context.Context, l *log.L, args []string) error {
 		return fmt.Errorf("configure broker peer TLS: %w", err)
 	}
 	s := svc.New(cfg.Sub, db, svc.Deps{
-		Issuer:      issuer,
-		OperatorPub: opPub,
+		Issuer: issuer, OperatorPub: opPub, WorkerAttestor: credentials.attestor,
+		SelfKey:     key,
 		EdgeTab:     tab.For(cfg.Sub),
-		AcquireRefs: refs,
+		AcquireRefs: credentials.refs,
 		Sealer:      sealer,
 		DBPath:      cfg.DBPath,
 		Now:         time.Now,
 		OAuthClient: oauthClient(cfg, tokens, peer),
 		Progress:    formProgressClient(cfg, tokens, peer),
 		CheckGrant:  checkGrantClient(cfg, tokens),
-		Sources:     sources,
+		Sources:     credentials.sources,
 	}, l)
 	return startBroker(ctx, s, key, args, peer)
 }
@@ -127,20 +127,30 @@ func formProgressClient(cfg config.Cfg, tokens *iv1.ServiceTokens, peer *peertls
 	}
 }
 
-func credentialConfiguration(keys string) (map[string]map[string]bool, *svc.ConnectorSources, error) {
+type credentialConfig struct {
+	refs     map[string]map[string]bool
+	sources  *svc.ConnectorSources
+	attestor ed25519.PublicKey
+}
+
+func credentialConfiguration(keys string) (credentialConfig, error) {
 	refs, err := config.AcquireRefs(keys)
 	if err != nil {
-		return nil, nil, fmt.Errorf("credential policy: %w", err)
+		return credentialConfig{}, fmt.Errorf("credential policy: %w", err)
 	}
 	cfg, err := config.ConnectorSources(keys)
 	if err != nil {
-		return nil, nil, fmt.Errorf("configure connector sources: %w", err)
+		return credentialConfig{}, fmt.Errorf("configure connector sources: %w", err)
 	}
 	sources, err := svc.NewConnectorSources(cfg)
 	if err != nil {
-		return nil, nil, fmt.Errorf("register credential sources: %w", err)
+		return credentialConfig{}, fmt.Errorf("register credential sources: %w", err)
 	}
-	return refs, sources, nil
+	attestor, err := auth.LoadPublicKey(filepath.Join(keys, "pubs", "spawn-controller.pub"))
+	if err != nil {
+		return credentialConfig{}, fmt.Errorf("worker attestor: %w", err)
+	}
+	return credentialConfig{refs: refs, sources: sources, attestor: attestor}, nil
 }
 
 func oauthClient(cfg config.Cfg, tokens *iv1.ServiceTokens, peer *peertls.Identity) func(context.Context) (ev1.Client, error) {
@@ -186,7 +196,7 @@ func serve(ctx context.Context, h http.Handler, peer *peertls.Identity) error {
 	protected := []string{"OpenConnectorForm", "ConnectorFormView", "ConnectorFormAccounts", "SubmitConnectorForm",
 		"StartConnectorOAuth", "CompleteConnectorOAuth", "ConnectorFormState", "SettleConnectorForm",
 		"ForgetConnectorCredential", "RetireConnectorForm", "AcquireConnector", "ObserveConnectorUse",
-		"DecideConnectorBrowser", "RejectConnectorAccount"}
+		"DecideConnectorBrowser", "RejectConnectorAccount", "SealWorkerCredential"}
 	if err := peer.Serve(ctx, srv, protected); err != nil {
 		return fmt.Errorf("serve: %w", err)
 	}

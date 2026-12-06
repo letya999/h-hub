@@ -161,7 +161,7 @@ func recordToolEffect(ctx context.Context, s *Server, receipt terminalCall, call
 
 func callOCI(ctx context.Context, c toolCall, w sv1.ClaimWorkerResp, key string, recipe *wv1.OCI) (json.RawMessage, error) {
 	if c.ts.Executor == "cli" {
-		return wv1.CallCLI(ctx, w.SocketSlot, w.Token, key, c.args) //nolint:wrapcheck // the worker call labels failures
+		return wv1.CallCLI(ctx, w.SocketSlot, w.Token, key, wv1.CLIInput{Args: c.args}) //nolint:wrapcheck // the worker call labels failures
 	}
 	return marshalJSON(mcpv1.Call(ctx, mcpv1.Worker{Slot: w.SocketSlot, Token: w.Token, Key: key},
 		recipe.Inventory, &mcp.CallToolParams{Name: c.name, Arguments: c.args}))

@@ -5,7 +5,6 @@ package svc
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"path/filepath"
 	"testing"
 	"time"
@@ -164,63 +163,41 @@ func TestConnectorFormUsesDeclaredFields(t *testing.T) {
 
 func TestCredentialEnvelopeBindsPairingSchemaAndDeadline(t *testing.T) {
 	t.Parallel()
-	testkit.Req(t, "adr.credential-intake.paired-schema", "adr.ingress-ownership.paired-form")
+	const schema = "adr.credential-intake.paired-schema"
+	const pairing = "adr.ingress-ownership.paired-form"
+	const presentation = "adr.credential-form-text.reviewed-presentation"
+	testkit.Req(t, schema, pairing, presentation)
 	s := connectorFormTestBroker(t)
-	now := s.deps.Now()
+	ctx, now := t.Context(), s.deps.Now()
 	s.deps.Now = func() time.Time { return now }
-	const request = "req-public-envelope"
-	b := cv1.ConnectorBinding{Request: request, Owner: "alice", Space: "a", Recipe: "source", Fields: "api_key"}
+	b := cv1.ConnectorBinding{Request: "req-public-envelope", Owner: "alice", Space: "a", Recipe: "source", Fields: "api_key"}
 	open := cv1.OpenConnectorFormReq{Binding: b, Principal: connectorTestPrincipal, ExpiresAt: now.Add(time.Minute).Unix()}
 	in := openConfirmedBrowser(t, s, open)
-	view, err := s.connectorFormView(t.Context(), in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	in.Loopback = true
-	_, err = s.connectorFormView(t.Context(), in)
-	testkit.Deny(t, "adr.ingress-ownership.paired-form", herrors.CodeOf(err) == herrors.CodeForbidden)
-	in.Loopback = false
-	bad := sha256.Sum256([]byte("substituted schema"))
-	values := map[string]string{"api_key": rand.Text()}
-	in.Ciphertext = testkit.SealForm(t, view.PublicKey, bad[:], cv1.FormKeyContext, values)
-	_, err = s.submitConnectorForm(t.Context(), in)
-	testkit.Deny(t, "adr.credential-intake.paired-schema", herrors.CodeOf(err) == herrors.CodeForbidden)
-	state, err := s.connectorFormState(t.Context(), b)
-	if err != nil || state.State != "open" {
-		t.Fatalf("invalid envelope consumed the request: %s %v", state.State, err)
-	}
-	in.Ciphertext = testkit.SealForm(t, view.PublicKey, view.Context, cv1.FormKeyContext, values)
-	now = now.Add(time.Minute)
-	_, err = s.submitConnectorForm(t.Context(), in)
-	testkit.Deny(t, "adr.credential-intake.paired-schema", herrors.CodeOf(err) == herrors.CodeForbidden)
-}
-
-func TestCredentialEnvelopeRejectsChangedFormText(t *testing.T) {
-	t.Parallel()
-	const invariant = "adr.credential-form-text.reviewed-presentation"
-	testkit.Req(t, invariant)
-	s := connectorFormTestBroker(t)
-	ctx := t.Context()
-	b := cv1.ConnectorBinding{Request: "req-approved-text", Owner: "alice", Space: "a", Recipe: "recipe", Fields: "api_key"}
-	form := cv1.OpenConnectorFormReq{Binding: b, Principal: connectorTestPrincipal, ExpiresAt: s.deps.Now().Add(time.Minute).Unix()}
-	in := openConfirmedBrowser(t, s, form)
 	view, err := s.connectorFormView(ctx, in)
 	if err != nil {
 		t.Fatal(err)
 	}
+	in.Loopback = true
+	_, err = s.connectorFormView(ctx, in)
+	testkit.Deny(t, pairing, herrors.CodeOf(err) == herrors.CodeForbidden)
+	in.Loopback = false
+	values := map[string]string{"api_key": rand.Text()}
 	changed := view.FormDefinition
 	changed.Fields[0].Label.RU = "Ключ другого получателя"
-	aad, err := cv1.FormAttemptContext(b, form.Plan, changed, view.Snapshot.Revision)
+	aad, err := cv1.FormAttemptContext(b, open.Plan, changed, view.Snapshot.Revision)
 	if err != nil {
 		t.Fatal(err)
 	}
-	fields := map[string]string{"api_key": rand.Text()}
-	in.Ciphertext = testkit.SealForm(t, view.PublicKey, aad, cv1.FormKeyContext, fields)
+	in.Ciphertext = testkit.SealForm(t, view.PublicKey, aad, cv1.FormKeyContext, values)
 	_, err = s.submitConnectorForm(ctx, in)
-	testkit.Deny(t, invariant, herrors.CodeOf(err) == herrors.CodeForbidden)
-	in.Ciphertext = testkit.SealForm(t, view.PublicKey, view.Context, cv1.FormKeyContext, fields)
-	if out, err := s.submitConnectorForm(ctx, in); err != nil || out.State != "pending" {
-		t.Fatalf("the original reviewed text no longer admits the submission: %s %v", out.State, err)
+	testkit.Deny(t, presentation, herrors.CodeOf(err) == herrors.CodeForbidden)
+	in.Ciphertext = testkit.SealForm(t, view.PublicKey, view.Context, cv1.FormKeyContext, values)
+	now = now.Add(time.Minute)
+	_, err = s.submitConnectorForm(ctx, in)
+	testkit.Deny(t, schema, herrors.CodeOf(err) == herrors.CodeForbidden)
+	now = now.Add(-time.Minute)
+	if state, err := s.submitConnectorForm(ctx, in); err != nil || state.State != "pending" {
+		t.Fatalf("a refused submission consumed the original form: %s %v", state.State, err)
 	}
 }
 

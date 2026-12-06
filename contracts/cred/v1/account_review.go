@@ -2,7 +2,6 @@ package v1
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/letya999/h-hub/shared/httpapi"
 )
@@ -26,8 +25,6 @@ func RejectConnectorAccountOp(apply func(context.Context, RejectConnectorAccount
 }
 
 func (c Client) RejectConnectorAccount(ctx context.Context, r RejectConnectorAccountReq) error {
-	if err := c.T.Call(ctx, "RejectConnectorAccount", r, &ConnectorFormState{}); err != nil {
-		return fmt.Errorf("reject first connector account: %w", err)
-	}
-	return nil
+	_, err := call(ctx, c.T, "RejectConnectorAccount", r, &ConnectorFormState{})
+	return err
 }

@@ -2,7 +2,6 @@ package v1
 
 import (
 	"context"
-	"fmt"
 	"regexp"
 	"strings"
 )
@@ -18,11 +17,7 @@ type ConnectorFormAccounts struct {
 }
 
 func (c Client) ConnectorFormAccounts(ctx context.Context, r SubmitConnectorFormReq) (ConnectorFormAccounts, error) {
-	var out ConnectorFormAccounts
-	if err := c.T.Call(ctx, "ConnectorFormAccounts", r, &out); err != nil {
-		return out, fmt.Errorf("list paired credential accounts: %w", err)
-	}
-	return out, nil
+	return call(ctx, c.T, "ConnectorFormAccounts", r, &ConnectorFormAccounts{})
 }
 
 // ConnectorBindingPlan is the approved use, including the account compatibility key.
@@ -31,7 +26,7 @@ type ConnectorBindingPlan struct {
 	Provider, Purpose              string
 	Destination, Operation         string
 	Consumer                       string
-	Capabilities                   string `json:",omitempty"`
+	WorkerPin, Capabilities        string `json:",omitempty"`
 }
 
 type ConnectorPin struct {
@@ -61,7 +56,8 @@ func (p ConnectorBindingPlan) Valid() bool {
 	return ValidConnectorRequest(p.Connector) && credentialDigest.MatchString(p.Digest) &&
 		connectorField.MatchString(p.Requirement) && credentialDigest.MatchString(p.Purpose) &&
 		validPlanText(p.Provider) && validPlanText(p.Destination) && validPlanText(p.Operation) &&
-		p.Consumer == "egress-gateway" && len(p.Capabilities) <= 1024
+		p.Consumer == "egress-gateway" && len(p.Capabilities) <= 1024 &&
+		(p.WorkerPin == "" || credentialDigest.MatchString(p.WorkerPin))
 }
 
 func validPlanText(value string) bool {

@@ -22,47 +22,29 @@ func (t HTTP) Call(ctx context.Context, op string, req, resp any) error {
 
 type Client struct{ T Transport }
 
-func (c *Client) Acquire(ctx context.Context, r AcquireReq) (AcquireResp, error) {
-	var out AcquireResp
-	err := c.T.Call(ctx, "Acquire", r, &out)
-	if err != nil {
-		return out, fmt.Errorf("acquire: %w", err)
+func call[T any](ctx context.Context, wire Transport, op string, req any, out *T) (T, error) {
+	if err := wire.Call(ctx, op, req, out); err != nil {
+		return *out, fmt.Errorf("credential %s: %w", op, err)
 	}
-	return out, nil
+	return *out, nil
+}
+
+func (c *Client) Acquire(ctx context.Context, r AcquireReq) (AcquireResp, error) {
+	return call(ctx, c.T, "Acquire", r, &AcquireResp{})
 }
 
 func (c *Client) Revoke(ctx context.Context, r RevokeReq) (RevokeResp, error) {
-	var out RevokeResp
-	err := c.T.Call(ctx, "Revoke", r, &out)
-	if err != nil {
-		return out, fmt.Errorf("revoke: %w", err)
-	}
-	return out, nil
+	return call(ctx, c.T, "Revoke", r, &RevokeResp{})
 }
 
 func (c *Client) ListConnections(ctx context.Context, r ListConnectionsReq) (ListConnectionsResp, error) {
-	var out ListConnectionsResp
-	err := c.T.Call(ctx, "ListConnections", r, &out)
-	if err != nil {
-		return out, fmt.Errorf("list connections: %w", err)
-	}
-	return out, nil
+	return call(ctx, c.T, "ListConnections", r, &ListConnectionsResp{})
 }
 
 func (c *Client) SetSecret(ctx context.Context, r SetSecretReq) (SetSecretResp, error) {
-	var out SetSecretResp
-	err := c.T.Call(ctx, "SetSecret", r, &out)
-	if err != nil {
-		return out, fmt.Errorf("set secret: %w", err)
-	}
-	return out, nil
+	return call(ctx, c.T, "SetSecret", r, &SetSecretResp{})
 }
 
 func (c *Client) Snapshot(ctx context.Context, r SnapshotReq) (SnapshotResp, error) {
-	var out SnapshotResp
-	err := c.T.Call(ctx, "Snapshot", r, &out)
-	if err != nil {
-		return out, fmt.Errorf("snapshot: %w", err)
-	}
-	return out, nil
+	return call(ctx, c.T, "Snapshot", r, &SnapshotResp{})
 }

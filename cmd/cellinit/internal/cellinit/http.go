@@ -6,8 +6,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"sync/atomic"
 
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
@@ -28,10 +30,13 @@ func newHandler(token string, abort func(error), execute func(context.Context, w
 	c := cell{active: make(chan struct{}, 1), abort: abort, execute: execute, terminal: term, seen: make(map[string]struct{})}
 	mux := http.NewServeMux()
 	mux.Handle("POST "+wv1.ExecPath, httpapi.Handle(token, c.exec))
-	mux.Handle("POST "+wv1.WritePath, httpapi.Handle(token, c.write))
-	mux.Handle("POST "+wv1.ReadPath, httpapi.Handle(token, c.read))
-	mux.Handle("POST "+wv1.ClosePath, httpapi.Handle(token, c.closeSession))
-	mux.Handle("POST "+wv1.ListPath, httpapi.Handle(token, c.list))
+	mux.Handle("POST "+wv1.WritePath, httpapi.Handle(token, terminalOperation(wv1.DecodeWrite, term.Write)))
+	mux.Handle("POST "+wv1.ReadPath, httpapi.Handle(token, terminalOperation(wv1.DecodeRead, term.Read)))
+	mux.Handle("POST "+wv1.ClosePath, httpapi.Handle(token, terminalOperation(wv1.DecodeClose, term.Close)))
+	mux.Handle("POST "+wv1.ListPath, httpapi.Handle(token, func(w http.ResponseWriter, _ *http.Request) error {
+		httpapi.WriteJSON(w, term.List())
+		return nil
+	}))
 	mux.Handle("GET "+wv1.HealthPath, httpapi.Handle(token, health))
 	return mux, nil
 }
@@ -43,6 +48,7 @@ type cell struct {
 	abort    func(error)
 	failed   atomic.Bool
 	seen     map[string]struct{}
+	seenMu   sync.Mutex
 }
 
 func (c *cell) exec(w http.ResponseWriter, r *http.Request) error {
@@ -58,11 +64,7 @@ func (c *cell) exec(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	res, err := c.terminal.Execute(r.Context(), req)
-	if err != nil {
-		return fmt.Errorf("execute command: %w", err)
-	}
-	httpapi.WriteJSON(w, res)
-	return nil
+	return replyCommand(w, res, err)
 }
 
 func (c *cell) execSkill(w http.ResponseWriter, r *http.Request, req wv1.ExecReq) error {
@@ -88,70 +90,47 @@ func (c *cell) execSkill(w http.ResponseWriter, r *http.Request, req wv1.ExecReq
 		c.failed.Store(true)
 		c.abort(err)
 	}
-	if err != nil {
-		return fmt.Errorf("execute command: %w", err)
-	}
-	httpapi.WriteJSON(w, res)
-	return nil
+	return replyCommand(w, res, err)
 }
 
-func (c *cell) write(w http.ResponseWriter, r *http.Request) error {
-	req, err := wv1.DecodeWrite(http.MaxBytesReader(w, r.Body, wv1.MaxBody))
-	if err != nil {
-		return fmt.Errorf("decode write: %w", err)
+func terminalOperation[Q, A any](decode func(io.Reader) (Q, error), apply func(Q) (A, error)) httpapi.Handler {
+	return func(w http.ResponseWriter, r *http.Request) error {
+		req, err := decode(http.MaxBytesReader(w, r.Body, wv1.MaxBody))
+		if err != nil {
+			return fmt.Errorf("decode terminal request: %w", err)
+		}
+		res, err := apply(req)
+		return replyCommand(w, res, err)
 	}
-	res, err := c.terminal.Write(req)
-	if err != nil {
-		return fmt.Errorf("write session: %w", err)
-	}
-	httpapi.WriteJSON(w, res)
-	return nil
 }
 
-func (c *cell) read(w http.ResponseWriter, r *http.Request) error {
-	req, err := wv1.DecodeRead(http.MaxBytesReader(w, r.Body, wv1.MaxBody))
+func replyCommand(w http.ResponseWriter, res any, err error) error {
 	if err != nil {
-		return fmt.Errorf("decode read: %w", err)
-	}
-	res, err := c.terminal.Read(req)
-	if err != nil {
-		return fmt.Errorf("read session: %w", err)
+		return fmt.Errorf("worker command: %w", err)
 	}
 	httpapi.WriteJSON(w, res)
-	return nil
-}
-
-func (c *cell) closeSession(w http.ResponseWriter, r *http.Request) error {
-	req, err := wv1.DecodeClose(http.MaxBytesReader(w, r.Body, wv1.MaxBody))
-	if err != nil {
-		return fmt.Errorf("decode close: %w", err)
-	}
-	res, err := c.terminal.Close(req)
-	if err != nil {
-		return fmt.Errorf("close session: %w", err)
-	}
-	httpapi.WriteJSON(w, res)
-	return nil
-}
-
-func (c *cell) list(w http.ResponseWriter, _ *http.Request) error {
-	httpapi.WriteJSON(w, c.terminal.List())
 	return nil
 }
 
 func (c *cell) acceptRequest(key string) error {
+	c.seenMu.Lock()
+	defer c.seenMu.Unlock()
+	replay := herrors.New(herrors.CodeUncertain, "err.terminal-uncertain")
+	replay.Retryable = false
+	return acceptRequest(c.seen, key, replay)
+}
+
+func acceptRequest(seen map[string]struct{}, key string, replay error) error {
 	if key == "" || len(key) > 128 {
 		return herrors.New(herrors.CodeInvalid, "err.missing-input")
 	}
-	if _, found := c.seen[key]; found {
-		err := herrors.New(herrors.CodeUncertain, "err.terminal-uncertain")
-		err.Retryable = false
-		return err
+	if _, found := seen[key]; found {
+		return replay
 	}
-	if len(c.seen) >= 4096 {
+	if len(seen) >= 4096 {
 		return herrors.New(herrors.CodeCapacity, "err.worker-capacity")
 	}
-	c.seen[key] = struct{}{}
+	seen[key] = struct{}{}
 	return nil
 }
 

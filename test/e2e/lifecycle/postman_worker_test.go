@@ -6,19 +6,20 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
-	"os"
 	"strings"
 	"testing"
 	"time"
 
+	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	mcpv1 "github.com/letya999/h-hub/contracts/worker/mcp"
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
+	"github.com/letya999/h-hub/shared/auth"
 	. "github.com/letya999/h-hub/test/e2e/harness"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func TestPostmanOCIDeliversCredentialThroughSlotFile(t *testing.T) {
+func TestPostmanOCIUnsealsCredentialInCellinit(t *testing.T) {
 	t.Parallel()
 	const launch = `test -n "$POSTMAN_API_KEY" && test "$POSTMAN_API_KEY" != hhub-placeholder && exec "$@"`
 	profile := wv1.Profile{Image: "docker.io/mcp/postman@sha256:bf54dae25b80658ce06b77443fe74ea8d008206c98ecfba74c7c960bc90a0590",
@@ -29,16 +30,13 @@ func TestPostmanOCIDeliversCredentialThroughSlotFile(t *testing.T) {
 	ctx := t.Context()
 	worker := claimPostmanFixtureWorker(t, &profile)
 	secret := "hhub-secret-canary-" + rand.Text()
-	file := wv1.CredentialEnvFile(wv1.SocketPath(worker.SocketSlot))
-	rawSecret, err := json.Marshal(map[string]string{"POSTMAN_API_KEY": secret})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(file, rawSecret, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	defer os.Remove(file) //nolint:errcheck // the test cleans its own delivery
 	transport := mcpv1.Worker{Slot: worker.SocketSlot, Token: worker.Token, Key: Idem("postman-worker-probe")}
+	transport.Envelope = sealPostmanCredential(t, worker, "foreign-call", secret)
+	if _, err := mcpv1.Probe(ctx, transport); err == nil {
+		t.Fatal("cellinit accepted a credential for another call")
+	}
+	transport.Key = Idem("postman-worker-verified-probe")
+	transport.Envelope = sealPostmanCredential(t, worker, transport.Key, secret)
 	inventory, err := mcpv1.Probe(ctx, transport)
 	if err != nil {
 		t.Fatal(err)
@@ -48,17 +46,30 @@ func TestPostmanOCIDeliversCredentialThroughSlotFile(t *testing.T) {
 		t.Fatalf("Postman worker projection did not keep just the reviewed tool: %v", err)
 	}
 	transport.Key = Idem("postman-worker-read")
+	transport.Envelope = sealPostmanCredential(t, worker, transport.Key, secret)
 	result, err := mcpv1.Call(ctx, transport, inventory.Digest, &mcp.CallToolParams{Name: "getWorkspaces", Arguments: map[string]any{}})
+	out, encodeErr := json.Marshal(result)
+	if err != nil || encodeErr != nil || strings.Contains(string(out), secret) {
+		t.Fatalf("credentialed Postman call failed or reflected its credential: %v %v", err, encodeErr)
+	}
+}
+
+func sealPostmanCredential(t *testing.T, worker sv1.ClaimWorkerResp, call, value string) string {
+	t.Helper()
+	if worker.Recipient == nil {
+		t.Fatal("cellinit did not publish its recipient key")
+	}
+	key, err := auth.LoadPrivateKey("/etc/hhub/services/credential-broker/service.key")
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := json.Marshal(result)
+	r := *worker.Recipient
+	r.Call = call
+	sealed, err := cv1.SealWorkerValue(key, r, value, time.Now().Add(time.Minute).Unix())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(out), secret) {
-		t.Fatal("the connector credential appeared in the tool result")
-	}
+	return sealed
 }
 
 func claimPostmanFixtureWorker(t *testing.T, profile *wv1.Profile) sv1.ClaimWorkerResp {

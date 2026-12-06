@@ -185,16 +185,20 @@ func probeConnector(ctx context.Context, s *Server, conn connectorRow, recipe th
 	err := useOCIWorker(ctx, s, req, 2*thv1.ProjectionTimeout, func(w sv1.ClaimWorkerResp) error {
 		probe.Worker = w
 		in := connectorWorkerCall{worker: w, key: req.Key, recipe: recipe}
-		return useConnectorPeer(ctx, s, conn, in, func() error {
-			return probe.readInventory(ctx, conn.target, recipe, req.Key)
+		if recipe.Launch.CLI != nil {
+			return probe.readInventory(ctx, conn.target, recipe, req.Key, "")
+		}
+		_, err := useConnectorPeer(ctx, s, conn, in, func(envelope string) (json.RawMessage, error) {
+			return nil, probe.readInventory(ctx, conn.target, recipe, req.Key, envelope)
 		})
+		return err
 	})
 	return probe, err
 }
 
-func (a *connectorActivation) readInventory(ctx context.Context, target string, recipe thv1.Recipe, key string) error {
+func (a *connectorActivation) readInventory(ctx context.Context, target string, recipe thv1.Recipe, key, envelope string) error {
 	a.Mapping = recipe.ToolMapping(target)
-	probe, err := thv1.ProbeWorkerRecipe(ctx, recipe, mcpv1.Worker{Slot: a.Worker.SocketSlot, Token: a.Worker.Token, Key: key})
+	probe, err := thv1.ProbeWorkerRecipe(ctx, recipe, mcpv1.Worker{Slot: a.Worker.SocketSlot, Token: a.Worker.Token, Key: key, Envelope: envelope})
 	a.Inventory, a.Schemas, a.Descriptions = probe.Digest, probe.Schemas, probe.Descriptions
 	return err //nolint:wrapcheck // the worker probe labels failures
 }
@@ -341,14 +345,10 @@ func callLiveConnectorWorker(ctx context.Context, s *Server, conn connectorRow, 
 	if err := requireLiveConnector(ctx, s, conn.id); err != nil {
 		return nil, err
 	}
-	var result json.RawMessage
-	err := useConnectorPeer(ctx, s, conn, in, func() error {
-		var err error
-		worker := mcpv1.Worker{Slot: in.worker.SocketSlot, Token: in.worker.Token, Key: in.key}
-		result, err = thv1.CallWorkerRecipe(ctx, worker, thv1.WorkerToolCall{Recipe: in.recipe, Actual: in.actual, Inventory: in.inventory, Arguments: in.args})
-		return err //nolint:wrapcheck // the contract reports worker failures
+	return useConnectorPeer(ctx, s, conn, in, func(envelope string) (json.RawMessage, error) {
+		worker := mcpv1.Worker{Slot: in.worker.SocketSlot, Token: in.worker.Token, Key: in.key, Envelope: envelope}
+		return thv1.CallWorkerRecipe(ctx, worker, thv1.WorkerToolCall{Recipe: in.recipe, Actual: in.actual, Inventory: in.inventory, Arguments: in.args})
 	})
-	return result, err
 }
 
 func requireLiveConnector(ctx context.Context, s *Server, id string) error {

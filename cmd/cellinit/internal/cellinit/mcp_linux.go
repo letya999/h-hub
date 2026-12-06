@@ -3,7 +3,13 @@
 package cellinit
 
 import (
+	"bufio"
+	"bytes"
 	"context"
+	"crypto/ecdh"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,92 +18,56 @@ import (
 	"os"
 	"os/exec"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
+	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/proctree"
 )
 
-func WorkerCommand(args []string) bool {
-	if len(args) == 0 {
-		return true
-	}
-	switch args[0] {
-	case "mcp", "cli":
-		return len(args) >= 2
-	case "cli-reviewed", "mcp-reviewed":
-		return len(args) == 2
-	case "mcp-peer":
-		return len(args) >= 3 && validPeerCommand(args[1], wv1.PeerBinding{Credential: args[1]})
-	default:
-		return false
-	}
-}
-
-func validPeerCommand(required string, binding wv1.PeerBinding) bool {
-	return required != "" && binding.Valid()
-}
-
 func WorkerHandler(token string, args []string, cancel context.CancelCauseFunc) (http.Handler, error) {
 	if len(args) == 0 {
 		return Handler(token, cancel)
 	}
+	program := wv1.MCPProgram{Argv: args[1:]}
 	switch args[0] {
 	case "cli":
 		return CLIHandler(token, args[1:])
 	case "cli-reviewed":
+		if len(args) != 2 {
+			return nil, errors.New("missing reviewed CLI command")
+		}
 		return reviewedCLIHandler(token, args[1], cancel)
 	case "mcp-reviewed":
-		var program wv1.MCPProgram
-		if len(args) != 2 || json.Unmarshal([]byte(args[1]), &program) != nil || !program.Valid() {
+		program = wv1.MCPProgram{}
+		if len(args) != 2 || json.Unmarshal([]byte(args[1]), &program) != nil {
 			return nil, errors.New("invalid reviewed STDIO command")
 		}
-		return MCPHandler(token, program)
-	case "mcp-peer":
-		return MCPHandler(token, wv1.MCPProgram{Argv: args[2:], Peer: wv1.PeerBinding{Credential: args[1]}})
+	case "mcp":
 	default:
-		return MCPHandler(token, wv1.MCPProgram{Argv: args[1:]})
+		return nil, errors.New("invalid worker command")
 	}
-}
-
-// MCPHandler starts only the reviewed command passed by spawn-controller.
-func MCPHandler(token string, program wv1.MCPProgram) (http.Handler, error) {
-	if len(token) < 32 || len(program.Argv) == 0 || !program.Peer.Valid() {
+	if !program.Valid() {
 		return nil, errors.New("missing MCP generation or command")
 	}
-	m := &mcpBridge{program: program, slot: make(chan struct{}, 1), seen: make(map[string]bool)}
 	mux := http.NewServeMux()
-	mux.Handle("GET "+wv1.HealthPath, httpapi.Handle(token, health))
+	credential, err := credentialRoutes(mux, token, program.Peer)
+	if err != nil {
+		return nil, err
+	}
+	m := &mcpBridge{program: program, slot: make(chan struct{}, 1), seen: make(map[string]struct{}), credential: credential}
 	mux.Handle("POST "+wv1.MCPPath, httpapi.Handle(token, m.serve))
 	return mux, nil
 }
 
 type mcpBridge struct {
-	slot    chan struct{}
-	program wv1.MCPProgram
-	mu      sync.Mutex
-	seen    map[string]bool
-	active  bool
-}
-
-func (m *mcpBridge) reserve(key string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	switch {
-	case key == "" || len(key) > 128:
-		return herrors.New(herrors.CodeInvalid, "err.missing-input")
-	case m.seen[key]:
-		return herrors.New(herrors.CodeConflict, "err.machine-state")
-	case m.active || len(m.seen) >= 4096:
-		return herrors.New(herrors.CodeCapacity, "err.worker-capacity")
-	}
-	m.active = true
-	m.seen[key] = true
-	return nil
+	slot       chan struct{}
+	program    wv1.MCPProgram
+	seen       map[string]struct{}
+	credential *workerCredential
 }
 
 func (m *mcpBridge) serve(w http.ResponseWriter, r *http.Request) error {
@@ -110,14 +80,14 @@ func (m *mcpBridge) serve(w http.ResponseWriter, r *http.Request) error {
 	case <-r.Context().Done():
 		return fmt.Errorf("wait for worker stdio: %w", r.Context().Err())
 	}
-	if err := m.reserve(r.Header.Get("Idempotency-Key")); err != nil {
+	if err := acceptRequest(m.seen, r.Header.Get("Idempotency-Key"), herrors.New(herrors.CodeConflict, "err.machine-state")); err != nil {
 		return err
 	}
-	defer func() {
-		m.mu.Lock()
-		m.active = false
-		m.mu.Unlock()
-	}()
+	value, err := m.credential.open(r)
+	if err != nil {
+		return err
+	}
+	defer clear(value)
 	conn, rw, err := http.NewResponseController(w).Hijack()
 	if err != nil {
 		return fmt.Errorf("open MCP stdio: %w", err)
@@ -127,45 +97,38 @@ func (m *mcpBridge) serve(w http.ResponseWriter, r *http.Request) error {
 	defer cancel()
 	at, _ := ctx.Deadline()
 	if err := conn.SetDeadline(at); err != nil {
-		fmt.Fprintln(os.Stderr, "MCP stream deadline failed")
+		return fmt.Errorf("bound MCP stream: %w", err)
+	}
+	_, err = fmt.Fprintf(rw, "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: %s\r\n\r\n", wv1.MCPProtocol)
+	if err != nil || rw.Flush() != nil {
+		fmt.Fprintln(os.Stderr, "MCP handshake failed")
 		return nil
 	}
-	if _, err := fmt.Fprintf(rw, "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: %s\r\n\r\n", wv1.MCPProtocol); err != nil {
-		fmt.Fprintln(os.Stderr, "MCP handshake write failed")
-		return nil
+	if err := runMCP(ctx, m.program, rw.Reader, conn, value); err != nil {
+		fmt.Fprintln(os.Stderr, "MCP command or process cleanup failed")
 	}
-	if err := rw.Flush(); err != nil {
-		fmt.Fprintln(os.Stderr, "MCP handshake flush failed")
-		return nil
-	}
-	runMCP(ctx, m.program, rw.Reader, conn)
 	return nil
 }
 
-func runMCP(ctx context.Context, program wv1.MCPProgram, input io.Reader, output io.Writer) {
-	cmd, err := mcpCommand(ctx, program)
+func runMCP(ctx context.Context, program wv1.MCPProgram, input io.Reader, output io.Writer, value []byte) error {
+	cmd, err := mcpCommand(ctx, program, value)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "MCP worker could not prepare its credential file")
-		return
+		return err
 	}
-	defer func() {
-		if err := closeSkillDescriptors(cmd); err != nil {
-			fmt.Fprintln(os.Stderr, "MCP worker could not close its credential file")
-		}
-	}()
 	cmd.SysProcAttr = proctree.GroupedSysProcAttr()
 	cmd.Cancel = func() error { return proctree.KillGroup(cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = time.Second
 	cmd.Stdout = output
+	if len(value) != 0 {
+		finish := protectMCPOutput(cmd, output, string(value))
+		defer finish()
+	}
 	pipe, err := cmd.StdinPipe()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "MCP stdin unavailable")
-		return
+		return fmt.Errorf("prepare MCP input: %w", err)
 	}
-	defer pipe.Close() //nolint:errcheck // also closed when the peer sends EOF
 	if err := cmd.Start(); err != nil {
-		fmt.Fprintln(os.Stderr, "MCP worker failed to start")
-		return
+		return errors.Join(fmt.Errorf("start MCP worker: %w", err), pipe.Close())
 	}
 	go func() {
 		if _, err := io.Copy(pipe, input); err != nil && ctx.Err() == nil {
@@ -173,56 +136,66 @@ func runMCP(ctx context.Context, program wv1.MCPProgram, input io.Reader, output
 		}
 		pipe.Close() //nolint:errcheck // EOF to the child
 	}()
-	if err := cmd.Wait(); err != nil {
-		fmt.Fprintln(os.Stderr, "MCP worker stopped with an error")
+	waitErr := cmd.Wait()
+	cleanup := proctree.KillGroup(cmd.Process.Pid, syscall.SIGKILL)
+	if errors.Is(cleanup, syscall.ESRCH) {
+		cleanup = nil
 	}
-	if err := proctree.KillGroup(cmd.Process.Pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
-		fmt.Fprintln(os.Stderr, "MCP worker group cleanup failed")
+	return errors.Join(waitErr, cleanup)
+}
+
+func protectMCPOutput(cmd *exec.Cmd, output io.Writer, value string) func() {
+	r, w := io.Pipe()
+	cmd.Stdout = w
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer r.Close() //nolint:errcheck // release child stdout on refusal
+		reader := bufio.NewScanner(r)
+		reader.Buffer(nil, 256<<10)
+		for reader.Scan() && !workerValueReflected(reader.Bytes(), value) {
+			if _, err := output.Write(append(reader.Bytes(), '\n')); err != nil {
+				return
+			}
+		}
+	}()
+	return func() {
+		w.Close() //nolint:errcheck // signal end of child stdout
+		<-done
 	}
 }
 
-func mcpCommand(ctx context.Context, program wv1.MCPProgram) (*exec.Cmd, error) {
+func workerValueReflected(raw []byte, value string) bool {
+	if value == "" {
+		return false
+	}
+	quoted, err := json.Marshal(value)
+	return err != nil || bytes.Contains(raw, []byte(value)) || bytes.Contains(raw, quoted[1:len(quoted)-1])
+}
+
+func mcpCommand(ctx context.Context, program wv1.MCPProgram, credential []byte) (*exec.Cmd, error) {
 	argv, pathEnv := mcpPath(program.Argv)
 	cmd := hardenedCommand(ctx, argv, 0)
-	env, err := wv1.MCPEnvironment(program.Environment, os.Environ())
+	entries := os.Environ()
+	env, err := wv1.MCPEnvironment(program.Environment, entries)
 	if err != nil {
 		return nil, fmt.Errorf("read reviewed STDIO environment: %w", err)
 	}
 	cmd.Env = append([]string{pathEnv, "HOME=/tmp", "TMPDIR=/tmp"}, env...)
-	credentials, err := readCredentialEnv(program.Peer)
-	if err != nil {
-		return nil, err
-	}
-	cmd.Env = append(cmd.Env, credentials...)
-	return cmd, nil
-}
-
-// readCredentialEnv maps the slot credential lease file onto exactly the
-// environment names the reviewed recipe declared. The file is written by
-// tool-hub through the host side of the worker slot before the first use;
-// a connector declared with credentials cannot start without it.
-func readCredentialEnv(peer wv1.PeerBinding) ([]string, error) {
-	names := peer.Credentials()
-	if len(names) == 0 {
-		return nil, nil
-	}
-	raw, err := os.ReadFile(wv1.CredentialEnvFile(wv1.WorkerSocket))
-	if err != nil {
-		return nil, fmt.Errorf("read connector credential lease: %w", err)
-	}
-	var values map[string]string
-	if err := json.Unmarshal(raw, &values); err != nil || len(values) > 8 {
-		return nil, errors.New("decode connector credential lease")
-	}
-	var out []string
-	for _, name := range names {
-		value := values[name]
-		if value == "" || strings.IndexByte(value, 0) >= 0 {
-			return nil, errors.New("connector credential lease misses a declared environment value")
+	for _, entry := range entries {
+		name, _, _ := strings.Cut(entry, "=")
+		switch name {
+		case "https_proxy", "HTTPS_PROXY", "http_proxy", "HTTP_PROXY", "NODE_USE_ENV_PROXY":
+			cmd.Env = append(cmd.Env, entry)
 		}
-		out = append(out, name+"="+value)
 	}
-	return out, nil
+	if name := program.Peer.Credential; name != "" {
+		if len(credential) == 0 || strings.IndexByte(string(credential), 0) >= 0 {
+			return nil, herrors.New(herrors.CodeForbidden, "err.forbidden")
+		}
+		cmd.Env = append(cmd.Env, name+"="+string(credential))
+	}
+	return cmd, nil
 }
 
 func mcpPath(argv []string) ([]string, string) {
@@ -233,4 +206,47 @@ func mcpPath(argv []string) ([]string, string) {
 		pathEnv, argv = argv[1], argv[2:]
 	}
 	return argv, pathEnv
+}
+
+type workerCredential struct {
+	key    *ecdh.PrivateKey
+	issuer ed25519.PublicKey
+}
+
+func credentialRoutes(mux *http.ServeMux, token string, peer wv1.PeerBinding) (*workerCredential, error) {
+	if peer.Credential == "" {
+		mux.Handle("GET "+wv1.HealthPath, httpapi.Handle(token, health))
+		return nil, nil
+	}
+	selected, err := wv1.MCPEnvironment([]string{wv1.WorkerCredentialIssuer}, os.Environ())
+	if err != nil {
+		return nil, fmt.Errorf("load worker credential issuer: %w", err)
+	}
+	_, encoded, _ := strings.Cut(selected[0], "=")
+	issuer, err := base64.RawStdEncoding.DecodeString(encoded)
+	if err != nil || len(issuer) != ed25519.PublicKeySize || strings.ContainsRune(peer.Credential, ',') {
+		return nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+	}
+	key, err := ecdh.P256().GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, fmt.Errorf("generate worker recipient: %w", err)
+	}
+	c := &workerCredential{key: key, issuer: issuer}
+	mux.Handle("GET "+wv1.HealthPath, httpapi.Handle(token, func(w http.ResponseWriter, _ *http.Request) error {
+		httpapi.WriteJSON(w, struct{ Public []byte }{key.PublicKey().Bytes()})
+		return nil
+	}))
+	return c, nil
+}
+
+func (c *workerCredential) open(r *http.Request) ([]byte, error) {
+	if c == nil {
+		return nil, nil
+	}
+	value, err := cv1.OpenWorkerValue(c.key, c.issuer, r.Header.Get(wv1.WorkerCredentialHeader),
+		r.Header.Get("Idempotency-Key"), time.Now())
+	if err != nil {
+		return nil, fmt.Errorf("open worker credential: %w", err)
+	}
+	return value, nil
 }

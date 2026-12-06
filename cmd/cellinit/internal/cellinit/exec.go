@@ -47,21 +47,30 @@ func Run(ctx context.Context, req wv1.ExecReq) (_ wv1.ExecResp, retErr error) {
 	if err := cmd.Start(); err != nil {
 		return wv1.ExecResp{}, herrors.Wrap(herrors.CodeInvalid, "err.invalid-arg", err).With("slot", "argv") //nolint:wrapcheck // shared error form
 	}
-	waitErr := waitCommand(ctx, cmd)
-	if errors.Is(waitErr, ErrUnclean) {
-		return wv1.ExecResp{}, waitErr
+	if err := finishCommand(ctx, cmd); err != nil {
+		return wv1.ExecResp{}, err
 	}
-	if err := reapChildren(); err != nil {
-		return wv1.ExecResp{}, fmt.Errorf("%w: %w", ErrUnclean, err)
+	return commandOutput(ctx, cmd, stdout, stderr), nil
+}
+
+func commandOutput(ctx context.Context, cmd *exec.Cmd, stdout, stderr stream) wv1.ExecResp {
+	return wv1.ExecResp{ExitCode: cmd.ProcessState.ExitCode(), Stdout: string(stdout.buf), Stderr: string(stderr.buf),
+		Truncated: stdout.truncated || stderr.truncated, TimedOut: errors.Is(ctx.Err(), context.DeadlineExceeded)}
+}
+
+func finishCommand(ctx context.Context, cmd *exec.Cmd) error {
+	err := waitCommand(ctx, cmd)
+	if errors.Is(err, ErrUnclean) {
+		return err
+	}
+	if reapErr := reapChildren(); reapErr != nil {
+		return fmt.Errorf("%w: %w", ErrUnclean, reapErr)
 	}
 	var exitErr *exec.ExitError
-	if waitErr != nil && !errors.As(waitErr, &exitErr) && !errors.Is(waitErr, exec.ErrWaitDelay) {
-		return wv1.ExecResp{}, fmt.Errorf("wait worker command: %w", waitErr)
+	if err != nil && !errors.As(err, &exitErr) && !errors.Is(err, exec.ErrWaitDelay) {
+		return fmt.Errorf("wait worker command: %w", err)
 	}
-	return wv1.ExecResp{
-		ExitCode: cmd.ProcessState.ExitCode(), Stdout: string(stdout.buf), Stderr: string(stderr.buf),
-		Truncated: stdout.truncated || stderr.truncated, TimedOut: errors.Is(ctx.Err(), context.DeadlineExceeded),
-	}, nil
+	return nil
 }
 
 func skillCommand(ctx context.Context, req wv1.ExecReq, dir *os.File) *exec.Cmd {

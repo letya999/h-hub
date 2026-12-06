@@ -29,7 +29,7 @@ type lineBudget struct {
 // budgets accounts every Go file to exactly one path prefix. Budgets are
 // measured facts; the ratchet refuses both growth and stale slack.
 var budgets = map[string]lineBudget{
-	"cmd/cellinit":                        {prod: 2485, test: 444},
+	"cmd/cellinit":                        {prod: 2485, test: 425},
 	"cmd/hubctl":                          {prod: 2056, test: 74},
 	"cmd/keydist":                         {prod: 287, test: 95},
 	"contracts/channel":                   {prod: 301, test: 49},
@@ -43,7 +43,7 @@ var budgets = map[string]lineBudget{
 	"contracts/spawn":                     {prod: 994, test: 26},
 	"contracts/task":                      {prod: 587, test: 26},
 	"contracts/toolhub":                   {prod: 4285, test: 469},
-	"contracts/worker":                    {prod: 1744, test: 343},
+	"contracts/worker":                    {prod: 1744, test: 333},
 	"internal/descriptor":                 {prod: 1072, test: 311},
 	"services/channel-hub":                {prod: 3322, test: 1541},
 	"services/credential-broker":          {prod: 5951, test: 3014},

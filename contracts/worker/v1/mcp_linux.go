@@ -17,7 +17,7 @@ const MCPPath = "/mcp"
 const MCPProtocol = "hhub-mcp-stdio"
 
 // OpenMCP upgrades a generation-authenticated connection to an MCP stdio stream.
-func OpenMCP(ctx context.Context, socket, token, key string) (io.ReadWriteCloser, error) {
+func OpenMCP(ctx context.Context, socket, token, key, envelope string) (io.ReadWriteCloser, error) {
 	if key == "" || len(key) > 128 {
 		return nil, errors.New("missing MCP session key")
 	}
@@ -25,14 +25,14 @@ func OpenMCP(ctx context.Context, socket, token, key string) (io.ReadWriteCloser
 	if err != nil {
 		return nil, fmt.Errorf("open MCP worker: %w", err)
 	}
-	stream, err := upgradeMCP(ctx, conn, token, key)
+	stream, err := upgradeMCP(ctx, conn, token, key, envelope)
 	if err != nil {
 		return nil, errors.Join(err, conn.Close())
 	}
 	return stream, nil
 }
 
-func upgradeMCP(ctx context.Context, conn net.Conn, token, key string) (*mcpStream, error) {
+func upgradeMCP(ctx context.Context, conn net.Conn, token, key, envelope string) (*mcpStream, error) {
 	at, bounded := ctx.Deadline()
 	if !bounded {
 		at = time.Now().Add(time.Minute)
@@ -46,6 +46,7 @@ func upgradeMCP(ctx context.Context, conn net.Conn, token, key string) (*mcpStre
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Idempotency-Key", key)
+	req.Header.Set(WorkerCredentialHeader, envelope)
 	req.Header.Set("Connection", "Upgrade")
 	req.Header.Set("Upgrade", MCPProtocol)
 	if err := req.Write(conn); err != nil {

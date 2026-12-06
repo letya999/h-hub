@@ -86,6 +86,9 @@ services:
       - name: hhub-render
         path: /render
         rw: true
+      - name: hhub-space-worker-sockets
+        path: /run/hhub-worker-slots
+        rw: true
     edges:
       - to: credential-broker
         ops: [Acquire, AcquireSkill, Revoke]
@@ -191,7 +194,6 @@ services:
         path: /etc/hhub
       - name: hhub-space-worker-sockets
         path: /run/hhub-worker-slots
-        rw: true
       - name: hhub-workspace
         path: /workspace-data
         rw: true
@@ -212,7 +214,7 @@ services:
       - to: egress-gateway
         ops: [ReadCatalog, ResolveImage, RemoteMCP, SSHExec, FileExec, ConnectorRead, WebSearch]
       - to: credential-broker
-        ops: [ConnectorFormState, SettleConnectorForm, ForgetConnectorCredential, RetireConnectorForm]
+        ops: [ConnectorFormState, SettleConnectorForm, ForgetConnectorCredential, RetireConnectorForm, SealWorkerCredential, ObserveConnectorUse]
   - name: memory-hub
     endpoint: http://memory-hub:9000
     zone: agent

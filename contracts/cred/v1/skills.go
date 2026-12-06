@@ -2,7 +2,6 @@ package v1
 
 import (
 	"context"
-	"fmt"
 	"regexp"
 	"strings"
 )
@@ -45,25 +44,14 @@ func ValidSkillSlot(name string) bool {
 }
 
 func SetSkillCredential(ctx context.Context, c *Client, req SetSkillCredentialReq) (SetSecretResp, error) {
-	var out SetSecretResp
-	if err := c.T.Call(ctx, "SetSkillCredential", req, &out); err != nil {
-		return out, fmt.Errorf("set skill connection: %w", err)
-	}
-	return out, nil
+	return call(ctx, c.T, "SetSkillCredential", req, &SetSecretResp{})
 }
 
 func BindSkill(ctx context.Context, c *Client, req BindSkillReq) error {
-	var out RevokeResp
-	if err := c.T.Call(ctx, "BindSkill", req, &out); err != nil {
-		return fmt.Errorf("bind skill connection: %w", err)
-	}
-	return nil
+	_, err := call(ctx, c.T, "BindSkill", req, &RevokeResp{})
+	return err
 }
 
 func AcquireSkill(ctx context.Context, c *Client, req AcquireSkillReq) (AcquireResp, error) {
-	var out AcquireResp
-	if err := c.T.Call(ctx, "AcquireSkill", req, &out); err != nil {
-		return out, fmt.Errorf("acquire skill credentials: %w", err)
-	}
-	return out, nil
+	return call(ctx, c.T, "AcquireSkill", req, &AcquireResp{})
 }

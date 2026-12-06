@@ -66,14 +66,11 @@ func (s connectorOAuthOps) awaitOAuthRefresh(ctx context.Context, binding cv1.Co
 
 func (s connectorOAuthOps) openOAuthCredential(f connectorForm) (oauthCredential, error) {
 	var credential oauthCredential
-	plain, err := s.deps.Sealer.Open(connectorSealPurpose, f.version.sealContext, f.version.material)
-	if err != nil {
-		return credential, fmt.Errorf("open OAuth credential: %w", err)
+	err := decodeSealedRecord(s.deps.Sealer, connectorSealPurpose, f.version.sealContext, f.version.material, &credential)
+	if herrors.CodeOf(err) == herrors.CodeInvalid || err == nil && !ev1.ValidOAuthValue(credential.Token.AccessToken) {
+		return oauthCredential{}, oauthSignInAgain()
 	}
-	if err := json.Unmarshal(plain, &credential); err != nil || !ev1.ValidOAuthValue(credential.Token.AccessToken) {
-		return credential, oauthSignInAgain()
-	}
-	return credential, nil
+	return credential, err
 }
 
 func (s connectorOAuthOps) refreshOAuth(ctx context.Context, f connectorForm, old oauthCredential) (oauthAccess, error) {

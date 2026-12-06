@@ -75,7 +75,7 @@ func allowedMCPEnvName(name string, peer PeerBinding) bool {
 	if !ValidPeerEnv(name) || strings.HasPrefix(name, "HHUB_") || name == "PATH" || name == "HOME" || name == "TMPDIR" {
 		return false
 	}
-	return !slices.Contains(peer.Credentials(), name)
+	return !slices.Contains(strings.Split(peer.Credential, ","), name)
 }
 
 func (r OCI) validEnvironment() bool {

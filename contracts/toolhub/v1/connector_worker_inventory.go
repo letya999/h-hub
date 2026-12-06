@@ -55,7 +55,7 @@ type WorkerToolCall struct {
 
 func CallWorkerRecipe(ctx context.Context, worker mcpv1.Worker, c WorkerToolCall) (json.RawMessage, error) {
 	if c.Recipe.Executor() == "cli" {
-		return wv1.CallCLI(ctx, worker.Slot, worker.Token, worker.Key, c.Arguments) //nolint:wrapcheck // the CLI transport labels failures
+		return wv1.CallCLI(ctx, worker.Slot, worker.Token, worker.Key, wv1.CLIInput{Args: c.Arguments, Envelope: worker.Envelope}) //nolint:wrapcheck // the CLI transport labels failures
 	}
 	result, err := mcpv1.Call(ctx, worker, c.Inventory, &mcp.CallToolParams{Name: c.Actual, Arguments: c.Arguments})
 	if err != nil {

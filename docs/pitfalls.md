@@ -25,7 +25,7 @@
 | Pin base images and reuse published CI images by digest. | Pin and CI build verification |
 | Evidence comes from the named CI test on the reviewed revision. | Executed trace gate and CI links in each PR |
 | On Windows, pass Docker paths through PowerShell and test in pinned Linux. | Windows-path and MSYS directory gates |
-| Stop pasted credentials before chat delivery or persistence. Deliver material by lease and keep it out of worker files, environment and tool output. | `credentials-canary` and `TestSecretsAbsentFromDumpLogsInspectAndAnswer` |
+| Stop pasted credentials before chat delivery or persistence. Seal account delivery to cellinit. Keep plaintext out of worker files, container configuration and tool output. | `credentials-canary` and `TestSecretsAbsentFromDumpLogsInspectAndAnswer` |
 | Require a human-confirmed credential address on the reviewed revision. Check it again during form submission and issuance. | `TestMockFormBasicAuthCredentialedCall` and `TestConnectorReadRefusesAChangedPeerBeforeLeasing` |
 | Assert at an owned boundary with deadline-based waits. Keep a regression for each fix. | Test hygiene and fix-needs-test |
 | A missing input or configuration is refused. | `TestMissingConfigRefused` and `TestStoreMissingDatabaseRefusesStartup` |

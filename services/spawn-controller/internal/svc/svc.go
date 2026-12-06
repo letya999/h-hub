@@ -50,6 +50,7 @@ type Deps struct {
 	Now          func() time.Time
 	WorkerPolicy wv1.Policy
 	ToolKey      ed25519.PublicKey
+	BrokerIssuer string
 }
 
 // Server owns the operation table.

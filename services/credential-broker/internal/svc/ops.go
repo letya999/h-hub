@@ -2,6 +2,7 @@ package svc
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	credv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
+	"github.com/letya999/h-hub/shared/store"
 )
 
 // sealPurpose and kid bind the envelope ciphertext to the broker's
@@ -52,32 +54,22 @@ func (s *Server) acquire(ctx context.Context, r credv1.AcquireReq) (credv1.Acqui
 	if _, err := refName(r.Ref); err != nil {
 		return out, err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return out, fmt.Errorf("begin: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
-	cv, err := currentVersion(ctx, tx, r.Ref)
-	if err != nil {
-		return out, err
-	}
-	plain, err := s.deps.Sealer.Open(sealPurpose, cv.kid, cv.blob)
-	if err != nil {
-		return out, fmt.Errorf("open %s: %w", r.Ref, err)
-	}
-	var fields map[string]string
-	if err := json.Unmarshal(plain, &fields); err != nil {
-		return out, fmt.Errorf("fields %s v%d: %w", r.Ref, cv.v, err)
-	}
-	id, exp := s.leases.issue(r.Ref, actorOf(ctx), s.deps.Now())
-	if err := audit(ctx, tx, auditEvent{
-		actor: actorOf(ctx), event: "acquire", ref: r.Ref, detail: id}); err != nil {
-		return out, err
-	}
-	if err := tx.Commit(); err != nil {
-		return out, fmt.Errorf("commit: %w", err)
-	}
-	return credv1.AcquireResp{Lease: id, ExpiresAt: exp, Fields: fields}, nil
+	return store.Transaction(ctx, s.db, func(tx *sql.Tx) (credv1.AcquireResp, error) { //nolint:wrapcheck // transaction labels database failures
+		cv, err := currentVersion(ctx, tx, r.Ref)
+		if err != nil {
+			return out, err
+		}
+		var fields map[string]string
+		if err := decodeSealedRecord(s.deps.Sealer, sealPurpose, cv.kid, cv.blob, &fields); err != nil {
+			return out, err
+		}
+		id, exp := s.leases.issue(r.Ref, actorOf(ctx), s.deps.Now())
+		if err := audit(ctx, tx, auditEvent{
+			actor: actorOf(ctx), event: "acquire", ref: r.Ref, detail: id}); err != nil {
+			return out, err
+		}
+		return credv1.AcquireResp{Lease: id, ExpiresAt: exp, Fields: fields}, nil
+	})
 }
 
 func (s *Server) revoke(ctx context.Context, r credv1.RevokeReq) (credv1.RevokeResp, error) {
@@ -85,32 +77,17 @@ func (s *Server) revoke(ctx context.Context, r credv1.RevokeReq) (credv1.RevokeR
 	if !ok {
 		return credv1.RevokeResp{}, herrors.New(herrors.CodeNotFound, "err.not-found")
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return credv1.RevokeResp{}, fmt.Errorf("begin: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
-	if err := audit(ctx, tx, auditEvent{
-		actor: actorOf(ctx), event: "revoke", ref: l.ref, detail: r.Lease}); err != nil {
-		return credv1.RevokeResp{}, err
-	}
-	if err := tx.Commit(); err != nil {
-		return credv1.RevokeResp{}, fmt.Errorf("commit: %w", err)
+	if err := store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		return audit(ctx, tx, auditEvent{actor: actorOf(ctx), event: "revoke", ref: l.ref, detail: r.Lease})
+	}); err != nil {
+		return credv1.RevokeResp{}, fmt.Errorf("record revoked lease: %w", err)
 	}
 	return credv1.RevokeResp{OK: true}, nil
 }
 
 func (s *Server) list(ctx context.Context, _ credv1.ListConnectionsReq) (credv1.ListConnectionsResp, error) {
-	rows, err := listConnections(ctx, s.db)
-	if err != nil {
-		return credv1.ListConnectionsResp{}, err
-	}
-	out := credv1.ListConnectionsResp{}
-	for _, r := range rows {
-		out.Connections = append(out.Connections, credv1.Connection{
-			Name: r.name, Type: r.typ, Ref: r.ref, Version: r.version})
-	}
-	return out, nil
+	connections, err := listConnections(ctx, s.db)
+	return credv1.ListConnectionsResp{Connections: connections}, err
 }
 
 // setSecret creates the credential or appends a rotated version.
@@ -138,24 +115,18 @@ func (s *Server) storeSecretValue(ctx context.Context, ref, name, value string) 
 	if err != nil {
 		return out, fmt.Errorf("seal %s: %w", ref, err)
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return out, fmt.Errorf("begin: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
-	ver, err := putVersion(ctx, tx, putReq{
-		ref: ref, name: name, typ: "api-key", blob: blob, kid: ref})
-	if err != nil {
-		return out, err
-	}
-	if err := audit(ctx, tx, auditEvent{
-		actor: actorOf(ctx), event: "set", ref: ref}); err != nil {
-		return out, err
-	}
-	if err := tx.Commit(); err != nil {
-		return out, fmt.Errorf("commit: %w", err)
-	}
-	return credv1.SetSecretResp{Ref: ref, Version: ver}, nil
+	return store.Transaction(ctx, s.db, func(tx *sql.Tx) (credv1.SetSecretResp, error) { //nolint:wrapcheck // transaction labels database failures
+		ver, err := putVersion(ctx, tx, putReq{
+			ref: ref, name: name, typ: "api-key", blob: blob, kid: ref})
+		if err != nil {
+			return out, err
+		}
+		if err := audit(ctx, tx, auditEvent{
+			actor: actorOf(ctx), event: "set", ref: ref}); err != nil {
+			return out, err
+		}
+		return credv1.SetSecretResp{Ref: ref, Version: ver}, nil
+	})
 }
 
 // snapshot writes a consistent encrypted copy inside the volume via

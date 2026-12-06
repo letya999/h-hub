@@ -18,25 +18,25 @@ import (
 	"github.com/letya999/h-hub/shared/testkit"
 )
 
-func TestWorkerPeerLaunchUsesDeclaredPlaceholder(t *testing.T) {
+func TestWorkerPeerLaunchKeepsReviewedEnvironmentName(t *testing.T) {
 	t.Parallel()
-	launch := WorkerLaunch{WorkspaceVol: "workspace", Slot: 1, Profile: wv1.Profile{
+	const issuer = "credential-broker-public-key"
+	launch := WorkerLaunch{WorkspaceVol: "workspace", Slot: 1, CredentialIssuer: issuer, Profile: wv1.Profile{
 		Entrypoint: "/cellinit",
 		OCI:        &wv1.OCI{Executor: "mcp", Argv: []string{"/app/mcp", "--stdio"}, PeerEnv: "EXAMPLE_ACCESS_KEY"},
 	}}
 	spec := workerSpec("hhub", launch)
-	if want := []string{"/cellinit", "mcp-peer", "EXAMPLE_ACCESS_KEY", "/app/mcp", "--stdio"}; !slices.Equal(spec.Entrypoint, want) {
+	var program wv1.MCPProgram
+	if err := selectMCPEnvironment(&spec, *launch.Profile.OCI, nil, launch.Profile.Entrypoint); err != nil || spec.Entrypoint[1] != "mcp-reviewed" || json.Unmarshal([]byte(spec.Entrypoint[2]), &program) != nil ||
+		program.Peer.Credential != "EXAMPLE_ACCESS_KEY" {
 		t.Fatalf("unexpected peer entrypoint %q", spec.Entrypoint)
 	}
-	if spec.HostConfig.NetworkMode != "none" || !slices.Equal(spec.Env, []string{"PATH=/usr/local/bin:/usr/bin:/bin"}) {
+	if spec.HostConfig.NetworkMode != "none" || !slices.Equal(spec.Env, []string{"PATH=/usr/local/bin:/usr/bin:/bin", wv1.WorkerCredentialIssuer + "=" + issuer}) {
 		t.Fatal("peer launch unexpectedly changed network isolation or Docker environment")
 	}
-	if spec.WorkingDir != "/workspace" {
-		t.Fatalf("default worker directory changed: %q", spec.WorkingDir)
-	}
 	launch.Profile.OCI.WorkDir = "/app"
-	if got := workerSpec("hhub", launch).WorkingDir; got != "/app" {
-		t.Fatalf("published working directory was lost: %q", got)
+	if spec.WorkingDir != "/workspace" || workerSpec("hhub", launch).WorkingDir != "/app" {
+		t.Fatal("worker ignored its default or reviewed working directory")
 	}
 }
 

@@ -4,8 +4,10 @@ package svc
 
 import (
 	"context"
+	"crypto/ecdh"
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/json"
 	"fmt"
 	"net/http/httptest"
 	"slices"
@@ -48,6 +50,41 @@ func TestConnectorLeaseChecksUseAndCurrentGrant(t *testing.T) {
 	assertConnectorLeaseRefused(t, client, req)
 }
 
+func TestSealedWorkerLeaseChecksRecipientAndCurrentGrant(t *testing.T) {
+	t.Parallel()
+	s, req, secret := connectorIssueFixture(t)
+	_, relay, granted := connectorLeaseClients(t, s)
+	worker, err := ecdh.P256().GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := cv1.WorkerCredentialReq{AcquireConnectorReq: req, Recipient: cv1.WorkerRecipient{
+		Owner: req.Binding.Owner, Space: req.Binding.Space, Scope: "connector/" + req.Binding.Pin.Connector,
+		Launch: strings.Repeat("d", 64), Call: "approved-worker-call", Public: worker.PublicKey().Bytes()}}
+	raw, err := json.Marshal(r.Recipient)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.Proof, err = auth.SignBoundRequest(s.deps.SelfKey, cv1.WorkerRecipientPurpose, raw, time.Now().Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertConnectorLeaseRefused(t, relay, req)
+	out, err := relay.SealWorkerCredential(t.Context(), r)
+	if err != nil || out.Decision == "" || strings.Contains(out.Envelope, secret) {
+		t.Fatalf("relay did not receive an opaque lease: %v", err)
+	}
+	changed := r
+	changed.Recipient.Call += "-changed"
+	if _, err := relay.SealWorkerCredential(t.Context(), changed); herrors.CodeOf(err) != herrors.CodeForbidden {
+		t.Fatalf("changed recipient proof accepted: %v", err)
+	}
+	granted.Store(false)
+	if _, err := relay.SealWorkerCredential(t.Context(), r); herrors.CodeOf(err) != herrors.CodeForbidden {
+		t.Fatalf("revoked grant accepted: %v", err)
+	}
+}
+
 func connectorIssueFixture(t *testing.T) (connectorFormOps, cv1.AcquireConnectorReq, string) {
 	t.Helper()
 	s, req, secret := stagedConnectorIssueFixture(t)
@@ -64,7 +101,7 @@ func stagedConnectorIssueFixture(t *testing.T) (connectorFormOps, cv1.AcquireCon
 		Recipe: "remote:fixture@1", Scope: "approved-use", Fields: "api_key", Capability: "connectors.manage"}
 	p := cv1.ConnectorBindingPlan{Connector: "connector-approved-lease", Digest: strings.Repeat("a", 64), Requirement: "api",
 		Provider: "https://fixture.example", Purpose: strings.Repeat("b", 64), Destination: "https://fixture.example/mcp",
-		Operation: "mcp", Consumer: "egress-gateway", Capabilities: "connectors.manage,tools.use"}
+		Operation: "mcp", WorkerPin: strings.Repeat("d", 64), Consumer: "egress-gateway", Capabilities: "connectors.manage,tools.use"}
 	b.Pin = p.Pin()
 	input := openAccountForm(t, s, b, p)
 	secret := rand.Text()
@@ -81,9 +118,9 @@ func connectorLeaseClients(t *testing.T, s connectorFormOps) (cv1.Client, cv1.Cl
 	if err != nil {
 		t.Fatal(err)
 	}
-	const egress, other = "egress-gateway", "channel-hub"
-	s.deps.Issuer = pub
-	s.deps.EdgeTab = edges.Table{s.sub: {egress: {"AcquireConnector": true, "ObserveConnectorUse": true}, other: {"AcquireConnector": true}}}
+	const egress, other = "egress-gateway", "tool-hub"
+	s.deps.Issuer, s.deps.WorkerAttestor, s.deps.SelfKey = pub, pub, key
+	s.deps.EdgeTab = edges.Table{s.sub: {egress: {"AcquireConnector": true, "ObserveConnectorUse": true}, other: {"AcquireConnector": true, "SealWorkerCredential": true}}}
 	granted := &atomic.Bool{}
 	granted.Store(true)
 	s.deps.CheckGrant = func(_ context.Context, r sv1.CheckGrantReq) (sv1.CheckGrantResp, error) {

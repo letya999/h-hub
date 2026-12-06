@@ -1,6 +1,7 @@
 package svc
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -110,12 +111,13 @@ func workerLaunch(s *Server, ctx context.Context, w worker.Record) (workerPlan, 
 	if err != nil {
 		return out, err
 	}
+	scope := w.Scope
 	if p.OCI != nil {
-		mounts = skillWorkerMounts(doc, "oci", mounts)
+		scope = cmp.Or(scope, "oci")
 	}
 	out.launch = backend.WorkerLaunch{Ref: backend.WorkerRef{Key: w.ID, Generation: w.Generation},
 		Profile: p, Adapter: s.deps.WorkerPolicy.Profiles["terminal"].Image, WorkspaceVol: s.deps.Storage.Workspace.Volume,
-		Workspace: skillWorkerMounts(doc, w.Scope, mounts), Slot: w.Slot}
+		Workspace: skillWorkerMounts(doc, scope, mounts), Slot: w.Slot, CredentialIssuer: s.deps.BrokerIssuer}
 	if w.Scope != "" && p.OCI == nil {
 		if err := appendSkillWorker(s, ctx, w, &out); err != nil {
 			return out, err
@@ -130,9 +132,6 @@ func workerToken(key []byte, generation string) string {
 	return hex.EncodeToString(tag.Sum(nil))
 }
 
-// workerHardening renders the Landlock workspace layout for cellinit:
-// read-write mounts are the only writable workspace paths; read-only
-// mounts stay reachable but immutable.
 func workerHardening(l backend.WorkerLaunch) (string, error) {
 	policy := struct {
 		RO []string `json:"ro"`

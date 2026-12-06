@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"fmt"
 	"net/http"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 	"github.com/letya999/h-hub/services/spawn-controller/internal/backend"
 	"github.com/letya999/h-hub/services/spawn-controller/internal/config"
 	"github.com/letya999/h-hub/services/spawn-controller/internal/svc"
@@ -38,6 +40,9 @@ func run(ctx context.Context, l *log.L) error {
 	cfg, err := config.Env()
 	if err != nil {
 		return fmt.Errorf("config: %w", err)
+	}
+	if err := wv1.PrepareSlots(cfg.Workers.MaxTotal); err != nil {
+		return fmt.Errorf("initialize worker socket volume: %w", err)
 	}
 	db, err := store.Connect(ctx, cfg.DSN)
 	if err != nil {
@@ -68,6 +73,10 @@ func openServer(ctx context.Context, cfg config.C, db *sql.DB, l *log.L) (*svc.S
 	toolKey, err := auth.LoadPublicKey(filepath.Join(cfg.Keys, "pubs", "tool-hub.pub"))
 	if err != nil {
 		return nil, fmt.Errorf("tool-hub key: %w", err)
+	}
+	brokerKey, err := auth.LoadPublicKey(filepath.Join(cfg.Keys, "pubs", "credential-broker.pub"))
+	if err != nil {
+		return nil, fmt.Errorf("broker key: %w", err)
 	}
 	key, err := auth.LoadPrivateKey(filepath.Join(cfg.Keys, "service.key"))
 	if err != nil {
@@ -101,6 +110,7 @@ func openServer(ctx context.Context, cfg config.C, db *sql.DB, l *log.L) (*svc.S
 		Network:      cfg.NetworkName,
 		Issuer:       issuer,
 		ToolKey:      toolKey,
+		BrokerIssuer: base64.RawStdEncoding.EncodeToString(brokerKey),
 		EdgeTab:      tab.For(cfg.Sub),
 		RuntimeEdges: tab.For("harness-runtime"),
 		Log:          l,

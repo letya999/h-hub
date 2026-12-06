@@ -16,13 +16,3 @@ func TestPeerBindingValidatesCredentialNames(t *testing.T) {
 		}
 	}
 }
-
-func TestCredentialEnvFileSharesTheWorkerSlot(t *testing.T) {
-	t.Parallel()
-	if got := CredentialEnvFile(WorkerSocket); got != "/run/hhub-worker/credential-env" {
-		t.Errorf("unexpected container credential path %q", got)
-	}
-	if got := CredentialEnvFile(SocketPath(3)); got != "/run/hhub-worker-slots/3/credential-env" {
-		t.Errorf("unexpected host credential path %q", got)
-	}
-}

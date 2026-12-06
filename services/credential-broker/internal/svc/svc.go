@@ -27,17 +27,19 @@ import (
 // is loaded outside the volume; the database key is applied by
 // openDB, not kept here.
 type Deps struct {
-	Issuer      ed25519.PublicKey // verifies service tokens
-	OperatorPub ed25519.PublicKey // verifies operator tokens
-	EdgeTab     edges.Table
-	AcquireRefs map[string]map[string]bool
-	Sealer      *seal.Seal
-	DBPath      string // for the VACUUM INTO snapshot destination
-	Now         func() time.Time
-	OAuthClient func(context.Context) (ev1.Client, error)
-	Progress    func(context.Context, credv1.FormProgressReq) (credv1.ConnectorFormState, error)
-	CheckGrant  func(context.Context, sv1.CheckGrantReq) (sv1.CheckGrantResp, error)
-	Sources     *ConnectorSources
+	Issuer         ed25519.PublicKey // verifies service tokens
+	OperatorPub    ed25519.PublicKey // verifies operator tokens
+	WorkerAttestor ed25519.PublicKey
+	SelfKey        ed25519.PrivateKey
+	EdgeTab        edges.Table
+	AcquireRefs    map[string]map[string]bool
+	Sealer         *seal.Seal
+	DBPath         string // for the VACUUM INTO snapshot destination
+	Now            func() time.Time
+	OAuthClient    func(context.Context) (ev1.Client, error)
+	Progress       func(context.Context, credv1.FormProgressReq) (credv1.ConnectorFormState, error)
+	CheckGrant     func(context.Context, sv1.CheckGrantReq) (sv1.CheckGrantResp, error)
+	Sources        *ConnectorSources
 }
 
 // Server owns the operation table.
@@ -71,9 +73,10 @@ func (s *Server) Mux() *http.ServeMux {
 		mux.Handle("/v1/"+name, httpapi.HandleAuth(svcVer, credentialServiceOp(name, ops[name])))
 	}
 	forms := connectorFormOps{s}
-	formOps := credv1.ConnectorFormOps(forms.connectorForms(), forms.connectorFormView, func(ctx context.Context, b credv1.ConnectorBinding) (credv1.ConnectorFormState, error) {
-		return forms.forgetConnectorCredential(ctx, b)
-	})
+	formOps := credv1.ConnectorFormOps(forms.connectorForms(), forms.connectorFormView, forms.forgetConnectorCredential,
+		func(ctx context.Context, r credv1.WorkerCredentialReq) (credv1.WorkerCredential, error) {
+			return sealWorkerCredential(forms, ctx, r)
+		})
 	formOps["ObserveConnectorUse"] = credv1.ConnectorSettlementOp(s.settleConnectorUse)
 	formOps["DecideConnectorBrowser"] = credv1.BrowserPairDecisionOp(forms.decideConnectorBrowser)
 	formOps["RejectConnectorAccount"] = credv1.RejectConnectorAccountOp(func(ctx context.Context, r credv1.RejectConnectorAccountReq) (credv1.ConnectorFormState, error) {

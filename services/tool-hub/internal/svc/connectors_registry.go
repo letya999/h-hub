@@ -72,10 +72,12 @@ func decodeCatalogRecipe(raw []byte) (thv1.Recipe, error) {
 	return r, nil
 }
 
+const currentCatalogShape = `NOT (r.recipe ?| ARRAY['access','oauth','argv','executor','image','peer_env','peer_url_env','remote_url'])
+		AND NOT jsonb_path_exists(r.recipe, '$.requirements[*].auth[*].http ? (!exists(@.destination) || !exists(@.application))')`
+
 func catalogRecipes(ctx context.Context, db *sql.DB, state string) ([]thv1.Recipe, error) {
 	rows, err := db.QueryContext(ctx, `SELECT recipe `+recipeCatalogJoin+`
-		WHERE m.state=$1 AND NOT (recipe ?| ARRAY['access','oauth'])
-		AND NOT jsonb_path_exists(recipe, '$.requirements[*].auth[*].http ? (!exists(@.destination) || !exists(@.application))')`, state)
+		WHERE m.state=$1 AND `+currentCatalogShape, state)
 	if err != nil {
 		return nil, fmt.Errorf("list installed recipes: %w", err)
 	}
@@ -133,7 +135,7 @@ func recipeRevisionByRef(ctx context.Context, db recipeWriter, key string) (reci
 }
 
 func publishedRecipe(ctx context.Context, db recipeWriter, source string) (recipeRevision, error) {
-	r, err := readRecipeRevision(db.QueryRowContext(ctx, recipeRevisionSelect+"WHERE r.source_key=$1 AND m.state='published' ORDER BY r.reviewed_at DESC, r.version DESC LIMIT 1", source))
+	r, err := readRecipeRevision(db.QueryRowContext(ctx, recipeRevisionSelect+"WHERE r.source_key=$1 AND m.state='published' AND "+currentCatalogShape+" ORDER BY r.reviewed_at DESC, r.version DESC LIMIT 1", source))
 	return r, err
 }
 

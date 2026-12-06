@@ -52,11 +52,7 @@ func CLIHandler(token string, argv []string) (http.Handler, error) {
 			return err
 		}
 		out, err := runCLI(r.Context(), argv, lease.Value)
-		if err != nil {
-			return err
-		}
-		httpapi.WriteJSON(w, out)
-		return nil
+		return replyCommand(w, out, err)
 	}))
 	return mux, nil
 }
@@ -94,12 +90,10 @@ func runCLI(ctx context.Context, argv []string, value string) (_ wv1.ExecResp, r
 	if err := cmd.Start(); err != nil {
 		return wv1.ExecResp{}, fmt.Errorf("start local CLI: %w", err)
 	}
-	err = waitCommand(ctx, cmd)
-	var exitErr *exec.ExitError
-	if err != nil && !errors.As(err, &exitErr) {
-		return wv1.ExecResp{}, fmt.Errorf("local CLI command failed: %w", err)
+	if err := finishCommand(ctx, cmd); err != nil {
+		return wv1.ExecResp{}, err
 	}
-	return wv1.ExecResp{Status: "exited", ExitCode: cmd.ProcessState.ExitCode()}, reapChildren()
+	return wv1.ExecResp{Status: "exited", ExitCode: cmd.ProcessState.ExitCode()}, nil
 }
 
 func cliCommand(ctx context.Context, argv []string, dir, value, private string) (*exec.Cmd, error) {

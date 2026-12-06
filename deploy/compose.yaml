@@ -80,8 +80,8 @@ services:
     volumes:
       - keys-spawn-controller:/etc/hhub:ro
       - hhub-render:/render
+      - hhub-space-worker-sockets:/run/hhub-worker-slots
       - /var/run/docker.sock:/var/run/docker.sock
-      - hhub-space-worker-sockets:/run/hhub-worker-slots:ro
       - /sys/fs/cgroup/docker:/run/hhub-cgroup/docker
     depends_on:
       postgres: {condition: service_healthy}
@@ -147,7 +147,7 @@ services:
       HHUB_SKILL_PROJECTIONS_DIR: /skill-projections
     volumes:
       - keys-tool-hub:/etc/hhub:ro
-      - hhub-space-worker-sockets:/run/hhub-worker-slots
+      - hhub-space-worker-sockets:/run/hhub-worker-slots:ro
       - hhub-workspace:/workspace-data
       - hhub-skill-projections:/skill-projections
     depends_on:

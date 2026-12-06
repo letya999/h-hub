@@ -2,7 +2,6 @@ package v1
 
 import (
 	"context"
-	"fmt"
 	"regexp"
 	"strings"
 
@@ -123,7 +122,8 @@ type ConnectorFormHandlers struct {
 }
 
 func ConnectorFormOps(h ConnectorFormHandlers, view func(context.Context, SubmitConnectorFormReq) (ConnectorFormView, error),
-	retire func(context.Context, ConnectorBinding) (ConnectorFormState, error)) map[string]httpapi.Handler {
+	retire func(context.Context, ConnectorBinding) (ConnectorFormState, error),
+	seal func(context.Context, WorkerCredentialReq) (WorkerCredential, error)) map[string]httpapi.Handler {
 	return map[string]httpapi.Handler{
 		"OpenConnectorForm":         op(h.Open),
 		"ConnectorFormView":         op(view),
@@ -134,61 +134,36 @@ func ConnectorFormOps(h ConnectorFormHandlers, view func(context.Context, Submit
 		"ForgetConnectorCredential": op(h.Forget),
 		"RetireConnectorForm":       op(retire),
 		"AcquireConnector":          op(h.Acquire),
+		"SealWorkerCredential":      op(seal),
 	}
 }
 
 func (c Client) OpenConnectorForm(ctx context.Context, r OpenConnectorFormReq) (OpenConnectorFormResp, error) {
-	var out OpenConnectorFormResp
-	if err := c.T.Call(ctx, "OpenConnectorForm", r, &out); err != nil {
-		return out, fmt.Errorf("open connector form: %w", err)
-	}
-	return out, nil
+	return call(ctx, c.T, "OpenConnectorForm", r, &OpenConnectorFormResp{})
 }
 
 func (c Client) SubmitConnectorForm(ctx context.Context, r SubmitConnectorFormReq) (ConnectorFormState, error) {
-	var out ConnectorFormState
-	if err := c.T.Call(ctx, "SubmitConnectorForm", r, &out); err != nil {
-		return out, fmt.Errorf("submit connector form: %w", err)
-	}
-	return out, nil
+	return call(ctx, c.T, "SubmitConnectorForm", r, &ConnectorFormState{})
 }
 
 func (c Client) ConnectorFormState(ctx context.Context, r ConnectorBinding) (ConnectorFormState, error) {
-	var out ConnectorFormState
-	if err := c.T.Call(ctx, "ConnectorFormState", r, &out); err != nil {
-		return out, fmt.Errorf("read connector form state: %w", err)
-	}
-	return out, nil
+	return call(ctx, c.T, "ConnectorFormState", r, &ConnectorFormState{})
 }
 
 func (c Client) SettleConnectorForm(ctx context.Context, r SettleConnectorFormReq) (ConnectorFormState, error) {
-	var out ConnectorFormState
-	if err := c.T.Call(ctx, "SettleConnectorForm", r, &out); err != nil {
-		return out, fmt.Errorf("verify connector form: %w", err)
-	}
-	return out, nil
+	return call(ctx, c.T, "SettleConnectorForm", r, &ConnectorFormState{})
 }
 
 func (c Client) AcquireConnector(ctx context.Context, r AcquireConnectorReq) (AcquireResp, error) {
-	var out AcquireResp
-	if err := c.T.Call(ctx, "AcquireConnector", r, &out); err != nil {
-		return out, fmt.Errorf("acquire connector credential: %w", err)
-	}
-	return out, nil
+	return call(ctx, c.T, "AcquireConnector", r, &AcquireResp{})
 }
 
 func (c Client) ForgetConnectorCredential(ctx context.Context, r ConnectorBinding) error {
-	var out ConnectorFormState
-	if err := c.T.Call(ctx, "ForgetConnectorCredential", r, &out); err != nil {
-		return fmt.Errorf("forget connector credential: %w", err)
-	}
-	return nil
+	_, err := call(ctx, c.T, "ForgetConnectorCredential", r, &ConnectorFormState{})
+	return err
 }
 
 func (c Client) RetireConnectorForm(ctx context.Context, r ConnectorBinding) error {
-	var out ConnectorFormState
-	if err := c.T.Call(ctx, "RetireConnectorForm", r, &out); err != nil {
-		return fmt.Errorf("retire connector form: %w", err)
-	}
-	return nil
+	_, err := call(ctx, c.T, "RetireConnectorForm", r, &ConnectorFormState{})
+	return err
 }

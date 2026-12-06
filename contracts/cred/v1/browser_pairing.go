@@ -42,9 +42,5 @@ func BrowserPairDecisionOp(apply func(context.Context, BrowserPairDecision) (Con
 }
 
 func (c Client) DecideConnectorBrowser(ctx context.Context, r BrowserPairDecision) (ConnectorFormState, error) {
-	var out ConnectorFormState
-	if err := c.T.Call(ctx, "DecideConnectorBrowser", r, &out); err != nil {
-		return out, fmt.Errorf("decide connector browser: %w", err)
-	}
-	return out, nil
+	return call(ctx, c.T, "DecideConnectorBrowser", r, &ConnectorFormState{})
 }

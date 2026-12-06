@@ -16,13 +16,13 @@ const maxWorkerMCPFrame = 256 << 10
 
 // Worker opens stdio only through the claimed generation's private socket.
 type Worker struct {
-	Slot  int
-	Token string
-	Key   string
+	Slot          int
+	Token         string
+	Key, Envelope string
 }
 
 func (w Worker) Connect(ctx context.Context) (mcp.Connection, error) {
-	stream, err := wv1.OpenMCP(ctx, wv1.SocketPath(w.Slot), w.Token, w.Key)
+	stream, err := wv1.OpenMCP(ctx, wv1.SocketPath(w.Slot), w.Token, w.Key, w.Envelope)
 	if err != nil {
 		return nil, fmt.Errorf("connect to claimed MCP generation: %w", err)
 	}

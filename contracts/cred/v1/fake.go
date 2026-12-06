@@ -3,7 +3,8 @@ package v1
 import (
 	"context"
 	"crypto/rand"
-	"encoding/hex"
+	"maps"
+	"strings"
 	"sync"
 	"time"
 
@@ -49,13 +50,9 @@ func (f *Fake) acquire(_ context.Context, r AcquireReq) (AcquireResp, error) {
 	if !ok {
 		return out, herrors.New(herrors.CodeNotFound, "err.not-found")
 	}
-	lease := "lease-" + hexStr(8)
+	lease := "lease-" + rand.Text()
 	f.leases[lease] = f.now().Add(90 * time.Second).Unix()
-	cp := make(map[string]string, len(fields))
-	for k, v := range fields {
-		cp[k] = v
-	}
-	return AcquireResp{Lease: lease, ExpiresAt: f.leases[lease], Fields: cp}, nil
+	return AcquireResp{Lease: lease, ExpiresAt: f.leases[lease], Fields: maps.Clone(fields)}, nil
 }
 
 func (f *Fake) revoke(_ context.Context, r RevokeReq) (RevokeResp, error) {
@@ -74,7 +71,7 @@ func (f *Fake) list(_ context.Context, _ ListConnectionsReq) (ListConnectionsRes
 	out := ListConnectionsResp{}
 	for ref := range f.secrets {
 		out.Connections = append(out.Connections, Connection{
-			Name: nameOf(ref), Type: "api-key", Ref: ref, Version: 1})
+			Name: strings.TrimPrefix(ref, "cred://builtin/platform/"), Type: "api-key", Ref: ref, Version: 1})
 	}
 	return out, nil
 }
@@ -93,20 +90,4 @@ func (f *Fake) set(_ context.Context, r SetSecretReq) (SetSecretResp, error) {
 
 func (f *Fake) snapshot(_ context.Context, _ SnapshotReq) (SnapshotResp, error) {
 	return SnapshotResp{Path: "/data/broker-snapshot.db"}, nil
-}
-
-func nameOf(ref string) string {
-	const pre = "cred://builtin/platform/"
-	if len(ref) > len(pre) && ref[:len(pre)] == pre {
-		return ref[len(pre):]
-	}
-	return ref
-}
-
-func hexStr(n int) string {
-	b := make([]byte, n)
-	if _, err := rand.Read(b); err != nil {
-		panic("rand: " + err.Error())
-	}
-	return hex.EncodeToString(b)
 }

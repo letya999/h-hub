@@ -159,15 +159,11 @@ func (s connectorDeviceOps) saveDeviceLogin(ctx context.Context, f connectorForm
 
 func (s connectorDeviceOps) openDeviceLogin(f connectorForm) (deviceLogin, error) {
 	var login deviceLogin
-	raw, err := s.deps.Sealer.Open(deviceSealPurpose, f.attempt.id, f.deviceLogin)
-	if err != nil {
-		return login, fmt.Errorf("open connector device authorization: %w", err)
+	err := decodeSealedRecord(s.deps.Sealer, deviceSealPurpose, f.attempt.id, f.deviceLogin, &login)
+	if herrors.CodeOf(err) == herrors.CodeInvalid || err == nil && (login.Binding != f.binding || login.prompt() == nil) {
+		return deviceLogin{}, herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
-	defer clear(raw)
-	if json.Unmarshal(raw, &login) != nil || login.Binding != f.binding || login.prompt() == nil {
-		return login, herrors.New(herrors.CodeForbidden, "err.forbidden")
-	}
-	return login, nil
+	return login, err
 }
 
 func (s connectorDeviceOps) renewDevice(ctx context.Context, f connectorForm) error {

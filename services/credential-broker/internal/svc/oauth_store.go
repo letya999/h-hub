@@ -14,6 +14,7 @@ import (
 	"github.com/letya999/h-hub/shared/clock"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
+	"github.com/letya999/h-hub/shared/seal"
 	"github.com/letya999/h-hub/shared/store"
 )
 
@@ -85,17 +86,25 @@ func (s connectorFormOps) recordConnectorForm(ctx context.Context, r cv1.OpenCon
 
 func oauthStateHash(state string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(state))) }
 
-func (s connectorOAuthOps) openOAuthLogin(f connectorForm) (oauth.Login, error) {
-	var login oauth.Login
-	raw, err := s.deps.Sealer.Open(oauthSealPurpose, f.attempt.id, f.oauthLogin)
+func decodeSealedRecord[T any](sealer *seal.Seal, purpose, id string, blob []byte, out *T) error {
+	raw, err := sealer.Open(purpose, id, blob)
 	if err != nil {
-		return login, fmt.Errorf("open OAuth login: %w", err)
+		return fmt.Errorf("open credential record: %w", err)
 	}
 	defer clear(raw)
-	if err := json.Unmarshal(raw, &login); err != nil || login.Binding != f.binding {
-		return login, herrors.New(herrors.CodeForbidden, "err.forbidden")
+	if json.Unmarshal(raw, out) != nil {
+		return herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
-	return login, nil
+	return nil
+}
+
+func (s connectorOAuthOps) openOAuthLogin(f connectorForm) (oauth.Login, error) {
+	var login oauth.Login
+	err := decodeSealedRecord(s.deps.Sealer, oauthSealPurpose, f.attempt.id, f.oauthLogin, &login)
+	if herrors.CodeOf(err) == herrors.CodeInvalid || err == nil && login.Binding != f.binding {
+		return oauth.Login{}, herrors.New(herrors.CodeForbidden, "err.forbidden")
+	}
+	return login, err
 }
 
 func (s connectorOAuthOps) saveOAuthLogin(ctx context.Context, f connectorForm, login oauth.Login) error {

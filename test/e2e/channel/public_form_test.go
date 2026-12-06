@@ -34,9 +34,8 @@ const intakeFormProof = "adr.credential-intake.paired-schema"
 func TestPublicTelegramFormReachesOnlyTheReviewedOCIPeer(t *testing.T) {
 	testkit.Req(t, publicFormProof, intakeFormProof, "adr.oci-credential-egress.token-at-peer")
 	stack := startPublicFormStack(t)
-	want, upstream := startGitHTTPFixture(t)
 	secret := "hhub-secret-canary-" + rand.Text()
-	peer := serveGitPeer(t, upstream, secret)
+	peer := serveGitPeer(t, secret)
 	ref := "command:public-form-" + Nonce + "@1"
 	draft := gitCLIRecipe()
 	if _, err := operatorPackageClient(t).RecipeImport(t.Context(), thv1.RecipeImportReq{Ref: ref, CLI: &draft}); err != nil {
@@ -50,7 +49,7 @@ func TestPublicTelegramFormReachesOnlyTheReviewedOCIPeer(t *testing.T) {
 	const tool = "conn_publicform_read_refs"
 	input := f.load("public-oci-call", []workspaceStep{
 		{Calls: []workspaceCall{{tool, `{"repo":"reviewed"}`}}},
-		{ToolResult: want, ToolHistoryLacks: []string{secret}, Respond: "public form worker checked"},
+		{ToolResult: gitFixturePin, ToolHistoryLacks: []string{secret}, Respond: "public form worker checked"},
 	})
 	stack.bot.text(input)
 	stack.bot.wait(t, "public form worker checked")
@@ -68,8 +67,8 @@ func publicFormUser(t *testing.T, bot *publicTelegram) *workspaceProof {
 	bot.wait(t, "Account linked")
 	f := &workspaceProof{t: t, scope: OwnerSpace{Owner: owner, Space: space}}
 	f.activate("user", `{"grants":{"allow":["tools.use"]}}`)
-	f.activate("platform", `{"tools":{"core":["ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage"]}}`)
-	spec := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage"]}}`)
+	f.activate("platform", `{"tools":{"core":["ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage","connectors.review"]}}`)
+	spec := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.review"]}}`)
 	warmConnectorHarness(t, f.scope.Space, spec.Digest)
 	return f
 }

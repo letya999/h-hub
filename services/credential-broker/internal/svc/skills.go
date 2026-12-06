@@ -3,7 +3,6 @@ package svc
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -16,6 +15,7 @@ import (
 	"github.com/letya999/h-hub/shared/auth"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
+	"github.com/letya999/h-hub/shared/store"
 )
 
 var bindingScope = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
@@ -64,21 +64,15 @@ func (s *Server) bindSkill(ctx context.Context, r cv1.BindSkillReq) (cv1.RevokeR
 		return out, err
 	}
 	b := r.Binding
-	if validateSkillBinding(b) != nil || !cv1.ValidSkillSlot(b.Slot) {
+	if !validSkillBinding(b) || !cv1.ValidSkillSlot(b.Slot) {
 		return out, skillCredentialRefusal()
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return out, fmt.Errorf("private skill binding transaction: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // closed by commit
-	if err := updateSkillBinding(ctx, tx, r, prefix); err != nil {
-		return out, err
-	}
-	if err := audit(ctx, tx, auditEvent{actor: actorOf(ctx), event: "skill-binding", ref: r.Ref, detail: b.Name + "/" + b.Slot}); err != nil {
-		return out, err
-	}
-	if err := tx.Commit(); err != nil {
+	if err := store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		if err := updateSkillBinding(ctx, tx, r, prefix); err != nil {
+			return err
+		}
+		return audit(ctx, tx, auditEvent{actor: actorOf(ctx), event: "skill-binding", ref: r.Ref, detail: b.Name + "/" + b.Slot})
+	}); err != nil {
 		return out, fmt.Errorf("commit skill binding: %w", err)
 	}
 	return cv1.RevokeResp{OK: true}, nil
@@ -109,11 +103,8 @@ func updateSkillBinding(ctx context.Context, tx *sql.Tx, r cv1.BindSkillReq, pre
 	return nil
 }
 
-func validateSkillBinding(b cv1.SkillBinding) error {
-	if err := (wv1.SkillRun{Name: b.Name, Revision: b.Revision, Script: b.Script}).Validate(); err != nil {
-		return fmt.Errorf("credential binding scope: %w", err)
-	}
-	return nil
+func validSkillBinding(b cv1.SkillBinding) bool {
+	return (wv1.SkillRun{Name: b.Name, Revision: b.Revision, Script: b.Script}).Validate() == nil
 }
 
 func (s *Server) acquireSkill(ctx context.Context, r cv1.AcquireSkillReq) (cv1.AcquireResp, error) {
@@ -128,23 +119,17 @@ func (s *Server) acquireSkill(ctx context.Context, r cv1.AcquireSkillReq) (cv1.A
 	if !validSkillLease(r) {
 		return out, skillCredentialRefusal()
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return out, fmt.Errorf("begin skill lease: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // closed by commit
-	fields, err := s.boundSkillFields(ctx, tx, r)
-	if err != nil {
-		return out, err
-	}
-	id, exp := s.leases.issue(r.Generation, caller.Subject, s.deps.Now())
-	if err := audit(ctx, tx, auditEvent{actor: caller.Subject, event: "acquire-skill", ref: r.Skill.Name, detail: id + "/" + r.Generation}); err != nil {
-		return out, err
-	}
-	if err := tx.Commit(); err != nil {
-		return out, fmt.Errorf("commit skill lease: %w", err)
-	}
-	return cv1.AcquireResp{Lease: id, ExpiresAt: exp, Fields: fields}, nil
+	return store.Transaction(ctx, s.db, func(tx *sql.Tx) (cv1.AcquireResp, error) { //nolint:wrapcheck // transaction labels database failures
+		fields, err := s.boundSkillFields(ctx, tx, r)
+		if err != nil {
+			return out, err
+		}
+		id, exp := s.leases.issue(r.Generation, caller.Subject, s.deps.Now())
+		if err := audit(ctx, tx, auditEvent{actor: caller.Subject, event: "acquire-skill", ref: r.Skill.Name, detail: id + "/" + r.Generation}); err != nil {
+			return out, err
+		}
+		return cv1.AcquireResp{Lease: id, ExpiresAt: exp, Fields: fields}, nil
+	})
 }
 
 func (s *Server) boundSkillFields(ctx context.Context, tx *sql.Tx, r cv1.AcquireSkillReq) (map[string]string, error) {
@@ -178,19 +163,16 @@ func (s *Server) boundSkillValue(ctx context.Context, tx *sql.Tx, ref string, ve
 	if err != nil {
 		return "", err
 	}
-	plain, err := s.deps.Sealer.Open(sealPurpose, ver.kid, ver.blob)
-	if err != nil {
-		return "", fmt.Errorf("open skill connection: %w", err)
-	}
 	var fields map[string]string
-	if err := json.Unmarshal(plain, &fields); err != nil || fields["value"] == "" {
+	err = decodeSealedRecord(s.deps.Sealer, sealPurpose, ver.kid, ver.blob, &fields)
+	if herrors.CodeOf(err) == herrors.CodeInvalid || err == nil && fields["value"] == "" {
 		return "", skillCredentialRefusal()
 	}
-	return fields["value"], nil
+	return fields["value"], err
 }
 
 func validSkillLease(r cv1.AcquireSkillReq) bool {
-	return validateSkillBinding(r.Skill) == nil && len(r.Slots) > 0 && len(r.Slots) <= 16 &&
+	return validSkillBinding(r.Skill) && len(r.Slots) > 0 && len(r.Slots) <= 16 &&
 		strings.HasPrefix(r.Generation, "hhub-worker-") && r.Call != ""
 }
 

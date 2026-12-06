@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/ecdh"
-	"crypto/hpke"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
@@ -163,25 +162,13 @@ func (s connectorFormOps) openFormFields(f connectorForm, ciphertext []byte) (ma
 	if err != nil {
 		return nil, err
 	}
-	private, err := hpke.NewDHKEMPrivateKey(key)
-	if err != nil {
-		return nil, fmt.Errorf("prepare form HPKE recipient: %w", err)
-	}
 	aad, err := cv1.FormAttemptContext(f.binding, f.plan, f.definition, f.revision)
 	if err != nil {
 		return nil, err //nolint:wrapcheck // context construction already names its failure
 	}
-	const encLen = 65
-	if len(ciphertext) <= encLen {
-		return nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
-	}
-	recipient, err := hpke.NewRecipient(ciphertext[:encLen], private, hpke.HKDFSHA256(), hpke.AES128GCM(), []byte(cv1.FormKeyContext))
+	raw, err := cv1.OpenHPKE(key, aad, cv1.FormKeyContext, ciphertext)
 	if err != nil {
-		return nil, herrors.New(herrors.CodeForbidden, "err.forbidden")
-	}
-	raw, err := recipient.Open(aad, ciphertext[encLen:])
-	if err != nil {
-		return nil, herrors.New(herrors.CodeForbidden, "err.forbidden")
+		return nil, fmt.Errorf("open credential form: %w", err)
 	}
 	defer clear(raw)
 	return decodeAttemptFields(f, raw)

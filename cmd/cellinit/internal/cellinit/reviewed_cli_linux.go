@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os/exec"
 	"sync/atomic"
 	"time"
 
@@ -25,7 +24,10 @@ func reviewedCLIHandler(token, config string, cancel context.CancelCauseFunc) (h
 	}
 	var used atomic.Bool
 	mux := http.NewServeMux()
-	mux.Handle("GET "+wv1.HealthPath, httpapi.Handle(token, health))
+	credential, err := credentialRoutes(mux, token, program.Peer)
+	if err != nil {
+		return nil, err
+	}
 	mux.Handle("POST "+wv1.ExecPath, httpapi.Handle(token, func(w http.ResponseWriter, r *http.Request) error {
 		key := r.Header.Get("Idempotency-Key")
 		argv, err := reviewedCLIArgs(r, program.Command, key)
@@ -35,15 +37,16 @@ func reviewedCLIHandler(token, config string, cancel context.CancelCauseFunc) (h
 		if !used.CompareAndSwap(false, true) {
 			return herrors.New(herrors.CodeConflict, "err.machine-state")
 		}
-		out, err := runReviewedCLI(r.Context(), program, argv)
+		value, err := credential.open(r)
 		if err != nil {
-			if errors.Is(err, ErrUnclean) {
-				cancel(err)
-			}
 			return err
 		}
-		httpapi.WriteJSON(w, out)
-		return nil
+		defer clear(value)
+		out, err := runReviewedCLI(r.Context(), program, argv, value)
+		if errors.Is(err, ErrUnclean) {
+			cancel(err)
+		}
+		return replyCommand(w, out, err)
 	}))
 	return mux, nil
 }
@@ -56,28 +59,26 @@ func reviewedCLIArgs(r *http.Request, command wv1.CommandTemplate, key string) (
 	return command.Bind(input) //nolint:wrapcheck // the reviewed worker handler labels the error
 }
 
-func runReviewedCLI(ctx context.Context, p wv1.CLIProgram, argv []string) (_ wv1.ExecResp, retErr error) {
+func runReviewedCLI(ctx context.Context, p wv1.CLIProgram, argv []string, credential []byte) (wv1.ExecResp, error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(p.Command.TimeoutMillis)*time.Millisecond)
 	defer cancel()
-	cmd, err := mcpCommand(ctx, wv1.MCPProgram{Argv: argv, Peer: p.Peer})
+	cmd, err := mcpCommand(ctx, wv1.MCPProgram{Argv: argv, Peer: p.Peer}, credential)
 	if err != nil {
 		return wv1.ExecResp{}, err
 	}
-	defer func() { retErr = errors.Join(retErr, closeSkillDescriptors(cmd)) }()
 	out, stderr := stream{limit: p.Command.OutputBytes}, stream{limit: p.Command.OutputBytes}
 	cmd.Stdout, cmd.Stderr = &out, &stderr
 	cmd.Cancel, cmd.WaitDelay = killChildren, grace
 	if err := cmd.Start(); err != nil {
 		return wv1.ExecResp{}, herrors.New(herrors.CodeUnavailable, "err.unavailable")
 	}
-	err = waitCommand(ctx, cmd)
-	var exitErr *exec.ExitError
-	if err != nil && !errors.As(err, &exitErr) && !errors.Is(err, exec.ErrWaitDelay) {
-		return wv1.ExecResp{}, fmt.Errorf("wait for reviewed CLI: %w", err)
+	if err := finishCommand(ctx, cmd); err != nil {
+		return wv1.ExecResp{}, err
 	}
-	if err := reapChildren(); err != nil {
-		return wv1.ExecResp{}, fmt.Errorf("%w: %w", ErrUnclean, err)
+	if workerValueReflected(out.buf, string(credential)) || workerValueReflected(stderr.buf, string(credential)) {
+		return wv1.ExecResp{}, herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
-	return wv1.ExecResp{Status: "exited", ExitCode: cmd.ProcessState.ExitCode(), Stdout: string(out.buf), Stderr: string(stderr.buf),
-		Truncated: out.truncated || stderr.truncated, TimedOut: errors.Is(ctx.Err(), context.DeadlineExceeded)}, nil
+	result := commandOutput(ctx, cmd, out, stderr)
+	result.Status = "exited"
+	return result, nil
 }

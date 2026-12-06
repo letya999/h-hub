@@ -2,7 +2,6 @@ package v1
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/letya999/h-hub/shared/httpapi"
 )
@@ -41,9 +40,6 @@ func ConnectorSettlementOp(observe func(context.Context, ConnectorOutcomeReq) (R
 }
 
 func (c Client) SettleConnectorUse(ctx context.Context, r ConnectorOutcomeReq) error {
-	var out RevokeResp
-	if err := c.T.Call(ctx, "ObserveConnectorUse", r, &out); err != nil {
-		return fmt.Errorf("record connector use outcome: %w", err)
-	}
-	return nil
+	_, err := call(ctx, c.T, "ObserveConnectorUse", r, &RevokeResp{})
+	return err
 }

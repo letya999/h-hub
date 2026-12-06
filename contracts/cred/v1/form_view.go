@@ -156,9 +156,5 @@ func FormAttemptContext(b ConnectorBinding, p ConnectorBindingPlan, f FormDefini
 }
 
 func (c Client) ConnectorFormView(ctx context.Context, r SubmitConnectorFormReq) (ConnectorFormView, error) {
-	var out ConnectorFormView
-	if err := c.T.Call(ctx, "ConnectorFormView", r, &out); err != nil {
-		return out, fmt.Errorf("read paired credential form: %w", err)
-	}
-	return out, nil
+	return call(ctx, c.T, "ConnectorFormView", r, &ConnectorFormView{})
 }

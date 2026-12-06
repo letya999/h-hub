@@ -38,7 +38,7 @@ func run(ctx context.Context, args []string) error {
 	if len(args) == 1 {
 		return bootstrap(ctx, args[0], os.Stdin)
 	}
-	if os.Getpid() != 1 || !cellinit.WorkerCommand(args) {
+	if os.Getpid() != 1 {
 		return errors.New("worker cellinit must be PID 1")
 	}
 	const setDumpable = 4

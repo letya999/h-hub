@@ -15,12 +15,13 @@ import (
 
 // WorkerLaunch contains controller-derived paths and a locally approved image.
 type WorkerLaunch struct {
-	Ref          WorkerRef
-	Profile      wv1.Profile
-	Adapter      string
-	WorkspaceVol string
-	Workspace    []WorkspaceMount
-	Slot         int
+	Ref              WorkerRef
+	Profile          wv1.Profile
+	Adapter          string
+	WorkspaceVol     string
+	Workspace        []WorkspaceMount
+	Slot             int
+	CredentialIssuer string
 }
 
 var imageID = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
@@ -52,24 +53,31 @@ func (d *Docker) CreateAndStartWorker(ctx context.Context, l WorkerLaunch) (stri
 		return "", fmt.Errorf("invalid worker launch specification")
 	}
 	spec := workerSpec(d.network, l)
-	if oci := l.Profile.OCI; oci != nil && oci.Command != nil {
-		program, err := json.Marshal(wv1.CLIProgram{Command: *oci.Command, Peer: oci.PeerBinding()})
-		if err != nil {
-			return "", fmt.Errorf("encode reviewed CLI worker command: %w", err)
-		}
-		spec.Entrypoint = []string{l.Profile.Entrypoint, "cli-reviewed", string(program)}
+	if err := selectCLIProgram(&spec, l.Profile); err != nil {
+		return "", err
 	}
 	var image struct{ Config struct{ Env []string } }
 	if err := d.req(ctx, http.MethodGet, "/images/"+l.Profile.Image+"/json", nil, &image); err != nil {
 		return "", fmt.Errorf("inspect pinned worker image: %w", err)
 	}
-	if oci := l.Profile.OCI; oci != nil && len(oci.Environment) > 0 {
+	if oci := l.Profile.OCI; oci != nil && oci.Executor == "mcp" && (len(oci.Environment) != 0 || oci.PeerEnv != "") {
 		if err := selectMCPEnvironment(&spec, *oci, image.Config.Env, l.Profile.Entrypoint); err != nil {
 			return "", err
 		}
 	}
 	spec.Env = runtimeEnv(spec.Env, image.Config.Env)
 	return d.ensureStarted(ctx, workerName(d.network, l.Ref.Key), spec)
+}
+
+func selectCLIProgram(spec *createReq, profile wv1.Profile) error {
+	if oci := profile.OCI; oci != nil && oci.Command != nil {
+		program, err := json.Marshal(wv1.CLIProgram{Command: *oci.Command, Peer: oci.PeerBinding()})
+		if err != nil {
+			return fmt.Errorf("encode reviewed CLI worker command: %w", err)
+		}
+		spec.Entrypoint = []string{profile.Entrypoint, "cli-reviewed", string(program)}
+	}
+	return nil
 }
 
 func selectMCPEnvironment(spec *createReq, oci wv1.OCI, imageEnv []string, entrypoint string) error {
@@ -139,12 +147,12 @@ func workerSpec(installation string, l WorkerLaunch) createReq {
 		},
 	}
 	if recipe := l.Profile.OCI; recipe != nil {
+		if recipe.PeerEnv != "" {
+			spec.Env = append(spec.Env, wv1.WorkerCredentialIssuer+"="+l.CredentialIssuer)
+		}
 		spec.WorkingDir = cmp.Or(recipe.WorkDir, "/workspace")
 		applyProxyLease(&spec, recipe, installation)
 		prefix := []string{l.Profile.Entrypoint, recipe.Executor}
-		if recipe.PeerEnv != "" {
-			prefix = []string{l.Profile.Entrypoint, "mcp-peer", recipe.PeerEnv}
-		}
 		spec.Entrypoint = append(prefix, recipe.Argv...)
 		spec.HostConfig.Mounts = append(spec.HostConfig.Mounts, mount{Type: "image", Source: l.Adapter,
 			Target: "/cellinit", ReadOnly: true, ImageOptions: &mountPath{Subpath: "cellinit"}})
