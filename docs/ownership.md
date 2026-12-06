@@ -26,8 +26,7 @@ Control plane · Postgres. Resolve people and issue scoped identity.
 
 Control plane · Postgres. Orchestrate durable jobs, run admission and receipts.
 
-- Job and run machines, per-conversation queue, holds, reports and operator alerts.
-- Dispatch loop and effects cancel-run, release-runtime and operator-alert.
+- Owns job and run machines, per-conversation queues, holds, reports and operator alerts. Dispatch applies the cancel-run, release-runtime and operator-alert effects.
 - Boundary. Spawn-controller launches runtime containers. Channel-hub formats and delivers messages. Tool-hub owns approvals.
 - Resolve and rotate channel-address bindings. Keep the assigned conversation ID during transfer.
 
@@ -36,8 +35,7 @@ Control plane · Postgres. Orchestrate durable jobs, run admission and receipts.
 | built | table | `conversations`, `holds`, `jobs`, `operator_alerts`, `run_events`, `runs`, `channel_conversations` |
 | built | volume | `keys-task-engine` |
 | built | contract | `task` |
-| built | operation | `task.CancelJob`, `task.CreateJob`, `task.GetJob`, `task.GetRequestTurn`, `task.GetRun`, `task.ListJobs` |
-| built | operation | `task.ReportRun`, `task.RetryJob`, `task.SetHold`, `task.UnquarantineJob`, `task.ChannelConversation` |
+| built | operation | `task.CancelJob`, `task.CreateJob`, `task.GetJob`, `task.GetRequestTurn`, `task.GetRun`, `task.ListJobs`, `task.ReportRun`, `task.RetryJob`, `task.SetHold`, `task.UnquarantineJob`, `task.ChannelConversation` |
 
 ## spawn-controller
 
@@ -57,18 +55,14 @@ Control plane · Postgres. Own the Docker lifecycle of spaces and workers.
 | retired | table | `skill_change_receipts`, `skill_choices`, `skill_imports`, `skill_revisions`, `skill_selections`, `skill_sources` |
 | built | volume | `keys-spawn-controller`, `hhub-render`, `hhub-space-worker-sockets` |
 | built | contract | `spawn` |
-| built | operation | `spawn.Activate`, `spawn.ClaimWorker`, `spawn.CreateSpace`, `spawn.DestroySpace`, `spawn.DrainRuntime`, `spawn.EditConfig` |
-| built | operation | `spawn.CheckGrant`, `spawn.EnsureRuntime`, `spawn.Explain`, `spawn.GetSpace`, `spawn.Preview`, `spawn.ReleaseRuntime`, `spawn.ResolveSpec` |
-| built | operation | `spawn.RestartRequest`, `spawn.Rollback`, `spawn.SetModel`, `spawn.SubmitLayers`, `spawn.VerifyWorker`, `spawn.PinWorkerImage` |
-| built | operation | `spawn.WatchdogStatus`, `spawn.WorkerLease`, `spawn.BuildPackage` |
+| built | operation | `spawn.Activate`, `spawn.ClaimWorker`, `spawn.CreateSpace`, `spawn.DestroySpace`, `spawn.DrainRuntime`, `spawn.EditConfig`, `spawn.CheckGrant`, `spawn.EnsureRuntime`, `spawn.Explain`, `spawn.GetSpace`, `spawn.Preview`, `spawn.ReleaseRuntime`, `spawn.ResolveSpec`, `spawn.RestartRequest`, `spawn.Rollback`, `spawn.SetModel`, `spawn.SubmitLayers`, `spawn.VerifyWorker`, `spawn.PinWorkerImage`, `spawn.WatchdogStatus`, `spawn.WorkerLease`, `spawn.BuildPackage` |
 
 ## channel-hub
 
 Edge zone · Postgres. Receive, render and deliver channel-specific messages.
 
 - Intake and delivery machines. Effects include send, tg-delete, tg-photo and poll-job.
-- Telegram offsets, status and channel delivery receipts. The installer reads the former binding tables when upgrading.
-- Deliver form requests to verified Telegram recipients and bound mock addresses. Ingress renders the page and credential-broker verifies submissions.
+- Owns Telegram offsets, status and channel delivery receipts. The installer reads the former binding tables during upgrades. Channel-hub delivers form requests to verified Telegram recipients and bound mock addresses. Ingress renders the form and credential-broker verifies submissions.
 - Boundary. Identity-hub owns verified links. Task-engine owns jobs and conversations. Tool-hub owns human approvals.
 
 | Status | Kind | Items |
@@ -98,9 +92,7 @@ Agent zone · Postgres. Admit calls and own their durable tool state.
 | built | table | `skill_registry_cutover`, `skill_revisions`, `skill_selections`, `skill_session_catalogs`, `skill_sources`, `terminal_calls` |
 | built | volume | `keys-tool-hub`, `hhub-workspace`, `hhub-skill-projections` |
 | built | contract | `toolhub`, `ownerreq` |
-| built | operation | `toolhub.AdmitCall`, `toolhub.DeleteConnector`, `toolhub.Invoke`, `toolhub.ListConnectors`, `toolhub.NotifyProjection`, `toolhub.PrepareSkillWorker`, `toolhub.ConnectorFormProgress` |
-| built | operation | `toolhub.PrepareWorkspace`, `toolhub.Projection`, `toolhub.PurgeWorkspace`, `toolhub.RecipeExport`, `toolhub.RecipeImport`, `toolhub.SkillPrompt`, `toolhub.SkillSource`, `toolhub.MemoryContext` |
-| built | operation | `ownerreq.AnswerRequest`, `ownerreq.BindRequest`, `ownerreq.CreateRequest`, `ownerreq.GetRequest` |
+| built | operation | `toolhub.AdmitCall`, `toolhub.DeleteConnector`, `toolhub.Invoke`, `toolhub.ListConnectors`, `toolhub.NotifyProjection`, `toolhub.PrepareSkillWorker`, `toolhub.ConnectorFormProgress`, `toolhub.PrepareWorkspace`, `toolhub.Projection`, `toolhub.PurgeWorkspace`, `toolhub.RecipeExport`, `toolhub.RecipeImport`, `toolhub.SkillPrompt`, `toolhub.SkillSource`, `toolhub.MemoryContext`, `ownerreq.AnswerRequest`, `ownerreq.BindRequest`, `ownerreq.CreateRequest`, `ownerreq.GetRequest` |
 
 ## model-gateway
 
@@ -130,9 +122,7 @@ Secret zone · SQLCipher. Hold secrets and issue short-lived leases.
 | retired | table | `connector_forms_next`, `outcomes_next` |
 | built | volume | `broker-data`, `keys-credential-broker` |
 | built | contract | `cred` |
-| built | operation | `cred.Acquire`, `cred.AcquireSkill`, `cred.BindSkill`, `cred.ListConnections`, `cred.Revoke`, `cred.SetSecret`, `cred.SetSkillCredential`, `cred.Snapshot` |
-| built | operation | `cred.OpenConnectorForm`, `cred.ConnectorFormView`, `cred.ConnectorFormAccounts`, `cred.DecideConnectorBrowser`, `cred.RejectConnectorAccount`, `cred.SubmitConnectorForm`, `cred.ConnectorFormState`, `cred.SettleConnectorForm`, `cred.AcquireConnector`, `cred.SealWorkerCredential`, `cred.ObserveConnectorUse`, `cred.ForgetConnectorCredential`, `cred.RetireConnectorForm` |
-| built | operation | `cred.StartConnectorOAuth`, `cred.CompleteConnectorOAuth` |
+| built | operation | `cred.Acquire`, `cred.AcquireSkill`, `cred.BindSkill`, `cred.ListConnections`, `cred.Revoke`, `cred.SetSecret`, `cred.SetSkillCredential`, `cred.Snapshot`, `cred.OpenConnectorForm`, `cred.ConnectorFormView`, `cred.ConnectorFormAccounts`, `cred.DecideConnectorBrowser`, `cred.RejectConnectorAccount`, `cred.SubmitConnectorForm`, `cred.ConnectorFormState`, `cred.SettleConnectorForm`, `cred.AcquireConnector`, `cred.SealWorkerCredential`, `cred.ObserveConnectorUse`, `cred.ForgetConnectorCredential`, `cred.RetireConnectorForm`, `cred.StartConnectorOAuth`, `cred.CompleteConnectorOAuth` |
 
 ## harness-runtime
 
@@ -226,8 +216,7 @@ Egress zone · stateless service.
 |---|---|---|
 | built | contract | `egress` |
 | built | volume | `keys-egress-gateway`, `local-mcp-sockets` |
-| built | operation | `egress.ReadCatalog`, `egress.ResolveImage`, `egress.RemoteMCP`, `egress.FetchPackage`, `egress.FileExec` |
-| built | operation | `egress.SSHExec`, `egress.ConnectorRead`, `egress.OAuthProvider`, `egress.WebSearch` |
+| built | operation | `egress.ReadCatalog`, `egress.ResolveImage`, `egress.RemoteMCP`, `egress.FetchPackage`, `egress.FileExec`, `egress.SSHExec`, `egress.ConnectorRead`, `egress.OAuthProvider`, `egress.WebSearch` |
 
 ## ingress-gateway
 
