@@ -12,10 +12,6 @@ type catalogRemoteEntry struct {
 	Headers   []catalogHeader
 }
 
-type catalogInput struct {
-	IsRequired, IsSecret bool
-}
-
 type catalogHeader struct {
 	catalogInput
 	Name, Value string

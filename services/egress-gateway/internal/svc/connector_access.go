@@ -58,8 +58,11 @@ func readReviewedAccess(ctx context.Context, client *http.Client, access ev1.Con
 	if err != nil {
 		return ev1.ConnectorReadResp{}, err
 	}
-	headers.Set("Accept", access.ResponseMediaType())
 	call.origin, call.headers, call.projection = access.Origin, headers, access.Projection()
+	headers.Set("Accept", "application/json")
+	if call.projection == ev1.GitRefsResponse {
+		headers.Set("Accept", "text/plain")
+	}
 	return readConnectorPeer(ctx, client, call, values)
 }
 

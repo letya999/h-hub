@@ -22,12 +22,13 @@ type ConnectorReview struct {
 	SourceRenamed, SecretRemoved, Lookalike bool
 	Recipe                                  Recipe
 	Installed                               bool
-	DraftDigest                             string      `json:",omitempty"`
-	Changes                                 []string    `json:",omitempty"`
-	Baseline                                *Recipe     `json:"-"`
-	Retire                                  bool        `json:",omitempty"`
-	Rotates                                 string      `json:",omitempty"`
-	Language                                locale.Lang `json:",omitempty"`
+	DraftDigest                             string            `json:",omitempty"`
+	Changes                                 []string          `json:",omitempty"`
+	Baseline                                *Recipe           `json:"-"`
+	Retire                                  bool              `json:",omitempty"`
+	Rotates                                 string            `json:",omitempty"`
+	Language                                locale.Lang       `json:",omitempty"`
+	Facts                                   []ev1.CatalogFact `json:",omitempty"`
 	connectionTools                         map[string]string
 }
 
@@ -209,7 +210,25 @@ func (r ConnectorReview) previewConnection(lang locale.Lang) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return prompt + details + r.previewDescriptions(lang), nil
+	return prompt + details + r.previewFacts(lang) + r.previewDescriptions(lang), nil
+}
+
+func (r ConnectorReview) previewFacts(lang locale.Lang) string {
+	if len(r.Facts) == 0 {
+		return ""
+	}
+	var text strings.Builder
+	text.WriteString("\n" + locale.T(lang, "tool.connector-launch-facts",
+		"args", fmt.Sprintf("%q", r.Recipe.Launch.Argv), "hosts", strings.Join(r.Recipe.Launch.Hosts, ", "), "source", r.Source))
+	for _, fact := range r.Facts {
+		text.WriteString("\n" + locale.T(lang, "tool.connector-configuration-fact",
+			"name", fact.Name, "role", fact.Role, "source", fact.Source))
+	}
+	if access := r.Recipe.Access(); access != nil && access.Verification != nil {
+		text.WriteString("\n" + locale.T(lang, "tool.connector-proposed-check",
+			"peer", access.Origin, "path", access.Verification.Path))
+	}
+	return text.String()
 }
 
 // previewDescriptions shows descriptions and their findings in the owner review.

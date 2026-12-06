@@ -1,15 +1,20 @@
 package svc
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
+	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
+	"github.com/letya999/h-hub/shared/secretscan"
 )
 
 const dockerCatalogRoot = "https://hub.docker.com/mcp/server/"
@@ -87,7 +92,7 @@ type dockerCatalogServer struct {
 	Command, AllowHosts, Volumes []string
 	Env, Config                  []json.RawMessage
 	OAuth                        json.RawMessage
-	Secrets                      []struct{ Env string }
+	Secrets                      []struct{ Env, Description string }
 	Tools                        []struct{ Name string }
 	Remote                       struct {
 		URL       string
@@ -125,8 +130,11 @@ func (c CatalogRecipes) parseDockerCatalog(ctx context.Context, source string, r
 	if err != nil {
 		return record, err
 	}
-	if missing := server.missingLaunchFields(); len(missing) != 0 {
+	if missing := server.unsupportedLaunchFields(); len(missing) != 0 {
 		return ev1.CatalogRecord{}, missingDockerFields(missing)
+	}
+	if err := server.applyConfiguration(&record); err != nil {
+		return ev1.CatalogRecord{}, err
 	}
 	return record, nil
 }
@@ -168,13 +176,12 @@ func dockerImageRecord(source, choice string, entry dockerCatalogEntry) (ev1.Cat
 	return out, nil
 }
 
-func (s dockerCatalogServer) missingLaunchFields() []string {
+func (s dockerCatalogServer) unsupportedLaunchFields() []string {
 	counted := []struct {
 		name  string
 		count int
 	}{
-		{"allowHosts", len(s.AllowHosts)}, {"volumes", len(s.Volumes)}, {"env", len(s.Env)},
-		{"config", len(s.Config)}, {"oauth", len(s.OAuth)}, {"secrets", len(s.Secrets)},
+		{"volumes", len(s.Volumes)}, {"oauth", len(s.OAuth)},
 		{"user", len(s.User)}, {"remote", len(s.Remote.URL)},
 	}
 	out := make([]string, 0, len(counted)+1)
@@ -187,6 +194,112 @@ func (s dockerCatalogServer) missingLaunchFields() []string {
 		out = append(out, "longLived")
 	}
 	return out
+}
+
+type dockerConfigSchema struct {
+	Name       string
+	Properties map[string]struct {
+		Type, Format, Description string
+		Default                   *string
+		Enum                      []string
+	}
+	Required []string
+}
+
+func (s dockerCatalogServer) applyConfiguration(record *ev1.CatalogRecord) error {
+	inputs, err := dockerConfigInputs(s.Config)
+	if err != nil {
+		return err
+	}
+	secret := make(map[string]bool, len(s.Secrets))
+	for _, field := range s.Secrets {
+		secret[field.Env] = true
+		in := catalogInput{Name: field.Env, Description: field.Description, IsSecret: true, IsRequired: true}
+		if err := appendDockerFact(record, in, "secrets"); err != nil {
+			return err
+		}
+	}
+	for _, raw := range s.Env {
+		var in catalogInput
+		if err := json.Unmarshal(raw, &in); err != nil {
+			return connectorNeedsReview("env")
+		}
+		if secret[in.Name] {
+			continue
+		}
+		if err := appendDockerFact(record, dockerEnv(in, inputs), "env"); err != nil {
+			return err
+		}
+	}
+	record.Hosts, err = dockerCatalogHosts(s.AllowHosts)
+	return err
+}
+
+func dockerEnv(in catalogInput, config map[string]catalogInput) catalogInput {
+	if in.Value == nil {
+		return in
+	}
+	value := *in.Value
+	key := strings.TrimSuffix(strings.TrimPrefix(value, "{{"), "}}")
+	if option, ok := config[key]; ok && key != value {
+		option.Name = in.Name
+		return option
+	}
+	if strings.ContainsAny(value, "{}") || secretscan.Contains(value) {
+		in.Value, in.IsRequired = nil, true
+	}
+	return in
+}
+
+func dockerConfigInputs(raw []json.RawMessage) (map[string]catalogInput, error) {
+	out := make(map[string]catalogInput)
+	for _, item := range raw {
+		var schema dockerConfigSchema
+		if err := json.Unmarshal(item, &schema); err != nil || schema.Name == "" {
+			return nil, connectorNeedsReview("config")
+		}
+		for name, property := range schema.Properties {
+			key := schema.Name + "." + name
+			if _, exists := out[key]; exists {
+				return nil, connectorNeedsReview("config")
+			}
+			out[key] = catalogInput{Description: property.Description, Default: property.Default,
+				Format: cmp.Or(property.Format, property.Type), Choices: property.Enum, IsRequired: slices.Contains(schema.Required, name)}
+		}
+	}
+	return out, nil
+}
+
+func appendDockerFact(record *ev1.CatalogRecord, in catalogInput, property string) error {
+	duplicate := slices.ContainsFunc(record.Configuration, func(f ev1.CatalogFact) bool { return f.Name == in.Name })
+	if duplicate || !wv1.ValidMCPEnvironment([]string{in.Name}, "") || checkCatalogInput(in, record.Configuration, property) {
+		return connectorNeedsReview(property)
+	}
+	record.Configuration = append(record.Configuration, in.fact(record.Provenance, property))
+	return nil
+}
+
+func dockerCatalogHosts(raw []string) ([]string, error) {
+	if len(raw) > 16 {
+		return nil, connectorNeedsReview("allowHosts")
+	}
+	var hosts []string
+	for _, authority := range raw {
+		host, port := authority, "443"
+		if strings.Contains(authority, ":") {
+			var err error
+			host, port, err = net.SplitHostPort(authority)
+			if err != nil {
+				return nil, connectorNeedsReview("allowHosts")
+			}
+		}
+		number, err := strconv.Atoi(port)
+		if len(host) > 253 || !outboundHost.MatchString(host) || err != nil || number < 1 || number > 65535 {
+			return nil, connectorNeedsReview("allowHosts")
+		}
+		hosts = append(hosts, net.JoinHostPort(host, strconv.Itoa(number)))
+	}
+	return hosts, nil
 }
 
 func missingDockerFields(fields []string) error {

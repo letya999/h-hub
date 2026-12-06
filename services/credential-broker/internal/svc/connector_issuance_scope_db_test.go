@@ -90,13 +90,27 @@ func TestWorkerLeaseUsesOnlyReviewedFieldsInLaunchOrder(t *testing.T) {
 	r := cv1.WorkerCredentialReq{Fields: []string{"password", "username", "password"}}
 	r.Binding.Fields = "password,username"
 	material := map[string]string{"password": "fixture-token", "username": "fixture-user"}
-	value, err := reviewedWorkerValue(r, material)
+	value, err := reviewedWorkerValue(r, material, nil)
 	if err != nil || value != `["fixture-token","fixture-user","fixture-token"]` {
 		t.Fatal("worker fields lost their reviewed launch order")
 	}
 	r.Fields[0] = "other"
-	if _, err := reviewedWorkerValue(r, material); herrors.CodeOf(err) != herrors.CodeInvalid {
+	if _, err := reviewedWorkerValue(r, material, nil); herrors.CodeOf(err) != herrors.CodeInvalid {
 		t.Fatal("worker request accepted a field outside the binding")
+	}
+}
+
+func TestWorkerLeaseOmitsOnlyReviewedOptionalFields(t *testing.T) {
+	t.Parallel()
+	r := cv1.WorkerCredentialReq{AcquireConnectorReq: cv1.AcquireConnectorReq{
+		Binding: cv1.ConnectorBinding{Fields: "config,token"}}, Fields: []string{"token", "config"}}
+	values := map[string]string{"token": "fixture"}
+	if _, err := reviewedWorkerValue(r, values, nil); herrors.CodeOf(err) != herrors.CodeForbidden {
+		t.Fatalf("unreviewed omission: %v", err)
+	}
+	got, err := reviewedWorkerValue(r, values, []cv1.FormField{{ID: "config", Required: false}})
+	if err != nil || got != `["fixture",""]` {
+		t.Fatalf("approved omission: %q, %v", got, err)
 	}
 }
 

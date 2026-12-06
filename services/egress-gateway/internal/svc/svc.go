@@ -53,16 +53,9 @@ func operation[R, O any](verify httpapi.Verifier, handle func(context.Context, R
 	preflight func(string, R) error, l *log.L) http.HandlerFunc {
 	return httpapi.HandleAuth(verify, func(w http.ResponseWriter, r *http.Request, _ httpapi.Principal) (err error) {
 		key := r.Header.Get("Idempotency-Key")
-		ctx := r.Context()
-		if l != nil && log.RequestID(ctx) == "" && len(key) <= 1024 {
-			ctx = log.Correlate(ctx, key)
-		}
+		ctx := sourceRequestContext(r.Context(), l, key)
 		var req R
-		defer func() {
-			if l != nil && err != nil {
-				logSourceRefusal(ctx, l, req, err)
-			}
-		}()
+		defer func() { logSourceRefusal(ctx, l, req, err) }()
 		if len(key) == 0 || len(key) > 1024 {
 			return herrors.New(herrors.CodeInvalid, "err.missing-input")
 		}
@@ -85,7 +78,17 @@ func operation[R, O any](verify httpapi.Verifier, handle func(context.Context, R
 	})
 }
 
+func sourceRequestContext(ctx context.Context, l *log.L, key string) context.Context {
+	if l != nil && log.RequestID(ctx) == "" && len(key) <= 1024 {
+		return log.Correlate(ctx, key)
+	}
+	return ctx
+}
+
 func logSourceRefusal(ctx context.Context, l *log.L, req any, err error) {
+	if l == nil || err == nil {
+		return
+	}
 	op, provider, host := sourceLogFields(req)
 	refusal := httpapi.Normalize(err)
 	l.Info(ctx, "connector source refused", "operation", op, "provider", provider, "host", host,

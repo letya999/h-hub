@@ -203,7 +203,9 @@ func mcpCommand(ctx context.Context, program wv1.MCPProgram, credential []byte) 
 		return nil, err
 	}
 	for i, name := range names {
-		cmd.Env = append(cmd.Env, name+"="+values[i])
+		if values[i] != "" {
+			cmd.Env = append(cmd.Env, name+"="+values[i])
+		}
 	}
 	return cmd, nil
 }
@@ -217,8 +219,8 @@ func workerCredentialValues(environment string, raw []byte) ([]string, []string,
 	if len(names) > 1 && json.Unmarshal(raw, &values) != nil {
 		return nil, nil, herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
-	if len(values) != len(names) || slices.ContainsFunc(values, func(value string) bool {
-		return value == "" || strings.ContainsRune(value, 0)
+	if len(values) != len(names) || len(names) == 1 && values[0] == "" || slices.ContainsFunc(values, func(value string) bool {
+		return strings.ContainsRune(value, 0)
 	}) {
 		return nil, nil, herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}

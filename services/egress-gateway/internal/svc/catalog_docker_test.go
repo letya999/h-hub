@@ -42,10 +42,32 @@ func TestDockerCatalogAcceptsTheHubImageLink(t *testing.T) {
 	}
 }
 
+func TestDockerCatalogFactsRetainPublicConfigurationAndSecretNames(t *testing.T) {
+	t.Parallel()
+	pin := "mcp/sample@sha256:" + strings.Repeat("a", 64)
+	source := dockerCatalogRoot + "sample/overview"
+	raw := []byte(`{"servers":[{"type":"image","image":"` + pin + `","snapshot":{"server":{"type":"server",
+		"name":"sample","image":"` + pin + `","allowHosts":["api.example.com"],
+		"secrets":[{"env":"API_TOKEN"}],"env":[{"name":"FORMAT","value":"{{sample.format}}"},{"name":"OUTPUT","value":"stdio"}],
+		"config":[{"name":"sample","required":["format"],"properties":{"format":{"type":"string",
+			"default":"text","enum":["text","json"]}}}]}}}]}`)
+	record, err := (CatalogRecipes{}).parseDockerCatalog(t.Context(), source, raw, "")
+	if err != nil || len(record.Configuration) != 3 || !reflect.DeepEqual(record.Hosts, []string{"api.example.com:443"}) {
+		t.Fatalf("Docker configuration: %+v, %v", record, err)
+	}
+	secret, config, constant := record.Configuration[0], record.Configuration[1], record.Configuration[2]
+	if secret.Role != "secret" || config.Role != "config" || constant.Role != "constant" || config.Source != source || !config.Required {
+		t.Fatalf("unexpected roles or source: %+v", record.Configuration)
+	}
+	if config.Default == nil || *config.Default != "text" || len(config.Choices) != 2 {
+		t.Fatalf("schema constraints were lost: %+v", config)
+	}
+}
+
 func TestDockerCatalogNamesTheConfigurationItCannotLaunch(t *testing.T) {
 	t.Parallel()
 	server := dockerCatalogServer{Volumes: []string{"workspace:/data"}, User: "root", LongLived: true}
-	err := missingDockerFields(server.missingLaunchFields())
+	err := missingDockerFields(server.unsupportedLaunchFields())
 	var refusal *herrors.Error
 	if !errors.As(err, &refusal) || refusal.Key != "err.connector-missing-config" {
 		t.Fatalf("the refusal did not carry the launch reason: %v", err)

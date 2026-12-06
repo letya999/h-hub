@@ -1,68 +1,11 @@
 package svc
 
 import (
-	"fmt"
-	"strings"
-
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
-	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 )
 
-// catalogAccess carries unreviewed publisher declarations.
-type catalogAccess struct {
-	Image       string              `json:"image"`
-	Pin         string              `json:"pin"`
-	Tools       []string            `json:"tools"`
-	Args        []string            `json:"args"`
-	Environment []string            `json:"environment"`
-	Access      ev1.ConnectorAccess `json:"access"`
-	Revision    uint                `json:"revision"`
-}
-
 type CatalogRecipes struct{ Sources ev1.CatalogSources }
-
-func (c CatalogRecipes) reviewedPackage(record catalogServer, endpoint string) (ev1.CatalogRecord, bool) {
-	for _, pack := range record.Packages {
-		if !pack.stdioOCI() {
-			continue
-		}
-		ref, err := pack.image()
-		if err != nil {
-			continue
-		}
-		p, ok := record.Meta.Publisher.Access[pack.Identifier]
-		if ok && p.Image == ref && p.valid() {
-			return p.record(ref, endpoint), true
-		}
-	}
-	return ev1.CatalogRecord{}, false
-}
-
-func (p catalogAccess) valid() bool {
-	image, err := imageReference(p.Image)
-	pin, pinErr := imageReference(p.Pin)
-	environment := ev1.WorkerEnvironment(&p.Access)
-	return err == nil && pinErr == nil && image.sameRepository(pin) &&
-		!strings.Contains(p.Image, "@") && strings.HasPrefix(pin.selector, "sha256:") &&
-		p.Access.Valid() && environment != "" && wv1.ValidMCPEnvironment(p.Environment, environment)
-}
-
-func (p catalogAccess) record(ref, endpoint string) ev1.CatalogRecord {
-	name, version, _ := strings.Cut(p.Image, ":")
-	if p.Revision != 0 {
-		version += fmt.Sprintf("+hhub.%d", p.Revision)
-	}
-	return ev1.CatalogRecord{Source: "oci", Name: name, Version: version, Image: ref,
-		ApprovedPin: p.Pin, Provenance: endpoint, Tools: p.Tools, LaunchArgs: p.Args, LaunchEnv: p.Environment, Access: &p.Access}
-}
-
-func requireReviewedPin(record ev1.CatalogRecord) error {
-	if record.ApprovedPin != "" && record.Image != record.ApprovedPin {
-		return herrors.New(herrors.CodeConflict, "err.connector-pin-mismatch")
-	}
-	return nil
-}
 
 func connectorMissingConfig(fields string) error {
 	err := herrors.New(herrors.CodeInvalid, "err.connector-missing-config")

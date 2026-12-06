@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"net/url"
 	"reflect"
 	"slices"
 	"strings"
@@ -38,10 +39,14 @@ func DraftCatalogRecipe(source ev1.CatalogRecord, pin ev1.Image) (Recipe, error)
 		return recipe, err
 	}
 	recipe.Packaging.Image = pin.Reference
-	recipe.Launch = RecipeLaunch{Argv: append(slices.Clone(pin.Argv), source.LaunchArgs...), WorkDir: pin.WorkDir, Environment: source.LaunchEnv, Hosts: slices.Clone(source.Hosts)}
+	recipe.Launch = RecipeLaunch{Argv: append(slices.Clone(pin.Argv), source.LaunchArgs...), WorkDir: pin.WorkDir, Hosts: slices.Clone(source.Hosts)}
 	recipe.Inventory.Tools = make(map[string]string)
-	if source.Access != nil {
-		if (source.Git == nil && pin.Reference != source.ApprovedPin) || source.Access.RemoteEndpoint != "" || !source.Access.Valid() {
+	if len(source.Configuration) != 0 {
+		if err := applyCatalogConfiguration(&recipe, source); err != nil {
+			return recipe, err
+		}
+	} else if source.Access != nil {
+		if source.Git == nil || source.Access.RemoteEndpoint != "" || !source.Access.Valid() {
 			return recipe, herrors.ErrStale
 		}
 		recipe.Requirements = []RecipeRequirement{HTTPRequirement(source.Access, "")}
@@ -53,6 +58,77 @@ func DraftCatalogRecipe(source ev1.CatalogRecord, pin ev1.Image) (Recipe, error)
 		recipe.Inventory.Tools[name] = "connectors.manage"
 	}
 	return recipe, nil
+}
+
+func applyCatalogConfiguration(r *Recipe, source ev1.CatalogRecord) error {
+	fields, err := catalogLaunchFields(r, source.Configuration)
+	if err != nil || len(fields) == 0 {
+		return err
+	}
+	if source.Access == nil {
+		return catalogConfigurationRefusal("verification")
+	}
+	access := *source.Access
+	access.Environment = make(map[string]string, len(fields))
+	for name := range fields {
+		access.Environment[name] = name
+	}
+	if access.Kind != ev1.DestinationHTTPRead || !access.CanVerify() || !catalogPeerAllowed(r, access.Origin) {
+		return catalogConfigurationRefusal("verification")
+	}
+	req := HTTPRequirement(&access, "")
+	if len(req.Fields) != len(fields) {
+		return catalogConfigurationRefusal("fields")
+	}
+	req.ID = "catalog-http"
+	for i := range req.Fields {
+		field := &req.Fields[i]
+		fact, ok := fields[field.ID]
+		if !ok {
+			return catalogConfigurationRefusal("fields")
+		}
+		field.Required, field.Sensitive, field.Provenance = fact.Required, fact.Role == "secret", fact.Source
+	}
+	r.Requirements = []RecipeRequirement{req}
+	return nil
+}
+
+func catalogLaunchFields(r *Recipe, facts []ev1.CatalogFact) (map[string]ev1.CatalogFact, error) {
+	fields := make(map[string]ev1.CatalogFact)
+	for _, fact := range facts {
+		switch {
+		case fact.Property == "packageArguments" && fact.Role == "constant" && fact.Default != nil:
+			r.Launch.Argv = append(r.Launch.Argv, fact.Name, *fact.Default)
+		case fact.Property == "environmentVariables" || fact.Property == "env" || fact.Property == "secrets":
+			if fact.Role == "constant" && fact.Default != nil {
+				r.Launch.Environment = append(r.Launch.Environment, fact.Name+"="+*fact.Default)
+			} else {
+				fields[fact.Name] = fact
+			}
+		default:
+			return nil, catalogConfigurationRefusal(fact.Property)
+		}
+	}
+	slices.Sort(r.Launch.Environment)
+	return fields, nil
+}
+
+func catalogPeerAllowed(r *Recipe, raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Hostname() == "" {
+		return false
+	}
+	authority := u.Hostname() + ":" + cmp.Or(u.Port(), "443")
+	if len(r.Launch.Hosts) == 0 {
+		r.Launch.Hosts = []string{authority}
+		return true
+	}
+	return slices.Contains(r.Launch.Hosts, authority)
+}
+
+func catalogConfigurationRefusal(part string) error {
+	return fmt.Errorf("assemble source configuration: %w", herrors.New(herrors.CodeInvalid, "err.connector-catalog-config").
+		With("part", part))
 }
 
 func applySourcePackaging(recipe *Recipe, source ev1.CatalogRecord, pin *ev1.Image) error {
@@ -120,14 +196,24 @@ func (r Recipe) RemoteAuthorization(binding cv1.ConnectorBinding, verify bool) *
 	return &ev1.RemoteAuthorization{Profile: r.OAuth(), Access: r.Access(), Binding: binding, Verify: verify}
 }
 
+type CatalogVerificationProposal struct {
+	Origin        string            `json:"origin"`
+	Path          string            `json:"path"`
+	Headers       map[string]string `json:"headers"`
+	AccountKey    string            `json:"account_key"`
+	PermissionKey string            `json:"permission_key"`
+	Permission    string            `json:"permission"`
+}
+
 type ConnectorArgs struct {
-	Query    string `json:"query"`
-	Action   string `json:"action"`
-	Auth     string `json:"auth"`
-	Recipe   string `json:"recipe"`
-	Source   string `json:"source"`
-	Target   string `json:"target"`
-	Endpoint string `json:"endpoint"`
+	Query    string                       `json:"query"`
+	Action   string                       `json:"action"`
+	Auth     string                       `json:"auth"`
+	Recipe   string                       `json:"recipe"`
+	Source   string                       `json:"source"`
+	Target   string                       `json:"target"`
+	Endpoint string                       `json:"endpoint"`
+	Proposal *CatalogVerificationProposal `json:"proposal,omitempty"`
 }
 
 func (a ConnectorArgs) ValidSourceOptions(git bool) bool {
@@ -182,14 +268,18 @@ func (r Recipe) matchesDirectSource(args ConnectorArgs) bool {
 }
 
 type BeginConnectorResult struct {
-	ID        string   `json:"id,omitempty"`
-	State     string   `json:"state"`
-	Inventory string   `json:"inventory,omitempty"`
-	Source    string   `json:"source,omitempty"`
-	Endpoints []string `json:"endpoints,omitempty"`
-	Request   string   `json:"request_id,omitempty"`
-	Deadline  int64    `json:"deadline,omitempty"`
-	Durable   bool     `json:"durable,omitempty"`
+	ID        string            `json:"id,omitempty"`
+	State     string            `json:"state"`
+	Inventory string            `json:"inventory,omitempty"`
+	Source    string            `json:"source,omitempty"`
+	Endpoints []string          `json:"endpoints,omitempty"`
+	Request   string            `json:"request_id,omitempty"`
+	Deadline  int64             `json:"deadline,omitempty"`
+	Durable   bool              `json:"durable,omitempty"`
+	Facts     []ev1.CatalogFact `json:"configuration,omitempty"`
+	Hosts     []string          `json:"hosts,omitempty"`
+	Reason    string            `json:"reason,omitempty"`
+	Error     string            `json:"error,omitempty"`
 }
 
 func ConnectorReadyMessage(selection Selection, target string) string {
@@ -244,14 +334,26 @@ func CatalogLookalike(a, b string) bool {
 }
 
 // ReadCatalogDraft resolves the published metadata and Linux image pin together.
-func ReadCatalogDraft(ctx context.Context, client ev1.Client, req ev1.CatalogReq) (ConnectorReview, []string, error) {
+func ReadCatalogDraft(ctx context.Context, client ev1.Client, req ev1.CatalogReq, proposed *CatalogVerificationProposal) (ConnectorReview, []string, error) {
 	source, err := client.ReadCatalog(ctx, req)
 	if err != nil {
 		return ConnectorReview{}, nil, fmt.Errorf("resolve connector link: %w", err)
 	}
-	review := ConnectorReview{Source: source.Provenance, SourceRenamed: source.SourceRenamed, SecretRemoved: source.SecretRemoved, Publisher: source.Publisher}
+	review := ConnectorReview{Source: source.Provenance, SourceRenamed: source.SourceRenamed, SecretRemoved: source.SecretRemoved,
+		Publisher: source.Publisher, Facts: source.Configuration}
 	if len(source.Endpoints) > 0 {
 		return review, source.Endpoints, nil
+	}
+	if proposed != nil {
+		if source.RemoteURL != "" || len(source.Configuration) == 0 || req.Auth != "" || len(proposed.Headers) == 0 {
+			return review, nil, catalogConfigurationRefusal("verification")
+		}
+		source.Access = &ev1.ConnectorAccess{
+			ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationHTTPRead, Origin: proposed.Origin, Paths: []string{proposed.Path}},
+			ConnectorApplication: ev1.ConnectorApplication{Headers: proposed.Headers},
+			Verification: &ev1.ConnectorVerification{Path: proposed.Path, AccountKey: proposed.AccountKey,
+				PermissionKey: proposed.PermissionKey, Permission: proposed.Permission},
+		}
 	}
 	var pin ev1.Image
 	if source.Image != "" {

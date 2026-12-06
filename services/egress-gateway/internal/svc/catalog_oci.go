@@ -29,5 +29,5 @@ func matchCatalogPin(ctx context.Context, record ev1.CatalogRecord, pin string,
 		return ev1.CatalogRecord{}, herrors.New(herrors.CodeConflict, "err.stale")
 	}
 	record.Image = pin
-	return record, requireReviewedPin(record)
+	return record, nil
 }

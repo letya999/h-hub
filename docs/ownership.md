@@ -88,7 +88,7 @@ Agent zone · Postgres. Admit calls and own their durable tool state.
 - Owns owner_request, terminal-call, terminal-session, connector-attempt and connector-recipe machines, plus terminal output, approval and replay receipts.
 - Owns connector slots, resource verification journal, catalog import and the immutable connector removal set in its owner request. Effects include execute-terminal-once, connector-finalize, connector-refresh-catalog, connector-removal-status and owner-request delivery and retraction.
 - Boundary. Spawn-controller mounts content and manages worker lifecycle. Credential-broker holds secret values. Memory-hub is the vault owner.
-- Owns conversion from the egress catalog record, immutable recipes and their review. Per-tool capabilities and removal of transfer state and duplicate rights checks remain S4 targets.
+- Owns conversion of published configuration facts into immutable recipes, protected form fields and review cards. Per-tool capabilities and removal of transfer state and duplicate rights checks remain S4 targets.
 
 | Status | Kind | Items |
 |---|---|---|
@@ -220,7 +220,7 @@ Agent zone · Postgres service.
 Egress zone · stateless service.
 
 - Boundary. Model-gateway owns model traffic. Tool-hub owns tool admission.
-- Enforce tool network boundaries, read reviewed MCP sockets and normalize source declarations into one catalog record. For `sys.recipe-hosts`, tool-hub declares the peers and signs connector dispatches. Egress verifies the signature and checks the actual peer.
+- Enforce tool network boundaries, read reviewed MCP sockets and normalize published configuration facts into one catalog record. Egress logs refusal codes with the request ID, provider and hostname. For `sys.recipe-hosts`, tool-hub declares the peers and signs connector dispatches. Egress verifies the signature and checks the actual peer.
 
 | Status | Kind | Items |
 |---|---|---|

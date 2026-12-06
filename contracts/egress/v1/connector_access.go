@@ -143,13 +143,6 @@ func (d ConnectorDestination) Projection() string {
 	return ""
 }
 
-func (a ConnectorAccess) ResponseMediaType() string {
-	if a.Kind == DestinationGit {
-		return "text/plain"
-	}
-	return "application/json"
-}
-
 func (a ConnectorAccess) Valid() bool {
 	if !a.validDestination() {
 		return false
@@ -371,7 +364,7 @@ func (a ConnectorDestination) validPaths() bool {
 	return true
 }
 
-func (a ConnectorApplication) httpFields() string {
+func (a ConnectorApplication) httpFields(worker bool) string {
 	fields, valid := a.securityFields()
 	if !valid {
 		return ","
@@ -381,6 +374,9 @@ func (a ConnectorApplication) httpFields() string {
 			return ","
 		}
 		fields = append(fields, basic.Username, basic.Password)
+	}
+	if worker {
+		fields = append(fields, slices.Collect(maps.Values(a.Environment))...)
 	}
 	for header, field := range a.Headers {
 		if !validConnectorHeader(header) || field == "" {
@@ -399,7 +395,7 @@ func (a ConnectorAccess) Fields() string {
 	case DestinationCLI:
 		return a.FileFields
 	default:
-		return a.httpFields()
+		return a.httpFields(a.Kind == DestinationHTTPRead)
 	}
 }
 

@@ -10,6 +10,53 @@ import (
 	"github.com/letya999/h-hub/shared/testkit"
 )
 
+func TestCatalogLaunchReviewUsesFactsAndProposedVerification(t *testing.T) {
+	t.Parallel()
+	const source = "https://catalog.example/storage"
+	const pin = "ghcr.io/example/storage@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	value := "json"
+	record := ev1.CatalogRecord{Source: "mcp", Name: "io.example/storage", Version: "1", Provenance: source,
+		Hosts: []string{"storage.example:443"}, Configuration: []ev1.CatalogFact{
+			{Name: "STORE_KEY", Source: source, Property: "environmentVariables", Role: "secret", Required: true},
+			{Name: "STORE_MODE", Source: source, Property: "environmentVariables", Role: "config"},
+			{Name: "STORE_FORMAT", Source: source, Property: "environmentVariables", Role: "constant", Default: &value},
+		}}
+	image := ev1.Image{Reference: pin, Argv: []string{"/server", "--stdio"}}
+	if _, err := DraftCatalogRecipe(record, image); err == nil {
+		t.Fatal("catalog secret fields passed without a verification operation")
+	}
+	record.Access = &ev1.ConnectorAccess{
+		ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationHTTPRead, Origin: "https://storage.example", Paths: []string{"/account"}},
+		ConnectorApplication: ev1.ConnectorApplication{Headers: map[string]string{"X-Api-Key": "STORE_KEY"}},
+		Verification:         &ev1.ConnectorVerification{Path: "/account", AccountKey: "account", PermissionKey: "right", Permission: "read"},
+	}
+	recipe, err := DraftCatalogRecipe(record, image)
+	if err != nil || !recipe.Compatible() {
+		t.Fatalf("catalog recipe: %+v, %v", recipe, err)
+	}
+	recipeReview := ConnectorReview{Target: "store", Recipe: recipe, Source: source, Facts: record.Configuration}
+	_, prompt, err := recipeReview.Preview(locale.RU)
+	if err != nil || !strings.Contains(prompt, "Предложенная проверка") || !strings.Contains(prompt, pin) || !strings.Contains(prompt, "STORE_FORMAT") {
+		t.Fatalf("review lost provenance: %s, %v", prompt, err)
+	}
+	form := CredentialFormDefinition(recipe, nil)
+	if len(form.Fields) != 2 {
+		t.Fatalf("form field count: %+v", form.Fields)
+	}
+	assertCatalogFormRoles(t, form)
+	record.Access.Origin = "https://other.example"
+	if _, err := DraftCatalogRecipe(record, image); err == nil {
+		t.Fatal("model proposal widened the catalog's allowed hosts")
+	}
+}
+
+func assertCatalogFormRoles(t *testing.T, form cv1.FormDefinition) {
+	t.Helper()
+	if !form.Fields[0].Sensitive || form.Fields[1].Sensitive || form.Fields[1].Required {
+		t.Fatalf("form did not preserve catalog field roles: %+v", form.Fields)
+	}
+}
+
 func TestInstalledRecipeApprovalNamesTheExactRevision(t *testing.T) {
 	t.Parallel()
 	const digest = "approved-digest"

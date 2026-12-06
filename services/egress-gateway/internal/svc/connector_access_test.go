@@ -1,7 +1,6 @@
 package svc
 
 import (
-	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -17,19 +16,39 @@ type fixtureTransport func(*http.Request) (*http.Response, error)
 
 func (f fixtureTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
-func TestCatalogAccessUsesPublishedProfileForAnotherOCI(t *testing.T) {
+func TestOCICatalogReturnsPublishedConfigurationFacts(t *testing.T) {
 	t.Parallel()
-	const image = "ghcr.io/example/storage:1"
-	pin := "ghcr.io/example/storage@sha256:" + strings.Repeat("a", 64)
-	data := fmt.Sprintf(`{"name":"io.example/storage","version":"1",
-		"packages":[{"registryType":"oci","identifier":%q,"transport":{"type":"stdio"}}],
-		"_meta":{"io.modelcontextprotocol.registry/publisher-provided":{"io.hhub/connector-access-v1":{%q:{
-			"image":%q,"pin":%q,"tools":["record_read"],
-			"access":{"destination":{"kind":"http-read","origin":"https://storage.example.com","paths":["/records/*"]},
-				"application":{"environment":{"STORE_CLIENT_ID":"client_id","STORE_KEY":"key"},"headers":{"X-Store-Key":"key","X-Client-Id":"client_id"}}}}}}}}`, image, image, image, pin)
-	record, err := (CatalogRecipes{}).parseCatalog("toolhive", toolhiveRaw+"storage/server.json", []byte(data), "")
-	if err != nil || record.Access == nil || record.Access.Fields() != "client_id,key" || record.ApprovedPin != pin || ev1.WorkerEnvironment(record.Access) != "STORE_CLIENT_ID,STORE_KEY" {
-		t.Fatalf("published access was not retained for recipe review: %v", err)
+	const data = `{"name":"io.example/storage","version":"1","packages":[{"registryType":"oci",
+		"identifier":"ghcr.io/example/storage:1","transport":{"type":"stdio"},
+		"packageArguments":[{"type":"named","name":"--mode","value":"stdio"}],
+		"runtimeArguments":[{"type":"named","name":"--network","description":"Scope"}],
+		"environmentVariables":[{"name":"STORE_KEY","isSecret":true,"isRequired":true,"default":"must-not-leave-catalog"},
+			{"name":"STORE_FORMAT","default":"json","choices":["plain","json"]}]}]}`
+	for _, provider := range []string{"mcp", "toolhive"} {
+		t.Run(provider, func(t *testing.T) {
+			t.Parallel()
+			assertCatalogConfiguration(t, provider, data)
+		})
+	}
+}
+
+func assertCatalogConfiguration(t *testing.T, provider, data string) {
+	t.Helper()
+	source := toolhiveRaw + "storage/server.json"
+	if provider == "mcp" {
+		source = registryVersionURL("io.example/storage", "1")
+		data = `{"server":` + data + `,"_meta":{"io.modelcontextprotocol.registry/official":{"status":"active"}}}`
+	}
+	record, err := (CatalogRecipes{}).parseCatalog(provider, source, []byte(data), "")
+	if err != nil || len(record.Configuration) != 4 {
+		t.Fatalf("catalog configuration: %+v, %v", record.Configuration, err)
+	}
+	secret, config := record.Configuration[2], record.Configuration[3]
+	if secret.Name != "STORE_KEY" || secret.Role != "secret" || secret.Default != nil || secret.Source != source {
+		t.Fatalf("unexpected secret declaration: %+v", secret)
+	}
+	if config.Role != "config" || config.Default == nil || *config.Default != "json" || len(config.Choices) != 2 {
+		t.Fatalf("unexpected configuration declaration: %+v", config)
 	}
 }
 

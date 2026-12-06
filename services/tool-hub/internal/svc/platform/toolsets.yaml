@@ -86,6 +86,8 @@ toolsets:
           Ask for a catalog link only if the result requests the entry describing the image.
           If the result is choose_endpoint, use choose when available to let the user pick a listed address.
           Call again with the same recipe and auth values and the selected endpoint.
+          If the result is needs_configuration, use its published facts and propose a documented protected read-only verification operation.
+          Keep catalog facts and model proposals distinct. Never send credential values in the proposal or chat.
           A pending request already resolved its source and only needs the user's confirmation.
           Use the tool result to determine availability, including after earlier replies without a tool result.
           For a connector named only by purpose, look up its recipe using catalog search if offered.
@@ -101,6 +103,17 @@ toolsets:
             source: {type: string, description: "Published catalog entry describing the supplied OCI address."}
             endpoint: {type: string, description: "Exact remote MCP URL selected from the catalog entry in recipe."}
             auth: {type: string, enum: [bearer, basic], description: "Use bearer for a Bearer API key or basic for HTTP Basic username and password. Send no credential value."}
+            proposal:
+              type: object
+              additionalProperties: false
+              properties:
+                origin: {type: string}
+                path: {type: string}
+                headers: {type: object, description: "Map canonical HTTP header names to field names from the published catalog."}
+                account_key: {type: string}
+                permission_key: {type: string}
+                permission: {type: string}
+              required: [origin, path, headers, account_key, permission_key, permission]
             target: {type: string}
           required: [recipe, target]
       - name: connectors_list

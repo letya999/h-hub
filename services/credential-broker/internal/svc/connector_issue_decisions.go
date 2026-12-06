@@ -53,7 +53,7 @@ func issueConnectorLease(s connectorFormOps, ctx context.Context, f connectorFor
 	id, exp := "lease-"+randHex(16), now.Add(leaseTTL).Unix()
 	if worker != nil {
 		exp = now.Add(20 * time.Second).Unix()
-		value, err := reviewedWorkerValue(*worker, material.fields)
+		value, err := reviewedWorkerValue(*worker, material.fields, f.definition.Fields)
 		if err != nil {
 			return out, err
 		}
@@ -71,7 +71,7 @@ func issueConnectorLease(s connectorFormOps, ctx context.Context, f connectorFor
 	return out, nil
 }
 
-func reviewedWorkerValue(worker cv1.WorkerCredentialReq, fields map[string]string) (string, error) {
+func reviewedWorkerValue(worker cv1.WorkerCredentialReq, fields map[string]string, reviewed []cv1.FormField) (string, error) {
 	if value := fields[worker.Binding.Fields]; len(worker.Fields) == 0 && len(fields) == 1 && value != "" {
 		return value, nil
 	}
@@ -81,7 +81,8 @@ func reviewedWorkerValue(worker cv1.WorkerCredentialReq, fields map[string]strin
 	}
 	values := make([]string, len(worker.Fields))
 	for i, field := range worker.Fields {
-		if values[i] = fields[field]; values[i] == "" {
+		values[i] = fields[field]
+		if values[i] == "" && !workerFieldOptional(reviewed, field) {
 			return "", herrors.New(herrors.CodeForbidden, "err.forbidden")
 		}
 	}
@@ -90,6 +91,12 @@ func reviewedWorkerValue(worker cv1.WorkerCredentialReq, fields map[string]strin
 		return "", fmt.Errorf("encode worker fields: %w", err)
 	}
 	return string(raw), nil
+}
+
+func workerFieldOptional(reviewed []cv1.FormField, name string) bool {
+	return slices.ContainsFunc(reviewed, func(f cv1.FormField) bool {
+		return f.ID == name && (!f.Required || f.Mode == "probe")
+	})
 }
 
 func recordConnectorIssue(ctx context.Context, tx *sql.Tx, issue connectorIssue) error {

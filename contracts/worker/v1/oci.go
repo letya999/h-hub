@@ -43,8 +43,12 @@ func ValidMCPEnvironment(names []string, credentialEnv string) bool {
 		return false
 	}
 	previous := ""
-	for _, name := range names {
+	for _, entry := range names {
+		name, value, constant := strings.Cut(entry, "=")
 		if name <= previous || !allowedMCPEnvName(name, credentialEnv) {
+			return false
+		}
+		if constant && (reservedEnv(name) || strings.HasSuffix(name, "_PROXY") || len(value) > 4096 || strings.ContainsRune(value, 0)) {
 			return false
 		}
 		previous = name
@@ -61,7 +65,12 @@ func MCPEnvironment(names, entries []string) ([]string, error) {
 		}
 	}
 	selected := make([]string, 0, len(names))
-	for _, name := range names {
+	for _, entry := range names {
+		name, _, constant := strings.Cut(entry, "=")
+		if constant {
+			selected = append(selected, entry)
+			continue
+		}
 		value, ok := values[name]
 		if !ok || len(value) > 8192 {
 			return nil, fmt.Errorf("reviewed STDIO environment variable %s is missing or too large", name)

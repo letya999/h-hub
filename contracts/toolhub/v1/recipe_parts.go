@@ -186,12 +186,30 @@ func (r Recipe) supportedRequirement() bool {
 	got := requirement(r)
 	switch {
 	case got.Access != nil:
+		if got.ID == "catalog-http" {
+			return r.Executor() == "mcp" && got.Access.Kind == ev1.DestinationHTTPRead && got.Access.CanVerify() &&
+				validCatalogRequirement(got)
+		}
 		return matchesRequirement(got, HTTPRequirement(got.Access, ""))
 	case got.OAuth != nil:
 		return matchesRequirement(got, RecipeRequirement{ID: "oauth", OAuth: got.OAuth})
 	default:
 		return builtinCLIRequirement(r, got)
 	}
+}
+
+func validCatalogRequirement(got RecipeRequirement) bool {
+	expected := cv1.ConnectorFields(got.Access.Fields())
+	form := cv1.FormDefinition{Fields: got.Fields}
+	if len(expected) != len(got.Fields) || !form.Valid(cv1.ConnectorBinding{Fields: got.Access.Fields()}, false) || got.OAuth != nil || got.Builtin != "" {
+		return false
+	}
+	for _, field := range got.Fields {
+		if got.Access.Environment[field.ID] != field.ID || field.Provenance == "" {
+			return false
+		}
+	}
+	return true
 }
 
 func soleRequirementMatches(requirements []RecipeRequirement, expected RecipeRequirement) bool {

@@ -18,6 +18,7 @@ import (
 	"github.com/letya999/h-hub/services/tool-hub/internal/ownerreq"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
+	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/locale"
 	"github.com/letya999/h-hub/shared/store"
 )
@@ -60,8 +61,13 @@ func beginExternalConnector(ctx context.Context, s *Server, c toolCall, args thv
 		return thv1.BeginConnectorResult{}, err
 	}
 	req := ev1.CatalogReq{URL: args.Recipe, Source: args.Source, Auth: args.Auth, Endpoint: args.Endpoint}
-	review, options, err := thv1.ReadCatalogDraft(ctx, client, req)
+	review, options, err := thv1.ReadCatalogDraft(ctx, client, req, args.Proposal)
 	if err != nil {
+		var reason *herrors.Error
+		if errors.As(err, &reason) && reason.Key == "err.connector-catalog-config" {
+			return thv1.BeginConnectorResult{State: "needs_configuration", Source: review.Source, Facts: review.Facts,
+				Hosts: review.Recipe.Launch.Hosts, Reason: reason.Key, Error: httpapi.ErrorMessage(locale.FromCode(c.language), reason)}, nil
+		}
 		return thv1.BeginConnectorResult{}, fmt.Errorf("prepare catalog draft: %w", err)
 	}
 	if len(options) > 0 {

@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
+	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/secretscan"
 )
@@ -95,7 +96,6 @@ type catalogServer struct {
 	Meta          struct {
 		Publisher struct {
 			ToolHive map[string]toolhiveReview `json:"io.github.stacklok"`
-			Access   map[string]catalogAccess  `json:"io.hhub/connector-access-v1"`
 		} `json:"io.modelcontextprotocol.registry/publisher-provided"`
 	} `json:"_meta"`
 }
@@ -141,7 +141,33 @@ func (r toolhiveReview) outboundHosts() ([]string, bool) {
 type catalogPackage struct {
 	RegistryType, Identifier, RegistryBaseURL, RuntimeHint   string
 	Transport                                                struct{ Type string }
-	RuntimeArguments, PackageArguments, EnvironmentVariables []json.RawMessage
+	RuntimeArguments, PackageArguments, EnvironmentVariables []catalogInput
+}
+
+type catalogInput struct {
+	Name, Description, Format string
+	IsSecret, IsRequired      bool
+	Default, Value            *string
+	Choices                   []string
+}
+
+func (in catalogInput) fact(source, property string) ev1.CatalogFact {
+	out := ev1.CatalogFact{Name: in.Name, Role: "config", Property: property, Source: source,
+		Description: in.Description, Format: in.Format, Default: in.Default, Choices: in.Choices, Required: in.IsRequired}
+	switch {
+	case in.IsSecret:
+		out.Role, out.Default, out.Choices = "secret", nil, nil
+	case in.Value != nil:
+		out.Role, out.Default = "constant", in.Value
+	}
+	if secretscan.Contains(out.Description) {
+		out.Description = ""
+	}
+	if out.Default != nil && secretscan.Contains(*out.Default) {
+		out.Role, out.Default = "secret", nil
+	}
+	out.Choices = slices.DeleteFunc(slices.Clone(out.Choices), secretscan.Contains)
+	return out
 }
 
 func (c CatalogRecipes) readCatalog(ctx context.Context, r ev1.CatalogReq) (ev1.CatalogRecord, error) {
@@ -240,10 +266,6 @@ func (c CatalogRecipes) catalogRecord(source, endpoint string, record catalogSer
 	if choice != "" {
 		return catalogRemote(out, record.Remotes, choice)
 	}
-	if reviewed, ok := c.reviewedPackage(record, endpoint); ok {
-		reviewed.Publisher, reviewed.SecretRemoved = publisher, out.SecretRemoved
-		return reviewed, nil
-	}
 	pkg, err := offlinePackage(record.Packages)
 	if err != nil {
 		return ev1.CatalogRecord{}, err
@@ -260,6 +282,10 @@ func (c CatalogRecipes) catalogRecord(source, endpoint string, record catalogSer
 	if source == "toolhive" {
 		out.Tools = slices.Clone(review.Tools)
 	}
+	out.Configuration, err = pkg.configFacts(endpoint)
+	if err != nil {
+		return ev1.CatalogRecord{}, err
+	}
 	out.Image, err = pkg.image()
 	return out, err
 }
@@ -274,8 +300,8 @@ func offlinePackage(packages []catalogPackage) (*catalogPackage, error) {
 		if selected != nil {
 			return nil, connectorNeedsReview("packaging")
 		}
-		if fields := pkg.missingFields(); fields != "" {
-			return nil, connectorMissingConfig(fields)
+		if !slices.Contains([]string{"", "docker"}, pkg.RuntimeHint) || pkg.Identifier == "" {
+			return nil, connectorNeedsReview("packaging")
 		}
 		selected = pkg
 	}
@@ -303,25 +329,35 @@ func (p catalogPackage) stdioOCI() bool {
 	return p.RegistryType == "oci" && p.Transport.Type == "stdio"
 }
 
-func (p catalogPackage) missingFields() string {
-	fields := []string{}
+func (p catalogPackage) configFacts(source string) ([]ev1.CatalogFact, error) {
+	var out []ev1.CatalogFact
 	for _, field := range []struct {
 		key    string
-		values []json.RawMessage
+		values []catalogInput
 	}{
 		{"runtimeArguments", p.RuntimeArguments}, {"packageArguments", p.PackageArguments}, {"environmentVariables", p.EnvironmentVariables},
 	} {
-		if len(field.values) != 0 {
-			fields = append(fields, field.key)
+		for _, in := range field.values {
+			name := strings.TrimLeft(in.Name, "-")
+			if field.key == "environmentVariables" {
+				if !wv1.ValidMCPEnvironment([]string{in.Name}, "") {
+					return nil, connectorNeedsReview(field.key)
+				}
+			} else if !toolhiveEntry.MatchString(name) && !wv1.ValidEnvName(name) {
+				return nil, connectorNeedsReview(field.key)
+			}
+			if problem := checkCatalogInput(in, out, field.key); problem {
+				return nil, connectorNeedsReview(field.key)
+			}
+			out = append(out, in.fact(source, field.key))
 		}
 	}
-	if !slices.Contains([]string{"", "docker"}, p.RuntimeHint) {
-		fields = append(fields, "runtimeHint")
-	}
-	if p.Identifier == "" {
-		fields = append(fields, "identifier")
-	}
-	return strings.Join(fields, ", ")
+	return out, nil
+}
+
+func checkCatalogInput(in catalogInput, previous []ev1.CatalogFact, property string) bool {
+	return len(previous) >= 16 || len(in.Description) > 384 || len(in.Format) > 64 || len(in.Choices) > 16 ||
+		slices.ContainsFunc(previous, func(f ev1.CatalogFact) bool { return f.Property == property && f.Name == in.Name })
 }
 
 func validCatalogIdentity(s catalogServer) bool {

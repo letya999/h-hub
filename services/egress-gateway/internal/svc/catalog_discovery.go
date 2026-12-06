@@ -89,7 +89,7 @@ func (c CatalogRecipes) discoverPublishedOCI(ctx context.Context, image inspecte
 		return ev1.CatalogRecord{}, herrors.New(herrors.CodeConflict, "err.connector-pin-mismatch")
 	}
 	record.Image = image.Reference
-	return record, requireReviewedPin(record)
+	return record, nil
 }
 
 func githubRegistryIdentity(image inspectedImage) string {

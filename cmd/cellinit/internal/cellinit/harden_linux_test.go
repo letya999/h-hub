@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
@@ -119,6 +120,10 @@ func TestMCPWorkerUsesEverySealedField(t *testing.T) {
 	}
 	if _, err := mcpCommand(t.Context(), program, []byte(`["fixture-token"]`)); err == nil {
 		t.Fatal("worker command accepted a partial credential envelope")
+	}
+	cmd, err = mcpCommand(t.Context(), program, []byte(`["fixture-token",""]`))
+	if err != nil || slices.ContainsFunc(cmd.Env, func(entry string) bool { return strings.HasPrefix(entry, "EXAMPLE_USER=") }) {
+		t.Fatal("worker passed an omitted optional field to the child")
 	}
 	if !workerValuesReflected([]byte(`{"value":"fixture-user"}`), []string{"fixture-token", "fixture-user"}) {
 		t.Fatal("worker output leaked an additional credential field")
