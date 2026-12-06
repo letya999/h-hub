@@ -63,6 +63,7 @@ type OpenConnectorFormReq struct {
 }
 
 const FormAwaitingDecision = "awaiting-decision"
+const FormOriginField = "origin"
 
 type SubmitConnectorFormReq struct {
 	Request            string `json:",omitempty"`
@@ -91,6 +92,7 @@ type ConnectorFormState struct {
 	State         string
 	Request       string                    `json:",omitempty"`
 	Revision      int64                     `json:",omitempty"`
+	SetupOrigin   string                    `json:",omitempty"`
 	Pairing       *BrowserPairing           `json:",omitempty"`
 	AccountReview *FirstAccountReview       `json:",omitempty"`
 	Attempt       *ConnectorAttemptProgress `json:",omitempty"`

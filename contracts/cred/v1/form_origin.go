@@ -1,6 +1,7 @@
 package v1
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"net/netip"
@@ -10,6 +11,22 @@ import (
 
 	"golang.org/x/net/idna"
 )
+
+// ConfiguredOrigin canonicalizes a user-supplied host before recipient review.
+func ConfiguredOrigin(raw, suffix string) (string, error) {
+	u, err := ParseFormOrigin(strings.TrimSpace(raw))
+	if err != nil || u.Scheme != "https" || u.Port() != "" || u.ForceQuery || strings.HasSuffix(u.Host, ":") {
+		return "", errors.New("expected an HTTPS site origin")
+	}
+	host := FormHostname(u)
+	if _, err := netip.ParseAddr(host); err == nil || !strings.Contains(host, ".") {
+		return "", errors.New("expected a DNS hostname")
+	}
+	if suffix != "" && (!strings.HasPrefix(suffix, ".") || !strings.HasSuffix(host, suffix)) {
+		return "", errors.New("hostname is outside the reviewed suffix")
+	}
+	return "https://" + host, nil
+}
 
 // ParseFormOrigin permits plain HTTP only for a browser on the Docker host.
 func ParseFormOrigin(raw string) (*url.URL, error) {

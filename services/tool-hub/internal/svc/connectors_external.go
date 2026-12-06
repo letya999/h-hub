@@ -199,10 +199,14 @@ func checkReviewRecipe(ctx context.Context, db *sql.DB, review *thv1.ConnectorRe
 		return nil
 	}
 	allowed := current.state == recipePublished || review.Rotates != "" || review.Retire && current.state == "retired"
-	if !review.Installed || !allowed || current.recipe.Digest != review.Recipe.Digest {
+	approved := &review.Recipe
+	if review.OriginTemplate != nil {
+		approved = review.OriginTemplate
+	}
+	if !review.Installed || !allowed || current.recipe.Digest != approved.Digest {
 		return herrors.ErrStale
 	}
-	review.Recipe = current.recipe
+	*approved = current.recipe
 	return nil
 }
 
@@ -251,6 +255,18 @@ func connectReviewedImage(ctx context.Context, s *Server, a ownerreq.ApprovedAct
 	spec, err := reviewRights(ctx, s, a.Owner, a.Space, review)
 	if err != nil {
 		return "", err
+	}
+	if review.Recipe.OriginSetup == "required" {
+		template := review.Recipe
+		origin, err := awaitConnectorOrigin(ctx, s, a, *review)
+		if err != nil {
+			return "", err
+		}
+		review.Recipe, err = thv1.BindRecipeOrigin(template, origin)
+		if err != nil {
+			return "", fmt.Errorf("bind configured connector origin: %w", err)
+		}
+		review.OriginTemplate = &template
 	}
 	conn, err := reserveReviewedBuild(ctx, s, a, review, func(lock wv1.PackageLock) (string, error) {
 		return buildConnectorPackage(ctx, s, lock)
@@ -323,6 +339,9 @@ func activateReviewedConnector(ctx context.Context, s *Server, a ownerreq.Approv
 		return awaitAttemptReview(ctx, s, &conn.attempt, "channel.connector-review-tools", reviewDiscoveredTools(ctx, s, a, review, probe))
 	}
 	recipe := review.Recipe
+	if review.OriginTemplate != nil {
+		recipe = *review.OriginTemplate
+	}
 	recipe.Inventory.Digest = probe.Inventory
 	recipe.Digest = recipe.ContentDigest()
 	probe.RecipeKey = review.Recipe.Ref()

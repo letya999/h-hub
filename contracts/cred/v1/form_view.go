@@ -26,13 +26,16 @@ type FormField struct {
 }
 
 type FormDefinition struct {
-	AccountProof bool   `json:",omitempty"`
-	PriorAccount string `json:",omitempty"`
-	Fields       []FormField
-	Groups       [][]string    `json:",omitempty"`
-	Screens      []FormScreen  `json:",omitempty"`
-	Methods      []string      `json:",omitempty"`
-	Recipient    FormRecipient `json:",omitzero"`
+	AccountProof  bool   `json:",omitempty"`
+	PriorAccount  string `json:",omitempty"`
+	Fields        []FormField
+	Groups        [][]string    `json:",omitempty"`
+	Screens       []FormScreen  `json:",omitempty"`
+	Methods       []string      `json:",omitempty"`
+	Recipient     FormRecipient `json:",omitzero"`
+	CollectOrigin bool          `json:",omitempty"`
+	SetupOrigin   string        `json:",omitempty"`
+	OriginSuffix  string        `json:",omitempty"`
 }
 
 type FormRecipient struct {
@@ -84,13 +87,14 @@ type FormSnapshot struct {
 }
 
 func (f FormDefinition) Valid(binding ConnectorBinding, oauth bool) bool {
+	if f.CollectOrigin {
+		return !oauth && f.validOriginForm(binding) && f.ValidScreens(false)
+	}
 	if !f.validPriorAccount(binding.Request) {
 		return false
 	}
 	if oauth {
-		return len(f.Fields) == 0 && len(f.Groups) == 0 && f.ValidScreens(true) &&
-			(len(f.Methods) == 0 || slices.Equal(f.Methods, []string{"authorization-code"}) ||
-				slices.Equal(f.Methods, []string{"authorization-code", "device"}))
+		return f.validOAuthForm()
 	}
 	if len(f.Methods) != 0 {
 		return false
@@ -104,6 +108,21 @@ func (f FormDefinition) Valid(binding ConnectorBinding, oauth bool) bool {
 	}
 	slices.Sort(names)
 	return slices.Equal(names, ConnectorFields(binding.Fields)) && f.ValidScreens(false)
+}
+
+func (f FormDefinition) validOAuthForm() bool {
+	return len(f.Fields) == 0 && len(f.Groups) == 0 && f.ValidScreens(true) &&
+		(len(f.Methods) == 0 || slices.Equal(f.Methods, []string{"authorization-code"}) ||
+			slices.Equal(f.Methods, []string{"authorization-code", "device"}))
+}
+
+func (f FormDefinition) validOriginForm(binding ConnectorBinding) bool {
+	if binding.Fields != FormOriginField || len(f.Fields) != 1 || f.AccountProof || f.PriorAccount != "" ||
+		f.Recipient != (FormRecipient{}) || len(f.Methods) != 0 {
+		return false
+	}
+	field := f.Fields[0]
+	return field.valid() && field.ID == FormOriginField && !field.Sensitive && field.Kind == "text" && field.Required
 }
 
 func (f FormDefinition) validPriorAccount(request string) bool {
@@ -137,12 +156,14 @@ func (f FormDefinition) ValidGroups() bool {
 
 func FormSubmissionContext(b ConnectorBinding, p ConnectorBindingPlan, f FormDefinition) ([]byte, error) {
 	raw, err := json.Marshal(struct {
-		Action    string
-		Binding   ConnectorBinding
-		Plan      ConnectorBindingPlan
-		Fields    []FormField
-		Recipient FormRecipient `json:",omitzero"`
-	}{"submit", b, p, f.Fields, f.Recipient})
+		Action        string
+		Binding       ConnectorBinding
+		Plan          ConnectorBindingPlan
+		Fields        []FormField
+		Recipient     FormRecipient `json:",omitzero"`
+		CollectOrigin bool          `json:",omitempty"`
+		OriginSuffix  string        `json:",omitempty"`
+	}{"submit", b, p, f.Fields, f.Recipient, f.CollectOrigin, f.OriginSuffix})
 	if err != nil {
 		return nil, fmt.Errorf("encode form context: %w", err)
 	}

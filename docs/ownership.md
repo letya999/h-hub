@@ -114,7 +114,7 @@ Secret zone · SQLCipher. Hold secrets and issue short-lived leases.
 
 - Credential versions, audit events, boot metadata and skill credential bindings. Resolves and revokes scoped leases.
 - Boundary. Tool-hub admits tools and spawn-controller supervises work. Neither owns raw credential storage.
-- Owns paired intake and the paste, Authorization Code and Device Flow attempts, plus scoped leases, accounts, bindings and versions. The broker configures source resolution and owns the optional Secret Service data and socket volumes.
+- Owns paired intake and the paste, Authorization Code and Device Flow attempts, plus scoped leases, accounts, bindings and versions. The credential binding pins the account-selected origin. The broker configures source resolution and owns the optional Secret Service data and socket volumes.
 
 | Status | Kind | Items |
 |---|---|---|

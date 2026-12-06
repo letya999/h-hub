@@ -3,12 +3,14 @@ package svc
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"time"
 
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
+	"github.com/letya999/h-hub/shared/store"
 )
 
 var connectorFormMachine = newConnectorFormMachine()
@@ -50,6 +52,35 @@ func submitConnectorFormTx(ctx context.Context, tx *sql.Tx, f connectorForm, sea
 	return submitConnectorIntake(ctx, tx, f, now, func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
 		return recordConnectorAccount(ctx, tx, f, sealed)
 	})
+}
+
+func submitSetupOrigin(s connectorFormOps, ctx context.Context, f connectorForm, r cv1.SubmitConnectorFormReq) (cv1.ConnectorFormState, error) {
+	var out cv1.ConnectorFormState
+	if r.ExternalRef+r.AccountRef != "" {
+		return out, herrors.New(herrors.CodeForbidden, "err.forbidden")
+	}
+	fields, err := s.openFormFields(f, r.Ciphertext)
+	if err != nil {
+		return out, err
+	}
+	origin, err := cv1.ConfiguredOrigin(fields[cv1.FormOriginField], f.definition.OriginSuffix)
+	if err != nil || len(fields) != 1 {
+		return out, fmt.Errorf("read configured origin: %w", herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("field", "HTTPS origin"))
+	}
+	f.definition.SetupOrigin = origin
+	definition, err := json.Marshal(f.definition)
+	if err != nil {
+		return out, fmt.Errorf("encode configured origin: %w", err)
+	}
+	err = store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		return submitConnectorIntake(ctx, tx, f, s.deps.Now(), func(ctx context.Context, tx *sql.Tx, change fsm.Change) error {
+			return connectorFormWrite(tx.ExecContext(ctx, `UPDATE connector_forms SET form_definition=?2 WHERE request=?1`, change.ID, string(definition)))
+		})
+	})
+	if err != nil {
+		return out, fmt.Errorf("record configured origin: %w", err)
+	}
+	return cv1.ConnectorFormState{State: "pending", Revision: f.revision}, nil
 }
 
 func submitConnectorIntake(ctx context.Context, tx *sql.Tx, f connectorForm, now time.Time, apply fsm.Hook) error {

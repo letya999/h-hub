@@ -19,7 +19,7 @@ const (
 	maxTunnelBytes    = 16 << 20
 )
 
-func connectProxyDial(pub ed25519.PublicKey, now func() time.Time, dial func(context.Context, string, string) (net.Conn, error)) http.Handler {
+func connectProxyDial(pub ed25519.PublicKey, now func() time.Time, dial func(context.Context, string, string, bool) (net.Conn, error)) http.Handler {
 	slots := make(chan struct{}, maxConnectTunnels)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodConnect {
@@ -47,7 +47,7 @@ func connectProxyDial(pub ed25519.PublicKey, now func() time.Time, dial func(con
 		deadline := time.Unix(lease.Expires, 0)
 		ctx, cancel := context.WithDeadline(r.Context(), deadline)
 		defer cancel()
-		upstream, err := dial(ctx, host, port)
+		upstream, err := dial(ctx, host, port, lease.PublicOnly)
 		if err != nil {
 			w.WriteHeader(http.StatusBadGateway)
 			return
@@ -73,9 +73,9 @@ func connectLease(pub ed25519.PublicKey, now func() time.Time, r *http.Request) 
 	return ev1.OpenProxyLease(pub, password, now()) //nolint:wrapcheck // the lease error carries its reason
 }
 
-func dialLeased(private map[string]bool) func(context.Context, string, string) (net.Conn, error) {
-	return func(ctx context.Context, host, port string) (net.Conn, error) {
-		addresses, err := resolvePeer(ctx, host, private["connect="+net.JoinHostPort(host, port)])
+func dialLeased(private map[string]bool) func(context.Context, string, string, bool) (net.Conn, error) {
+	return func(ctx context.Context, host, port string, publicOnly bool) (net.Conn, error) {
+		addresses, err := resolvePeer(ctx, host, !publicOnly && private["connect="+net.JoinHostPort(host, port)])
 		if err != nil {
 			return nil, err
 		}

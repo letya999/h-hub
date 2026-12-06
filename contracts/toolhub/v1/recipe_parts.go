@@ -8,7 +8,65 @@ import (
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
+	herrors "github.com/letya999/h-hub/shared/errors"
 )
+
+const RecipeOriginArgument = "{origin}"
+
+// BindRecipeOrigin derives the effective recipe for one credential account.
+func BindRecipeOrigin(r Recipe, raw string) (Recipe, error) {
+	origin, err := cv1.ConfiguredOrigin(raw, r.OriginSuffix)
+	access := r.Access()
+	if err != nil || !r.originTemplate() {
+		return Recipe{}, invalidConnectorOrigin()
+	}
+	if r.OriginField != "" {
+		r.Launch.Environment = slices.Clone(r.Launch.Environment)
+		r.Launch.Environment = append(r.Launch.Environment, r.OriginField+"="+origin)
+		slices.Sort(r.Launch.Environment)
+	} else {
+		argv, ok := recipeOriginArguments(r.Launch.Argv, origin)
+		if !ok {
+			return Recipe{}, invalidConnectorOrigin()
+		}
+		r.Launch.Argv = argv
+	}
+	bound := *access
+	bound.Origin, bound.AccountOrigin = origin, true
+	r.Launch.Hosts = []string{strings.TrimPrefix(origin, "https://") + ":443"}
+	r.Requirements = slices.Clone(r.Requirements)
+	r.Requirements[0].Access = &bound
+	r.OriginSetup, r.Digest = "bound", ""
+	if !bound.CanVerify() || !r.Compatible() {
+		return Recipe{}, invalidConnectorOrigin()
+	}
+	return r, nil
+}
+
+func invalidConnectorOrigin() *herrors.Error {
+	return herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("field", "HTTPS origin")
+}
+
+func (r Recipe) originTemplate() bool {
+	access := r.Access()
+	return r.OriginSetup == "required" && r.Executor() == "mcp" && access != nil &&
+		access.Kind == ev1.DestinationHTTPRead && access.Origin == "" && len(r.Launch.Hosts) == 0
+}
+
+func recipeOriginArguments(args []string, origin string) ([]string, bool) {
+	argv, used := slices.Clone(args), false
+	for i, arg := range argv {
+		path, ok := strings.CutPrefix(arg, RecipeOriginArgument)
+		if !ok {
+			continue
+		}
+		if i == 0 || path != "" && !ev1.ConnectorRoute(path) {
+			return nil, false
+		}
+		argv[i], used = origin+path, true
+	}
+	return argv, used
+}
 
 type RecipePackaging struct {
 	Kind     string           `json:"kind"`

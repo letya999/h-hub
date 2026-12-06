@@ -26,7 +26,8 @@ func beginReviewedConnector(ctx context.Context, s *Server, c toolCall, review t
 	}
 	current, err := connectorSlot(ctx, s.db, c.claims.Owner, c.claims.Space, review.Target)
 	if err == nil {
-		if current.key == review.Recipe.Ref() && current.credentialScope == review.Scope() && current.state == "live" {
+		if current.key == review.Recipe.Ref() && current.state == "live" &&
+			(current.credentialScope == review.Scope() || review.Recipe.OriginSetup == "required") {
 			return thv1.BeginConnectorResult{ID: current.id, State: "live", Inventory: current.inventory}, nil
 		}
 		return out, herrors.New(herrors.CodeConflict, "err.machine-state")
@@ -35,6 +36,58 @@ func beginReviewedConnector(ctx context.Context, s *Server, c toolCall, review t
 		return out, err
 	}
 	return requestExternalReview(ctx, s, c, review)
+}
+
+func awaitConnectorOrigin(ctx context.Context, s *Server, a ownerreq.ApprovedAction, review thv1.ConnectorReview) (string, error) {
+	conn, err := connectorSlot(ctx, s.db, a.Owner, a.Space, review.Target)
+	if err == nil {
+		draft, err := thv1.DecodeRecipe(conn.draft)
+		if err != nil || conn.request != a.Request || draft.OriginSetup != "bound" || draft.Access() == nil {
+			return "", herrors.ErrStale
+		}
+		return draft.Access().Origin, nil
+	}
+	if herrors.CodeOf(err) != herrors.CodeNotFound {
+		return "", err
+	}
+	b := cv1.ConnectorBinding{Request: a.Request + "-origin", Owner: a.Owner, Space: a.Space,
+		Recipe: review.Recipe.Ref(), Fields: cv1.FormOriginField}
+	state, err := connectorOriginState(ctx, s, b)
+	if err != nil {
+		return "", err
+	}
+	switch state.State {
+	case "pending":
+		return state.SetupOrigin, nil
+	case "pairing":
+		return "", deliverCredentialForm(ctx, s, thv1.BrowserConfirmationDelivery(b, state.Pairing, a.Conversation, locale.FromCode(a.Language)))
+	case "expired", "rejected":
+		return "", errCredentialRefused
+	default:
+		return "", deliverCredentialForm(ctx, s, connectorOriginForm(a, b, s.deps.Now(), review.Recipe.OriginSuffix))
+	}
+}
+
+func connectorOriginState(ctx context.Context, s *Server, b cv1.ConnectorBinding) (cv1.ConnectorFormState, error) {
+	broker, err := connectorBroker(ctx, s)
+	if err != nil {
+		return cv1.ConnectorFormState{}, err
+	}
+	state, err := broker.ConnectorFormState(ctx, b)
+	if herrors.CodeOf(err) == herrors.CodeNotFound {
+		return cv1.ConnectorFormState{State: "open"}, nil
+	}
+	return state, err //nolint:wrapcheck // preserve the broker's refusal
+}
+
+func connectorOriginForm(a ownerreq.ApprovedAction, b cv1.ConnectorBinding, now time.Time, suffix string) channelv1.DeliverRequestReq {
+	field := cv1.FormField{ID: cv1.FormOriginField, Kind: "text", Required: true, Max: 1024,
+		Label: cv1.FormText{EN: locale.T(locale.EN, "form.recipient"), RU: locale.T(locale.RU, "form.recipient")}}
+	return channelv1.DeliverRequestReq{Request: channelv1.CredentialFormPrefix + b.Request,
+		Owner: a.Owner, Kind: channelv1.CredentialFormKind, Conversation: a.Conversation,
+		Deadline: min(a.Deadline.Unix(), now.Add(10*time.Minute).Unix()), Form: &b,
+		Prompt:         locale.T(locale.FromCode(a.Language), "form.recipient"),
+		FormDefinition: cv1.FormDefinition{Fields: []cv1.FormField{field}, CollectOrigin: true, OriginSuffix: suffix}}
 }
 
 func connectorBinding(conn connectorRow) cv1.ConnectorBinding {

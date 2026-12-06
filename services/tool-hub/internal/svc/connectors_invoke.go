@@ -293,7 +293,7 @@ func callProjectedConnector(ctx context.Context, s *Server, c toolCall) (json.Ra
 }
 
 func dispatchProjectedConnector(ctx context.Context, s *Server, c toolCall, conn connectorRow, actual string) (json.RawMessage, error) {
-	recipe, err := loadRecipe(ctx, s.db, conn.key)
+	recipe, err := liveConnectorRecipe(ctx, s.db, conn)
 	if err != nil {
 		return nil, err
 	}
@@ -367,7 +367,7 @@ func leaseConnectorProxy(s *Server, recipe thv1.Recipe, profile *wv1.Profile) er
 		return nil
 	}
 	token, err := ev1.MintProxyLease(s.deps.SelfKey, ev1.ProxyLease{Recipe: recipe.ContentDigest(),
-		Hosts: recipe.Launch.Hosts, Expires: s.deps.Now().Add(2 * time.Hour).Unix()})
+		Hosts: recipe.Launch.Hosts, Expires: s.deps.Now().Add(2 * time.Hour).Unix(), PublicOnly: recipe.OriginSetup == "bound"})
 	if err != nil {
 		return fmt.Errorf("connector egress lease: %w", err)
 	}

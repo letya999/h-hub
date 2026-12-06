@@ -185,9 +185,28 @@ func reissueConnectorForm(ctx context.Context, s *Server, conn connectorRow, nex
 
 func editRecipe(ctx context.Context, db *sql.DB, conn connectorRow) (thv1.Recipe, error) {
 	if conn.state == "live" {
-		return loadRecipe(ctx, db, conn.key)
+		return liveConnectorRecipe(ctx, db, conn)
 	}
 	return thv1.DecodeRecipe(conn.draft) //nolint:wrapcheck // the recipe codec labels invalid data
+}
+
+func liveConnectorRecipe(ctx context.Context, db *sql.DB, conn connectorRow) (thv1.Recipe, error) {
+	template, err := loadRecipe(ctx, db, conn.key)
+	if err != nil || template.OriginSetup != "required" {
+		return template, err
+	}
+	bound, err := thv1.DecodeRecipe(conn.draft)
+	if err != nil || bound.OriginSetup != "bound" || bound.Access() == nil {
+		return thv1.Recipe{}, herrors.ErrStale
+	}
+	effective, err := thv1.BindRecipeOrigin(template, bound.Access().Origin)
+	if err != nil {
+		return thv1.Recipe{}, fmt.Errorf("load configured connector origin: %w", err)
+	}
+	if effective.Access().Scope() != conn.credentialScope {
+		return thv1.Recipe{}, herrors.ErrStale
+	}
+	return effective, nil
 }
 
 func switchConnectorCredential(ctx context.Context, s *Server, conn connectorRow, next, event string) error {

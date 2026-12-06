@@ -18,9 +18,10 @@ import (
 // launch; egress-gateway verifies it with the tool-hub public key. The lease
 // is self-contained so the proxy keeps no state.
 type ProxyLease struct {
-	Recipe  string   `json:"recipe"`
-	Hosts   []string `json:"hosts"`
-	Expires int64    `json:"expires"`
+	Recipe     string   `json:"recipe"`
+	Hosts      []string `json:"hosts"`
+	Expires    int64    `json:"expires"`
+	PublicOnly bool     `json:"public_only,omitempty"`
 }
 
 const proxyLeasePurpose = "connector-egress"

@@ -25,6 +25,9 @@ type Recipe struct {
 	Launch       RecipeLaunch        `json:"launch,omitzero"`
 	Inventory    RecipeInventory     `json:"inventory,omitzero"`
 	Requirements []RecipeRequirement `json:"requirements,omitempty"`
+	OriginSetup  string              `json:"origin_setup,omitempty"`
+	OriginField  string              `json:"origin_field,omitempty"`
+	OriginSuffix string              `json:"origin_suffix,omitempty"`
 	Digest       string              `json:"digest,omitempty"`
 }
 

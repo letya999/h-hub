@@ -29,6 +29,7 @@ type ConnectorReview struct {
 	Rotates                                 string            `json:",omitempty"`
 	Language                                locale.Lang       `json:",omitempty"`
 	Facts                                   []ev1.CatalogFact `json:",omitempty"`
+	OriginTemplate                          *Recipe           `json:"-"`
 	connectionTools                         map[string]string
 }
 
@@ -189,6 +190,7 @@ func (r ConnectorReview) previewConnection(lang locale.Lang) (string, error) {
 	peer, issuer, scopes := r.Recipe.Packaging.Endpoint, "", ""
 	if access := r.Recipe.Access(); access != nil && r.Prior == "" {
 		message, peer = credentialReviewPrompt(access)
+		peer = cmp.Or(peer, r.Recipe.OriginField)
 	}
 	command, probe := "", ""
 	if ssh := r.Recipe.Launch.SSH; ssh != nil {
@@ -219,14 +221,14 @@ func (r ConnectorReview) previewFacts(lang locale.Lang) string {
 	}
 	var text strings.Builder
 	text.WriteString("\n" + locale.T(lang, "tool.connector-launch-facts",
-		"args", fmt.Sprintf("%q", r.Recipe.Launch.Argv), "hosts", strings.Join(r.Recipe.Launch.Hosts, ", "), "source", r.Source))
+		"args", fmt.Sprintf("%q", r.Recipe.Launch.Argv), "hosts", cmp.Or(strings.Join(r.Recipe.Launch.Hosts, ", "), r.Recipe.OriginSuffix), "source", r.Source))
 	for _, fact := range r.Facts {
 		text.WriteString("\n" + locale.T(lang, "tool.connector-configuration-fact",
 			"name", fact.Name, "role", fact.Role, "source", fact.Source))
 	}
 	if access := r.Recipe.Access(); access != nil && access.Verification != nil {
 		text.WriteString("\n" + locale.T(lang, "tool.connector-proposed-check",
-			"peer", access.Origin, "path", access.Verification.Path))
+			"peer", cmp.Or(access.Origin, r.Recipe.OriginField), "path", access.Verification.Path))
 	}
 	return text.String()
 }

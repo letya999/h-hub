@@ -29,6 +29,7 @@ type ConnectorAccess struct {
 type ConnectorDestination struct {
 	Kind           string       `json:"kind"`
 	Origin         string       `json:"origin,omitempty"`
+	AccountOrigin  bool         `json:"account_origin,omitempty"`
 	Prefix         string       `json:"prefix,omitempty"`
 	Paths          []string     `json:"paths,omitempty"`
 	QueryKeys      []string     `json:"query_keys,omitempty" yaml:"query_keys,omitempty"`

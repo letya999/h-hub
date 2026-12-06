@@ -57,6 +57,44 @@ func assertCatalogFormRoles(t *testing.T, form cv1.FormDefinition) {
 	}
 }
 
+func TestOneReviewedRecipeBindsDistinctAccountOrigins(t *testing.T) {
+	t.Parallel()
+	const source = "https://catalog.example"
+	record := ev1.CatalogRecord{Source: "docker", Name: "storage", Version: "1", Provenance: source,
+		Configuration: []ev1.CatalogFact{
+			{Name: "STORE_URL", Source: source, Property: "env", Role: "config", Format: "uri", Required: true},
+			{Name: "STORE_KEY", Source: source, Property: "secrets", Role: "secret", Required: true},
+		},
+		Access: &ev1.ConnectorAccess{
+			ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationHTTPRead, Paths: []string{"/account"}},
+			ConnectorApplication: ev1.ConnectorApplication{Headers: map[string]string{"X-Api-Key": "STORE_KEY"}},
+			Verification:         &ev1.ConnectorVerification{Path: "/account", AccountKey: "account", PermissionKey: "right", Permission: "read"},
+		}}
+	image := ev1.Image{Reference: "ghcr.io/example/storage@sha256:" + strings.Repeat("a", 64), Argv: []string{"/server"}}
+	template, err := draftCatalogRecipe(record, image, &CatalogVerificationProposal{OriginField: "STORE_URL", OriginSuffix: ".example.com"})
+	if err != nil || !template.Compatible() {
+		t.Fatalf("reviewed origin template: %+v, %v", template, err)
+	}
+	first := assertOriginPlan(t, template, "https://first.example.com", "connector-1")
+	second := assertOriginPlan(t, template, "https://second.example.com", "connector-2")
+	if first.WorkerPin == second.WorkerPin || first.Digest == second.Digest || template.Access().Origin != "" {
+		t.Fatal("binding an account changed the shared recipe or reused another account's lease")
+	}
+}
+
+func assertOriginPlan(t *testing.T, template Recipe, origin, connector string) cv1.ConnectorBindingPlan {
+	t.Helper()
+	r, err := BindRecipeOrigin(template, origin)
+	if err != nil || r.Ref() != template.Ref() || !r.Access().AccountOrigin {
+		t.Fatalf("bind reviewed origin: %+v, %v", r, err)
+	}
+	definition := CredentialFormDefinition(r, nil)
+	if definition.Recipient.Authority != origin || len(definition.Fields) != 1 || definition.Fields[0].ID != "STORE_KEY" {
+		t.Fatalf("secret form lost the configured recipient: %+v", definition)
+	}
+	return CredentialPlan(r, connector)
+}
+
 func TestInstalledRecipeApprovalNamesTheExactRevision(t *testing.T) {
 	t.Parallel()
 	const digest = "approved-digest"

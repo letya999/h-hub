@@ -30,6 +30,10 @@ func DecodeRecipe(raw []byte) (Recipe, error) {
 
 // DraftCatalogRecipe converts resolved registry facts into an approval payload.
 func DraftCatalogRecipe(source ev1.CatalogRecord, pin ev1.Image) (Recipe, error) {
+	return draftCatalogRecipe(source, pin, nil)
+}
+
+func draftCatalogRecipe(source ev1.CatalogRecord, pin ev1.Image, proposed *CatalogVerificationProposal) (Recipe, error) {
 	recipe := Recipe{Registry: source.Source, Name: source.Name, Version: source.Version, Source: cmp.Or(source.Provenance, source.RemoteURL),
 		Transport: "stdio", Packaging: RecipePackaging{Kind: "oci"}}
 	if source.RemoteURL != "" {
@@ -41,6 +45,9 @@ func DraftCatalogRecipe(source ev1.CatalogRecord, pin ev1.Image) (Recipe, error)
 	recipe.Packaging.Image = pin.Reference
 	recipe.Launch = RecipeLaunch{Argv: append(slices.Clone(pin.Argv), source.LaunchArgs...), WorkDir: pin.WorkDir, Hosts: slices.Clone(source.Hosts)}
 	recipe.Inventory.Tools = make(map[string]string)
+	if proposed != nil && proposed.OriginField != "" {
+		recipe.OriginSetup, recipe.OriginField, recipe.OriginSuffix = "required", proposed.OriginField, proposed.OriginSuffix
+	}
 	if len(source.Configuration) != 0 {
 		if err := applyCatalogConfiguration(&recipe, source); err != nil {
 			return recipe, err
@@ -69,11 +76,17 @@ func applyCatalogConfiguration(r *Recipe, source ev1.CatalogRecord) error {
 		return catalogConfigurationRefusal("verification")
 	}
 	access := *source.Access
+	if r.OriginSetup == "required" {
+		if !validCatalogOriginField(r, fields[r.OriginField], access.Origin) {
+			return catalogConfigurationRefusal("origin")
+		}
+		delete(fields, r.OriginField)
+	}
 	access.Environment = make(map[string]string, len(fields))
 	for name := range fields {
 		access.Environment[name] = name
 	}
-	if access.Kind != ev1.DestinationHTTPRead || !access.CanVerify() || !catalogPeerAllowed(r, access.Origin) {
+	if r.OriginSetup != "required" && (!access.CanVerify() || !catalogPeerAllowed(r, access.Origin)) {
 		return catalogConfigurationRefusal("verification")
 	}
 	req := HTTPRequirement(&access, "")
@@ -90,7 +103,14 @@ func applyCatalogConfiguration(r *Recipe, source ev1.CatalogRecord) error {
 		field.Required, field.Sensitive, field.Provenance = fact.Required, fact.Role == "secret", fact.Source
 	}
 	r.Requirements = []RecipeRequirement{req}
+	if r.OriginSetup == "required" && !r.Compatible() {
+		return catalogConfigurationRefusal("origin")
+	}
 	return nil
+}
+
+func validCatalogOriginField(r *Recipe, fact ev1.CatalogFact, fixed string) bool {
+	return fact.Role == "config" && fixed == "" && len(r.Launch.Hosts) == 0
 }
 
 func catalogLaunchFields(r *Recipe, facts []ev1.CatalogFact) (map[string]ev1.CatalogFact, error) {
@@ -203,6 +223,8 @@ type CatalogVerificationProposal struct {
 	AccountKey    string            `json:"account_key"`
 	PermissionKey string            `json:"permission_key"`
 	Permission    string            `json:"permission"`
+	OriginField   string            `json:"origin_field,omitempty"`
+	OriginSuffix  string            `json:"origin_suffix,omitempty"`
 }
 
 type ConnectorArgs struct {
@@ -362,7 +384,7 @@ func ReadCatalogDraft(ctx context.Context, client ev1.Client, req ev1.CatalogReq
 			return review, nil, fmt.Errorf("resolve connector image: %w", err)
 		}
 	}
-	review.Recipe, err = DraftCatalogRecipe(source, pin)
+	review.Recipe, err = draftCatalogRecipe(source, pin, proposed)
 	return review, nil, err
 }
 

@@ -1,6 +1,7 @@
 package v1
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"fmt"
 	"regexp"
@@ -43,6 +44,10 @@ func ConnectorToolName(target, tool string) string {
 }
 
 func (r Recipe) Compatible() bool {
+	if r.OriginSetup == "required" {
+		_, err := BindRecipeOrigin(r, "https://connector"+cmp.Or(r.OriginSuffix, ".invalid"))
+		return err == nil
+	}
 	executor := r.Executor()
 	if !r.validLaunch(executor) || !r.supportedRequirement() || !validLaunchEnvironment(r, executor) || !validDescriptions(r) ||
 		!validLaunchHosts(r.Launch.Hosts) {

@@ -48,6 +48,40 @@ func TestConnectorCredentialFormScopeAndReplay(t *testing.T) {
 	assertActivatedCredentialScope(t, s, b, token, submit)
 }
 
+func TestProtectedOriginIntakeWritesOnlyTheReviewedHost(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	s := connectorFormTestBroker(t)
+	b := cv1.ConnectorBinding{Request: "req-connector-origin", Owner: "alice", Space: "space-a",
+		Recipe: "recipe", Fields: cv1.FormOriginField}
+	definition := cv1.FormDefinition{CollectOrigin: true, OriginSuffix: ".example.com", Fields: []cv1.FormField{
+		{ID: cv1.FormOriginField, Kind: "text", Max: 1024, Required: true, Label: cv1.CredentialFieldLabel(cv1.FormOriginField)},
+	}}
+	form, err := s.openConnectorForm(ctx, cv1.OpenConnectorFormReq{Binding: b, Definition: definition,
+		Loopback: true, ExpiresAt: s.deps.Now().Add(time.Minute).Unix()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := cv1.SubmitConnectorFormReq{Request: b.Request, BrowserTicket: form.BrowserTicket, Loopback: true}
+	for _, denied := range []string{"https://10.2.3.4", "https://other.example.net"} {
+		sealBrokerForm(t, s, &input, map[string]string{cv1.FormOriginField: denied})
+		if _, err := s.submitConnectorForm(ctx, input); herrors.CodeOf(err) != herrors.CodeInvalid {
+			t.Fatalf("unapproved origin was accepted: %v", err)
+		}
+	}
+	sealBrokerForm(t, s, &input, map[string]string{cv1.FormOriginField: "https://Company.example.com/"})
+	if _, err := s.submitConnectorForm(ctx, input); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.connectorFormState(ctx, b)
+	if err != nil || got.SetupOrigin != "https://company.example.com" {
+		t.Fatalf("origin receipt %+v, %v", got, err)
+	}
+	if _, err := s.acquireConnector(ctx, cv1.AcquireConnectorReq{Binding: b, Verify: true}); herrors.CodeOf(err) != herrors.CodeForbidden {
+		t.Fatalf("origin-only form was given a credential lease: %v", err)
+	}
+}
+
 func assertVerifiedFormReceipt(t *testing.T, s connectorFormOps, submit cv1.SubmitConnectorFormReq) {
 	t.Helper()
 	submit.Ciphertext, submit.StatusOnly = nil, true

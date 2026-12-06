@@ -108,12 +108,14 @@ toolsets:
               additionalProperties: false
               properties:
                 origin: {type: string}
+                origin_field: {type: string, description: "Published URL configuration field for an account-specific origin. Leave origin empty when this is set."}
+                origin_suffix: {type: string, description: "Optional documented DNS suffix constraint for the account-specific URL."}
                 path: {type: string}
                 headers: {type: object, description: "Map canonical HTTP header names to field names from the published catalog."}
                 account_key: {type: string}
                 permission_key: {type: string}
                 permission: {type: string}
-              required: [origin, path, headers, account_key, permission_key, permission]
+              required: [path, headers, account_key, permission_key, permission]
             target: {type: string}
           required: [recipe, target]
       - name: connectors_list

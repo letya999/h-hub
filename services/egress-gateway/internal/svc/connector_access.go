@@ -19,7 +19,7 @@ func (c Credentials) connectorRead(ctx context.Context, r ev1.ConnectorReadReq) 
 	if !ok {
 		return out, herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
-	client := c.connectorReadClient(r.Access.Origin)
+	client := c.connectorPeerClient(r.Access.Origin, r.Access.AccountOrigin)
 	if client == nil {
 		return out, herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
@@ -33,12 +33,16 @@ func (c Credentials) connectorRead(ctx context.Context, r ev1.ConnectorReadReq) 
 }
 
 func (c Credentials) connectorReadClient(origin string) *http.Client {
+	return c.connectorPeerClient(origin, false)
+}
+
+func (c Credentials) connectorPeerClient(origin string, publicOnly bool) *http.Client {
 	if c.ownFormHost(origin) {
 		return nil
 	}
 	const route = "/mcp"
 	endpoint := strings.TrimSuffix(origin, "/") + route
-	if !localMCPAddress(endpoint) {
+	if publicOnly || !localMCPAddress(endpoint) {
 		return publicClient()
 	}
 	if socket := c.Local[endpoint]; socket != "" {

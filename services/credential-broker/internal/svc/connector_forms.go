@@ -112,7 +112,7 @@ func (s connectorFormOps) openConnectorForm(ctx context.Context, r cv1.OpenConne
 	if !validConnectorFormOpening(r, now) {
 		return out, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
-	if r.OAuth == nil {
+	if r.OAuth == nil && !r.Definition.CollectOrigin {
 		if err := checkConnectorSource(ctx, s.deps.Sources, s.deps.Sources.managedName()); err != nil {
 			return out, err
 		}
@@ -141,16 +141,22 @@ func validConnectorFormOpening(r cv1.OpenConnectorFormReq, now time.Time) bool {
 	privateBrowser := r.Loopback && r.Principal == ""
 	return r.Binding.Valid() && (publicBrowser || privateBrowser) &&
 		normalizedFormDefinition(r).Valid(r.Binding, r.OAuth != nil) &&
+		validConnectorFormSetup(r) &&
 		r.Definition.Recipient.Valid(r.Plan.Destination) &&
 		(r.Plan == (cv1.ConnectorBindingPlan{}) || r.Plan.Valid()) &&
 		r.ExpiresAt > now.Unix() && r.ExpiresAt <= now.Add(10*time.Minute).Unix()
+}
+
+func validConnectorFormSetup(r cv1.OpenConnectorFormReq) bool {
+	return r.Definition.SetupOrigin == "" && (!r.Definition.CollectOrigin || r.Plan == (cv1.ConnectorBindingPlan{}))
 }
 
 func (f connectorForm) matchesOpen(r cv1.OpenConnectorFormReq, profile []byte) bool {
 	return f.binding.EqualIntake(r.Binding) && f.plan == r.Plan && f.principal == r.Principal && f.loopback == r.Loopback &&
 		bytes.Equal(f.oauthProfile, profile) && slices.Equal(f.definition.Fields, r.Definition.Fields) &&
 		f.definition.AccountProof == r.Definition.AccountProof && f.definition.PriorAccount == r.Definition.PriorAccount &&
-		f.definition.Recipient == r.Definition.Recipient
+		f.definition.Recipient == r.Definition.Recipient && f.definition.CollectOrigin == r.Definition.CollectOrigin &&
+		f.definition.OriginSuffix == r.Definition.OriginSuffix
 }
 
 func (f connectorForm) status(now time.Time) cv1.ConnectorFormState {
@@ -186,6 +192,9 @@ func readBoundConnectorForm(ctx context.Context, db connectorFormReader, b cv1.C
 func (s connectorFormOps) connectorFormState(ctx context.Context, b cv1.ConnectorBinding) (cv1.ConnectorFormState, error) {
 	f, err := s.boundConnectorForm(ctx, b)
 	out := f.status(s.deps.Now())
+	if err == nil && f.definition.CollectOrigin && out.State == "pending" {
+		out.SetupOrigin = f.definition.SetupOrigin
+	}
 	if err == nil && out.State == "pairing" {
 		out.Pairing = f.browserPairing()
 	}
@@ -220,6 +229,9 @@ func submitBrowserCredential(s connectorFormOps, ctx context.Context, r cv1.Subm
 	}
 	if !f.acceptsFields() {
 		return f.status(s.deps.Now()), nil
+	}
+	if f.definition.CollectOrigin {
+		return submitSetupOrigin(s, ctx, f, r)
 	}
 	if r.AccountRef != "" {
 		return s.submitLinkedConnectorAccount(ctx, f, r)
@@ -429,7 +441,7 @@ func acquireConnectorLease(s connectorFormOps, ctx context.Context, r cv1.Acquir
 }
 
 func (s connectorFormOps) readConnectorAccess(ctx context.Context, f connectorForm, verify bool) (connectorLeaseMaterial, error) {
-	if f.version.id == "" {
+	if f.version.id == "" || f.definition.CollectOrigin {
 		return connectorLeaseMaterial{}, herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
 	if len(f.oauthProfile) != 0 {

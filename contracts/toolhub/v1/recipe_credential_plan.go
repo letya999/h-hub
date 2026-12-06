@@ -36,7 +36,13 @@ func CredentialFormDefinition(r Recipe, groups [][]string) cv1.FormDefinition {
 }
 
 func credentialFormRecipient(access *ev1.ConnectorAccess) cv1.FormRecipient {
-	if access == nil || access.RemoteEndpoint == "" {
+	if access == nil {
+		return cv1.FormRecipient{}
+	}
+	if access.AccountOrigin {
+		return cv1.FormRecipient{Authority: cv1.RecipientAuthority(access.Origin), Confirm: true}
+	}
+	if access.RemoteEndpoint == "" {
 		return cv1.FormRecipient{}
 	}
 	out := cv1.FormRecipient{Authority: cv1.RecipientAuthority(access.RemoteEndpoint), Confirm: true}

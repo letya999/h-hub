@@ -27,6 +27,20 @@ func proxyKeys(t *testing.T) (ed25519.PublicKey, ed25519.PrivateKey) {
 	return pub, priv
 }
 
+func TestAccountOriginLeaseRefusesPrivatePeerEvenWhenInstalled(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	dial := dialLeased(map[string]bool{"connect=10.0.0.1:443": true})
+	conn, err := dial(ctx, "10.0.0.1", "443", true)
+	if conn != nil {
+		t.Cleanup(func() { _ = conn.Close() }) //nolint:errcheck // test teardown
+	}
+	if err == nil || !strings.Contains(err.Error(), "permitted addresses") {
+		t.Fatalf("account origin reached private dial: %v", err)
+	}
+}
+
 func leaseToken(t *testing.T, priv ed25519.PrivateKey, hosts []string) string {
 	t.Helper()
 	token, err := ev1.MintProxyLease(priv, ev1.ProxyLease{
@@ -83,7 +97,7 @@ func TestConnectProxyTunnelsBytesBothWays(t *testing.T) {
 	defer peer.Close()     //nolint:errcheck // test teardown
 	pub, priv := proxyKeys(t)
 	dialed := make(chan string, 1)
-	dial := func(_ context.Context, host, port string) (net.Conn, error) {
+	dial := func(_ context.Context, host, port string, _ bool) (net.Conn, error) {
 		dialed <- host + ":" + port
 		return upstream, nil
 	}
