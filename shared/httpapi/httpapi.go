@@ -5,10 +5,14 @@
 package httpapi
 
 import (
+	"cmp"
 	"crypto/subtle"
 	"encoding/json"
 	stderrors "errors"
+	"fmt"
 	"net/http"
+	"regexp"
+	"strings"
 
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/locale"
@@ -50,6 +54,7 @@ func authorized(r *http.Request, token string) bool {
 
 type errorBody struct {
 	Code      string         `json:"code"`
+	Key       string         `json:"key,omitempty"`
 	Retryable bool           `json:"retryable"`
 	Message   string         `json:"message"`
 	Lang      string         `json:"message_lang"`
@@ -71,11 +76,11 @@ func langOf(r *http.Request) locale.Lang {
 func writeError(w http.ResponseWriter, r *http.Request, err error) {
 	e := Normalize(err)
 	lang := langOf(r)
-	msg := locale.T(lang, e.Key, flattenArgs(e.Args)...)
 	env := errorEnvelope{Err: errorBody{
 		Code:      string(e.Code),
+		Key:       e.Key,
 		Retryable: e.Retryable,
-		Message:   msg,
+		Message:   ErrorMessage(lang, e),
 		Lang:      string(lang),
 		Args:      e.Args,
 		Details:   e.Details,
@@ -86,12 +91,21 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 	enc.Encode(env) //nolint:errcheck // best-effort response body
 }
 
-func flattenArgs(args map[string]any) []any {
-	out := make([]any, 0, len(args)*2)
-	for k, v := range args {
-		out = append(out, k, v)
+var errorArgument = regexp.MustCompile(`\{[a-zA-Z0-9_-]+\}`)
+
+// ErrorMessage renders only the parameters named by a catalog entry.
+func ErrorMessage(lang locale.Lang, e *herrors.Error) string {
+	template, ok := locale.Lookup(lang, e.Key)
+	if !ok {
+		return cmp.Or(e.Message, e.Key, locale.T(lang, "err.unavailable"))
 	}
-	return out
+	return strings.TrimSpace(errorArgument.ReplaceAllStringFunc(template, func(field string) string {
+		name := field[1 : len(field)-1]
+		if value := cmp.Or(e.Args[name], e.Details[name]); value != nil {
+			return fmt.Sprint(value)
+		}
+		return ""
+	}))
 }
 
 // WriteJSON encodes v with a 200 status.

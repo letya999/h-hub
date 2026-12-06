@@ -32,3 +32,17 @@ func TestGitSourceRequiresAnUnambiguousReviewedRevision(t *testing.T) {
 		t.Fatal("a published catalog entry was reclassified as a source repository")
 	}
 }
+
+func TestExternalConnectorAddressesRequireSourceResolution(t *testing.T) {
+	t.Parallel()
+	for _, source := range []string{"ghcr.io/example/clock", "docker.io/example/clock", "https://github.com/example/clock", "http://example.org/mcp"} {
+		args := ConnectorArgs{Recipe: source}
+		if !ExternalRecipeSource(source) || !args.ValidSourceOptions(false) {
+			t.Errorf("source %q was routed to stored recipes", source)
+		}
+		args.Action = "review"
+		if args.ValidSourceOptions(false) {
+			t.Errorf("source %q accepted a stored-recipe action", source)
+		}
+	}
+}

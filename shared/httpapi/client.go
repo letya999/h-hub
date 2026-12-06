@@ -119,7 +119,8 @@ func decodeError(res *http.Response) error {
 	if err := dec.Decode(&env); err != nil {
 		return herrors.New(herrors.CodeUnavailable, "err.unavailable")
 	}
-	e := herrors.New(herrors.Code(env.Err.Code), env.Err.Message)
+	e := herrors.New(herrors.Code(env.Err.Code), env.Err.Key)
+	e.Message = env.Err.Message
 	e.Retryable = env.Err.Retryable
 	e.Details = env.Err.Details
 	e.Args = env.Err.Args

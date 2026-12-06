@@ -132,8 +132,7 @@ type ConnectorArgs struct {
 
 func (a ConnectorArgs) ValidSourceOptions(git bool) bool {
 	if a.Action == "review" || a.Action == "retire" {
-		_, err := ParseRecipeRef(a.Recipe)
-		return err == nil && a.Auth == "" && a.Endpoint == "" && a.Source == ""
+		return !ExternalRecipeSource(a.Recipe) && a.Auth == "" && a.Endpoint == "" && a.Source == ""
 	}
 	if a.Action != "" {
 		return false
@@ -145,7 +144,7 @@ func (a ConnectorArgs) ValidSourceOptions(git bool) bool {
 }
 
 func ExternalRecipeSource(key string) bool {
-	return strings.HasPrefix(key, "https://") || cv1.ParseLoopbackOAuthEndpoint(key) != nil || ev1.CatalogOCIAddress(key)
+	return strings.Contains(key, "://") || ev1.CatalogOCIAddress(key)
 }
 
 // PublishedSourceRecipe finds a reviewed direct endpoint or pinned source before resolution.

@@ -13,8 +13,9 @@ import (
 func TestConnectorUnavailableRetainsTheServiceError(t *testing.T) {
 	t.Parallel()
 	response := httptest.NewRecorder()
-	err := writeToolRefusal(response, herrors.New(herrors.CodeUnavailable, "GitHub returned HTTP 503"), true)
-	const result = `{"code":"unavailable","error":"GitHub returned HTTP 503","reason":"GitHub returned HTTP 503","retryable":false}` + "\n"
+	refusal := herrors.New(herrors.CodeUnavailable, "err.github-http").With("status", http.StatusServiceUnavailable)
+	err := writeToolRefusal(response, locale.RU, refusal, true)
+	const result = `{"code":"unavailable","error":"При загрузке исходников GitHub вернул HTTP 503.","reason":"err.github-http","retryable":false}` + "\n"
 	if err != nil || response.Code != http.StatusOK || response.Body.String() != result {
 		t.Fatalf("connector failure changed in transit: status %d, result %s, error %v", response.Code, response.Body, err)
 	}
@@ -22,12 +23,11 @@ func TestConnectorUnavailableRetainsTheServiceError(t *testing.T) {
 
 func TestToolRefusalPreservesScannerCoordinates(t *testing.T) {
 	t.Parallel()
-	wireMessage := locale.T(locale.EN, "err.skill-scan")
-	refusal := herrors.New(herrors.CodeInvalid, wireMessage).
+	refusal := herrors.New(herrors.CodeInvalid, "err.skill-scan").
 		With("file", "notes.md").With("line", float64(2)).With("rule", "secret-like").
 		With("internal", "excluded detail")
 	response := httptest.NewRecorder()
-	if err := writeToolRefusal(response, refusal, false); err != nil {
+	if err := writeToolRefusal(response, locale.EN, refusal, false); err != nil {
 		t.Fatal(err)
 	}
 	var result struct {

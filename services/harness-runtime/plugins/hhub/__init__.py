@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import json
 import os
+import urllib.error
 import urllib.request
 from contextvars import ContextVar
 from functools import partial
@@ -55,7 +56,14 @@ def invoke(name, args, **_):
         data=json.dumps({"name": name, "arguments": args, "key": call_key.get()}).encode(),
         headers={**admission_headers(), "Content-Type": "application/json"},
     )
-    with urllib.request.urlopen(request, timeout=300) as response:
+    try:
+        response = urllib.request.urlopen(request, timeout=300)
+    except urllib.error.HTTPError as refusal:
+        with refusal:
+            if refusal.headers.get_content_type() == "application/json":
+                return refusal.read().decode()
+        raise
+    with response:
         return response.read().decode()
 
 
