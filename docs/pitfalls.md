@@ -6,8 +6,7 @@
 |---|---|
 | Hermes owns the turn loop. Start the pinned upstream image through the adapter. | `TestHermesPinnedProcess` and `tools/hermes/verify-pin.sh` |
 | Name the real component in each readiness criterion. Registry fixtures establish parsing. Connector acceptance uses real workers, broker and mock transport. | PR review, live checks and `TestConnectorLifecycle` |
-| Only spawn-controller manages Docker. | `TestProductDockerSocketOnlySpawnController` |
-| Durable files and skill revisions belong to tool-hub. | `TestSkillRevisionsAreScopedAndPinned` and mount checks |
+| Only spawn-controller manages Docker. Tool-hub owns durable files and skill revisions. | `TestProductDockerSocketOnlySpawnController`, `TestSkillRevisionsAreScopedAndPinned` and mount checks |
 | Only the adapter understands Hermes formats. | `TestWriteConfigTranslatesNeutralProjection` and placement review |
 | Channel-hub is a transport adapter. Task-engine owns conversation bindings. | Ownership coverage and contract tests |
 | Resolve unowned concepts before coding. Keep one rights decision, one owner predicate and one outbox dispatcher. | Ownership review, coverage and single-decision gate |
@@ -19,11 +18,9 @@
 | Record owner decisions on scope and proof in ADRs and release evidence with the reviewed revision. Compatibility cleanup follows the store ADR. | Docs budget, trace gate, CODEOWNERS and migration review |
 | Work in one checkout per writer, on a short-lived branch, with one Compose project. | PR review and local checkout inventory |
 | Keep one local test Postgres. Run e2e on the running test stack and remove per-run fixtures. | `just fast`, `just e2e <group>`, `TestE2ERunnerReusesStackAndRemovesFailedFixture` |
-| Pin base images and reuse published CI images by digest. | Pin and CI build verification |
-| Evidence comes from the named CI test on the reviewed revision. | Executed trace gate and CI links in each PR |
+| Pin base images and reuse published CI images by digest. Evidence comes from the named CI test on the reviewed revision. | Pin verification, executed trace gate and CI links |
 | On Windows, pass Docker paths through PowerShell and test in pinned Linux. | Windows-path and MSYS directory gates |
 | Stop pasted credentials before chat delivery or persistence. Seal account delivery to cellinit. Keep plaintext out of worker files, container configuration and tool output. | `credentials-canary` and `TestSecretsAbsentFromDumpLogsInspectAndAnswer` |
 | Require a human-confirmed credential address on the reviewed revision. Check it again during form submission and issuance. | `TestMockFormBasicAuthCredentialedCall` and `TestConnectorReadRefusesAChangedPeerBeforeLeasing` |
-| Assert at an owned boundary with deadline-based waits. Keep a regression for each fix. | Test hygiene and fix-needs-test |
-| A missing input or configuration is refused. | `TestMissingConfigRefused` and `TestStoreMissingDatabaseRefusesStartup` |
-| Keep externally visible strings in both locale catalogs. | Locale catalog tests and review |
+| Assert at an owned boundary with deadline-based waits. Keep a regression for each fix and localize surfaced refusals in both catalogs. | Test hygiene, fix-needs-test and locale tests |
+| Refuse missing input or configuration. | `TestMissingConfigRefused` and `TestStoreMissingDatabaseRefusesStartup` |
