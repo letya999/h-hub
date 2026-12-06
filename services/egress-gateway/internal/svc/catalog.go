@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
@@ -152,8 +153,12 @@ type catalogInput struct {
 }
 
 func (in catalogInput) fact(source, property string) ev1.CatalogFact {
+	description := strings.TrimSpace(in.Description[:min(len(in.Description), 384)])
+	if !utf8.ValidString(description) {
+		description = strings.ToValidUTF8(description, "")
+	}
 	out := ev1.CatalogFact{Name: in.Name, Role: "config", Property: property, Source: source,
-		Description: in.Description, Format: in.Format, Default: in.Default, Choices: in.Choices, Required: in.IsRequired}
+		Description: description, Format: in.Format, Default: in.Default, Choices: in.Choices, Required: in.IsRequired}
 	switch {
 	case in.IsSecret:
 		out.Role, out.Default, out.Choices = "secret", nil, nil
@@ -174,7 +179,7 @@ func (c CatalogRecipes) readCatalog(ctx context.Context, r ev1.CatalogReq) (ev1.
 	if r.Query != "" {
 		return c.searchCatalog(ctx, r)
 	}
-	r.URL = cmp.Or(githubPackageOCI(r.URL), r.URL)
+	r.URL = cmp.Or(githubPackageOCI(r.URL), dockerHubImage(r.URL), r.URL)
 	if repository, revision := ev1.GitSourceLink(r.URL); repository != "" && r.Source+r.Auth+r.Endpoint == "" {
 		return c.readGitCatalog(ctx, repository, revision)
 	}
@@ -356,7 +361,7 @@ func (p catalogPackage) configFacts(source string) ([]ev1.CatalogFact, error) {
 }
 
 func checkCatalogInput(in catalogInput, previous []ev1.CatalogFact, property string) bool {
-	return len(previous) >= 16 || len(in.Description) > 384 || len(in.Format) > 64 || len(in.Choices) > 16 ||
+	return len(previous) >= 64 || len(in.Format) > 64 || len(in.Choices) > 32 ||
 		slices.ContainsFunc(previous, func(f ev1.CatalogFact) bool { return f.Property == property && f.Name == in.Name })
 }
 

@@ -87,6 +87,7 @@ toolsets:
           If the result is choose_endpoint, use choose when available to let the user pick a listed address.
           Call again with the same recipe and auth values and the selected endpoint.
           If the result is needs_configuration, use its published facts and propose a documented protected read-only verification operation.
+          For fields marked proposed, let the user choose between documented alternative configurations with choose. Pass only the relevant names in proposal.selected.
           Keep catalog facts and model proposals distinct. Never send credential values in the proposal or chat.
           A pending request already resolved its source and only needs the user's confirmation.
           Use the tool result to determine availability, including after earlier replies without a tool result.
@@ -110,6 +111,8 @@ toolsets:
                 origin: {type: string}
                 origin_field: {type: string, description: "Published URL configuration field for an account-specific origin. Leave origin empty when this is set."}
                 origin_suffix: {type: string, description: "Optional documented DNS suffix constraint for the account-specific URL."}
+                selected: {type: array, items: {type: string}, description: "Names from proposed environment mappings needed for the chosen account type."}
+                secret_fields: {type: array, items: {type: string}, description: "Selected names holding credentials."}
                 path: {type: string}
                 headers: {type: object, description: "Map canonical HTTP header names to field names from the published catalog."}
                 account_key: {type: string}

@@ -83,6 +83,7 @@ func loadDockerCatalog(ctx context.Context, source string) ([]byte, error) {
 
 type dockerCatalogEntry struct {
 	Type, Image, Endpoint string
+	Source                json.RawMessage
 	Snapshot              struct{ Server dockerCatalogServer }
 }
 
@@ -92,6 +93,7 @@ type dockerCatalogServer struct {
 	Command, AllowHosts, Volumes []string
 	Env, Config                  []json.RawMessage
 	OAuth                        json.RawMessage
+	Source                       json.RawMessage
 	Secrets                      []struct{ Env, Description string }
 	Tools                        []struct{ Name string }
 	Remote                       struct {

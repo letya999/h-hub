@@ -32,6 +32,49 @@ func TestGitHubPackageOCIUsesThePublishedRepository(t *testing.T) {
 	}
 }
 
+func TestVerifiedImageSourceReadsOnlyTheCommitNamedInItsLabels(t *testing.T) {
+	t.Parallel()
+	revision := strings.Repeat("c", 40)
+	image := discoveryImage(":latest")
+	image.source, image.revision = "https://github.com/example/clock", revision
+	raw := "https://raw.githubusercontent.com/example/clock/" + revision + "/"
+	fixture := map[string][]byte{
+		"https://api.github.com/repos/example/clock/commits/" + revision: []byte(fmt.Sprintf(`{"sha":%q,"url":%q}`, revision, "https://api.github.com/repos/example/clock/commits/"+revision)),
+		raw + "smithery.yaml": []byte("startCommand:\n  configSchema:\n    properties:\n      clockToken:\n        format: password\n"),
+		raw + ".env.example":  []byte("CLOCK_TOKEN=placeholder\n"),
+	}
+	fetch := func(_ context.Context, address string) ([]byte, error) {
+		if data := fixture[address]; data != nil {
+			return data, nil
+		}
+		if strings.HasPrefix(address, raw) {
+			return nil, herrors.New(herrors.CodeNotFound, "err.not-found")
+		}
+		t.Errorf("unexpected declaration URL: %s", address)
+		return nil, herrors.New(herrors.CodeForbidden, "err.forbidden")
+	}
+	record, err := (CatalogRecipes{}).verifiedImageSource(t.Context(), image, fetch)
+	if err != nil || record.Image != image.Reference || record.Repository == nil || record.Repository.Commit != revision {
+		t.Fatalf("verified image recipe: %+v, %v", record, err)
+	}
+	if len(record.Configuration) != 1 || !record.Configuration[0].Proposed || record.Configuration[0].Source != raw+".env.example" {
+		t.Fatalf("field provenance: %+v", record.Configuration)
+	}
+	image.revision = ""
+	if _, err := (CatalogRecipes{}).verifiedImageSource(t.Context(), image, fetch); herrors.CodeOf(err) != herrors.CodeNotFound {
+		t.Fatalf("image without a revision was accepted: %v", err)
+	}
+}
+
+func TestDockerRepositoryLinkNormalizesToItsImage(t *testing.T) {
+	t.Parallel()
+	ref := dockerHubImage("https://hub.docker.com/r/example/clock-image")
+	image, err := imageReference(ref)
+	if err != nil || ref != "docker.io/example/clock-image" || image.selector != "latest" {
+		t.Fatalf("Docker reference: %+v, %v", image, err)
+	}
+}
+
 func TestGitImageRequiresMatchingSourceAndRevision(t *testing.T) {
 	t.Parallel()
 	candidate := ev1.CatalogRecord{Name: "example/clock", Version: strings.Repeat("a", 40)}

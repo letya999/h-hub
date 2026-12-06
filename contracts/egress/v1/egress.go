@@ -35,13 +35,14 @@ func CatalogOCIAddress(raw string) bool {
 type CatalogRecord struct {
 	Matches                          []CatalogRecord `json:",omitempty"`
 	Source, Name, Version, Publisher string
-	Image                            string        `json:",omitempty"`
-	Hosts                            []string      `json:",omitempty"`
-	RemoteURL                        string        `json:",omitempty"`
-	SSE                              *SSEMessages  `json:",omitempty"`
-	Endpoints                        []string      `json:",omitempty"`
-	Tools                            []string      `json:",omitempty"`
-	Configuration                    []CatalogFact `json:",omitempty"`
+	Image                            string           `json:",omitempty"`
+	Hosts                            []string         `json:",omitempty"`
+	RemoteURL                        string           `json:",omitempty"`
+	SSE                              *SSEMessages     `json:",omitempty"`
+	Endpoints                        []string         `json:",omitempty"`
+	Tools                            []string         `json:",omitempty"`
+	Configuration                    []CatalogFact    `json:",omitempty"`
+	Repository                       *CatalogRevision `json:",omitempty"`
 	Provenance                       string
 	SourceRenamed, SecretRemoved     bool             `json:",omitempty"`
 	Access                           *ConnectorAccess `json:",omitempty"`
@@ -56,7 +57,10 @@ type CatalogFact struct {
 	Default                      *string  `json:",omitempty"`
 	Choices                      []string `json:",omitempty"`
 	Required                     bool
+	Proposed                     bool `json:",omitempty"`
 }
+
+type CatalogRevision struct{ URL, Commit string }
 
 type ImageReq struct {
 	Reference string `json:"reference"`

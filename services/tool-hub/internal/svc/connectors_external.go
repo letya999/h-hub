@@ -199,10 +199,7 @@ func checkReviewRecipe(ctx context.Context, db *sql.DB, review *thv1.ConnectorRe
 		return nil
 	}
 	allowed := current.state == recipePublished || review.Rotates != "" || review.Retire && current.state == "retired"
-	approved := &review.Recipe
-	if review.OriginTemplate != nil {
-		approved = review.OriginTemplate
-	}
+	approved := cmp.Or(review.OriginTemplate, &review.Recipe)
 	if !review.Installed || !allowed || current.recipe.Digest != approved.Digest {
 		return herrors.ErrStale
 	}

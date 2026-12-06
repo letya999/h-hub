@@ -26,7 +26,7 @@ const gitPythonBase = "docker.io/library/python@sha256:9ef1a599f863231c3d91e9413
 func Read(ctx context.Context, repository, revision string,
 	fetch func(context.Context, string) ([]byte, error)) (ev1.CatalogRecord, error) {
 	var out ev1.CatalogRecord
-	canonical, commit, err := resolveGitCommit(ctx, repository, revision, fetch)
+	canonical, commit, err := ResolveCommit(ctx, repository, revision, fetch)
 	if err != nil {
 		return out, err
 	}
@@ -58,7 +58,7 @@ func fetchReviewedGit(ctx context.Context, source string, fetch func(context.Con
 	return nil, httpapi.Normalize(err) //nolint:wrapcheck // retain the typed upstream refusal
 }
 
-func resolveGitCommit(ctx context.Context, repository, revision string,
+func ResolveCommit(ctx context.Context, repository, revision string,
 	fetch func(context.Context, string) ([]byte, error)) (string, string, error) {
 	if revision != "" && !wv1.ValidGitCommit(revision) {
 		return "", "", herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("field", "revision") //nolint:wrapcheck // shared error form

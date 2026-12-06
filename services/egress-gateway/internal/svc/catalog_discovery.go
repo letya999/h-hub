@@ -33,12 +33,16 @@ type registryImageCandidate struct {
 
 func (c CatalogRecipes) discoverResolvedOCI(ctx context.Context, image inspectedImage) (ev1.CatalogRecord, error) {
 	record, err := c.discoverPublishedOCI(ctx, image, c.readRegistryVersions, resolveImage)
-	for _, discover := range []func(context.Context, inspectedImage) (ev1.CatalogRecord, error){c.discoverDockerOCI, c.discoverToolHiveOCI} {
+	for _, discover := range []func(context.Context, inspectedImage) (ev1.CatalogRecord, error){c.searchRegistryImage, c.discoverDockerOCI, c.discoverToolHiveOCI} {
 		var reason *herrors.Error
 		if !errors.As(err, &reason) || reason.Key != "err.connector-source" {
 			break
 		}
 		record, err = discover(ctx, image)
+	}
+	var reason *herrors.Error
+	if errors.As(err, &reason) && reason.Key == "err.connector-source" {
+		return c.verifiedImageSource(ctx, image, downloadGitArtifact)
 	}
 	return record, err
 }
@@ -79,6 +83,29 @@ func (c CatalogRecipes) discoverPublishedOCI(ctx context.Context, image inspecte
 	if err != nil {
 		return ev1.CatalogRecord{}, err
 	}
+	return c.recordForRegistryImage(image, candidate)
+}
+
+func (c CatalogRecipes) searchRegistryImage(ctx context.Context, image inspectedImage) (ev1.CatalogRecord, error) {
+	name := image.requested.name[strings.LastIndexByte(image.requested.name, '/')+1:]
+	query := url.Values{"search": {name}, "version": {"latest"}, "limit": {"15"}}
+	page, err := c.readRegistryPage(ctx, registryServers+"?"+query.Encode())
+	if err != nil {
+		return ev1.CatalogRecord{}, herrors.New(herrors.CodeNotFound, "err.connector-source")
+	}
+	image.catalog = ""
+	var candidates []registryImageCandidate
+	for _, entry := range page.Servers {
+		candidates = appendRegistryImages(candidates, image, entry)
+	}
+	candidate, err := selectRegistryImage(ctx, image, candidates, resolveImage)
+	if err != nil {
+		return ev1.CatalogRecord{}, err
+	}
+	return c.recordForRegistryImage(image, candidate)
+}
+
+func (c CatalogRecipes) recordForRegistryImage(image inspectedImage, candidate registryImageCandidate) (ev1.CatalogRecord, error) {
 	server := candidate.entry.Server
 	server.Packages = []catalogPackage{candidate.pkg}
 	record, err := c.catalogRecord("mcp", registryVersionURL(server.Name, server.Version), server, "")
@@ -157,7 +184,8 @@ func registryImageCandidates(ctx context.Context, image inspectedImage,
 }
 
 func appendRegistryImages(out []registryImageCandidate, wanted inspectedImage, entry registryVersion) []registryImageCandidate {
-	if entry.Meta.Official.Status != "active" || entry.Server.Name != wanted.catalog || !recordVersion.MatchString(entry.Server.Version) {
+	if entry.Meta.Official.Status != "active" || wanted.catalog != "" && entry.Server.Name != wanted.catalog ||
+		!validCatalogIdentity(entry.Server) {
 		return out
 	}
 	for _, pkg := range entry.Server.Packages {

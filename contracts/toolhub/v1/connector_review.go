@@ -220,11 +220,19 @@ func (r ConnectorReview) previewFacts(lang locale.Lang) string {
 		return ""
 	}
 	var text strings.Builder
+	source := r.Source
+	if r.Recipe.Packaging.Commit != "" {
+		source += " @ " + r.Recipe.Packaging.Commit
+	}
 	text.WriteString("\n" + locale.T(lang, "tool.connector-launch-facts",
-		"args", fmt.Sprintf("%q", r.Recipe.Launch.Argv), "hosts", cmp.Or(strings.Join(r.Recipe.Launch.Hosts, ", "), r.Recipe.OriginSuffix), "source", r.Source))
+		"args", fmt.Sprintf("%q", r.Recipe.Launch.Argv), "hosts", cmp.Or(strings.Join(r.Recipe.Launch.Hosts, ", "), r.Recipe.OriginSuffix), "source", source))
 	for _, fact := range r.Facts {
+		kind := "fact"
+		if fact.Proposed {
+			kind = "proposed"
+		}
 		text.WriteString("\n" + locale.T(lang, "tool.connector-configuration-fact",
-			"name", fact.Name, "role", fact.Role, "source", fact.Source))
+			"name", fact.Name, "role", fact.Role, "source", fact.Source, "kind", kind))
 	}
 	if access := r.Recipe.Access(); access != nil && access.Verification != nil {
 		text.WriteString("\n" + locale.T(lang, "tool.connector-proposed-check",

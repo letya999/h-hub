@@ -9,7 +9,6 @@ import (
 	"net/url"
 	"path"
 	"regexp"
-	"runtime"
 	"slices"
 	"strings"
 
@@ -49,6 +48,18 @@ func githubPackageOCI(raw string) string {
 	return image
 }
 
+func dockerHubImage(raw string) string {
+	u, err := publicURL(raw)
+	if err != nil || u.Host != "hub.docker.com" || u.RawQuery != "" || u.ForceQuery {
+		return ""
+	}
+	image, ok := strings.CutPrefix(strings.TrimSuffix(u.Path, "/"), "/r/")
+	if !ok || strings.Count(image, "/") != 1 || strings.HasPrefix(image, "mcp/") || !imageName.MatchString(image) {
+		return ""
+	}
+	return "docker.io/" + image
+}
+
 type registryImage struct {
 	host, name, selector string
 }
@@ -67,7 +78,7 @@ func imageReference(ref string) (registryImage, error) {
 	if !pin {
 		var tagged bool
 		name, selector, tagged = strings.Cut(rest, ":")
-		if host == "ghcr.io" && !tagged {
+		if !tagged {
 			selector = "latest"
 		}
 	}
@@ -134,7 +145,7 @@ func (r *imageRegistry) platformManifest(ref string) (imageManifest, string, err
 	}
 	selected := ""
 	for _, entry := range m.Manifests {
-		if entry.Platform.OS == "linux" && entry.Platform.Architecture == runtime.GOARCH {
+		if entry.Platform.OS == "linux" && entry.Platform.Architecture == "amd64" {
 			if selected != "" || !imageDigest.MatchString(entry.Digest) {
 				return m, "", fmt.Errorf("ambiguous platform manifest")
 			}
@@ -149,6 +160,7 @@ func (r *imageRegistry) platformManifest(ref string) (imageManifest, string, err
 
 type imageCommand struct {
 	argv             []string
+	env              []string
 	catalog, workDir string
 	source, revision string
 }
@@ -185,7 +197,7 @@ func (r imageRegistry) command(pin string) (imageCommand, error) {
 		}
 	}
 	if err := json.Unmarshal(raw, &config); err != nil || config.OS != "linux" ||
-		config.Architecture != runtime.GOARCH || len(config.Config.Volumes) != 0 || !wv1.ValidOCIWorkDir(config.Config.WorkingDir) {
+		config.Architecture != "amd64" || len(config.Config.Volumes) != 0 || !wv1.ValidOCIWorkDir(config.Config.WorkingDir) {
 		return out, fmt.Errorf("invalid OCI configuration or declared volume")
 	}
 	argv := append(slices.Clone(config.Config.Entrypoint), config.Config.Cmd...)
@@ -202,6 +214,7 @@ func (r imageRegistry) command(pin string) (imageCommand, error) {
 	out.source = config.Config.Labels["org.opencontainers.image.source"]
 	out.revision = config.Config.Labels["org.opencontainers.image.revision"]
 	out.workDir = config.Config.WorkingDir
+	out.env = config.Config.Env
 	out.argv, err = withImagePath(argv, config.Config.Env)
 	return out, err
 }
@@ -236,6 +249,7 @@ type inspectedImage struct {
 	requested        registryImage
 	catalog          string
 	source, revision string
+	env              []string
 }
 
 func resolvePublicImage(ctx context.Context, ref string) (inspectedImage, error) {
@@ -256,5 +270,6 @@ func resolvePublicImage(ctx context.Context, ref string) (inspectedImage, error)
 	out.Image = ev1.Image{Reference: in.host + "/" + in.name + "@" + pin, Argv: command.argv, WorkDir: command.workDir}
 	out.requested, out.catalog = in, command.catalog
 	out.source, out.revision = command.source, command.revision
+	out.env = command.env
 	return out, nil
 }

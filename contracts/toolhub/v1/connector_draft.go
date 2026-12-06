@@ -43,20 +43,16 @@ func draftCatalogRecipe(source ev1.CatalogRecord, pin ev1.Image, proposed *Catal
 		return recipe, err
 	}
 	recipe.Packaging.Image = pin.Reference
+	if source.Repository != nil {
+		recipe.Packaging.Commit = source.Repository.Commit
+	}
 	recipe.Launch = RecipeLaunch{Argv: append(slices.Clone(pin.Argv), source.LaunchArgs...), WorkDir: pin.WorkDir, Hosts: slices.Clone(source.Hosts)}
 	recipe.Inventory.Tools = make(map[string]string)
 	if proposed != nil && proposed.OriginField != "" {
 		recipe.OriginSetup, recipe.OriginField, recipe.OriginSuffix = "required", proposed.OriginField, proposed.OriginSuffix
 	}
-	if len(source.Configuration) != 0 {
-		if err := applyCatalogConfiguration(&recipe, source); err != nil {
-			return recipe, err
-		}
-	} else if source.Access != nil {
-		if source.Git == nil || source.Access.RemoteEndpoint != "" || !source.Access.Valid() {
-			return recipe, herrors.ErrStale
-		}
-		recipe.Requirements = []RecipeRequirement{HTTPRequirement(source.Access, "")}
+	if err := applyCatalogAccess(&recipe, source); err != nil {
+		return recipe, err
 	}
 	for _, name := range source.Tools {
 		if !ValidToolName(name) || recipe.Inventory.Tools[name] != "" {
@@ -65,6 +61,20 @@ func draftCatalogRecipe(source ev1.CatalogRecord, pin ev1.Image, proposed *Catal
 		recipe.Inventory.Tools[name] = "connectors.manage"
 	}
 	return recipe, nil
+}
+
+func applyCatalogAccess(r *Recipe, source ev1.CatalogRecord) error {
+	if len(source.Configuration) != 0 {
+		return applyCatalogConfiguration(r, source)
+	}
+	if source.Access == nil {
+		return nil
+	}
+	if source.Git == nil || source.Access.RemoteEndpoint != "" || !source.Access.Valid() {
+		return herrors.ErrStale
+	}
+	r.Requirements = []RecipeRequirement{HTTPRequirement(source.Access, "")}
+	return nil
 }
 
 func applyCatalogConfiguration(r *Recipe, source ev1.CatalogRecord) error {
@@ -96,16 +106,10 @@ func applyCatalogConfiguration(r *Recipe, source ev1.CatalogRecord) error {
 	req.ID = "catalog-http"
 	for i := range req.Fields {
 		field := &req.Fields[i]
-		fact, ok := fields[field.ID]
-		if !ok {
-			return catalogConfigurationRefusal("fields")
-		}
+		fact := fields[field.ID]
 		field.Required, field.Sensitive, field.Provenance = fact.Required, fact.Role == "secret", fact.Source
 	}
 	r.Requirements = []RecipeRequirement{req}
-	if r.OriginSetup == "required" && !r.Compatible() {
-		return catalogConfigurationRefusal("origin")
-	}
 	return nil
 }
 
@@ -160,7 +164,7 @@ func applySourcePackaging(recipe *Recipe, source ev1.CatalogRecord, pin *ev1.Ima
 		return herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	recipe.Packaging = RecipePackaging{Kind: "git", Lock: lock.Key(), Commit: lock.Git.Commit, Build: lock}
-	pin.Argv, pin.WorkDir = source.LaunchArgs, wv1.GitSourceDir
+	pin.Argv, pin.WorkDir = nil, wv1.GitSourceDir
 	return nil
 }
 
@@ -225,6 +229,8 @@ type CatalogVerificationProposal struct {
 	Permission    string            `json:"permission"`
 	OriginField   string            `json:"origin_field,omitempty"`
 	OriginSuffix  string            `json:"origin_suffix,omitempty"`
+	Selected      []string          `json:"selected,omitempty"`
+	SecretFields  []string          `json:"secret_fields,omitempty"`
 }
 
 type ConnectorArgs struct {
@@ -370,6 +376,11 @@ func ReadCatalogDraft(ctx context.Context, client ev1.Client, req ev1.CatalogReq
 		if source.RemoteURL != "" || len(source.Configuration) == 0 || req.Auth != "" || len(proposed.Headers) == 0 {
 			return review, nil, catalogConfigurationRefusal("verification")
 		}
+		source.Configuration, err = selectCatalogConfiguration(source.Configuration, proposed)
+		if err != nil {
+			return review, nil, err
+		}
+		review.Facts = source.Configuration
 		source.Access = &ev1.ConnectorAccess{
 			ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationHTTPRead, Origin: proposed.Origin, Paths: []string{proposed.Path}},
 			ConnectorApplication: ev1.ConnectorApplication{Headers: proposed.Headers},
@@ -386,6 +397,26 @@ func ReadCatalogDraft(ctx context.Context, client ev1.Client, req ev1.CatalogReq
 	}
 	review.Recipe, err = draftCatalogRecipe(source, pin, proposed)
 	return review, nil, err
+}
+
+func selectCatalogConfiguration(facts []ev1.CatalogFact, proposal *CatalogVerificationProposal) ([]ev1.CatalogFact, error) {
+	if len(facts) <= 8 && len(proposal.Selected) == 0 && !slices.ContainsFunc(facts, func(f ev1.CatalogFact) bool { return f.Proposed }) {
+		return facts, nil
+	}
+	selected := []ev1.CatalogFact{}
+	for _, fact := range facts {
+		if (fact.Proposed || fact.Role != "constant" && !fact.Required) && !slices.Contains(proposal.Selected, fact.Name) {
+			continue
+		}
+		if fact.Proposed && slices.Contains(proposal.SecretFields, fact.Name) {
+			fact.Role = "secret"
+		}
+		selected = append(selected, fact)
+	}
+	if len(selected) == 0 || len(selected) > 8 {
+		return nil, catalogConfigurationRefusal("configuration")
+	}
+	return selected, nil
 }
 
 // MatchesCatalogLaunch compares published launch data. An empty tool list
