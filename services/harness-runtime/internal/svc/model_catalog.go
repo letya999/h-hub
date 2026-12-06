@@ -1,6 +1,7 @@
 package svc
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -66,23 +67,20 @@ func connectorToolDenial(reply string, offered map[string]bool, projected []thv1
 }
 
 func modelReply(raw json.RawMessage) string {
-	var response struct {
-		Choices []struct {
-			Message struct {
-				Content   string
-				ToolCalls []json.RawMessage `json:"tool_calls"`
-			}
-		}
-	}
-	if json.Unmarshal(raw, &response) != nil || len(response.Choices) != 1 || len(response.Choices[0].Message.ToolCalls) != 0 {
+	choices, err := modelChoices(raw)
+	if err != nil || len(choices) != 1 || len(choices[0].Message.ToolCalls) != 0 {
 		return ""
 	}
-	return response.Choices[0].Message.Content
+	var content string
+	if err := json.Unmarshal(choices[0].Message.Content, &content); err != nil {
+		return ""
+	}
+	return content
 }
 
 func connectorCheckPromise(reply string) bool {
 	reply = strings.ToLower(strings.TrimSpace(reply))
-	if len(reply) > 420 || strings.Contains(reply, "\n") || !strings.Contains(reply, "коннектор") && !strings.Contains(reply, "connector") {
+	if len(reply) > 420 || strings.Contains(reply, "\n") || !slices.ContainsFunc([]string{"коннектор", "connector"}, func(word string) bool { return strings.Contains(reply, word) }) {
 		return false
 	}
 	return slices.ContainsFunc([]string{"сейчас проверю", "проверю", "i'll check", "i will check", "let me check"},
@@ -113,32 +111,22 @@ func retryConnectorCheck(raw json.RawMessage) (json.RawMessage, error) {
 }
 
 func connectorCheckNotice(raw json.RawMessage) (json.RawMessage, error) {
-	var response map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &response); err != nil {
+	var response map[string]any
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if err := dec.Decode(&response); err != nil {
 		return nil, fmt.Errorf("read incomplete connector check: %w", err)
 	}
-	var choices []map[string]json.RawMessage
-	if err := json.Unmarshal(response["choices"], &choices); err != nil || len(choices) != 1 {
+	choices, ok := response["choices"].([]any)
+	if !ok || len(choices) != 1 {
 		return nil, fmt.Errorf("read incomplete connector choice")
 	}
-	var message map[string]json.RawMessage
-	if err := json.Unmarshal(choices[0]["message"], &message); err != nil {
-		return nil, fmt.Errorf("read incomplete connector message: %w", err)
+	choice, isObject := choices[0].(map[string]any)
+	message, hasMessage := choice["message"].(map[string]any)
+	if !isObject || !hasMessage {
+		return nil, fmt.Errorf("read incomplete connector message")
 	}
-	notice := locale.T(locale.FromText(modelReply(raw), locale.EN), "model.connector-check-incomplete")
-	var err error
-	message["content"], err = json.Marshal(notice)
-	if err != nil {
-		return nil, fmt.Errorf("encode connector check notice: %w", err)
-	}
-	choices[0]["message"], err = json.Marshal(message)
-	if err != nil {
-		return nil, fmt.Errorf("encode connector check message: %w", err)
-	}
-	response["choices"], err = json.Marshal(choices)
-	if err != nil {
-		return nil, fmt.Errorf("encode connector check choice: %w", err)
-	}
+	message["content"] = locale.T(locale.FromText(modelReply(raw), locale.EN), "model.connector-check-incomplete")
 	return json.Marshal(response) //nolint:wrapcheck // caller labels the model gateway failure
 }
 

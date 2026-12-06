@@ -22,8 +22,8 @@ func TestGitCatalogDerivesThePinnedLaunchWithoutADeclaration(t *testing.T) {
 	archive := gitCatalogFixture(t, "fixture-"+commit+"/server.py")
 	fetch := func(_ context.Context, url string) ([]byte, error) {
 		switch url {
-		case "https://api.github.com/repos/acme/fixture/commits/HEAD":
-			return []byte(fmt.Sprintf(`{"sha":%q}`, commit)), nil
+		case "https://api.github.com/repos/acme/old-fixture/commits/HEAD", "https://api.github.com/repos/acme/old-fixture/commits/" + commit:
+			return []byte(fmt.Sprintf(`{"sha":%q,"url":%q}`, commit, "https://api.github.com/repos/acme/fixture/commits/"+commit)), nil
 		case source:
 			return archive, nil
 		default:
@@ -31,13 +31,13 @@ func TestGitCatalogDerivesThePinnedLaunchWithoutADeclaration(t *testing.T) {
 		}
 	}
 	for _, revision := range []string{"", commit} {
-		got, err := Read(t.Context(), "acme/fixture", revision, fetch)
-		if err != nil || got.Git == nil || got.Git.Validate() != nil || got.Git.Git.Commit != commit ||
+		got, err := Read(t.Context(), "acme/old-fixture", revision, fetch)
+		if err != nil || got.Git == nil || got.Git.Validate() != nil || got.Provenance != source ||
 			!slices.Equal(got.LaunchArgs, []string{"/usr/local/bin/python3", "-I", wv1.GitSourceDir + "/server.py"}) {
 			t.Fatalf("Git discovery failed to derive the pinned entry: %+v %v", got, err)
 		}
-		if got.Access != nil {
-			t.Fatalf("Git discovery invented access facts: %+v", got)
+		if !got.SourceRenamed || got.Access != nil {
+			t.Fatalf("Git discovery lost provenance or invented access facts: %+v", got)
 		}
 	}
 }
@@ -48,6 +48,9 @@ func TestGitCatalogNamesALaunchGap(t *testing.T) {
 	source := "https://codeload.github.com/acme/fixture/tar.gz/" + commit
 	archive := gitCatalogFixture(t, "fixture-"+commit+"/README.md")
 	fetch := func(_ context.Context, url string) ([]byte, error) {
+		if url == "https://api.github.com/repos/acme/fixture/commits/"+commit {
+			return []byte(fmt.Sprintf(`{"sha":%q,"url":%q}`, commit, url)), nil
+		}
 		if url != source {
 			return nil, fmt.Errorf("unexpected source %q", url)
 		}

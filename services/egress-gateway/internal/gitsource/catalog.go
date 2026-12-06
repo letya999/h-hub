@@ -3,6 +3,7 @@ package gitsource
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
@@ -24,11 +25,11 @@ const gitPythonBase = "docker.io/library/python@sha256:9ef1a599f863231c3d91e9413
 func Read(ctx context.Context, repository, revision string,
 	fetch func(context.Context, string) ([]byte, error)) (ev1.CatalogRecord, error) {
 	var out ev1.CatalogRecord
-	commit, err := resolveGitCommit(ctx, repository, revision, fetch)
+	canonical, commit, err := resolveGitCommit(ctx, repository, revision, fetch)
 	if err != nil {
 		return out, err
 	}
-	source := "https://codeload.github.com/" + repository + "/tar.gz/" + commit
+	source := "https://codeload.github.com/" + canonical + "/tar.gz/" + commit
 	raw, err := fetchReviewedGit(ctx, source, fetch)
 	if err != nil {
 		return out, err
@@ -38,7 +39,8 @@ func Read(ctx context.Context, repository, revision string,
 	if err != nil {
 		return out, err
 	}
-	out = ev1.CatalogRecord{Source: "git", Name: repository, Version: commit, Provenance: source,
+	publisher, _, _ := strings.Cut(canonical, "/")
+	out = ev1.CatalogRecord{Source: "git", Name: canonical, Version: commit, Provenance: source, SourceRenamed: repository != canonical, Publisher: publisher,
 		LaunchArgs: argv, Git: &wv1.PackageLock{URL: source, SHA256: pin, Base: gitPythonBase, Git: &wv1.GitBuildInput{Commit: commit}}}
 	return out, nil
 }
@@ -55,22 +57,34 @@ func fetchReviewedGit(ctx context.Context, source string, fetch func(context.Con
 }
 
 func resolveGitCommit(ctx context.Context, repository, revision string,
-	fetch func(context.Context, string) ([]byte, error)) (string, error) {
-	if wv1.ValidGitCommit(revision) {
-		return revision, nil
+	fetch func(context.Context, string) ([]byte, error)) (string, string, error) {
+	if revision != "" && !wv1.ValidGitCommit(revision) {
+		return "", "", herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("field", "revision") //nolint:wrapcheck // shared error form
 	}
-	if revision != "" {
-		return "", herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("field", "revision") //nolint:wrapcheck // shared error form
-	}
-	raw, err := fetchReviewedGit(ctx, "https://api.github.com/repos/"+repository+"/commits/HEAD", fetch)
+	const api = "https://api.github.com/repos/"
+	raw, err := fetchReviewedGit(ctx, api+repository+"/commits/"+cmp.Or(revision, "HEAD"), fetch)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	var commit struct{ SHA string }
-	if json.Unmarshal(raw, &commit) != nil || !wv1.ValidGitCommit(commit.SHA) {
-		return "", herrors.New(herrors.CodeUnavailable, "err.unavailable").With("cause", "unsupported repository layout") //nolint:wrapcheck // shared error form
+	var commit struct{ SHA, URL string }
+	if json.Unmarshal(raw, &commit) != nil || !wv1.ValidGitCommit(commit.SHA) || revision != "" && revision != commit.SHA {
+		return "", "", herrors.New(herrors.CodeUnavailable, "err.unavailable")
 	}
-	return commit.SHA, nil
+	canonical := gitCommitRepository(commit.URL, commit.SHA)
+	if canonical == "" {
+		return "", "", herrors.New(herrors.CodeUnavailable, "err.unavailable")
+	}
+	return canonical, commit.SHA, nil
+}
+
+func gitCommitRepository(endpoint, commit string) string {
+	rest, prefix := strings.CutPrefix(endpoint, "https://api.github.com/repos/")
+	name, suffix := strings.CutSuffix(rest, "/commits/"+commit)
+	canonical, rev := ev1.GitSourceLink("https://github.com/" + name)
+	if !prefix || !suffix || rev != "" {
+		return ""
+	}
+	return canonical
 }
 
 func gitLaunch(raw []byte, revision string) ([]string, error) {

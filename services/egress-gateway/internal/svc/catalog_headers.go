@@ -1,13 +1,10 @@
 package svc
 
 import (
-	"context"
-	"encoding/json"
 	"net/http"
 	"strings"
 
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
-	herrors "github.com/letya999/h-hub/shared/errors"
 )
 
 type catalogRemoteEntry struct {
@@ -17,30 +14,12 @@ type catalogRemoteEntry struct {
 
 type catalogInput struct {
 	IsRequired, IsSecret bool
-	Default              json.RawMessage
 }
 
 type catalogHeader struct {
 	catalogInput
 	Name, Value string
 	Variables   map[string]catalogInput
-}
-
-func (c CatalogRecipes) readCatalogSelection(ctx context.Context, r ev1.CatalogReq) (ev1.CatalogRecord, error) {
-	if r.Auth != "" && r.Auth != "bearer" && r.Auth != "basic" || r.Source != "" {
-		return ev1.CatalogRecord{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
-	}
-	if _, _, err := catalogEntry(r.URL); err != nil {
-		if r.Endpoint != "" {
-			return ev1.CatalogRecord{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
-		}
-		return directRemote(r.URL, r.Auth)
-	}
-	record, err := c.readPublishedCatalog(ctx, r.URL, r.Endpoint)
-	if err != nil || r.Auth == "" || len(record.Endpoints) > 0 {
-		return record, err
-	}
-	return catalogCredential(record, r.Auth)
 }
 
 func catalogCredential(record ev1.CatalogRecord, auth string) (ev1.CatalogRecord, error) {
@@ -54,9 +33,8 @@ func catalogCredential(record ev1.CatalogRecord, auth string) (ev1.CatalogRecord
 		return ev1.CatalogRecord{}, connectorMissingConfig(auth)
 	}
 	result, err := directRemote(record.RemoteURL, auth)
-	result.Provenance = record.Provenance
-	result.SSE = record.SSE
-	return result, err
+	record.Access, record.OAuth = result.Access, result.OAuth
+	return record, err
 }
 
 func remoteCatalogAccess(endpoint string, headers []catalogHeader) (*ev1.ConnectorAccess, error) {
@@ -80,9 +58,6 @@ func remoteCatalogAccess(endpoint string, headers []catalogHeader) (*ev1.Connect
 }
 
 func (h catalogHeader) credentialField(name string) (string, bool) {
-	if len(h.Default) != 0 {
-		return "", false
-	}
 	if name == "Authorization" && h.Value == "" {
 		name = "api_key"
 	}
@@ -104,5 +79,5 @@ func (h catalogHeader) secretTemplate(header string) (string, bool) {
 }
 
 func (i catalogInput) requiredSecret(required bool) bool {
-	return i.IsSecret && len(i.Default) == 0 && (required || i.IsRequired)
+	return i.IsSecret && (required || i.IsRequired)
 }

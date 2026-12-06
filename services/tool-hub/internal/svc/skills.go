@@ -72,11 +72,7 @@ func invokeSkills(s *Server, ctx context.Context, c toolCall) (json.RawMessage, 
 	if err != nil {
 		return nil, fmt.Errorf("skill tool %s: %w", c.name, err)
 	}
-	raw, err := json.Marshal(result)
-	if err != nil {
-		return nil, fmt.Errorf("encode skill result: %w", err)
-	}
-	return raw, nil
+	return marshalJSON(result, nil)
 }
 
 func skillToolContent(s *Server, ctx context.Context, c toolCall, scope thv1.SkillInventoryReq) (any, error) {
@@ -134,7 +130,7 @@ func manageSkill(s *Server, ctx context.Context, c toolCall, scope thv1.SkillInv
 	if result.Approval && !result.Applied {
 		return confirmSkillChange(s, ctx, c, req, result)
 	}
-	return marshalSkillChange(result)
+	return marshalJSON(result, nil)
 }
 
 func confirmSkillChange(s *Server, ctx context.Context, c toolCall, req thv1.SkillChangeReq, result thv1.SkillChangeResp) (json.RawMessage, error) {
@@ -153,7 +149,7 @@ func confirmSkillChange(s *Server, ctx context.Context, c toolCall, req thv1.Ski
 	if err != nil {
 		return nil, fmt.Errorf("publish approved skill: %w", err)
 	}
-	return marshalSkillChange(result)
+	return marshalJSON(result, nil)
 }
 
 func authorizeSkillFiles(s *Server, ctx context.Context, digest, space, action string) error {
@@ -174,14 +170,6 @@ func authorizeSkillFiles(s *Server, ctx context.Context, digest, space, action s
 		return herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
 	return nil
-}
-
-func marshalSkillChange(result thv1.SkillChangeResp) (json.RawMessage, error) {
-	raw, err := json.Marshal(result)
-	if err != nil {
-		return nil, fmt.Errorf("encode skill change: %w", err)
-	}
-	return raw, nil
 }
 
 func decodeSkillArguments(data []byte, out any) error {

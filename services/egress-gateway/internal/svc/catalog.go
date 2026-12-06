@@ -1,7 +1,7 @@
 package svc
 
 import (
-	"cmp"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,6 +15,7 @@ import (
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	"github.com/letya999/h-hub/services/egress-gateway/internal/gitsource"
 	herrors "github.com/letya999/h-hub/shared/errors"
+	"github.com/letya999/h-hub/shared/secretscan"
 )
 
 var (
@@ -56,7 +57,7 @@ func catalogEntry(raw string) (string, string, error) {
 }
 
 func officialRegistryLink(u *url.URL) (string, bool) {
-	if u.RawQuery == "" && !u.ForceQuery && registryEntry.MatchString(u.EscapedPath()) {
+	if registryEntry.MatchString(u.RequestURI()) {
 		return u.String(), true
 	}
 	query, err := url.ParseQuery(u.RawQuery)
@@ -87,6 +88,7 @@ func toolhiveURL(raw string) (string, string, error) {
 }
 
 type catalogServer struct {
+	secretRemoved bool
 	Name, Version string
 	Packages      []catalogPackage
 	Remotes       []catalogRemoteEntry
@@ -114,13 +116,14 @@ type toolhiveReview struct {
 
 var outboundHost = regexp.MustCompile(`^\.?[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$`)
 
-// outboundHosts folds the declared ToolHive network fact into launch
-// hosts as host:port pairs; a leading dot admits subdomains, wildcards
-// do not exist, and a missing port list means 443.
 func (r toolhiveReview) outboundHosts() ([]string, bool) {
 	out := r.Permissions.Network.Outbound
-	ports, ok := outboundPorts(out.AllowPort, len(out.AllowHost))
-	if out.InsecureAllowAll || len(out.AllowHost) > 16 || !ok {
+	ports := out.AllowPort
+	if len(ports) == 0 {
+		ports = []int{443}
+	}
+	if out.InsecureAllowAll || len(out.AllowHost) > 16 || len(ports) > 8 || len(out.AllowHost)*len(ports) > 32 ||
+		slices.ContainsFunc(ports, func(port int) bool { return port < 1 || port > 65535 }) {
 		return nil, false
 	}
 	hosts := make([]string, 0, len(out.AllowHost)*len(ports))
@@ -129,28 +132,10 @@ func (r toolhiveReview) outboundHosts() ([]string, bool) {
 			return nil, false
 		}
 		for _, port := range ports {
-			if len(hosts) >= 32 {
-				return nil, false
-			}
 			hosts = append(hosts, fmt.Sprintf("%s:%d", host, port))
 		}
 	}
 	return hosts, true
-}
-
-func outboundPorts(raw []int, hosts int) ([]int, bool) {
-	if len(raw) > 8 {
-		return nil, false
-	}
-	if len(raw) == 0 && hosts != 0 {
-		raw = []int{443}
-	}
-	for _, port := range raw {
-		if port < 1 || port > 65535 {
-			return nil, false
-		}
-	}
-	return raw, true
 }
 
 type catalogPackage struct {
@@ -166,29 +151,45 @@ func (c CatalogRecipes) readCatalog(ctx context.Context, r ev1.CatalogReq) (ev1.
 	if repository, revision := ev1.GitSourceLink(r.URL); repository != "" && r.Auth == "" && r.Endpoint == "" && r.Source == "" {
 		return gitsource.Read(ctx, repository, revision, downloadGitArtifact) //nolint:wrapcheck // preserve the operator's exact revision gap
 	}
-	if r.Auth != "" || r.Endpoint != "" {
-		return c.readCatalogSelection(ctx, r)
-	}
 	if r.Source != "" {
+		if r.Auth+r.Endpoint != "" {
+			return ev1.CatalogRecord{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+		}
 		return c.readCatalogOCI(ctx, r)
 	}
-	if ev1.CatalogOCIAddress(r.URL) {
+	if r.Auth+r.Endpoint == "" && ev1.CatalogOCIAddress(r.URL) {
 		return c.discoverCatalogOCI(ctx, r.URL)
 	}
-	return c.readPublishedCatalog(ctx, r.URL, "")
+	return c.readPublishedCatalog(ctx, r)
 }
 
-func (c CatalogRecipes) readPublishedCatalog(ctx context.Context, link, choice string) (ev1.CatalogRecord, error) {
-	source, endpoint, err := catalogEntry(link)
+func (c CatalogRecipes) readPublishedCatalog(ctx context.Context, r ev1.CatalogReq) (ev1.CatalogRecord, error) {
+	if !slices.Contains([]string{"", "basic", "bearer"}, r.Auth) {
+		return ev1.CatalogRecord{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+	}
+	source, endpoint, err := catalogEntry(r.URL)
 	if err != nil {
 		if source == "docker" {
 			return ev1.CatalogRecord{}, herrors.Wrap(herrors.CodeInvalid, "err.connector-source", err)
 		}
-		return directRemote(link, "")
+		if r.Endpoint != "" {
+			return ev1.CatalogRecord{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+		}
+		return directRemote(r.URL, r.Auth)
 	}
+	var record ev1.CatalogRecord
 	if source == "docker" {
-		return c.readDockerCatalog(ctx, endpoint, choice)
+		record, err = c.readDockerCatalog(ctx, endpoint, r.Endpoint)
+	} else {
+		record, err = c.fetchCatalogEntry(ctx, source, endpoint, r.Endpoint)
 	}
+	if err != nil || r.Auth == "" || len(record.Endpoints) > 0 {
+		return record, err
+	}
+	return catalogCredential(record, r.Auth)
+}
+
+func (c CatalogRecipes) fetchCatalogEntry(ctx context.Context, source, endpoint, choice string) (ev1.CatalogRecord, error) {
 	raw, err := readConfiguredCatalog(ctx, c.Sources, source, endpoint, maxResponse)
 	if err != nil {
 		if source == "smithery" && errors.Is(err, upstreamStatus(http.StatusNotFound)) {
@@ -200,13 +201,12 @@ func (c CatalogRecipes) readPublishedCatalog(ctx context.Context, link, choice s
 }
 
 func (c CatalogRecipes) readCatalogOCI(ctx context.Context, r ev1.CatalogReq) (ev1.CatalogRecord, error) {
-	var out ev1.CatalogRecord
 	if _, err := imageReference(r.URL); err != nil {
-		return out, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+		return ev1.CatalogRecord{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
-	record, err := c.readPublishedCatalog(ctx, r.Source, "")
+	record, err := c.readPublishedCatalog(ctx, ev1.CatalogReq{URL: r.Source})
 	if err != nil {
-		return out, err
+		return ev1.CatalogRecord{}, err
 	}
 	return matchCatalogImage(ctx, record, r.URL, resolveImage)
 }
@@ -219,10 +219,9 @@ func (c CatalogRecipes) parseCatalog(source, endpoint string, raw []byte, choice
 		}
 		return record, err
 	}
-	var out ev1.CatalogRecord
 	record, err := decodeCatalog(source, endpoint, raw)
 	if err != nil {
-		return out, herrors.Wrap(herrors.CodeInvalid, "err.invalid-arg", err)
+		return ev1.CatalogRecord{}, herrors.Wrap(herrors.CodeInvalid, "err.invalid-arg", err)
 	}
 	if source == "mcp" && strings.HasSuffix(endpoint, "/versions/latest") {
 		endpoint = registryVersionURL(record.Name, record.Version)
@@ -231,11 +230,13 @@ func (c CatalogRecipes) parseCatalog(source, endpoint string, raw []byte, choice
 }
 
 func (c CatalogRecipes) catalogRecord(source, endpoint string, record catalogServer, choice string) (ev1.CatalogRecord, error) {
-	out := ev1.CatalogRecord{Source: source, Name: record.Name, Version: record.Version, Provenance: endpoint}
+	publisher, _, _ := strings.Cut(record.Name, "/")
+	out := ev1.CatalogRecord{Source: source, Name: record.Name, Version: record.Version, Provenance: endpoint, Publisher: publisher, SecretRemoved: record.secretRemoved}
 	if choice != "" {
 		return catalogRemote(out, record.Remotes, choice)
 	}
 	if reviewed, ok := c.reviewedPackage(record, endpoint); ok {
+		reviewed.Publisher, reviewed.SecretRemoved = publisher, out.SecretRemoved
 		return reviewed, nil
 	}
 	pkg, err := offlinePackage(record.Packages)
@@ -247,7 +248,7 @@ func (c CatalogRecipes) catalogRecord(source, endpoint string, record catalogSer
 	}
 	review := record.Meta.Publisher.ToolHive[pkg.Identifier]
 	hosts, ok := review.outboundHosts()
-	if !ok || len(review.Tools) > 32 || review.Status != "" && review.Status != "Active" {
+	if !ok || len(review.Tools) > 32 || !slices.Contains([]string{"", "Active"}, review.Status) {
 		return ev1.CatalogRecord{}, connectorNeedsReview("network")
 	}
 	out.Hosts = hosts
@@ -262,14 +263,14 @@ func offlinePackage(packages []catalogPackage) (*catalogPackage, error) {
 	var selected *catalogPackage
 	for i := range packages {
 		pkg := &packages[i]
-		if pkg.RegistryType != "oci" || pkg.Transport.Type != "stdio" {
+		if !pkg.stdioOCI() {
 			continue
 		}
 		if selected != nil {
 			return nil, connectorNeedsReview("packaging")
 		}
-		if !pkg.offline() {
-			return nil, connectorMissingConfig(pkg.missingFields())
+		if fields := pkg.missingFields(); fields != "" {
+			return nil, connectorMissingConfig(fields)
 		}
 		selected = pkg
 	}
@@ -293,9 +294,8 @@ func (p catalogPackage) image() (string, error) {
 	return ref, nil
 }
 
-func (p catalogPackage) offline() bool {
-	return p.Identifier != "" && len(p.RuntimeArguments)+len(p.PackageArguments)+len(p.EnvironmentVariables) == 0 &&
-		slices.Contains([]string{"", "docker"}, p.RuntimeHint)
+func (p catalogPackage) stdioOCI() bool {
+	return p.RegistryType == "oci" && p.Transport.Type == "stdio"
 }
 
 func (p catalogPackage) missingFields() string {
@@ -313,7 +313,10 @@ func (p catalogPackage) missingFields() string {
 	if !slices.Contains([]string{"", "docker"}, p.RuntimeHint) {
 		fields = append(fields, "runtimeHint")
 	}
-	return cmp.Or(strings.Join(fields, ", "), "identifier")
+	if p.Identifier == "" {
+		fields = append(fields, "identifier")
+	}
+	return strings.Join(fields, ", ")
 }
 
 func validCatalogIdentity(s catalogServer) bool {
@@ -345,6 +348,52 @@ type registryVersion struct {
 			IsLatest bool
 		} `json:"io.modelcontextprotocol.registry/official"`
 	} `json:"_meta"`
+}
+
+func (s *catalogServer) UnmarshalJSON(raw []byte) error {
+	var fields any
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if err := dec.Decode(&fields); err != nil {
+		return fmt.Errorf("decode published metadata: %w", err)
+	}
+	cleanCatalogValue(fields, &s.secretRemoved)
+	raw, err := json.Marshal(fields)
+	if err != nil {
+		return fmt.Errorf("encode cleaned metadata: %w", err)
+	}
+	type wire catalogServer
+	return json.Unmarshal(raw, (*wire)(s)) //nolint:wrapcheck // the catalog parser labels the error
+}
+
+func cleanCatalogValue(value any, removed *bool) any {
+	switch v := value.(type) {
+	case map[string]any:
+		for key, field := range v {
+			if secretscan.Contains(key) || v["isSecret"] == true && secretCatalogLeaf(key, field) {
+				delete(v, key)
+				*removed = true
+				continue
+			}
+			v[key] = cleanCatalogValue(field, removed)
+		}
+	case []any:
+		for i, field := range v {
+			v[i] = cleanCatalogValue(field, removed)
+		}
+	case string:
+		if !catalogTemplate.MatchString(v) && secretscan.Contains(v) {
+			*removed = true
+			return ""
+		}
+	}
+	return value
+}
+
+var catalogTemplate = regexp.MustCompile(`^(?:Bearer )?\{[A-Za-z0-9_.-]{1,80}\}$`)
+
+func secretCatalogLeaf(key string, field any) bool {
+	return key == "default" || key == "value" && !catalogTemplate.MatchString(fmt.Sprint(field))
 }
 
 func decodeMCPRegistry(endpoint string, raw []byte) (catalogServer, error) {

@@ -10,8 +10,7 @@ import (
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 )
 
-// Hermes restores its standalone system prompt from saved sessions. Only
-// space instructions and the tools offered on this call belong in its place.
+// Replace the system prompt Hermes restored from its last session.
 func spaceModelRequest(request map[string]json.RawMessage, offered map[string]bool, instructions string, projected []thv1.ToolInfo) ([]byte, error) {
 	prompt, err := spaceSystemPrompt(offered, instructions, toolOperatingInstructions(offered, projected))
 	if err != nil {

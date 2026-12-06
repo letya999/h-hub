@@ -76,7 +76,7 @@ type recipeResult struct {
 }
 
 func searchConnectorRecipes(ctx context.Context, s *Server, query string) (map[string]any, error) {
-	query = strings.ToLower(strings.TrimSpace(query))
+	query = strings.TrimSpace(query)
 	out := []recipeResult{}
 	for _, state := range []string{recipePublished, recipeDraft} {
 		recipes, err := catalogRecipes(ctx, s.db, state)
@@ -85,14 +85,14 @@ func searchConnectorRecipes(ctx context.Context, s *Server, query string) (map[s
 		}
 		slices.SortFunc(recipes, func(a, b thv1.Recipe) int { return strings.Compare(a.Ref(), b.Ref()) })
 		for _, recipe := range recipes {
-			if regwire.Matches(recipe, query) {
+			if regwire.Matches(recipe, strings.ToLower(query)) {
 				reason := recipe.CompatibilityReason()
 				out = append(out, recipeResult{Recipe: recipe, Imported: true, Compatible: reason == "", Reason: reason, State: state})
 			}
 		}
 	}
 	result := map[string]any{"results": out}
-	if len(query) >= 3 {
+	if ev1.ValidCatalogQuery(query) {
 		if client, err := connectorEgress(ctx, s); err == nil {
 			result["catalog"] = thv1.SearchCatalog(ctx, client, query)
 		}

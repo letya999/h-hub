@@ -11,6 +11,7 @@ import (
 	hv1 "github.com/letya999/h-hub/contracts/harness/v1"
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
 	tv1 "github.com/letya999/h-hub/contracts/task/v1"
+	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	"github.com/letya999/h-hub/services/harness-runtime/internal/config"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
@@ -56,11 +57,8 @@ func TestToolCallArgumentsWireString(t *testing.T) {
 	var parsed struct {
 		Question string `json:"question"`
 	}
-	if err := json.Unmarshal(json.RawMessage(calls[0].Function.Arguments), &parsed); err != nil {
-		t.Fatalf("arguments must arrive as a json string carrying the object: %v", err)
-	}
-	if parsed.Question != "q" {
-		t.Fatalf("question %q", parsed.Question)
+	if err := json.Unmarshal(json.RawMessage(calls[0].Function.Arguments), &parsed); err != nil || parsed.Question != "q" {
+		t.Fatalf("arguments must carry question q: %q, %v", parsed.Question, err)
 	}
 }
 
@@ -75,7 +73,7 @@ func TestConnectorEditReportsDurableApproval(t *testing.T) {
 	s := New("harness-runtime", Deps{Rendered: config.Rendered{TaskURL: task.URL}})
 	a := &Admission{Run: "run-1", Token: token, allowed: map[string]string{"connectors_edit": "connectors"}}
 	result := json.RawMessage(`{"state":"pending","request_id":"req-resend","deadline":100,"durable":true}`)
-	if err := writeToolResult(s, httptest.NewRecorder(), a, "connectors_edit", result); err != nil {
+	if err := writeToolResult(s, httptest.NewRecorder(), a, "connectors_edit", thv1.InvokeResp{Result: result}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := handlers.GetRun(t.Context(), tv1.GetRunReq{Run: a.Run})

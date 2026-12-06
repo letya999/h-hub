@@ -234,24 +234,35 @@ func SearchCatalog(ctx context.Context, client ev1.Client, query string) []ev1.C
 	return matches
 }
 
+// CatalogLookalike detects a matching server stem under a different publisher.
+func CatalogLookalike(a, b string) bool {
+	x, an, hasA := strings.Cut(strings.ToLower(a), "/")
+	y, bn, hasB := strings.Cut(strings.ToLower(b), "/")
+	stem := func(s string) string {
+		return strings.TrimSuffix(strings.TrimSuffix(strings.TrimPrefix(s, "mcp-"), "-server"), "-mcp")
+	}
+	return hasA && hasB && x != y && stem(an) != "" && stem(an) == stem(bn)
+}
+
 // ReadCatalogDraft resolves the published metadata and Linux image pin together.
-func ReadCatalogDraft(ctx context.Context, client ev1.Client, req ev1.CatalogReq) (Recipe, []string, error) {
+func ReadCatalogDraft(ctx context.Context, client ev1.Client, req ev1.CatalogReq) (ConnectorReview, []string, error) {
 	source, err := client.ReadCatalog(ctx, req)
 	if err != nil {
-		return Recipe{}, nil, fmt.Errorf("resolve connector link: %w", err)
+		return ConnectorReview{}, nil, fmt.Errorf("resolve connector link: %w", err)
 	}
+	review := ConnectorReview{Source: source.Provenance, SourceRenamed: source.SourceRenamed, SecretRemoved: source.SecretRemoved, Publisher: source.Publisher}
 	if len(source.Endpoints) > 0 {
-		return Recipe{Source: source.Provenance}, source.Endpoints, nil
+		return review, source.Endpoints, nil
 	}
 	var pin ev1.Image
 	if source.Image != "" {
 		pin, err = client.ResolveImage(ctx, ev1.ImageReq{Reference: source.Image})
 		if err != nil {
-			return Recipe{}, nil, fmt.Errorf("resolve connector image: %w", err)
+			return review, nil, fmt.Errorf("resolve connector image: %w", err)
 		}
 	}
-	draft, err := DraftCatalogRecipe(source, pin)
-	return draft, nil, err
+	review.Recipe, err = DraftCatalogRecipe(source, pin)
+	return review, nil, err
 }
 
 // MatchesCatalogLaunch compares published launch data. An empty tool list

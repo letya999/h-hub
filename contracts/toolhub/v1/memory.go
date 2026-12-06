@@ -27,9 +27,7 @@ func (r MemoryContextReq) RecallFor(scope mv1.Scope, run string) mv1.RecallReq {
 }
 
 func (c *Client) MemoryContext(ctx context.Context, req MemoryContextReq) (mv1.RecallResp, error) {
-	var out mv1.RecallResp
-	err := c.call(ctx, "MemoryContext", req, &out)
-	return out, err
+	return call(ctx, c, "MemoryContext", req, new(mv1.RecallResp))
 }
 
 func MemoryPreview(lang locale.Lang, kind string, p mv1.Proposal) string {

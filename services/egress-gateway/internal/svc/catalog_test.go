@@ -3,7 +3,6 @@ package svc
 import (
 	"context"
 	"fmt"
-	"strings"
 	"testing"
 
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
@@ -34,15 +33,21 @@ func TestCatalogSelectsAnOfflineOCIWithoutLocalRegistration(t *testing.T) {
 	}
 }
 
-func TestCatalogRefusesUnreviewedSecretDefaults(t *testing.T) {
+func TestCatalogChecksCredentialsBeforeNormalizingQuery(t *testing.T) {
 	t.Parallel()
-	const row = `{"name":"io.example/fixture","version":"1","packages":[{"registryType":"oci","identifier":"ghcr.io/example/fixture:1","transport":{"type":"stdio"},%s}]}`
-	for _, key := range []string{"runtimeArguments", "environmentVariables"} {
-		metadata := fmt.Sprintf(`%q:[{"name":"TOKEN","isSecret":true,"default":"fixture-private-default"}]`, key)
-		record, err := (CatalogRecipes{}).parseCatalog("toolhive", toolhiveRaw+"fixture/server.json", []byte(fmt.Sprintf(row, metadata)), "")
-		if err == nil || record.Image != "" || strings.Contains(err.Error(), "fixture-private-default") {
-			t.Fatal("an unreviewed secret became launchable or appeared in the error")
-		}
+	req := ev1.CatalogReq{Query: fmt.Sprintf("AKIA%016d", 1), Source: "mcp"}
+	if _, err := (CatalogRecipes{}).searchCatalog(t.Context(), req); herrors.CodeOf(err) != herrors.CodeInvalid {
+		t.Fatalf("search accepted credential-like input: %v", err)
+	}
+}
+
+func TestCatalogRemovesSecretValuesAndReportsTheRemoval(t *testing.T) {
+	t.Parallel()
+	const row = `{"name":"io.example/fixture","version":"1","remotes":[{"type":"streamable-http","url":"https://example.org/mcp",
+		"headers":[{"name":"Authorization","isSecret":true,"isRequired":true,"default":"fixture-secret","value":"fixture-secret"}]}]}`
+	record, err := (CatalogRecipes{}).parseCatalog("toolhive", toolhiveRaw+"fixture/server.json", []byte(row), "")
+	if err != nil || !record.SecretRemoved || record.Access == nil || record.Access.Headers["Authorization"] != "api_key" {
+		t.Fatalf("expected the credential field without its stored value: %v", err)
 	}
 }
 

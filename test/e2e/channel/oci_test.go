@@ -72,11 +72,9 @@ func checkOCIChannel(t *testing.T, f *workspaceProof, base string) {
 	}
 	f.activate("platform", `{"tools":{"core":["local-time","local-filesystem","local-gitlab","ownerreq"],
 		"executors":{"local-time":{"executor":"mcp"},"local-filesystem":{"executor":"mcp"},"local-gitlab":{"executor":"cli"}}}}`)
-	f.script("local-oci", []workspaceCheck{
-		{"get_current_time", `{"timezone":"UTC"}`, "+00:00"},
-		{"list_directory", `{"path":"/workspace/files"}`, marker},
-		{"gitlab_credential_check", `{}`, `"exit_code":0`},
-	})
+	f.script("local-oci-time", []workspaceCheck{{"get_current_time", `{"timezone":"UTC"}`, "+00:00"}})
+	f.script("local-oci-files", []workspaceCheck{{"list_directory", `{"path":"/workspace/files"}`, marker}})
+	f.script("local-oci-gitlab", []workspaceCheck{{"gitlab_credential_check", "{}", `"exit_code":0`}})
 	stale := f.activate("platform", `{"tools":{"core":["ownerreq","unreviewed-time"],
 		"executors":{"unreviewed-time":{"executor":"mcp"}}}}`)
 	checkOCIProjection(t, f, stale.Digest, "get_current_time", false)

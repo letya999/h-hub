@@ -50,14 +50,16 @@ func beginExternalConnector(ctx context.Context, s *Server, c toolCall, args thv
 		return thv1.BeginConnectorResult{}, err
 	}
 	req := ev1.CatalogReq{URL: args.Recipe, Source: args.Source, Auth: args.Auth, Endpoint: args.Endpoint}
-	recipe, options, err := thv1.ReadCatalogDraft(ctx, client, req)
+	review, options, err := thv1.ReadCatalogDraft(ctx, client, req)
 	if err != nil {
 		return thv1.BeginConnectorResult{}, fmt.Errorf("prepare catalog draft: %w", err)
 	}
 	if len(options) > 0 {
-		return thv1.BeginConnectorResult{State: "choose_endpoint", Source: recipe.Source, Endpoints: options}, nil
+		return thv1.BeginConnectorResult{State: "choose_endpoint", Source: review.Source, Endpoints: options}, nil
 	}
-	return beginRecipeDraft(ctx, s, c, thv1.ConnectorReview{Target: target, Passport: c.specDigest, Source: recipe.Source, Recipe: recipe}, true)
+	review.Target, review.Passport = target, c.specDigest
+	review.Lookalike = slices.ContainsFunc(recipes, func(r thv1.Recipe) bool { return thv1.CatalogLookalike(r.Name, review.Recipe.Name) })
+	return beginRecipeDraft(ctx, s, c, review, true)
 }
 
 func beginRecipeDraft(ctx context.Context, s *Server, c toolCall, review thv1.ConnectorReview, catalog bool) (thv1.BeginConnectorResult, error) {
@@ -165,14 +167,11 @@ func checkReviewRecipe(ctx context.Context, db *sql.DB, review *thv1.ConnectorRe
 	if err != nil {
 		return err
 	}
-	if !review.Installed {
-		if current.matchesDraft(review.DraftDigest) {
-			return nil
-		}
-		return herrors.ErrStale
+	if !review.Installed && current.matchesDraft(review.DraftDigest) {
+		return nil
 	}
 	allowed := current.state == recipePublished || review.Rotates != "" || review.Retire && current.state == "retired"
-	if !allowed || current.recipe.Digest != review.Recipe.Digest {
+	if !review.Installed || !allowed || current.recipe.Digest != review.Recipe.Digest {
 		return herrors.ErrStale
 	}
 	review.Recipe = current.recipe

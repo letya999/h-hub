@@ -168,8 +168,6 @@ func dockerImageRecord(source, choice string, entry dockerCatalogEntry) (ev1.Cat
 	return out, nil
 }
 
-// missingLaunchFields names the launch or access facts this installation
-// cannot yet derive from the Docker catalog entry itself, in stable order.
 func (s dockerCatalogServer) missingLaunchFields() []string {
 	counted := []struct {
 		name  string

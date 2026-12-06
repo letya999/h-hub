@@ -217,13 +217,14 @@ func loadAttemptOperationView(ctx context.Context, db *sql.DB, key string) (atte
 	if err != nil {
 		return view, time.Time{}, err
 	}
-	var owner, conv, action string
-	err = db.QueryRowContext(ctx, `SELECT owner,conversation,action_key FROM owner_requests WHERE id=$1`,
-		a.approval).Scan(&owner, &conv, &action)
+	var owner, conv, action, target string
+	err = db.QueryRowContext(ctx, `SELECT q.owner,q.conversation,q.action_key,COALESCE(c.target,'')
+		FROM owner_requests q LEFT JOIN connectors c ON c.owner=q.owner AND c.space=q.space
+		AND c.id=COALESCE(NULLIF($2,''),CASE WHEN starts_with(q.action_key,$3) THEN split_part(q.action_key,'/',3) END) WHERE q.id=$1`,
+		a.approval, a.slot, "durable/"+connectorEditAction).Scan(&owner, &conv, &action, &target)
 	if err != nil {
 		return view, time.Time{}, fmt.Errorf("read attempt approval: %w", err)
 	}
-	target := a.slot
 	action, _ = ownerreq.DurableActionKey(action)
 	if raw, ok := strings.CutPrefix(action, externalApproval); ok {
 		if review, decErr := thv1.DecodeConnectorReview(raw); decErr == nil && review.Target != "" {

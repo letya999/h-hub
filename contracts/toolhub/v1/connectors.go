@@ -229,28 +229,20 @@ type ConnectorHandlers struct {
 
 // RecipeImport installs one deterministic registry draft into the operator catalog.
 func (c *Client) RecipeImport(ctx context.Context, r RecipeImportReq) (RecipeImportResp, error) {
-	var out RecipeImportResp
-	err := c.call(ctx, "RecipeImport", r, &out)
-	return out, err
+	return call(ctx, c, "RecipeImport", r, new(RecipeImportResp))
 }
 
 // RecipeExport returns the portable form of one catalog revision.
 func (c *Client) RecipeExport(ctx context.Context, r RecipeExportReq) (RecipeArtifact, error) {
-	var out RecipeArtifact
-	err := c.call(ctx, "RecipeExport", r, &out)
-	return out, err
+	return call(ctx, c, "RecipeExport", r, new(RecipeArtifact))
 }
 
 // ListConnectors lists the owner scope's connectors.
 func (c *Client) ListConnectors(ctx context.Context, r ListConnectorsReq) (ListConnectorsResp, error) {
-	var out ListConnectorsResp
-	err := c.call(ctx, "ListConnectors", r, &out)
-	return out, err
+	return call(ctx, c, "ListConnectors", r, new(ListConnectorsResp))
 }
 
 // DeleteConnector starts or retries verified deletion of one target.
 func (c *Client) DeleteConnector(ctx context.Context, r DeleteConnectorReq) (DeleteConnectorResp, error) {
-	var out DeleteConnectorResp
-	err := c.call(ctx, "DeleteConnector", r, &out)
-	return out, err
+	return call(ctx, c, "DeleteConnector", r, new(DeleteConnectorResp))
 }

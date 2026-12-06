@@ -49,10 +49,6 @@ func invokeTerminal(s *Server, ctx context.Context, c toolCall) (json.RawMessage
 	if c.name != "terminal_exec" {
 		return invokeTerminalSessionOp(s, ctx, c)
 	}
-	return invokeTerminalExec(s, ctx, c)
-}
-
-func invokeTerminalExec(s *Server, ctx context.Context, c toolCall) (json.RawMessage, error) {
 	call, err := terminalArguments(c)
 	if err != nil {
 		return nil, err
@@ -107,15 +103,8 @@ func terminalApproval(s *Server, ctx context.Context, c toolCall, call terminalC
 			program = program[:80]
 		}
 	}
-	prompt := locale.T(locale.EN, "tool.terminal.approve", "program", program, "path", dir)
-	pending, err := ownerreq.ApproveAction(s.oreq, ctx, c.claims, call.digest, prompt)
-	if err != nil {
-		return nil, fmt.Errorf("terminal approval: %w", err)
-	}
-	if pending.State == "pending" {
-		return ownerRequestResult(pending)
-	}
-	return nil, nil
+	return approveToolEffect(ctx, s, c, ownerreq.ActionProposal{Key: call.digest,
+		Prompt: locale.T(locale.FromCode(c.language), "tool.terminal.approve", "program", program, "path", dir)})
 }
 
 func terminalWorkerLease(c toolCall, call terminalCall) string {

@@ -68,9 +68,11 @@ func invokeMemory(s *Server, ctx context.Context, c toolCall) (json.RawMessage, 
 
 func rememberFact(ctx context.Context, s *Server, peer mv1.Client, c toolCall, r mv1.RememberReq) (json.RawMessage, error) {
 	r.Job, r.Run, r.Origin, r.UserTurn, r.Limits = c.claims.Job, c.claims.Run, c.claims.Conversation, c.claims.UserTurn, c.memory
-	if err := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM memory_run_taint WHERE run=$1)`, r.Run).Scan(&r.Tainted); err != nil {
-		return nil, fmt.Errorf("read external result provenance: %w", err)
+	tainted, err := runTainted(ctx, s, c)
+	if err != nil {
+		return nil, err
 	}
+	r.Tainted = tainted
 	key := fmt.Sprintf("remember:%x", sha256.Sum256(c.args))
 	if _, err := peer.Remember(ctx, r, key); err != nil {
 		return nil, fmt.Errorf("remember fact: %w", err)

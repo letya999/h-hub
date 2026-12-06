@@ -2,7 +2,6 @@ package svc
 
 import (
 	"context"
-	"net/http"
 
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
@@ -13,29 +12,24 @@ func (c Credentials) fetchPackage(ctx context.Context, lock wv1.PackageLock) (ev
 	if err := lock.Validate(); err != nil {
 		return ev1.Package{}, herrors.Wrap(herrors.CodeInvalid, "err.invalid-arg", err)
 	}
-	client, limit, err := c.packageDownload(lock)
-	if err != nil {
-		return ev1.Package{}, err
+	client := publicClient()
+	if lock.MCPB != nil {
+		var err error
+		if client, err = c.remoteClient(lock.URL); err != nil {
+			return ev1.Package{}, err
+		}
 	}
-	raw, err := downloadLimit(ctx, client, lock.URL, nil, limit)
+	raw, err := downloadLimit(ctx, client, lock.URL, nil, int64(packageSizeLimit(lock)))
 	if err != nil {
 		return ev1.Package{}, herrors.Wrap(herrors.CodeUnavailable, "err.unavailable", err)
 	}
-	if !lock.Verify(raw) || len(raw) > packageSizeLimit(lock) {
+	if !lock.Verify(raw) {
 		return ev1.Package{}, herrors.New(herrors.CodeConflict, "err.stale")
 	}
 	if lock.Git != nil || lock.MCPB != nil {
 		return ev1.Package{Archive: raw}, nil
 	}
 	return ev1.Package{Wheel: raw}, nil
-}
-
-func (c Credentials) packageDownload(lock wv1.PackageLock) (*http.Client, int64, error) {
-	if lock.MCPB == nil {
-		return publicClient(), maxResponse, nil
-	}
-	client, err := c.remoteClient(lock.URL)
-	return client, wv1.MaxBundleArchive, err
 }
 
 func packageSizeLimit(lock wv1.PackageLock) int {

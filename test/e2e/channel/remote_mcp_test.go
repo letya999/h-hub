@@ -4,9 +4,7 @@ package channel
 
 import (
 	"fmt"
-	"slices"
 	"testing"
-	"time"
 
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	"github.com/letya999/h-hub/shared/httpapi"
@@ -20,8 +18,7 @@ func TestRemoteMCPChecksCurrentReview(t *testing.T) {
 	f.activate("user", `{"grants":{"allow":["tools.use"]}}`)
 	f.activate("platform", `{"tools":{"core":["probe","ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage","connectors.review"]}}`)
 	active := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.review"]},"config":{"approvals":{"mode":"ask"}}}`)
-	const endpoint = "https://mcp.context7.com/mcp"
-	reviewRemoteTools(t, f, active.Digest, remoteFixture{endpoint, endpoint, "docs", "conn_docs_resolve-library-id"})
+	reviewRemoteTools(t, f, active.Digest, remoteFixture{"https://mcp.context7.com/mcp", "https://mcp.context7.com/mcp", "docs", "conn_docs_resolve-library-id"})
 	f.script("remote-read", []workspaceCheck{{"conn_docs_resolve-library-id", `{"libraryName":"go","query":"write tests in Go"}`, "Context7"}})
 	revoked := f.activate("user", `{"grants":{"allow":["tools.use","connectors.review"]},"config":{"approvals":{"mode":"ask"}}}`)
 	checkConnectorProjection(t, f, revoked.Digest, "conn_docs_resolve-library-id", false)
@@ -101,15 +98,20 @@ type remoteFixture struct{ link, endpoint, target, tool string }
 func reviewRemoteTools(t *testing.T, f *workspaceProof, digest string, remote remoteFixture) {
 	t.Helper()
 	var reviewed bool
-	if err := AdminDB(t, "tool_hub").QueryRowContext(t.Context(), `SELECT EXISTS(SELECT 1 FROM recipe_catalog
-		WHERE registry='remote' AND recipe#>>'{packaging,endpoint}'=$1)`, remote.endpoint).Scan(&reviewed); err != nil {
+	if err := AdminDB(t, "tool_hub").QueryRowContext(t.Context(), `SELECT EXISTS(SELECT 1 FROM recipe_catalog r
+		JOIN fsm.machines m ON m.kind='connector-recipe' AND m.id=r.recipe_ref
+		WHERE m.state='published' AND r.registry='remote' AND r.recipe#>>'{packaging,endpoint}'=$1)`, remote.endpoint).Scan(&reviewed); err != nil {
 		t.Fatal(err)
 	}
 	call := workspaceCall{"connectors_begin", fmt.Sprintf(`{"recipe":%q,"target":%q}`, remote.link, remote.target)}
 	mark := "remote-" + remote.target
 	input := f.load(mark, []workspaceStep{{Calls: []workspaceCall{call}}, {ToolResult: `"state":"pending"`, Respond: "review pending"}})
 	f.inject(mark, input, 0)
-	f.wait("Inspect the MCP tools at " + remote.endpoint)
+	if reviewed {
+		f.wait("Connect local target " + remote.target + " with reviewed recipe")
+	} else {
+		f.wait("Inspect the MCP tools at " + remote.endpoint)
+	}
 	checkConnectorProjection(t, f, digest, remote.tool, false)
 	f.inject(mark+"-approved", "1", f.cursor)
 	if !reviewed {
@@ -120,12 +122,5 @@ func reviewRemoteTools(t *testing.T, f *workspaceProof, digest string, remote re
 	} else {
 		f.wait("Connector connected. Its tools are available")
 	}
-	c, token := probeClient(t, f, digest)
-	testkit.Poll(t, 30*time.Second, 200*time.Millisecond, func() bool {
-		p, err := c.Projection(t.Context(), thv1.ProjectionReq{Run: token, Digest: digest})
-		if err != nil {
-			t.Fatal(err)
-		}
-		return slices.ContainsFunc(p.Core, func(def thv1.ToolInfo) bool { return def.Name == remote.tool })
-	})
+	awaitMockFormTool(t, f, digest, remote.tool)
 }

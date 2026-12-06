@@ -9,13 +9,12 @@ import (
 
 func matchCatalogImage(ctx context.Context, record ev1.CatalogRecord, requested string,
 	resolve func(context.Context, ev1.ImageReq) (ev1.Image, error)) (ev1.CatalogRecord, error) {
-	var out ev1.CatalogRecord
 	if record.Image == "" {
-		return out, herrors.New(herrors.CodeInvalid, "err.connector-source")
+		return ev1.CatalogRecord{}, herrors.New(herrors.CodeInvalid, "err.connector-source")
 	}
 	pin, err := resolve(ctx, ev1.ImageReq{Reference: requested})
 	if err != nil {
-		return out, err
+		return ev1.CatalogRecord{}, err
 	}
 	return matchCatalogPin(ctx, record, pin.Reference, resolve)
 }

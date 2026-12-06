@@ -42,6 +42,7 @@ type CatalogRecord struct {
 	Endpoints                        []string     `json:",omitempty"`
 	Tools                            []string     `json:",omitempty"`
 	Provenance                       string
+	SourceRenamed, SecretRemoved     bool             `json:",omitempty"`
 	ApprovedPin                      string           `json:",omitempty"`
 	Access                           *ConnectorAccess `json:",omitempty"`
 	LaunchArgs                       []string         `json:",omitempty"`
@@ -88,7 +89,6 @@ type RemoteResp struct {
 	AccountLabel string               `json:",omitempty"`
 }
 
-// RemoteOAuth is verified discovery metadata. It contains no credentials.
 type RemoteOAuth = cv1.OAuthProfile
 
 const (

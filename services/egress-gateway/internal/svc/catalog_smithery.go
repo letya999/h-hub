@@ -42,6 +42,7 @@ func parseSmitheryCatalog(source string, raw []byte) (ev1.CatalogRecord, error) 
 	}
 	out := remoteCatalogRecord(endpoint)
 	out.Provenance = source
+	out.Publisher, _, _ = strings.Cut(strings.TrimPrefix(source, smitheryCatalog), "/")
 	return out, nil
 }
 

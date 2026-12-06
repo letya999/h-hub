@@ -17,8 +17,6 @@ func configuredCatalogURL(sources ev1.CatalogSources, provider, canonical string
 		declared, prefix = sources.ToolHive, toolhiveRawBranch
 	case "smithery":
 		declared, prefix = sources.Smithery, smitheryCatalog
-	default:
-		return "", fmt.Errorf("unknown catalog provider")
 	}
 	if declared == "" {
 		return "", fmt.Errorf("catalog destination is absent from installation data")

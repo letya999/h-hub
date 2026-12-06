@@ -17,17 +17,18 @@ import (
 
 // ConnectorReview is the exact recipe and scope attached to an owner answer.
 type ConnectorReview struct {
-	Target, Passport, Prior string
-	Source                  string
-	Recipe                  Recipe
-	Installed               bool
-	DraftDigest             string      `json:",omitempty"`
-	Changes                 []string    `json:",omitempty"`
-	Baseline                *Recipe     `json:"-"`
-	Retire                  bool        `json:",omitempty"`
-	Rotates                 string      `json:",omitempty"`
-	Language                locale.Lang `json:",omitempty"`
-	connectionTools         map[string]string
+	Target, Passport, Prior                 string
+	Source, Publisher                       string
+	SourceRenamed, SecretRemoved, Lookalike bool
+	Recipe                                  Recipe
+	Installed                               bool
+	DraftDigest                             string      `json:",omitempty"`
+	Changes                                 []string    `json:",omitempty"`
+	Baseline                                *Recipe     `json:"-"`
+	Retire                                  bool        `json:",omitempty"`
+	Rotates                                 string      `json:",omitempty"`
+	Language                                locale.Lang `json:",omitempty"`
+	connectionTools                         map[string]string
 }
 
 func (r *ConnectorReview) SelectConnectionTools(grants []string, selected bool) {
@@ -116,6 +117,19 @@ func (r ConnectorReview) Preview(lang locale.Lang) (string, string, error) {
 		return string(raw), locale.T(lang, "tool.connector-recipe-retire", "recipe", r.Recipe.Ref()), nil
 	}
 	prompt, err := r.previewConnection(lang)
+	if r.Publisher != "" {
+		prompt += "\n" + locale.T(lang, "tool.connector-publisher", "publisher", r.Publisher)
+	}
+	for _, warning := range []struct {
+		show bool
+		key  string
+	}{
+		{r.SourceRenamed, "tool.connector-source-renamed"}, {r.SecretRemoved, "tool.connector-source-secret"}, {r.Lookalike, "tool.connector-source-lookalike"},
+	} {
+		if warning.show {
+			prompt += "\n" + locale.T(lang, warning.key)
+		}
+	}
 	return string(raw), r.previewChanges(lang) + prompt, err
 }
 
@@ -198,8 +212,7 @@ func (r ConnectorReview) previewConnection(lang locale.Lang) (string, error) {
 	return prompt + details + r.previewDescriptions(lang), nil
 }
 
-// previewDescriptions renders every reviewed tool description with the
-// scanner findings it trips, so the owner reads what the model will read.
+// previewDescriptions shows descriptions and their findings in the owner review.
 func (r ConnectorReview) previewDescriptions(lang locale.Lang) string {
 	descriptions := r.Recipe.Inventory.Descriptions
 	if len(descriptions) == 0 {

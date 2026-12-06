@@ -4,16 +4,16 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
+	"github.com/letya999/h-hub/services/tool-hub/internal/ownerreq"
 	"github.com/letya999/h-hub/shared/auth"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
 )
 
-// admitCall answers whether one call is allowed. A denial is a
-// normal answer with its receipt; only transport-level failures are
-// errors.
+// admitCall returns policy denials with their receipt.
 func (s *Server) admitCall(ctx context.Context, r thv1.AdmitCallReq) (thv1.AdmitCallResp, error) {
 	if err := herrors.Require(r.Run != "" && r.Digest != "" && r.Toolset != "" && r.Tool != "",
 		"err.invalid-arg"); err != nil {
@@ -108,9 +108,8 @@ func (s *Server) launchProjection(ctx context.Context, r thv1.ProjectionReq) (th
 }
 
 func (s *Server) invoke(ctx context.Context, r thv1.InvokeReq) (thv1.InvokeResp, error) {
-	if err := herrors.Require(r.Run != "" && r.Digest != "" && r.Toolset != "" && r.Tool != "",
-		"err.invalid-arg"); err != nil {
-		return thv1.InvokeResp{}, err //nolint:wrapcheck // shared error form
+	if slices.Contains([]string{r.Run, r.Digest, r.Toolset, r.Tool}, "") {
+		return thv1.InvokeResp{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	d, err := s.admit(ctx, r.Run, r.Digest, r.Toolset, r.Tool)
 	if err != nil {
@@ -119,14 +118,27 @@ func (s *Server) invoke(ctx context.Context, r thv1.InvokeReq) (thv1.InvokeResp,
 	if !d.allowed {
 		return thv1.InvokeResp{}, herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
-	res, err := toolhubExec(ctx, s, toolCall{admission: d, name: r.Tool, args: r.Arguments, key: r.Key, language: r.Language})
+	c := toolCall{admission: d, name: r.Tool, args: r.Arguments, key: r.Key, language: r.Language}
+	external := d.ts.Executor != "" || strings.HasPrefix(r.Tool, "conn_")
+	if external && !slices.EqualFunc(d.receipt.Caps, []string{".read"}, strings.HasSuffix) || slices.Contains(reviewedEffects, r.Tool) {
+		pending, err := approveToolEffect(ctx, s, c, ownerreq.ActionProposal{})
+		if pending != nil || err != nil {
+			return thv1.InvokeResp{Result: pending, Receipt: d.receipt, OwnerApproval: pending != nil}, err
+		}
+	}
+	return runTool(ctx, s, c, external)
+}
+
+func runTool(ctx context.Context, s *Server, c toolCall, external bool) (thv1.InvokeResp, error) {
+	res, err := toolhubExec(ctx, s, c)
 	if err != nil {
 		return thv1.InvokeResp{}, err
 	}
-	if d.ts.Executor != "" || d.ts.Provider == "connectors" || d.ts.Provider == "terminal" {
-		if _, err := s.db.ExecContext(ctx, `INSERT INTO memory_run_taint(run) VALUES($1) ON CONFLICT DO NOTHING`, d.claims.Run); err != nil {
+	if external || c.ts.Provider == "terminal" || c.name == "search_web" {
+		if _, err := s.db.ExecContext(ctx, `INSERT INTO memory_run_taint(run) SELECT $1 UNION SELECT 'job:' || $2 WHERE $2 <> '' ON CONFLICT DO NOTHING`,
+			c.claims.Run, c.claims.Job); err != nil {
 			return thv1.InvokeResp{}, fmt.Errorf("record external tool result: %w", err)
 		}
 	}
-	return thv1.InvokeResp{Result: res, Receipt: d.receipt}, nil
+	return thv1.InvokeResp{Result: res, Receipt: c.receipt}, nil
 }

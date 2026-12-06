@@ -7,6 +7,7 @@ import (
 	"crypto/ed25519"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -73,7 +74,7 @@ func New(sub string, deps Deps) *Server {
 // Mux mounts /v1 ops and /healthz. Every op is run-token verified.
 func (s *Server) Mux() *http.ServeMux {
 	mux := http.NewServeMux()
-	ops := hv1.Ops(s.handlers())
+	ops := hv1.Ops(hv1.Handlers{SubmitRun: s.submitRun, CancelRun: s.cancelRun, PrepareRestart: s.prepareRestart})
 	for name, op := range ops {
 		op := op
 		verifier := httpapi.RunVerifier(s.deps.Issuer, s.deps.Now)
@@ -95,12 +96,7 @@ func (s *Server) Mux() *http.ServeMux {
 
 type principalKey struct{}
 
-func (s *Server) handlers() hv1.Handlers {
-	return hv1.Handlers{SubmitRun: s.submitRun, CancelRun: s.cancelRun, PrepareRestart: s.prepareRestart}
-}
-
-// claims binds the caller's run token to the request: purpose, aud,
-// and the claims must name this run.
+// claims verifies that the caller names the admitted run.
 func (s *Server) claims(ctx context.Context, run string) (idv1.RunClaims, error) {
 	p, ok := ctx.Value(principalKey{}).(httpapi.Principal)
 	if !ok {
@@ -116,8 +112,7 @@ func (s *Server) claims(ctx context.Context, run string) (idv1.RunClaims, error)
 	return c, nil
 }
 
-// submitRun creates the admission row — the only writer. The caller's
-// headers never propagate; the runner starts detached.
+// submitRun creates an admission for the detached runner.
 func (s *Server) submitRun(ctx context.Context, r hv1.SubmitRunReq) (hv1.SubmitRunResp, error) {
 	c, err := s.claims(ctx, r.Run)
 	if err != nil {
@@ -191,10 +186,8 @@ func (s *Server) cancelRun(ctx context.Context, r hv1.CancelRunReq) (hv1.CancelR
 type bearerKey struct{}
 
 func bearer(r *http.Request) string {
-	const pre = "Bearer "
-	h := r.Header.Get("Authorization")
-	if len(h) > len(pre) && h[:len(pre)] == pre {
-		return h[len(pre):]
+	if token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
+		return token
 	}
 	return ""
 }

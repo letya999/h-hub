@@ -41,36 +41,27 @@ type Client struct{ T Transport }
 
 // AdmitCall asks whether one tool call is allowed.
 func (c *Client) AdmitCall(ctx context.Context, r AdmitCallReq) (AdmitCallResp, error) {
-	var out AdmitCallResp
-	err := c.call(ctx, "AdmitCall", r, &out)
-	return out, err
+	return call(ctx, c, "AdmitCall", r, new(AdmitCallResp))
 }
 
 // Projection lists the tools visible for the spec digest.
 func (c *Client) Projection(ctx context.Context, r ProjectionReq) (ProjectionResp, error) {
-	var out ProjectionResp
-	err := c.call(ctx, "Projection", r, &out)
-	return out, err
+	return call(ctx, c, "Projection", r, new(ProjectionResp))
 }
 
 // Invoke runs one admitted call through the executor.
 func (c *Client) Invoke(ctx context.Context, r InvokeReq) (InvokeResp, error) {
-	var out InvokeResp
-	err := c.call(ctx, "Invoke", r, &out)
-	return out, err
+	return call(ctx, c, "Invoke", r, new(InvokeResp))
 }
 
-// call routes one op through the transport and wraps transport
-// failures once, keeping the shared error form in the chain.
+// NotifyProjection delivers the current live tool projection.
 func (c *Client) NotifyProjection(ctx context.Context, r sv1.RestartReq) (sv1.RestartResp, error) {
-	var out sv1.RestartResp
-	err := c.call(ctx, "NotifyProjection", r, &out)
-	return out, err
+	return call(ctx, c, "NotifyProjection", r, new(sv1.RestartResp))
 }
 
-func (c *Client) call(ctx context.Context, op string, req, resp any) error {
-	if err := c.T.Call(ctx, op, req, resp); err != nil {
-		return fmt.Errorf("%s: %w", op, err)
+func call[T any](ctx context.Context, c *Client, op string, req any, out *T) (T, error) {
+	if err := c.T.Call(ctx, op, req, out); err != nil {
+		return *out, fmt.Errorf("%s: %w", op, err)
 	}
-	return nil
+	return *out, nil
 }

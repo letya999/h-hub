@@ -32,13 +32,12 @@ type PurgeWorkspaceReq struct {
 }
 
 func (c *Client) PrepareWorkspace(ctx context.Context, req PrepareWorkspaceReq) (PrepareWorkspaceResp, error) {
-	var out PrepareWorkspaceResp
-	err := c.call(ctx, "PrepareWorkspace", req, &out)
-	return out, err
+	return call(ctx, c, "PrepareWorkspace", req, new(PrepareWorkspaceResp))
 }
 
 func (c *Client) PurgeWorkspace(ctx context.Context, req PurgeWorkspaceReq) error {
-	return c.call(ctx, "PurgeWorkspace", req, &struct{}{})
+	_, err := call(ctx, c, "PurgeWorkspace", req, new(struct{}))
+	return err
 }
 
 // WorkspaceOps returns the storage operations callable by spawn-controller.

@@ -111,8 +111,9 @@ type InvokeReq struct {
 
 // InvokeResp is the executor result plus the admission receipt.
 type InvokeResp struct {
-	Result  json.RawMessage `json:"result"`
-	Receipt Receipt         `json:"receipt"`
+	Result        json.RawMessage `json:"result"`
+	Receipt       Receipt         `json:"receipt"`
+	OwnerApproval bool            `json:"owner_approval,omitempty"`
 }
 
 // Handlers is the server-side operation table.

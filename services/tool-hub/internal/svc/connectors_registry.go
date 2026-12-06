@@ -25,10 +25,10 @@ func putRecipe(ctx context.Context, db recipeWriter, r *thv1.Recipe) error {
 	err = db.QueryRowContext(ctx, `INSERT INTO recipe_catalog(registry,name,version,digest,recipe)
 		VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING RETURNING digest`,
 		r.Registry, r.Name, r.Version, r.Digest, raw).Scan(&r.Digest)
+	if err == nil {
+		return nil
+	}
 	if !errors.Is(err, sql.ErrNoRows) {
-		if err == nil {
-			return nil
-		}
 		return fmt.Errorf("recipe import store: %w", err)
 	}
 	current, err := loadRecipe(ctx, db, r.Ref())
@@ -50,7 +50,7 @@ type recipeWriter interface {
 func loadRecipe(ctx context.Context, db recipeWriter, key string) (thv1.Recipe, error) {
 	ref, err := thv1.ParseRecipeRef(key)
 	if err != nil {
-		return thv1.Recipe{}, fmt.Errorf("read reviewed recipe reference: %w", err)
+		return thv1.Recipe{}, fmt.Errorf("read recipe reference: %w", err)
 	}
 	var raw []byte
 	err = db.QueryRowContext(ctx, `SELECT recipe FROM recipe_catalog WHERE registry=$1 AND name=$2 AND version=$3`,

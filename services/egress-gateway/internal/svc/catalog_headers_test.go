@@ -34,11 +34,9 @@ func TestCatalogRemoteCredentialHeadersAreBoundToPublishedEndpoint(t *testing.T)
 func TestCatalogRemoteRejectsUnreviewedHeaderMaterial(t *testing.T) {
 	t.Parallel()
 	for _, headers := range []string{
-		`[{"name":"Authorization","isSecret":true,"isRequired":true,"value":"Bearer unreviewed"}]`,
 		`[{"name":"Host","isSecret":true,"isRequired":true}]`,
 		`[{"name":"Mcp-Session-Id","isSecret":true,"isRequired":true}]`,
 		`[{"name":"Connection","isSecret":true,"isRequired":true}]`,
-		`[{"name":"X-Key","isSecret":true,"isRequired":true,"default":"default-key"}]`,
 		`[{"name":"X-Key","isSecret":true,"isRequired":true},{"name":"x-key","isSecret":true,"isRequired":true}]`,
 	} {
 		if _, err := parseCatalogRemoteCredentials(headers); err == nil {

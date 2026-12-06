@@ -193,13 +193,10 @@ func (s *Server) projection(ctx context.Context, a *Admission) (thv1.ProjectionR
 	}
 	c := &thv1.Client{T: thv1.HTTP{C: httpapi.NewClientTimeout(s.deps.Rendered.ToolURL, a.Token, thv1.ProjectionTimeout)}}
 	p, err := c.Projection(ctx, thv1.ProjectionReq{Run: a.Run, Digest: a.Digest, IncludeGuidance: true})
-	if err != nil {
-		if thv1.IsEmptyProjection(err) {
-			return thv1.ProjectionResp{}, nil
-		}
-		return thv1.ProjectionResp{}, fmt.Errorf("project admitted tools: %w", err)
+	if thv1.IsEmptyProjection(err) {
+		return thv1.ProjectionResp{}, nil
 	}
-	return p, nil
+	return p, err //nolint:wrapcheck // the typed projection client labels the failure
 }
 
 func loadSkillPrompt(ctx context.Context, c *thv1.Client, a *Admission, allowed map[string]string) (string, error) {

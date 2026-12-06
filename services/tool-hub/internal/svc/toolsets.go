@@ -4,7 +4,6 @@ import (
 	"context"
 	"embed"
 	"encoding/json"
-	"fmt"
 
 	mv1 "github.com/letya999/h-hub/contracts/memory/v1"
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
@@ -112,9 +111,5 @@ func builtinEcho(_ context.Context, args json.RawMessage) (json.RawMessage, erro
 	if len(args) == 0 {
 		args = json.RawMessage("null")
 	}
-	out, err := json.Marshal(map[string]json.RawMessage{"echo": args})
-	if err != nil {
-		return nil, fmt.Errorf("echo marshal: %w", err)
-	}
-	return out, nil
+	return marshalJSON(map[string]json.RawMessage{"echo": args}, nil)
 }

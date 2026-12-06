@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
@@ -47,55 +46,53 @@ func (c CatalogRecipes) discoverCatalogOCI(ctx context.Context, ref string) (ev1
 func (c CatalogRecipes) discoverPublishedOCI(ctx context.Context, image inspectedImage,
 	versions func(context.Context, string, string) (registryVersionPage, error),
 	resolve func(context.Context, ev1.ImageReq) (ev1.Image, error)) (ev1.CatalogRecord, error) {
-	var out ev1.CatalogRecord
 	if len(image.catalog) > 180 || !recordName.MatchString(image.catalog) {
-		return out, herrors.New(herrors.CodeInvalid, "err.connector-source")
+		return ev1.CatalogRecord{}, herrors.New(herrors.CodeInvalid, "err.connector-source")
 	}
 	candidates, err := registryImageCandidates(ctx, image, versions)
 	if err != nil {
-		return out, err
+		return ev1.CatalogRecord{}, err
 	}
 	candidate, err := selectRegistryImage(ctx, image, candidates, resolve)
 	if err != nil {
-		return out, err
+		return ev1.CatalogRecord{}, err
 	}
-	entry := candidate.entry.Server
-	return c.catalogOCIRecord("mcp", registryVersionURL(entry.Name, entry.Version), image, candidate)
-}
-
-func (c CatalogRecipes) catalogOCIRecord(source, endpoint string, image inspectedImage, candidate registryImageCandidate) (ev1.CatalogRecord, error) {
-	var out ev1.CatalogRecord
 	server := candidate.entry.Server
 	server.Packages = []catalogPackage{candidate.pkg}
-	record, err := c.catalogRecord(source, endpoint, server, "")
+	record, err := c.catalogRecord("mcp", registryVersionURL(server.Name, server.Version), server, "")
 	if err != nil {
-		return out, err
+		return ev1.CatalogRecord{}, err
 	}
 	if record.Image != candidate.ref && record.Image != image.Reference {
-		return out, herrors.New(herrors.CodeConflict, "err.connector-pin-mismatch")
+		return ev1.CatalogRecord{}, herrors.New(herrors.CodeConflict, "err.connector-pin-mismatch")
 	}
 	record.Image = image.Reference
 	return record, requireReviewedPin(record)
 }
 
 func (c CatalogRecipes) readRegistryVersions(ctx context.Context, name, cursor string) (registryVersionPage, error) {
-	var page registryVersionPage
 	query := url.Values{"limit": {"20"}}
 	if cursor != "" {
 		query.Set("cursor", cursor)
 	}
-	endpoint := registryServers + url.PathEscape(name) + "/versions?" + query.Encode()
-	raw, err := readConfiguredCatalog(ctx, c.Sources, "mcp", endpoint, maxResponse)
+	page, err := c.readRegistryPage(ctx, registryServers+url.PathEscape(name)+"/versions?"+query.Encode())
 	if errors.Is(err, upstreamStatus(http.StatusNotFound)) {
 		return page, nil
 	}
 	if err != nil {
 		return page, herrors.Wrap(herrors.CodeUnavailable, "err.unavailable", err)
 	}
-	if err := json.Unmarshal(raw, &page); err != nil {
-		return page, herrors.Wrap(herrors.CodeUnavailable, "err.unavailable", fmt.Errorf("decode MCP version history: %w", err))
-	}
 	return page, nil
+}
+
+func (c CatalogRecipes) readRegistryPage(ctx context.Context, endpoint string) (registryVersionPage, error) {
+	var page registryVersionPage
+	raw, err := readConfiguredCatalog(ctx, c.Sources, "mcp", endpoint, maxResponse)
+	if err != nil {
+		return page, err
+	}
+	err = json.Unmarshal(raw, &page)
+	return page, err //nolint:wrapcheck // caller controls the catalog error policy
 }
 
 func registryImageCandidates(ctx context.Context, image inspectedImage,
@@ -128,7 +125,7 @@ func appendRegistryImages(out []registryImageCandidate, wanted inspectedImage, e
 	}
 	for _, pkg := range entry.Server.Packages {
 		ref, err := pkg.image()
-		if pkg.RegistryType != "oci" || pkg.Transport.Type != "stdio" || err != nil {
+		if !pkg.stdioOCI() || err != nil {
 			continue
 		}
 		image, err := imageReference(ref)

@@ -9,8 +9,7 @@ import (
 	herrors "github.com/letya999/h-hub/shared/errors"
 )
 
-// catalogAccess is publisher-supplied catalog metadata. It is untrusted input:
-// the recipe review is what makes any fact effective for a connection.
+// catalogAccess carries unreviewed publisher declarations.
 type catalogAccess struct {
 	Image       string              `json:"image"`
 	Pin         string              `json:"pin"`
@@ -25,7 +24,7 @@ type CatalogRecipes struct{ Sources ev1.CatalogSources }
 
 func (c CatalogRecipes) reviewedPackage(record catalogServer, endpoint string) (ev1.CatalogRecord, bool) {
 	for _, pack := range record.Packages {
-		if pack.RegistryType != "oci" || pack.Transport.Type != "stdio" {
+		if !pack.stdioOCI() {
 			continue
 		}
 		ref, err := pack.image()

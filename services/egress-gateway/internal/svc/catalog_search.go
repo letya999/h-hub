@@ -14,19 +14,20 @@ var catalogSearches = map[string]func(CatalogRecipes, context.Context, string) [
 	"mcp": CatalogRecipes.searchMCP, "toolhive": CatalogRecipes.searchToolHive, "docker": CatalogRecipes.searchDocker,
 }
 
+const toolhiveIndex = toolhiveRawBranch + "pkg/catalog/toolhive/data/registry-upstream.json"
+
 func (c CatalogRecipes) searchCatalog(ctx context.Context, req ev1.CatalogReq) (ev1.CatalogRecord, error) {
-	query, search := strings.ToLower(strings.TrimSpace(req.Query)), catalogSearches[req.Source]
+	query, search := strings.TrimSpace(req.Query), catalogSearches[req.Source]
 	if search == nil || req.URL+req.Endpoint+req.Auth != "" || !ev1.ValidCatalogQuery(query) {
 		return ev1.CatalogRecord{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
-	return ev1.CatalogRecord{Matches: search(c, ctx, query)}, nil
+	return ev1.CatalogRecord{Matches: search(c, ctx, strings.ToLower(query))}, nil
 }
 
 func (c CatalogRecipes) searchMCP(ctx context.Context, query string) []ev1.CatalogRecord {
 	values := url.Values{"search": {query}, "version": {"latest"}, "limit": {"10"}}
-	raw, err := readConfiguredCatalog(ctx, c.Sources, "mcp", registryServers+"?"+values.Encode(), maxResponse)
-	var page registryVersionPage
-	if err != nil || json.Unmarshal(raw, &page) != nil {
+	page, err := c.readRegistryPage(ctx, registryServers+"?"+values.Encode())
+	if err != nil {
 		return nil
 	}
 	var out []ev1.CatalogRecord
@@ -40,12 +41,15 @@ func (c CatalogRecipes) searchMCP(ctx context.Context, query string) []ev1.Catal
 }
 
 func (c CatalogRecipes) searchToolHive(ctx context.Context, query string) []ev1.CatalogRecord {
-	servers, err := c.toolhiveServers(ctx)
-	if err != nil {
+	raw, err := readConfiguredCatalog(ctx, c.Sources, "toolhive", toolhiveIndex, catalogIndexLimit)
+	var index struct {
+		Data struct{ Servers []catalogServer }
+	}
+	if err != nil || json.Unmarshal(raw, &index) != nil {
 		return nil
 	}
 	var out []ev1.CatalogRecord
-	for _, s := range servers {
+	for _, s := range index.Data.Servers {
 		publisher, slug, _ := strings.Cut(s.Name, "/")
 		if strings.Contains(strings.ToLower(s.Name), query) && toolhiveEntry.MatchString(slug) && recordVersion.MatchString(s.Version) {
 			out = append(out, ev1.CatalogRecord{Source: "toolhive", Name: s.Name, Version: s.Version, Publisher: publisher, Provenance: toolhiveRaw + slug + "/server.json"})
