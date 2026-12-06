@@ -39,7 +39,7 @@ func queueRestart(ctx context.Context, tx *sql.Tx, topic string, r sv1.RestartRe
 
 func acceptRestart(s *Server, ctx context.Context, r sv1.RestartReq) (sv1.RestartResp, error) {
 	var out sv1.RestartResp
-	if r.Space == "" || r.Digest == "" || r.Key == "" {
+	if r.Space == "" || r.Key == "" || !r.CatalogChanged && r.Digest == "" {
 		return out, herrors.New(herrors.CodeInvalid, "err.missing-input")
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -47,10 +47,16 @@ func acceptRestart(s *Server, ctx context.Context, r sv1.RestartReq) (sv1.Restar
 		return out, fmt.Errorf("restart begin: %w", err)
 	}
 	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
-	if err := knownRestartDigest(ctx, tx, r); err != nil {
+	space, err := spaceForUpdate(ctx, tx, r.Space)
+	if errors.Is(err, sql.ErrNoRows) {
+		return out, herrors.New(herrors.CodeNotFound, "err.not-found")
+	}
+	if err != nil {
 		return out, err
 	}
-	if _, err := spaceForUpdate(ctx, tx, r.Space); err != nil {
+	if r.CatalogChanged {
+		r.Digest = space.digest
+	} else if err := knownRestartDigest(ctx, tx, r); err != nil {
 		return out, err
 	}
 	if err := queueRestart(ctx, tx, restartIdle, r); err != nil {

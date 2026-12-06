@@ -14,24 +14,24 @@ type OutEffect struct {
 	MachineID string
 	Topic     string
 	Payload   []byte
+	Attempts  int
 }
 
 // DueEffects lists pending outbox rows of a schema in commit order.
-// Applying an effect is the executor's job; rows stay pending until
-// MarkDone or Defer so a crash between commit and apply replays them.
+// Rows stay pending until the executor records an outcome or retry.
 func DueEffects(ctx context.Context, db *sql.DB, schema string,
 	now time.Time, limit int) ([]OutEffect, error) {
 	if err := checkSchema(schema); err != nil {
 		return nil, err
 	}
-	rows, err := db.QueryContext(ctx, `SELECT seq, kind, machine_id, topic, payload
+	rows, err := db.QueryContext(ctx, `SELECT seq, kind, machine_id, topic, payload, attempts
 		FROM `+schema+`.outbox
 		WHERE done_at IS NULL AND due_at <= $1 ORDER BY seq LIMIT $2`, now, limit)
 	return readEffects(rows, err)
 }
 
 func dueEffectsByKind(ctx context.Context, db *sql.DB, now time.Time, pass OutboxPass) ([]OutEffect, error) {
-	rows, err := db.QueryContext(ctx, `SELECT seq, kind, machine_id, topic, payload
+	rows, err := db.QueryContext(ctx, `SELECT seq, kind, machine_id, topic, payload, attempts
 		FROM fsm.outbox
 		WHERE done_at IS NULL AND due_at <= $1 AND (kind=$2)=$4 AND ($5='' OR topic<>$5) ORDER BY seq LIMIT $3`,
 		now, pass.Kind, pass.Limit, !pass.OtherKind, pass.SkipTopic)
@@ -46,7 +46,7 @@ func readEffects(rows *sql.Rows, err error) ([]OutEffect, error) {
 	var out []OutEffect
 	for rows.Next() {
 		var e OutEffect
-		if err := rows.Scan(&e.Seq, &e.Kind, &e.MachineID, &e.Topic, &e.Payload); err != nil {
+		if err := rows.Scan(&e.Seq, &e.Kind, &e.MachineID, &e.Topic, &e.Payload, &e.Attempts); err != nil {
 			return nil, fmt.Errorf("scan effect: %w", err)
 		}
 		out = append(out, e)
@@ -57,29 +57,21 @@ func readEffects(rows *sql.Rows, err error) ([]OutEffect, error) {
 	return out, nil
 }
 
-// MarkDone records a successful apply.
-func MarkDone(ctx context.Context, db *sql.DB, schema string, seq int64) error {
-	if err := checkSchema(schema); err != nil {
-		return err
-	}
-	_, err := db.ExecContext(ctx,
-		"UPDATE "+schema+".outbox SET done_at=now() WHERE seq=$1", seq)
-	if err != nil {
-		return fmt.Errorf("mark effect done: %w", err)
-	}
-	return nil
+type effectSettlement struct {
+	due    time.Time
+	done   bool
+	failed bool
+	code   string
 }
 
-// DeferEffect reschedules an effect whose apply failed retryably.
-func DeferEffect(ctx context.Context, db *sql.DB, schema string,
-	seq int64, at time.Time) error {
-	if err := checkSchema(schema); err != nil {
-		return err
-	}
-	_, err := db.ExecContext(ctx,
-		"UPDATE "+schema+".outbox SET due_at=$1 WHERE seq=$2", at, seq)
+func recordEffect(ctx context.Context, db *sql.DB, row OutEffect, result effectSettlement) error {
+	_, err := db.ExecContext(ctx, `UPDATE fsm.outbox SET due_at=$2,
+		done_at=CASE WHEN $3 THEN now() ELSE NULL END,
+		attempts=attempts+CASE WHEN $4 THEN 1 ELSE 0 END, failure_code=$5
+		WHERE seq=$1 AND done_at IS NULL AND attempts=$6`,
+		row.Seq, result.due, result.done, result.failed, result.code, row.Attempts)
 	if err != nil {
-		return fmt.Errorf("defer effect: %w", err)
+		return fmt.Errorf("record effect: %w", err)
 	}
 	return nil
 }

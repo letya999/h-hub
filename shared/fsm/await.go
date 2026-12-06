@@ -3,8 +3,11 @@ package fsm
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
+
+	herrors "github.com/letya999/h-hub/shared/errors"
 )
 
 // AwaitOutbox waits for a particular external effect to be recorded as done.
@@ -13,11 +16,20 @@ func AwaitOutbox(ctx context.Context, db *sql.DB, kind, id, topic string) error 
 	defer tick.Stop()
 	for {
 		var pending bool
-		if err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM fsm.outbox
-			WHERE kind=$1 AND machine_id=$2 AND topic=$3 AND done_at IS NULL)`, kind, id, topic).Scan(&pending); err != nil {
-			return fmt.Errorf("read pending FSM effect: %w", err)
+		var failure string
+		err := db.QueryRowContext(ctx, `SELECT done_at IS NULL,failure_code FROM fsm.outbox
+			WHERE kind=$1 AND machine_id=$2 AND topic=$3
+			ORDER BY (done_at IS NULL) DESC, seq DESC LIMIT 1`, kind, id, topic).Scan(&pending, &failure)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("read FSM effect outcome: %w", err)
 		}
 		if !pending {
+			if failure != "" {
+				return fmt.Errorf("FSM effect outcome: %w", herrors.New(herrors.CodeUncertain, "err.uncertain").With("effect_code", failure))
+			}
 			return nil
 		}
 		select {

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -98,14 +99,19 @@ func credStub(t *testing.T) *httptest.Server {
 // request so the test can pin the idempotency key.
 func taskStub(t *testing.T, got *tv1.CreateJobReq) *httptest.Server {
 	t.Helper()
-	ops := tv1.Ops(tv1.Handlers{ChannelConversation: channelConversationStub, CreateJob: func(_ context.Context,
+	return taskWithCreate(t, func(_ context.Context,
 		r tv1.CreateJobReq) (tv1.CreateJobResp, error) {
 		*got = r
 		if r.Space == "" || r.Conversation == "" || r.Input == "" || r.Idem == "" {
 			return tv1.CreateJobResp{}, herrors.New(herrors.CodeInvalid, "err.missing-input")
 		}
 		return tv1.CreateJobResp{ID: "job-photo", State: "queued"}, nil
-	}})
+	})
+}
+
+func taskWithCreate(t *testing.T, create func(context.Context, tv1.CreateJobReq) (tv1.CreateJobResp, error)) *httptest.Server {
+	t.Helper()
+	ops := tv1.Ops(tv1.Handlers{ChannelConversation: channelConversationStub, CreateJob: create})
 	mux := http.NewServeMux()
 	for op, h := range ops {
 		mux.Handle("/v1/"+op, httpapi.Handle(taskStubToken(op), h))
@@ -113,6 +119,39 @@ func taskStub(t *testing.T, got *tv1.CreateJobReq) *httptest.Server {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return srv
+}
+
+func TestMissingJobSpaceIsReportedOnceInChat(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db, selfKey := schemaDB(t)
+	var calls atomic.Int32
+	task := taskWithCreate(t, func(_ context.Context, _ tv1.CreateJobReq) (tv1.CreateJobResp, error) {
+		calls.Add(1)
+		return tv1.CreateJobResp{}, herrors.New(herrors.CodeNotFound, "err.not-found")
+	})
+	s := New("channel-hub", db, Deps{IdentityURL: idStub(t).URL, TaskURL: task.URL,
+		TG: NewTGAPI(tgStub(t).URL), SelfKey: selfKey, Now: time.Now})
+	up := normalizeUpdate(rawText(9005, 480637186, 480637186, "проверь статус"))
+	if err := s.tg.admitUpdate(ctx, up); err != nil {
+		t.Fatal(err)
+	}
+	var id string
+	if err := db.QueryRowContext(ctx, `SELECT id FROM inbound_updates WHERE update_id='9005'`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := s.dispatch(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var body string
+	if err := db.QueryRowContext(ctx, `SELECT body FROM deliveries WHERE intake_id=$1 AND kind='text'`, id).Scan(&body); err != nil {
+		t.Fatal(err)
+	}
+	if calls.Load() != 1 || !strings.Contains(body, "Привязанное пространство недоступно") {
+		t.Fatalf("CreateJob called %d times; chat text %q", calls.Load(), body)
+	}
 }
 
 // schemaDB provisions the migrated schema and a signing key shared by

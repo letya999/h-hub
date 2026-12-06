@@ -221,6 +221,9 @@ func awaitAttemptReview(ctx context.Context, s *Server, a *connectorAttempt, out
 
 func finishConnectorAttempt(ctx context.Context, s *Server, conn connectorRow, outcome string) (string, error) {
 	if err := awaitConnectorCatalog(ctx, s.db, conn.id); err != nil {
+		if herrors.CodeOf(err) == herrors.CodeUncertain && conn.attempt.stage == "verifying" {
+			return "", pauseFailedAttempt(ctx, s, &conn.attempt)
+		}
 		return "", fmt.Errorf("%w: wait for catalog projection: %w", ownerreq.ErrAwaitingExternalInput, err)
 	}
 	if conn.attempt.stage == "verifying" {
@@ -256,7 +259,11 @@ func retryConnectorAttempt(ctx context.Context, s *Server, conn string, revision
 		if err != nil {
 			return a, fmt.Errorf("read resumable connector step: %w", err)
 		}
-		return insertConnectorAttempt(ctx, tx, a, now)
+		a, err = insertConnectorAttempt(ctx, tx, a, now)
+		if err == nil && a.stage == "verifying" {
+			err = retryConnectorCatalog(ctx, tx, conn, a.key(), now)
+		}
+		return a, err
 	})
 }
 

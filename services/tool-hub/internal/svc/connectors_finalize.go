@@ -105,7 +105,7 @@ func runConnectorEffect(ctx context.Context, s *Server, effect fsm.OutEffect) er
 	case "connector-finalize":
 		return finalizeConnector(ctx, s, effect.MachineID)
 	case connectorCatalogTopic:
-		return requestConnectorCatalog(ctx, s, effect.Payload)
+		return requestConnectorCatalog(ctx, s, effect)
 	case connectorRetireAccess:
 		conn, err := connectorByID(ctx, s.db, effect.MachineID)
 		if err != nil {

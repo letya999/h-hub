@@ -4,13 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
-
-	herrors "github.com/letya999/h-hub/shared/errors"
 	"time"
 
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
+	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
 	"github.com/letya999/h-hub/shared/store"
 )
@@ -63,19 +63,45 @@ func retireConnectorInventory(ctx context.Context, s *Server, conn connectorRow,
 	return nil
 }
 
-func requestConnectorCatalog(ctx context.Context, s *Server, payload []byte) error {
+func requestConnectorCatalog(ctx context.Context, s *Server, effect fsm.OutEffect) error {
 	var req sv1.RestartReq
-	if err := json.Unmarshal(payload, &req); err != nil {
+	if err := json.Unmarshal(effect.Payload, &req); err != nil {
 		return fmt.Errorf("decode connector projection reload: %w", err)
 	}
 	controller, err := s.spawnClient(ctx)
 	if err != nil {
 		return err
 	}
-	if _, err := controller.RestartRequest(ctx, req); err != nil {
-		return fmt.Errorf("request connector projection reload: %w", err)
+	_, err = controller.RestartRequest(ctx, req)
+	if herrors.CodeOf(err) == herrors.CodeNotFound {
+		conn, lookupErr := connectorByID(ctx, s.db, effect.MachineID)
+		if lookupErr != nil {
+			return lookupErr
+		}
+		if conn.state == "gone" {
+			return nil
+		}
 	}
-	return nil
+	return err //nolint:wrapcheck // keep the projection refusal's code
+}
+
+func retryConnectorCatalog(ctx context.Context, tx *sql.Tx, id, attempt string, now time.Time) error {
+	var space string
+	err := tx.QueryRowContext(ctx, `SELECT c.space FROM connectors c JOIN fsm.machines m
+		ON m.kind='connector' AND m.id=c.id WHERE c.id=$1 AND m.state='live'`, id).Scan(&space)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read retry catalog scope: %w", err)
+	}
+	payload, err := json.Marshal(sv1.RestartReq{Space: space, Key: "connector-catalog-" + attempt, CatalogChanged: true})
+	if err != nil {
+		return fmt.Errorf("encode retry catalog reload: %w", err)
+	}
+	req := fsm.Request{ID: id, Event: "restart", Actor: "owner", At: now,
+		Effects: []fsm.Effect{{Topic: connectorCatalogTopic, Payload: payload}}}
+	return connectorMachine().Transition(ctx, tx, req, nil) //nolint:wrapcheck // preserve the FSM refusal
 }
 
 // A successful onboarding fences the next run until Hermes can load the new catalog.

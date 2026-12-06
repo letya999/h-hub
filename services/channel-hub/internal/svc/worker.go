@@ -101,9 +101,13 @@ func (s *Server) dispatch(ctx context.Context, id string) error {
 	if answered, err := (&requestOps{s}).tryAnswer(ctx, r); answered || err != nil {
 		return err
 	}
+	return s.createIntakeJob(ctx, r, tv1.CreateJobReq{Input: r.body})
+}
+
+func (s *Server) createIntakeJob(ctx context.Context, r inputRow, req tv1.CreateJobReq) error {
 	client, resolved, err := s.taskClient(ctx, r.channel, r.external)
 	if herrors.CodeOf(err) == herrors.CodeNotFound {
-		return s.completeText(ctx, r, locale.T(locale.EN, "channel.link-required"),
+		return s.completeText(ctx, r, locale.T(r.telegramLanguage(), "channel.link-required"),
 			"channel.phase.refused")
 	}
 	if err != nil {
@@ -113,8 +117,12 @@ func (s *Server) dispatch(ctx context.Context, id string) error {
 	if err != nil {
 		return err
 	}
-	job, err := client.CreateJob(ctx, tv1.CreateJobReq{Space: resolved.Space, Conversation: conv.Conversation,
-		Input: r.body, Idem: r.id})
+	req.Space, req.Conversation, req.Idem = resolved.Space, conv.Conversation, r.id
+	job, err := client.CreateJob(ctx, req)
+	if herrors.CodeOf(err) == herrors.CodeNotFound {
+		return s.completeText(ctx, r, locale.T(r.telegramLanguage(), "channel.job-space-unavailable"),
+			"channel.phase.refused")
+	}
 	if err != nil {
 		return fmt.Errorf("create job: %w", err)
 	}

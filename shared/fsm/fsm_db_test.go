@@ -6,14 +6,62 @@ import (
 	"context"
 	"database/sql"
 	stderrors "errors"
+	"io"
+	"maps"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	herrors "github.com/letya999/h-hub/shared/errors"
+	"github.com/letya999/h-hub/shared/log"
 	"github.com/letya999/h-hub/shared/store"
 	"github.com/letya999/h-hub/shared/testkit"
 )
+
+func TestOutboxRecordsPermanentFailureAndBoundsTransientRetries(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	conn, kind := db(t)
+	if err := EnsureSchema(ctx, conn, "fsm"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if _, err := conn.ExecContext(context.Background(), `DELETE FROM fsm.outbox WHERE kind=$1`, kind); err != nil {
+			t.Error(err)
+		}
+	})
+	now := time.Now().UTC()
+	if _, err := conn.ExecContext(ctx, `INSERT INTO fsm.outbox (kind,machine_id,topic,due_at)
+		VALUES($1,'permanent','test',$2),($1,'temporary','test',$2),($1,'polling','test',$2)`, kind, now); err != nil {
+		t.Fatal(err)
+	}
+	pass := OutboxPass{Kind: kind, Now: func() time.Time { return now }, Limit: 8, Retry: time.Second}
+	runs := map[string]int{}
+	refusals := map[string]error{
+		"permanent": herrors.New(herrors.CodeNotFound, "err.not-found"),
+		"temporary": herrors.New(herrors.CodeUnavailable, "err.unavailable"),
+	}
+	handle := func(_ context.Context, row OutEffect) (bool, error) {
+		runs[row.MachineID]++
+		return false, refusals[row.MachineID]
+	}
+	logger := log.New("test", io.Discard)
+	for range outboxAttempts + 2 {
+		DispatchOutbox(ctx, conn, pass, handle, logger)
+		DispatchOutbox(ctx, conn, pass, handle, logger)
+		now = now.Add(time.Minute)
+	}
+	if !maps.Equal(runs, map[string]int{"permanent": 1, "temporary": outboxAttempts, "polling": outboxAttempts + 2}) {
+		t.Fatalf("unexpected handler runs: %v", runs)
+	}
+	for _, id := range []string{"permanent", "temporary"} {
+		if err := AwaitOutbox(ctx, conn, kind, id, "test"); herrors.CodeOf(err) != herrors.CodeUncertain {
+			t.Fatalf("await %s: %v", id, err)
+		}
+	}
+}
 
 // db opens a pool and gives the test its own scratch schema with the
 // fsm tables in it; the schema is dropped on cleanup, so tests never

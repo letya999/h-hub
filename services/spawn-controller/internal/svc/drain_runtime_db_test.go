@@ -101,19 +101,15 @@ func TestCatalogRefreshIsQueuedOnceAndPreservesQuarantine(t *testing.T) {
 	s := fixture.s
 	space, runtime := newID("space"), newID("rt")
 	seedRuntimeState(t, ctx, s, space, runtime, "quarantined")
-	req := sv1.RestartReq{Space: space, Digest: "digest", Key: "catalog", CatalogChanged: true}
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tx.Rollback() //nolint:errcheck // the test owns this transaction
+	req := sv1.RestartReq{Space: space, Digest: "retired-digest", Key: "catalog", CatalogChanged: true}
 	for range 2 {
-		if err := queueRestart(ctx, tx, restartIdle, req); err != nil {
-			t.Fatal(err)
+		if res, err := acceptRestart(s, ctx, req); err != nil || !res.OK {
+			t.Fatalf("catalog refresh with superseded digest: %+v %v", res, err)
 		}
 	}
-	if err := tx.Commit(); err != nil {
-		t.Fatal(err)
+	req.CatalogChanged = false
+	if _, err := acceptRestart(s, ctx, req); herrors.CodeOf(err) != herrors.CodeNotFound {
+		t.Fatalf("normal restart accepted retired digest: %v", err)
 	}
 	var effects int
 	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM fsm.outbox WHERE machine_id=$1 AND topic=$2`, space, restartIdle).Scan(&effects); err != nil || effects != 1 {

@@ -383,24 +383,12 @@ func (ad *tgAdapter) tgPhoto(ctx context.Context, intakeID string) (bool, error)
 	if err != nil {
 		return false, err
 	}
-	client, resolved, err := ad.s.taskClient(ctx, r.channel, r.external)
-	if err != nil {
-		return false, err
-	}
-	conv, err := channelConversation(ad.s, ctx, conversationAddress(r))
-	if err != nil {
-		return false, err
-	}
 	input := r.body
 	if input == "" {
 		input = "photo"
 	}
-	job, err := client.CreateJob(ctx, tv1.CreateJobReq{
-		Space: resolved.Space, Conversation: conv.Conversation, Input: input, Idem: r.id,
+	err = ad.s.createIntakeJob(ctx, r, tv1.CreateJobReq{Input: input,
 		Attachments: []tv1.Attachment{
 			{Mime: "image/jpeg", Data: base64.StdEncoding.EncodeToString(data)}}})
-	if err != nil {
-		return false, fmt.Errorf("create job: %w", err)
-	}
-	return true, ad.s.waitJob(ctx, r, job.ID)
+	return err == nil, err
 }
