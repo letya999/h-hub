@@ -13,9 +13,10 @@ import (
 func TestConnectorUnavailableRetainsTheServiceError(t *testing.T) {
 	t.Parallel()
 	response := httptest.NewRecorder()
-	refusal := herrors.New(herrors.CodeUnavailable, "err.github-http").With("status", http.StatusServiceUnavailable)
+	refusal := herrors.New(herrors.CodeUnavailable, "err.catalog-upstream-http").
+		With("provider", "GitHub").With("status", http.StatusServiceUnavailable)
 	err := writeToolRefusal(response, locale.RU, refusal, true)
-	const result = `{"code":"unavailable","error":"При загрузке исходников GitHub вернул HTTP 503.","reason":"err.github-http","retryable":false}` + "\n"
+	const result = `{"code":"unavailable","error":"Источник GitHub вернул HTTP 503. Проверьте общедоступность источника или пришлите точный адрес опубликованного образа.","reason":"err.catalog-upstream-http","retryable":false}` + "\n"
 	if err != nil || response.Code != http.StatusOK || response.Body.String() != result {
 		t.Fatalf("connector failure changed in transit: status %d, result %s, error %v", response.Code, response.Body, err)
 	}
