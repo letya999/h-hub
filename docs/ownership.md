@@ -10,8 +10,7 @@ The service headings name the owner. Built entries describe current code and tar
 
 Control plane · Postgres. Resolve people and issue scoped identity.
 
-- Principal and link-code machines, confirmed channel links, nonces, signing keys and operator audit.
-- Token kinds are run, service, operator, owner, bot, proof and act-as. Identity issues and scopes service, run, link and act-as credentials. Operator, bot and proof material originate in their declared installation paths.
+- Owns principal and link-code machines, confirmed channel links, nonces, signing keys and operator audit. Identity issues and scopes service, run, link and act-as credentials. Operator, bot and proof material originate in their declared installation paths.
 - Boundary. Tenant jobs live in task-engine. Credential values live in credential-broker.
 - Target. Use the shared CanAct predicate over verified claims. Keep issuance within identity-hub.
 
@@ -127,9 +126,7 @@ Secret zone · SQLCipher. Hold secrets and issue short-lived leases.
 Space zone · no database. Supervise the pinned Hermes process.
 
 - Owns Hermes config translation, native inventory and masks, the plugin, /opt/hermes paths, the admission bridge and session format. Publishes the mount manifest in the adapter image and the pinned skill archives as build artifacts.
-- Send run receipts to task-engine, model requests to model-gateway and tool requests to tool-hub.
-- Boundary. Spawn-controller launches and mounts. Tool-hub decides admission. Model-gateway owns model routing.
-- Target. Publish the adapter mount manifest and keep rendered Hermes config read-only to the upstream process.
+- Sends run receipts to task-engine, model requests to model-gateway and tool requests to tool-hub. Spawn-controller launches and mounts. Tool-hub decides admission. Model-gateway owns model routing. Target: publish the adapter mount manifest and keep rendered Hermes config read-only to the upstream process.
 
 | Status | Kind | Items |
 |---|---|---|
