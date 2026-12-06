@@ -4,7 +4,9 @@ package svc
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
+	"encoding/base64"
 	"errors"
 	"io"
 	"sync/atomic"
@@ -45,7 +47,11 @@ func TestApprovedEffectsAreIndependentAndStopRetrying(t *testing.T) {
 	case <-ctx.Done():
 		t.Fatal("the slow effect was never claimed")
 	}
-	fast := approveEffect(t, ctx, s, "fast")
+	var approval [3072]byte
+	if _, err := rand.Read(approval[:]); err != nil {
+		t.Fatal(err)
+	}
+	fast := approveEffect(t, ctx, s, base64.RawStdEncoding.EncodeToString(approval[:]))
 	failed := approveEffect(t, ctx, s, "failed")
 	waitApprovedEffect(t, ctx, db, fast, "answered", 1)
 	waitApprovedEffect(t, ctx, db, failed, "failed", 3)
@@ -74,7 +80,7 @@ func runApprovedEffects(t *testing.T, ctx context.Context, db *sql.DB, run func(
 
 func approveEffect(t *testing.T, ctx context.Context, s *ownerreq.Server, key string) string {
 	t.Helper()
-	request, err := ownerreq.ApproveHumanAction(s, ctx, idv1.RunClaims{Owner: "alice", Space: "space", Job: "job-" + key},
+	request, err := ownerreq.ApproveHumanAction(s, ctx, idv1.RunClaims{Owner: "alice", Space: "space", Job: "job-" + key[:min(len(key), 32)]},
 		ownerreq.ActionProposal{Key: key, Prompt: "Approve operation", Durable: true})
 	if err != nil {
 		t.Fatal(err)
