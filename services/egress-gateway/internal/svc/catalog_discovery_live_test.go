@@ -61,3 +61,17 @@ func TestLiveDockerHubImageFindsItsCatalogConfiguration(t *testing.T) {
 		t.Fatalf("unexpected Docker Hub catalog record %s", record.Name)
 	}
 }
+
+func TestLiveGitHubRepositoryPrefersTheVerifiedPublishedImage(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+	catalog := CatalogRecipes{Sources: publishedCatalogFixture}
+	record, err := catalog.readCatalog(ctx, ev1.CatalogReq{URL: "https://github.com/sooperset/mcp-atlassian"})
+	if err != nil {
+		t.Fatalf("published image discovery: %s", httpapi.ErrorMessage(locale.EN, httpapi.Normalize(err)))
+	}
+	if record.Git != nil || record.Repository == nil || record.Repository.Commit == "" || record.Image == "" || len(record.Configuration) == 0 {
+		t.Fatalf("repository did not resolve to its pinned published image: %s", record.Image)
+	}
+}

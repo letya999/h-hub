@@ -2,7 +2,11 @@ package svc
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -66,6 +70,43 @@ func TestVerifiedImageSourceReadsOnlyTheCommitNamedInItsLabels(t *testing.T) {
 	}
 }
 
+func TestGitReferenceSelectsPublishedImageBeforeReadingAnArchive(t *testing.T) {
+	t.Parallel()
+	revision := strings.Repeat("b", 40)
+	img := discoveryImage(":latest")
+	img.source, img.revision = "https://github.com/example/clock", revision
+	raw := "https://raw.githubusercontent.com/example/clock/"
+	artifacts := map[string]string{
+		raw + "HEAD/server.json": fmt.Sprintf(`{"packages":[{"registryType":"oci","identifier":%q,"transport":{"type":"stdio"}}]}`, discoveryRepo),
+		"https://api.github.com/repos/example/clock/commits/" + revision: fmt.Sprintf(`{"sha":%q,"url":%q}`, revision, "https://api.github.com/repos/example/clock/commits/"+revision),
+		raw + revision + "/.env.example":                                 "CLOCK_TOKEN=placeholder",
+	}
+	source := gitPublication{repo: "example/clock", fetch: gitArtifactFixture(t, raw+revision+"/", artifacts),
+		resolve: func(_ context.Context, ref string) (inspectedImage, error) {
+			if ref != discoveryRepo {
+				t.Errorf("unexpected image candidate: %s", ref)
+			}
+			return img, nil
+		}}
+	record, err := (CatalogRecipes{}).readGitReference(t.Context(), source)
+	if err != nil || record.Git != nil || record.Repository == nil || record.Repository.Commit != revision || record.Image != img.Reference {
+		t.Fatalf("repository resolved incorrectly: %+v, %v", record, err)
+	}
+}
+
+func gitArtifactFixture(t *testing.T, prefix string, artifacts map[string]string) func(context.Context, string) ([]byte, error) {
+	t.Helper()
+	return func(_ context.Context, address string) ([]byte, error) {
+		if value, ok := artifacts[address]; ok {
+			return []byte(value), nil
+		}
+		if !strings.HasPrefix(address, prefix) {
+			t.Errorf("unexpected Git request: %s", address)
+		}
+		return nil, herrors.New(herrors.CodeNotFound, "err.not-found")
+	}
+}
+
 func TestDockerRepositoryLinkNormalizesToItsImage(t *testing.T) {
 	t.Parallel()
 	ref := dockerHubImage("https://hub.docker.com/r/example/clock-image")
@@ -75,16 +116,49 @@ func TestDockerRepositoryLinkNormalizesToItsImage(t *testing.T) {
 	}
 }
 
+func TestGitHubRateLimitDoesNotTurnEvery403IntoThrottling(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		status          int
+		remaining, want string
+	}{
+		{http.StatusForbidden, "0", "err.github-rate-limit"},
+		{http.StatusForbidden, "100", ""},
+		{http.StatusTooManyRequests, "", "err.github-rate-limit"},
+	} {
+		t.Run(fmt.Sprint(tc.status, "-", tc.remaining), func(t *testing.T) {
+			t.Parallel()
+			req := httptest.NewRequest(http.MethodGet, "https://api.github.com/repos/example/clock/commits/HEAD", nil)
+			_, err := readDownload(&http.Response{Request: req, StatusCode: tc.status, Body: io.NopCloser(strings.NewReader("")),
+				Header: http.Header{"X-Ratelimit-Remaining": {tc.remaining}, "X-Ratelimit-Reset": {"1800000000"}}}, 128)
+			var got *herrors.Error
+			if tc.want == "" {
+				if !errors.Is(err, upstreamStatus(http.StatusForbidden)) {
+					t.Fatalf("GitHub refusal changed: %v", err)
+				}
+				return
+			}
+			if !errors.As(err, &got) || got.Key != tc.want || got.Details["reset"] != "2027-01-15T08:00:00Z" {
+				t.Fatalf("GitHub throttling lost its typed outcome: %v", err)
+			}
+		})
+	}
+}
+
 func TestGitImageRequiresMatchingSourceAndRevision(t *testing.T) {
 	t.Parallel()
-	candidate := ev1.CatalogRecord{Name: "example/clock", Version: strings.Repeat("a", 40)}
-	image := inspectedImage{source: "https://github.com/example/clock", revision: candidate.Version}
-	if !matchesGitRevision(image, candidate) {
+	candidate := gitPublication{repo: "example/clock", revision: strings.Repeat("a", 40)}
+	image := inspectedImage{source: "https://github.com/example/clock", revision: candidate.revision}
+	if !candidate.matchesImage(image) {
 		t.Fatal("the image from the exact repository and commit was refused")
 	}
 	image.revision = strings.Repeat("b", 40)
-	if matchesGitRevision(image, candidate) {
+	if candidate.matchesImage(image) {
 		t.Fatal("the image from a different commit was accepted")
+	}
+	candidate.revision = ""
+	if !candidate.matchesImage(image) {
+		t.Fatal("a repository link without an explicit commit refused the published image revision")
 	}
 }
 

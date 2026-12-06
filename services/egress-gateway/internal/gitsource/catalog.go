@@ -52,9 +52,6 @@ func fetchReviewedGit(ctx context.Context, source string, fetch func(context.Con
 	if err == nil {
 		return raw, nil
 	}
-	if herrors.CodeOf(err) == herrors.CodeNotFound {
-		return nil, herrors.New(herrors.CodeNotFound, "err.not-found").With("kind", "repository") //nolint:wrapcheck // shared error form
-	}
 	return nil, httpapi.Normalize(err) //nolint:wrapcheck // retain the typed upstream refusal
 }
 

@@ -220,11 +220,14 @@ func selectRegistryImage(ctx context.Context, wanted inspectedImage, candidates 
 			}
 		}
 	}
-	if len(matches) != 1 {
-		matches = latestRegistryImages(matches)
-	}
 	if len(matches) == 1 {
 		return matches[0], nil
+	}
+	if len(matches) > 1 {
+		if current := latestRegistryImages(matches); len(current) == 1 {
+			return current[0], nil
+		}
+		return registryImageCandidate{}, herrors.New(herrors.CodeConflict, "err.connector-image-ambiguous")
 	}
 	return registryImageCandidate{}, herrors.New(herrors.CodeInvalid, "err.connector-source")
 }

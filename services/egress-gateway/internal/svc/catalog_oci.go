@@ -110,7 +110,7 @@ func (c CatalogRecipes) dockerSourceRecord(ctx context.Context, source string) (
 		}
 	}
 	if len(candidates) > 1 {
-		return ev1.CatalogRecord{}, herrors.New(herrors.CodeConflict, "err.connector-pin-mismatch")
+		return ev1.CatalogRecord{}, herrors.New(herrors.CodeConflict, "err.connector-image-ambiguous")
 	}
 	if len(candidates) == 0 {
 		return ev1.CatalogRecord{}, herrors.New(herrors.CodeNotFound, "err.connector-source")

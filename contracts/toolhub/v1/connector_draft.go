@@ -405,7 +405,7 @@ func selectCatalogConfiguration(facts []ev1.CatalogFact, proposal *CatalogVerifi
 	}
 	selected := []ev1.CatalogFact{}
 	for _, fact := range facts {
-		if (fact.Proposed || fact.Role != "constant" && !fact.Required) && !slices.Contains(proposal.Selected, fact.Name) {
+		if selectableCatalogFact(fact) && !slices.Contains(proposal.Selected, fact.Name) {
 			continue
 		}
 		if fact.Proposed && slices.Contains(proposal.SecretFields, fact.Name) {
@@ -417,6 +417,10 @@ func selectCatalogConfiguration(facts []ev1.CatalogFact, proposal *CatalogVerifi
 		return nil, catalogConfigurationRefusal("configuration")
 	}
 	return selected, nil
+}
+
+func selectableCatalogFact(f ev1.CatalogFact) bool {
+	return f.Proposed || f.Role != "constant" && !f.Required
 }
 
 // MatchesCatalogLaunch compares published launch data. An empty tool list

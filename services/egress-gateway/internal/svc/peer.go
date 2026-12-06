@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"net/url"
 	"slices"
+	"strconv"
 	"time"
 
 	herrors "github.com/letya999/h-hub/shared/errors"
@@ -116,6 +117,9 @@ func downloadLimit(ctx context.Context, client *http.Client, address string, hea
 func readDownload(resp *http.Response, limit int64) ([]byte, error) {
 	defer resp.Body.Close() //nolint:errcheck // scoped response reader
 	if resp.StatusCode != http.StatusOK {
+		if refusal := githubRateLimit(resp); refusal != nil {
+			return nil, refusal
+		}
 		return nil, upstreamStatus(resp.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
@@ -128,4 +132,31 @@ func readDownload(resp *http.Response, limit int64) ([]byte, error) {
 		return nil, e
 	}
 	return body, nil
+}
+
+func githubRateLimit(resp *http.Response) *herrors.Error {
+	if resp.Request == nil || resp.Request.URL.Hostname() != "api.github.com" {
+		return nil
+	}
+	h := resp.Header
+	if resp.StatusCode != http.StatusTooManyRequests &&
+		(resp.StatusCode != http.StatusForbidden || h.Get("X-RateLimit-Remaining") != "0" && h.Get("Retry-After") == "") {
+		return nil
+	}
+	return herrors.New(herrors.CodeCapacity, "err.github-rate-limit").With("reset", githubResetTime(h))
+}
+
+func githubResetTime(h http.Header) string {
+	if value := h.Get("Retry-After"); value != "" {
+		if seconds, err := strconv.Atoi(value); err == nil && seconds >= 0 && seconds <= 86400 {
+			return time.Now().Add(time.Duration(seconds) * time.Second).UTC().Format(time.RFC3339)
+		}
+		if when, err := http.ParseTime(value); err == nil {
+			return when.UTC().Format(time.RFC3339)
+		}
+	}
+	if unix, err := strconv.ParseInt(h.Get("X-RateLimit-Reset"), 10, 64); err == nil && unix > 0 {
+		return time.Unix(unix, 0).UTC().Format(time.RFC3339)
+	}
+	return "—"
 }

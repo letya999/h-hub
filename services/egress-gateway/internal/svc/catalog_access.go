@@ -7,12 +7,6 @@ import (
 
 type CatalogRecipes struct{ Sources ev1.CatalogSources }
 
-func connectorMissingConfig(fields string) error {
-	err := herrors.New(herrors.CodeInvalid, "err.connector-missing-config")
-	err.Args = map[string]any{"fields": fields}
-	return err
-}
-
 func connectorNeedsReview(part string) error {
 	err := herrors.New(herrors.CodeInvalid, "err.connector-needs-review")
 	err.Args = map[string]any{"part": part}

@@ -26,7 +26,7 @@ func catalogCredential(record ev1.CatalogRecord, auth string) (ev1.CatalogRecord
 		if auth == "bearer" && access.Headers["Authorization"] != "" || auth == "basic" && access.Basic != nil {
 			return record, nil
 		}
-		return ev1.CatalogRecord{}, connectorMissingConfig(auth)
+		return ev1.CatalogRecord{}, connectorNeedsReview(auth)
 	}
 	result, err := directRemote(record.RemoteURL, auth)
 	record.Access, record.OAuth = result.Access, result.OAuth
@@ -43,12 +43,12 @@ func remoteCatalogAccess(endpoint string, headers []catalogHeader) (*ev1.Connect
 		name := http.CanonicalHeaderKey(h.Name)
 		field, ok := h.credentialField(name)
 		if !ok || access.Headers[name] != "" {
-			return nil, connectorMissingConfig("header " + name)
+			return nil, connectorNeedsReview("header " + name)
 		}
 		access.Headers[name] = field
 	}
 	if !access.Valid() || len(headers) > 8 {
-		return nil, connectorMissingConfig("headers")
+		return nil, connectorNeedsReview("headers")
 	}
 	return access, nil
 }

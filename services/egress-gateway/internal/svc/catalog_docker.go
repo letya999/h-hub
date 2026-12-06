@@ -147,7 +147,7 @@ func dockerRemoteRecord(source, choice string, entry dockerCatalogEntry) (ev1.Ca
 		return ev1.CatalogRecord{}, connectorNeedsReview("remote endpoint")
 	}
 	if len(s.Remote.Headers)+len(s.Secrets) > 0 {
-		return ev1.CatalogRecord{}, connectorMissingConfig("remote.headers, secrets")
+		return ev1.CatalogRecord{}, connectorNeedsReview("remote.headers, secrets")
 	}
 	return catalogRemote(ev1.CatalogRecord{Source: "docker", Name: s.Name, Version: "1", Provenance: source},
 		[]catalogRemoteEntry{{Type: s.Remote.Transport, URL: entry.Endpoint}}, choice)
@@ -305,5 +305,5 @@ func dockerCatalogHosts(raw []string) ([]string, error) {
 }
 
 func missingDockerFields(fields []string) error {
-	return connectorMissingConfig(strings.Join(fields[:min(8, len(fields))], ", "))
+	return connectorNeedsReview(strings.Join(fields[:min(8, len(fields))], ", "))
 }

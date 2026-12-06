@@ -69,10 +69,10 @@ func TestDockerCatalogNamesTheConfigurationItCannotLaunch(t *testing.T) {
 	server := dockerCatalogServer{Volumes: []string{"workspace:/data"}, User: "root", LongLived: true}
 	err := missingDockerFields(server.unsupportedLaunchFields())
 	var refusal *herrors.Error
-	if !errors.As(err, &refusal) || refusal.Key != "err.connector-missing-config" {
+	if !errors.As(err, &refusal) || refusal.Key != "err.connector-needs-review" {
 		t.Fatalf("the refusal did not carry the launch reason: %v", err)
 	}
-	if got := refusal.Args["fields"]; got != "volumes, user, longLived" {
+	if got := refusal.Args["part"]; got != "volumes, user, longLived" {
 		t.Fatalf("the refusal did not name the missing launch parts: %v", got)
 	}
 }
