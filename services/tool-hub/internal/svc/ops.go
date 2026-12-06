@@ -2,6 +2,7 @@ package svc
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -119,6 +120,9 @@ func (s *Server) invoke(ctx context.Context, r thv1.InvokeReq) (thv1.InvokeResp,
 		return thv1.InvokeResp{}, herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
 	c := toolCall{admission: d, name: r.Tool, args: r.Arguments, key: r.Key, language: r.Language}
+	if replay, found, err := projectedConnectorReplay(ctx, s, c); found || err != nil {
+		return replay, err
+	}
 	external := d.ts.Executor != "" || strings.HasPrefix(r.Tool, "conn_")
 	if external && !slices.EqualFunc(d.receipt.Caps, []string{".read"}, strings.HasSuffix) || slices.Contains(reviewedEffects, r.Tool) {
 		pending, err := approveToolEffect(ctx, s, c, ownerreq.ActionProposal{})
@@ -134,6 +138,10 @@ func runTool(ctx context.Context, s *Server, c toolCall, external bool) (thv1.In
 	if err != nil {
 		return thv1.InvokeResp{}, err
 	}
+	return completeToolResult(ctx, s, c, res, external)
+}
+
+func completeToolResult(ctx context.Context, s *Server, c toolCall, res json.RawMessage, external bool) (thv1.InvokeResp, error) {
 	if external || c.ts.Provider == "terminal" || c.name == "search_web" {
 		if _, err := s.db.ExecContext(ctx, `INSERT INTO memory_run_taint(run) SELECT $1 UNION SELECT 'job:' || $2 WHERE $2 <> '' ON CONFLICT DO NOTHING`,
 			c.claims.Run, c.claims.Job); err != nil {

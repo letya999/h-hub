@@ -1,6 +1,7 @@
 package svc
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -42,7 +43,7 @@ func awaitConnectorOrigin(ctx context.Context, s *Server, a ownerreq.ApprovedAct
 	conn, err := connectorSlot(ctx, s.db, a.Owner, a.Space, review.Target)
 	if err == nil {
 		draft, err := thv1.DecodeRecipe(conn.draft)
-		if err != nil || conn.request != a.Request || draft.OriginSetup != "bound" || draft.Access() == nil {
+		if err != nil || conn.request != cmp.Or(review.Prior, a.Request) || draft.OriginSetup != "bound" || draft.Access() == nil {
 			return "", herrors.ErrStale
 		}
 		return draft.Access().Origin, nil

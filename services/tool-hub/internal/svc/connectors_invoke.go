@@ -274,22 +274,52 @@ func (a connectorActivation) admitRecipe(ctx context.Context, tx *sql.Tx) error 
 }
 
 func callProjectedConnector(ctx context.Context, s *Server, c toolCall) (json.RawMessage, error) {
-	if c.key == "" || len(c.key) > 256 {
-		return nil, herrors.New(herrors.CodeInvalid, "err.missing-input")
+	conn, actual, err := activeProjectedConnector(ctx, s, c)
+	if err != nil {
+		return nil, err
 	}
-	def := projectedConnectorDef(c)
-	if def.Target == "" || def.Actual == "" {
-		return nil, herrors.New(herrors.CodeForbidden, "err.tool-denied")
-	}
-	conn, err := connectorSlot(ctx, s.db, c.claims.Owner, c.claims.Space, def.Target)
-	if err != nil || conn.state != "live" || conn.id != def.ConnectorID {
-		return nil, herrors.New(herrors.CodeForbidden, "err.tool-denied")
-	}
-	raw, err := dispatchProjectedConnector(ctx, s, c, conn, def.Actual)
+	raw, err := dispatchProjectedConnector(ctx, s, c, conn, actual)
 	if mcpv1.IsInventoryChange(err) {
 		return nil, errors.Join(err, retireConnectorInventory(ctx, s, conn, c.specDigest))
 	}
 	return raw, err
+}
+
+func projectedConnectorReplay(ctx context.Context, s *Server, c toolCall) (thv1.InvokeResp, bool, error) {
+	if !strings.HasPrefix(c.name, "conn_") {
+		return thv1.InvokeResp{}, false, nil
+	}
+	conn, _, err := activeProjectedConnector(ctx, s, c)
+	if err != nil {
+		return thv1.InvokeResp{}, false, err
+	}
+	raw, found, err := terminalResult(s, ctx, projectedConnectorReceipt(c, conn.id))
+	if !found || err != nil {
+		return thv1.InvokeResp{}, found, err
+	}
+	replay, err := completeToolResult(ctx, s, c, raw, true)
+	return replay, true, err
+}
+
+func activeProjectedConnector(ctx context.Context, s *Server, c toolCall) (connectorRow, string, error) {
+	if c.key == "" || len(c.key) > 256 {
+		return connectorRow{}, "", herrors.New(herrors.CodeInvalid, "err.missing-input")
+	}
+	def := projectedConnectorDef(c)
+	if def.Target == "" || def.Actual == "" {
+		return connectorRow{}, "", herrors.New(herrors.CodeForbidden, "err.tool-denied")
+	}
+	conn, err := connectorSlot(ctx, s.db, c.claims.Owner, c.claims.Space, def.Target)
+	if err != nil || conn.state != "live" || conn.id != def.ConnectorID {
+		return connectorRow{}, "", herrors.New(herrors.CodeForbidden, "err.tool-denied")
+	}
+	return conn, def.Actual, nil
+}
+
+func projectedConnectorReceipt(c toolCall, id string) terminalCall {
+	sum := sha256.Sum256([]byte(c.claims.Run + "\x00" + c.key))
+	return terminalCall{id: "connector-call-" + hex.EncodeToString(sum[:]), digest: fmt.Sprintf("%x", sha256.Sum256(
+		[]byte(id+"\x00"+c.name+"\x00"+c.specDigest+"\x00"+string(c.args))))}
 }
 
 func dispatchProjectedConnector(ctx context.Context, s *Server, c toolCall, conn connectorRow, actual string) (json.RawMessage, error) {
@@ -300,10 +330,8 @@ func dispatchProjectedConnector(ctx context.Context, s *Server, c toolCall, conn
 	if !recipe.Compatible() {
 		return nil, herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
-	sum := sha256.Sum256([]byte(c.claims.Run + "\x00" + c.key))
-	key := "connector-call-" + hex.EncodeToString(sum[:])
-	receipt := terminalCall{id: key, digest: fmt.Sprintf("%x", sha256.Sum256(
-		[]byte(conn.id+"\x00"+c.name+"\x00"+c.specDigest+"\x00"+string(c.args))))}
+	receipt := projectedConnectorReceipt(c, conn.id)
+	key := receipt.id
 	if recipe.Executor() == "remote-mcp" || recipe.Executor() == "command" {
 		return callEgressConnector(ctx, s, receipt, egressCall{Recipe: recipe, Connector: conn, Tool: actual, Args: c.args})
 	}

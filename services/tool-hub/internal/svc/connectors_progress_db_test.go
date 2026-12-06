@@ -4,6 +4,7 @@ package svc
 
 import (
 	"crypto/rand"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"testing"
@@ -16,6 +17,8 @@ import (
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	"github.com/letya999/h-hub/services/tool-hub/internal/ownerreq"
 	herrors "github.com/letya999/h-hub/shared/errors"
+	"github.com/letya999/h-hub/shared/fsm"
+	"github.com/letya999/h-hub/shared/store"
 	"github.com/letya999/h-hub/shared/testkit"
 )
 
@@ -81,5 +84,32 @@ func TestConnectorLaunchRetryRetainsTheVerifiedBinding(t *testing.T) {
 	latest.attempt, err = latestConnectorAttempt(ctx, db, conn.id)
 	if err != nil || latest.probeKey() == conn.probeKey() {
 		t.Fatalf("retry reused the failed launch key: %v", err)
+	}
+	assertLiveCatalogRetry(t, s, latest)
+}
+
+func assertLiveCatalogRetry(t *testing.T, s *Server, conn connectorRow) {
+	t.Helper()
+	ctx := t.Context()
+	if err := store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		return connectorMachine().Transition(ctx, tx, fsm.Request{ID: conn.id, Event: "activate", Actor: "probe"}, nil)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := pauseFailedAttempt(ctx, s, &conn.attempt); !errors.Is(err, ownerreq.ErrAwaitingExternalInput) {
+		t.Fatal(err)
+	}
+	live, err := connectorByID(ctx, s.db, conn.id)
+	if err != nil || live.state != "live" {
+		t.Fatalf("catalog refresh fixture has no live connection: %v", err)
+	}
+	edit := thv1.ConnectorEdit{ID: conn.id, Prior: live.request, Revision: conn.attempt.id, Action: "retry"}
+	if outcome, err := retryApprovedConnector(ctx, s, live, edit); err != nil || outcome != "channel.connector-retrying" {
+		t.Fatalf("owner could not retry the live catalog: %s, %v", outcome, err)
+	}
+	var pending int
+	if err := s.db.QueryRowContext(ctx, `SELECT count(*) FROM fsm.outbox
+		WHERE machine_id=$1 AND topic=$2 AND done_at IS NULL`, conn.id, connectorCatalogTopic).Scan(&pending); err != nil || pending != 1 {
+		t.Fatalf("live retry queued %d catalog refresh effects: %v", pending, err)
 	}
 }

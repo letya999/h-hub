@@ -106,7 +106,7 @@ func applyConnectorEdit(ctx context.Context, s *Server, a ownerreq.ApprovedActio
 }
 
 func retryApprovedConnector(ctx context.Context, s *Server, conn connectorRow, edit thv1.ConnectorEdit) (string, error) {
-	if conn.request != edit.Prior || conn.state != "pending" {
+	if conn.request != edit.Prior || !editAllowed(conn, "retry") {
 		return "channel.connector-refused", nil
 	}
 	_, err := retryConnectorAttempt(ctx, s, conn.id, edit.Revision)
@@ -152,6 +152,9 @@ func resumeReissuedForm(ctx context.Context, s *Server, a ownerreq.ApprovedActio
 	}
 	if r.state == recipeDraft {
 		review.DraftDigest, review.Changes = r.recipe.Digest, r.differences
+		if review.Recipe.OriginSetup == "bound" && r.recipe.OriginSetup == "required" {
+			review.OriginTemplate = &r.recipe
+		}
 	} else {
 		review.Installed = true
 		if _, err := reviewRights(ctx, s, a.Owner, a.Space, &review); err != nil {

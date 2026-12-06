@@ -198,12 +198,32 @@ func checkReviewRecipe(ctx context.Context, db *sql.DB, review *thv1.ConnectorRe
 	if !review.Installed && current.matchesDraft(review.DraftDigest) {
 		return nil
 	}
-	allowed := current.state == recipePublished || review.Rotates != "" || review.Retire && current.state == "retired"
-	approved := cmp.Or(review.OriginTemplate, &review.Recipe)
-	if !review.Installed || !allowed || current.recipe.Digest != approved.Digest {
+	if !review.Installed || !reviewAllowsRevision(review, current.state) {
 		return herrors.ErrStale
 	}
-	*approved = current.recipe
+	if review.Recipe.OriginSetup == "bound" {
+		return checkConfiguredReview(review, current.recipe)
+	}
+	if current.recipe.Digest != review.Recipe.Digest {
+		return herrors.ErrStale
+	}
+	review.Recipe = current.recipe
+	return nil
+}
+
+func reviewAllowsRevision(review *thv1.ConnectorReview, state string) bool {
+	return state == recipePublished || review.Rotates != "" || review.Retire && state == "retired"
+}
+
+func checkConfiguredReview(review *thv1.ConnectorReview, template thv1.Recipe) error {
+	if review.Recipe.Access() == nil {
+		return herrors.ErrStale
+	}
+	bound, err := thv1.BindRecipeOrigin(template, review.Recipe.Access().Origin)
+	if err != nil || bound.ContentDigest() != review.Recipe.ContentDigest() {
+		return herrors.ErrStale
+	}
+	review.OriginTemplate = &template
 	return nil
 }
 

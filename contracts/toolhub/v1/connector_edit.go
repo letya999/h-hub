@@ -23,7 +23,7 @@ func DecodeConnectorEdit(raw string) (ConnectorEdit, error) {
 func ConnectorEditAllowed(action, state string, hasAccess, hasDraft bool) bool {
 	switch action {
 	case "retry":
-		return state == "pending"
+		return state == "pending" || state == "live"
 	case "resend":
 		return state == "pending" && hasAccess && hasDraft
 	case "rotate":
