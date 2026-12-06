@@ -206,7 +206,7 @@ func (s *Server) serveTool(w http.ResponseWriter, r *http.Request, a *Admission)
 		if set == "terminal" && herrors.CodeOf(err) == herrors.CodeUnavailable {
 			err = herrors.New(herrors.CodeUncertain, "err.terminal-uncertain")
 		}
-		return writeToolRefusal(w, err)
+		return writeToolRefusal(w, err, set == "connectors")
 	}
 	return writeToolResult(s, w, a, call.Name, res)
 }
@@ -256,13 +256,13 @@ func toolClient(s *Server, a *Admission) *thv1.Client {
 	return &thv1.Client{T: thv1.HTTP{C: httpapi.NewClientTimeout(s.deps.Rendered.ToolURL, a.Token, timeout)}}
 }
 
-func writeToolRefusal(w http.ResponseWriter, err error) error {
-	var refusal *herrors.Error
-	if !errors.As(err, &refusal) || refusal.Code == herrors.CodeUnavailable {
+func writeToolRefusal(w http.ResponseWriter, err error, allowUnavailable bool) error {
+	refusal := httpapi.Normalize(err)
+	if !allowUnavailable && refusal.Code == herrors.CodeUnavailable {
 		return fmt.Errorf("tool hub: %w", err)
 	}
 	result := map[string]any{"reason": refusal.Key, "error": locale.T(locale.EN, refusal.Key)}
-	if refusal.Code == herrors.CodeUncertain {
+	if refusal.Code == herrors.CodeUncertain || refusal.Code == herrors.CodeUnavailable {
 		result["code"], result["retryable"] = string(refusal.Code), false
 	}
 	if finding := skillFindingDetails(refusal.Details); finding != nil {
