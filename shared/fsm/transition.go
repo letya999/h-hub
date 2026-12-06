@@ -41,14 +41,11 @@ func (m *Machine) Create(ctx context.Context, tx *sql.Tx, clk Clock, r CreateReq
 	if !m.states[r.Initial] {
 		return specErr("state", r.Initial, "unknown initial")
 	}
-	d := m.deadlineFor(r.Initial, clk.Now())
-	if !r.Deadline.IsZero() {
-		if d.at == nil {
-			return specErr("state", r.Initial, "no deadline to override")
-		}
-		d.at = &r.Deadline
+	d, err := m.deadlineFor(r.Initial, clk.Now(), r.Deadline)
+	if err != nil {
+		return err
 	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO `+m.table("machines")+`
+	_, err = tx.ExecContext(ctx, `INSERT INTO `+m.table("machines")+`
 		(kind, id, state, deadline_at, deadline_event, deadline_actor, actor)
 		VALUES ($1,$2,$3,$4,$5,$6,$7)`,
 		m.kind, r.ID, r.Initial, m.deadlineValue(d.at), d.event, d.actor, r.Actor)
@@ -70,13 +67,18 @@ type armed struct {
 	actor *string
 }
 
-func (m *Machine) deadlineFor(state string, now time.Time) armed {
+func (m *Machine) deadlineFor(state string, now, at time.Time) (armed, error) {
 	d, ok := m.deadlines[state]
 	if !ok {
-		return armed{}
+		if !at.IsZero() {
+			return armed{}, specErr("state", state, "no deadline to override")
+		}
+		return armed{}, nil
 	}
-	at := now.Add(d.TTL)
-	return armed{at: &at, event: &d.Event, actor: &d.Actor}
+	if at.IsZero() {
+		at = now.Add(d.TTL)
+	}
+	return armed{at: &at, event: &d.Event, actor: &d.Actor}, nil
 }
 
 // Transition moves a machine through a declared edge inside the
@@ -97,12 +99,9 @@ func (m *Machine) Transition(ctx context.Context, tx *sql.Tx, r Request, hook Ho
 		now = time.Now().UTC()
 	}
 	return m.commitTransition(ctx, tx, commit{
-		version: version, chg: chg, hook: hook, at: now, limit: r.DeadlineLimit})
+		version: version, chg: chg, hook: hook, at: now, limit: r.DeadlineLimit, deadline: r.Deadline})
 }
 
-// readRow reads without a lock: the CAS update in commitTransition is
-// the arbiter, so concurrent writers get a clean ErrStale rather than
-// a serialized second write.
 func (m *Machine) readRow(ctx context.Context, tx *sql.Tx, id string) (string, int64, error) {
 	var state string
 	var version int64
@@ -119,18 +118,19 @@ func (m *Machine) readRow(ctx context.Context, tx *sql.Tx, id string) (string, i
 	return state, version, nil
 }
 
-// commit bundles what one CAS write needs: the pre-read version, the
-// change to commit, the optional same-tx hook and the deadline clock.
 type commit struct {
-	version int64
-	chg     Change
-	hook    Hook
-	at      time.Time
-	limit   time.Time
+	version         int64
+	chg             Change
+	hook            Hook
+	at              time.Time
+	limit, deadline time.Time
 }
 
 func (m *Machine) commitTransition(ctx context.Context, tx *sql.Tx, c commit) error {
-	d := m.deadlineFor(c.chg.To, c.at)
+	d, err := m.deadlineFor(c.chg.To, c.at, c.deadline)
+	if err != nil {
+		return err
+	}
 	if !c.limit.IsZero() && d.at == nil {
 		return specErr("state", c.chg.To, "no deadline to limit")
 	}

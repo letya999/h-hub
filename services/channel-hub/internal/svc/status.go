@@ -82,7 +82,7 @@ func stepLine(lang locale.Lang, step cv1.OperationStep, now int64) string {
 		return locale.T(lang, "status.elapsed", "seconds", step.Finished-step.Started)
 	case step.State == cv1.StepRunning && step.Started > 0:
 		return locale.T(lang, "status.elapsed", "seconds", now-step.Started)
-	case step.State == cv1.StepWaitingUser && step.ID == "credential" && step.Bound > now:
+	case step.State == cv1.StepWaitingUser && step.Bound > now:
 		return locale.T(lang, "status.waiting-credential", "minutes", (step.Bound-now+30)/60)
 	}
 	return ""

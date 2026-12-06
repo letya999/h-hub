@@ -28,7 +28,7 @@ func TestRenderStatusCardWaiting(t *testing.T) {
 	t.Parallel()
 	card := renderStatusCard(locale.EN, installStatus(nil), 1100)
 	for _, want := range []string{"Installing proofbridge-basic", "✓ Prepare", "12 s", "● Credential",
-		"submit the credential form", "17 min", "○ Verification"} {
+		"waiting for you", "17 min", "○ Verification"} {
 		if !strings.Contains(card, want) {
 			t.Fatalf("card misses %q:\n%s", want, card)
 		}
@@ -63,7 +63,7 @@ func TestRenderStatusCardOutcome(t *testing.T) {
 func TestRenderStatusCardRussian(t *testing.T) {
 	t.Parallel()
 	card := renderStatusCard(locale.RU, installStatus(nil), 1100)
-	if !strings.Contains(card, "Установка proofbridge-basic") || !strings.Contains(card, "введите ключ в форме") {
+	if !strings.Contains(card, "Установка proofbridge-basic") || !strings.Contains(card, "ждём вашего действия") {
 		t.Fatalf("russian catalog not applied:\n%s", card)
 	}
 }

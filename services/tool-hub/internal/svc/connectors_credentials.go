@@ -135,7 +135,7 @@ func sendConnectorForm(ctx context.Context, s *Server, a ownerreq.ApprovedAction
 			return fmt.Errorf("preflight trusted credential delivery: %w", err)
 		}
 	}
-	deadline := s.deps.Now().Add(4 * time.Minute).Unix()
+	deadline := conn.attempt.deadline.Unix()
 	return deliverCredentialForm(ctx, s, review.FormDelivery(b, conn.id, a.Conversation, deadline, locale.FromCode(a.Language)))
 }
 

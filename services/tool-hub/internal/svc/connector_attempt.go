@@ -16,16 +16,21 @@ import (
 
 const attemptKind = "connector-attempt"
 
-var attemptActors = map[string]string{
-	"approved": "tool-hub", "slot-reserved": "tool-hub", "building": "tool-hub", "built": "tool-hub", "verifying": "tool-hub",
-	"form-open": "owner", "awaiting-review": "operator", "failed": "owner",
+var attemptStages = map[string]fsm.Deadline{
+	"approved":        {Event: "expire", Actor: "tool-hub", TTL: 2 * time.Minute},
+	"slot-reserved":   {Event: "expire", Actor: "tool-hub", TTL: 2 * time.Minute},
+	"building":        {Event: "expire", Actor: "tool-hub", TTL: 6 * time.Minute},
+	"built":           {Event: "expire", Actor: "tool-hub", TTL: 2 * time.Minute},
+	"form-open":       {Event: "expire", Actor: "owner", TTL: 4 * time.Minute},
+	"verifying":       {Event: "expire", Actor: "tool-hub", TTL: 2 * time.Minute},
+	"awaiting-review": {Event: "expire", Actor: "owner", TTL: 3 * time.Minute},
 }
 
 var attemptMachine = newAttemptMachine()
 
 func newAttemptMachine() *fsm.Machine {
 	spec := fsm.Spec{Kind: attemptKind, Final: []string{"ready", "failed", "expired", "cancelled"},
-		Deadlines: map[string]fsm.Deadline{}, Edges: []fsm.Edge{
+		Deadlines: attemptStages, Edges: []fsm.Edge{
 			{From: "approved", Event: "reserve", To: "slot-reserved"},
 			{From: "slot-reserved", Event: "build", To: "building"},
 			{From: "building", Event: "built", To: "built"},
@@ -36,8 +41,7 @@ func newAttemptMachine() *fsm.Machine {
 			{From: "verifying", Event: "ready", To: "ready"},
 			{From: "verifying", Event: "review", To: "awaiting-review"},
 		}}
-	for _, stage := range []string{"approved", "slot-reserved", "building", "built", "form-open", "verifying", "awaiting-review"} {
-		spec.Deadlines[stage] = fsm.Deadline{Event: "expire", Actor: attemptActors[stage], TTL: 20 * time.Minute}
+	for stage := range attemptStages {
 		spec.Edges = append(spec.Edges, fsm.Edge{From: stage, Event: "expire", To: "expired"},
 			fsm.Edge{From: stage, Event: "fail", To: "failed"}, fsm.Edge{From: stage, Event: "cancel", To: "cancelled"})
 	}
@@ -49,20 +53,20 @@ func newAttemptMachine() *fsm.Machine {
 }
 
 type connectorAttempt struct {
-	id                     int64
+	id, revision           int64
 	approval, digest, slot string
 	stage                  string
-	expires                time.Time
+	expires, deadline      time.Time
 }
 
 func (a connectorAttempt) key() string { return strconv.FormatInt(a.id, 10) }
 
-const attemptSelect = `SELECT a.id,a.approval,a.digest,COALESCE(a.connector,''),m.state,a.expires_at
+const attemptSelect = `SELECT a.id,a.approval,a.digest,COALESCE(a.connector,''),m.state,a.expires_at,COALESCE(m.deadline_at,a.expires_at),m.version
 	FROM connector_attempts a JOIN fsm.machines m ON m.kind='connector-attempt' AND m.id=a.id::text `
 
 func scanAttempt(row store.RowScanner) (connectorAttempt, error) {
 	var a connectorAttempt
-	err := row.Scan(&a.id, &a.approval, &a.digest, &a.slot, &a.stage, &a.expires)
+	err := row.Scan(&a.id, &a.approval, &a.digest, &a.slot, &a.stage, &a.expires, &a.deadline, &a.revision)
 	if errors.Is(err, sql.ErrNoRows) {
 		return a, herrors.New(herrors.CodeNotFound, "err.not-found")
 	}
@@ -109,15 +113,21 @@ func insertConnectorAttempt(ctx context.Context, tx *sql.Tx, a connectorAttempt,
 	if err != nil {
 		return a, fmt.Errorf("store connector attempt revision: %w", err)
 	}
+	a.deadline = stageDeadline(a.stage, now, a.expires)
 	err = attemptMachine.Create(ctx, tx, hubClock{func() time.Time { return now }},
-		fsm.CreateReq{ID: a.key(), Initial: a.stage, Actor: "tool-hub", Deadline: a.expires})
+		fsm.CreateReq{ID: a.key(), Initial: a.stage, Actor: "tool-hub", Deadline: a.deadline})
 	if err != nil {
 		return a, fmt.Errorf("open connector attempt: %w", err)
 	}
-	if err := queueAttemptStatusTx(ctx, tx, a.id); err != nil {
-		return a, err
+	return a, queueAttemptStatusTx(ctx, tx, a.id)
+}
+
+func stageDeadline(stage string, now, cap time.Time) time.Time {
+	deadline := now.Add(attemptStages[stage].TTL)
+	if cap.Before(deadline) {
+		return cap
 	}
-	return a, nil
+	return deadline
 }
 
 type attemptStep struct {
@@ -128,11 +138,11 @@ type attemptStep struct {
 func stepConnectorAttempt(ctx context.Context, s *Server, a *connectorAttempt, step attemptStep) error {
 	now := s.deps.Now()
 	req := fsm.Request{ID: a.key(), Event: step.event, Actor: "tool-hub", At: now}
-	if !a.expires.After(now) {
+	if !a.deadline.After(now) {
 		return herrors.ErrStale
 	}
 	if !attemptMachine.Terminal(step.next) {
-		req.DeadlineLimit = a.expires
+		req.Deadline = stageDeadline(step.next, now, a.expires)
 	}
 	err := store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		return attemptMachine.Transition(ctx, tx, req, func(ctx context.Context, tx *sql.Tx, ch fsm.Change) error {
@@ -147,7 +157,7 @@ func stepConnectorAttempt(ctx context.Context, s *Server, a *connectorAttempt, s
 	if err != nil {
 		return fmt.Errorf("move connector attempt to %s: %w", step.next, err)
 	}
-	a.stage = step.next
+	a.stage, a.deadline = step.next, req.Deadline
 	return nil
 }
 

@@ -5,12 +5,14 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
 	chv1 "github.com/letya999/h-hub/contracts/channel/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
+	"github.com/letya999/h-hub/services/tool-hub/internal/ownerreq"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
 )
@@ -22,10 +24,9 @@ import (
 var attemptStepStages = []struct {
 	id, label string
 	stages    []string
-	waiting   bool
 }{
 	{id: "prepare", label: "Prepare", stages: []string{"approved", "slot-reserved", "building", "built"}},
-	{id: "credential", label: "Credential", stages: []string{"form-open"}, waiting: true},
+	{id: "credential", label: "Credential", stages: []string{"form-open"}},
 	{id: "verify", label: "Verify", stages: []string{"verifying", "awaiting-review"}},
 }
 
@@ -47,10 +48,8 @@ type attemptOperationView struct {
 
 func attemptStepIndex(stage string) int {
 	for i, step := range attemptStepStages {
-		for _, s := range step.stages {
-			if s == stage {
-				return i
-			}
+		if slices.Contains(step.stages, stage) {
+			return i
 		}
 	}
 	return -1
@@ -83,10 +82,8 @@ func failureStepIndex(history []attemptTransition) int {
 
 func firstEntry(history []attemptTransition, stages []string) time.Time {
 	for _, row := range history {
-		for _, s := range stages {
-			if row.toState == s {
-				return row.at
-			}
+		if slices.Contains(stages, row.toState) {
+			return row.at
 		}
 	}
 	return time.Time{}
@@ -103,13 +100,7 @@ func stepExit(history []attemptTransition, stages []string, entered time.Time) t
 		if row.at.Before(entered) {
 			continue
 		}
-		inside := false
-		for _, s := range stages {
-			if row.toState == s {
-				inside = true
-			}
-		}
-		if !inside {
+		if !slices.Contains(stages, row.toState) {
 			return row.at
 		}
 	}
@@ -130,6 +121,7 @@ func projectAttemptOperation(v attemptOperationView, created time.Time) chv1.Ope
 	current := attemptStepIndex(v.stage)
 	outcome := terminalOutcome(v.stage)
 	terminal := outcome != ""
+	waiting := attemptStages[v.stage].Actor == "owner"
 	if terminal {
 		current = failureStepIndex(v.history)
 		if outcome == "done" {
@@ -143,15 +135,13 @@ func projectAttemptOperation(v attemptOperationView, created time.Time) chv1.Ope
 		switch {
 		case terminal && i < current:
 			step.State = chv1.StepDone
-		case terminal && i == current && outcome == "done":
-			step.State = chv1.StepDone
 		case terminal && i == current:
 			step.State = chv1.StepFailed
 		case terminal:
 			step.State = chv1.StepSkipped
 		case i < current:
 			step.State = chv1.StepDone
-		case i == current && def.waiting:
+		case i == current && waiting:
 			step.State = chv1.StepWaitingUser
 		case i == current:
 			step.State = chv1.StepRunning
@@ -170,14 +160,10 @@ func projectAttemptOperation(v attemptOperationView, created time.Time) chv1.Ope
 	status := chv1.OperationStatus{
 		Operation: "connector-attempt-" + v.id, Owner: v.owner, Conversation: v.conversation,
 		Kind: "connector-install", Title: v.target, Steps: steps,
-		StartedAt: created.Unix(), Revision: v.revision,
+		StartedAt: created.Unix(), Revision: v.revision, Notify: terminal || waiting,
 	}
 	if terminal {
 		status.Outcome = &chv1.OperationResult{State: outcome}
-		status.Notify = true
-	}
-	if !terminal && current >= 0 && attemptStepStages[current].waiting {
-		status.Notify = true
 	}
 	return status
 }
@@ -238,22 +224,18 @@ func loadAttemptOperationView(ctx context.Context, db *sql.DB, key string) (atte
 		return view, time.Time{}, fmt.Errorf("read attempt approval: %w", err)
 	}
 	target := a.slot
+	action, _ = ownerreq.DurableActionKey(action)
 	if raw, ok := strings.CutPrefix(action, externalApproval); ok {
 		if review, decErr := thv1.DecodeConnectorReview(raw); decErr == nil && review.Target != "" {
 			target = review.Target
 		}
-	}
-	var revision int64
-	if err := db.QueryRowContext(ctx, `SELECT version FROM fsm.machines WHERE kind=$1 AND id=$2`,
-		attemptKind, key).Scan(&revision); err != nil {
-		return view, time.Time{}, fmt.Errorf("read attempt revision: %w", err)
 	}
 	history, created, err := loadAttemptHistory(ctx, db, key)
 	if err != nil {
 		return view, time.Time{}, err
 	}
 	view = attemptOperationView{id: key, target: target, owner: owner, conversation: conv,
-		stage: a.stage, expires: a.expires, history: history, revision: revision}
+		stage: a.stage, expires: a.deadline, history: history, revision: a.revision}
 	return view, created, nil
 }
 

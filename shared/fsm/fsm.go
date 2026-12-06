@@ -194,14 +194,14 @@ func checkSchema(name string) error {
 // identity, and the outbox effects to commit with it. At overrides the
 // clock used to arm the next deadline (zero means the wall clock).
 // A nonzero DeadlineLimit caps the next deadline at the earlier of
-// the limit and any previous deadline.
+// the limit and any previous deadline. Deadline can override the TTL.
 type Request struct {
-	ID            string
-	Event         string
-	Actor         string
-	At            time.Time
-	DeadlineLimit time.Time
-	Effects       []Effect
+	ID                      string
+	Event                   string
+	Actor                   string
+	At                      time.Time
+	DeadlineLimit, Deadline time.Time
+	Effects                 []Effect
 }
 
 // Change describes a committed transition for hooks.

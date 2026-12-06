@@ -67,7 +67,7 @@ func TestConnectorLaunchRetryRetainsTheVerifiedBinding(t *testing.T) {
 	}
 	if result, err := connectorProgress(ctx, s, req); err != nil || result.State != "pending" ||
 		result.Attempt == nil || result.Attempt.Revision <= a.id || result.Attempt.State != "verifying" ||
-		result.Attempt.ExpiresAt != a.expires.Unix() {
+		result.Attempt.ExpiresAt > a.expires.Unix() {
 		t.Fatalf("verified user could not retry a launch: %+v %v", result, err)
 	}
 	if _, err := connectorProgress(ctx, s, req); herrors.CodeOf(err) != herrors.CodeStale {

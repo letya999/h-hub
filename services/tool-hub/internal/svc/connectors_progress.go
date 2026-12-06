@@ -22,6 +22,6 @@ func connectorProgress(ctx context.Context, s *Server, req cv1.FormProgressReq) 
 	if err != nil {
 		return cv1.ConnectorFormState{}, err
 	}
-	progress := &cv1.ConnectorAttemptProgress{State: a.stage, Revision: a.id, ExpiresAt: a.expires.Unix(), NextActor: attemptActors[a.stage]}
+	progress := &cv1.ConnectorAttemptProgress{State: a.stage, Revision: a.id, ExpiresAt: a.deadline.Unix(), NextActor: attemptStages[a.stage].Actor}
 	return cv1.ConnectorFormState{State: progress.Activation(conn.state), Attempt: progress}, nil
 }

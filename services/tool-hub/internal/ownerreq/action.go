@@ -42,8 +42,7 @@ func FollowApproval(s *Server, ctx context.Context, parent ApprovedAction, p Act
 	if err != nil {
 		return err
 	}
-	claims := idv1.RunClaims{Owner: r.owner, Space: r.space}
-	_, err = s.create(ctx, caller{claims: claims, action: durablePrefix + p.Group + p.Key, human: true, durable: true},
+	_, err = s.create(ctx, caller{claims: idv1.RunClaims{Owner: r.owner, Space: r.space}, action: durablePrefix + p.Group + p.Key, human: true, durable: true},
 		orv1.CreateReq{Owner: r.owner, Space: r.space, Conversation: r.conv, Kind: orv1.KindApproval,
 			Prompt: p.Prompt, TTLSec: int64(maxTTL.Seconds())})
 	return err

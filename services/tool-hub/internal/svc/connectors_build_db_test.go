@@ -4,6 +4,7 @@ package svc
 
 import (
 	"crypto/rand"
+	"database/sql"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 	"github.com/letya999/h-hub/services/tool-hub/internal/ownerreq"
 	herrors "github.com/letya999/h-hub/shared/errors"
+	"github.com/letya999/h-hub/shared/store"
 	"github.com/letya999/h-hub/shared/testkit"
 )
 
@@ -78,6 +80,27 @@ func TestConnectorAttemptExpiryReleasesReservedSlot(t *testing.T) {
 	testkit.Deny(t, "adr.connector-attempt.resumable", herrors.CodeOf(err) == herrors.CodeNotFound)
 	_, err = retryConnectorAttempt(ctx, s, conn.id, a.id)
 	testkit.Deny(t, "adr.connector-attempt.resumable", herrors.CodeOf(err) == herrors.CodeStale)
+}
+
+func TestConnectorStagesPersistDistinctDeadlines(t *testing.T) {
+	t.Parallel()
+	ctx, db := toolDB(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	for stage, minutes := range map[string]int{"approved": 2, "slot-reserved": 2, "building": 6,
+		"built": 2, "form-open": 4, "verifying": 2, "awaiting-review": 3} {
+		a, err := store.Transaction(ctx, db, func(tx *sql.Tx) (connectorAttempt, error) {
+			return insertConnectorAttempt(ctx, tx, connectorAttempt{approval: rand.Text(), digest: "recipe", stage: stage,
+				expires: now.Add(10 * time.Minute)}, now)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := scanAttempt(db.QueryRowContext(ctx, attemptSelect+" WHERE a.id=$1", a.id))
+		want := now.Add(time.Duration(minutes) * time.Minute)
+		if err != nil || got.stage != stage || !got.deadline.Equal(want) {
+			t.Fatalf("stage %s deadline = %v, want %v: %v", stage, got.deadline, want, err)
+		}
+	}
 }
 
 func TestNewApprovalSupersedesOnlyItsSlotAttempt(t *testing.T) {

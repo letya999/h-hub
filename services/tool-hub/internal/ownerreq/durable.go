@@ -22,7 +22,8 @@ type ApprovedAction struct {
 	LastClaim                                               bool
 }
 
-func (r request) durable() bool { return strings.HasPrefix(r.action, durablePrefix) }
+func DurableActionKey(stored string) (string, bool) { return strings.CutPrefix(stored, durablePrefix) }
+func (r request) durable() bool                     { return strings.HasPrefix(r.action, durablePrefix) }
 func (r request) replaysAnswer() bool {
 	return r.durable() && r.state != "pending" && r.state != "expired"
 }
@@ -46,7 +47,7 @@ func (s *Server) applyApprovedAction(ctx context.Context, id string, last bool) 
 	if err != nil {
 		return "", err
 	}
-	key, ok := strings.CutPrefix(r.action, durablePrefix)
+	key, ok := DurableActionKey(r.action)
 	if !ok || r.state != "applying" || r.answer != "yes" || !r.usedAt.Valid || s.deps.ApprovedAction == nil {
 		return "", fmt.Errorf("invalid approved action binding")
 	}
