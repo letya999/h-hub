@@ -19,8 +19,15 @@ For `choose_endpoint`, let the user pick one of the returned addresses using
 `choose` when available. Keep the original `recipe` and `auth` values. Pass
 the exact choice in `endpoint`.
 
+For a GitHub Packages link, pass the link itself as `recipe`. A GHCR image
+without a tag uses `latest`.
+
+Pass a GitHub repository or commit link directly as `recipe`. An imported Git
+draft can be reviewed from that link. If the tool requests launch or access
+metadata, report the specific gap for the requested source.
+
 For a raw OCI address, supply it as `recipe`. Ask for the entry URL and
-pass it as `source` only after an `err.connector-source` response. After
+pass it as `source` only if the tool asks for the catalog entry. After
 approval, a recipe requiring credentials produces a protected form in this
 conversation. For a remote MCP endpoint, pass `auth: "bearer"` when the user
 requests a Bearer API key or `auth: "basic"` for HTTP Basic credentials. Wait

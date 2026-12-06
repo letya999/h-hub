@@ -18,6 +18,7 @@ type GitArchiveLock struct {
 }
 
 const GitSourceDir = "/opt/hhub-source"
+const MaxGitArchive = 24 << 20
 
 var gitCommit = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 var gitArchivePath = regexp.MustCompile(`^/[A-Za-z0-9][A-Za-z0-9_-]{0,99}/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}/tar\.gz/[0-9a-f]+$`)

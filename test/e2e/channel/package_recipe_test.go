@@ -53,7 +53,7 @@ func TestGitPackageBuildsAndRunsThePinnedSource(t *testing.T) {
 	t.Parallel()
 	testkit.Req(t, "adr.package-hosts.reviewed-build", "adr.connector-recipe-contract.evidenced-recipe")
 	const commit = "7fd1a60b01f91b314f59955a4e4d4e80d8edf11d"
-	const ref = "package:git-source-proof@1.0.0"
+	ref := "package:git-source-proof-" + Nonce + "@1.0.0"
 	req := thv1.RecipeImportReq{Ref: ref, Package: &thv1.PackageRecipe{
 		Lock: wv1.PackageLock{
 			URL:    "https://codeload.github.com/octocat/Hello-World/tar.gz/" + commit,
@@ -76,7 +76,7 @@ func TestGitPackageBuildsAndRunsThePinnedSource(t *testing.T) {
 	if _, err := client.RecipeImport(t.Context(), req); herrors.CodeOf(err) != herrors.CodeConflict {
 		t.Fatalf("unverified archive built an image: %v", err)
 	}
-	checkGitLaunch(t, ref, commit)
+	checkGitLaunch(t, first.Recipe.Ref(), commit)
 	testkit.Deny(t, "adr.package-hosts.reviewed-build", true)
 }
 
@@ -84,8 +84,8 @@ func checkGitLaunch(t *testing.T, ref, commit string) {
 	t.Helper()
 	f := newWorkspaceProof(t, "git-package-"+Nonce)
 	f.activate("user", `{"grants":{"allow":["tools.use"]}}`)
-	f.activate("platform", `{"tools":{"core":["ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage"]}}`)
-	active := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage"]}}`)
+	f.activate("platform", `{"tools":{"core":["ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage","connectors.review"]}}`)
+	active := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.review"]}}`)
 	const git = "https://github.com/octocat/Hello-World/tree/"
 	client, run := probeClient(t, f, active.Digest)
 	args := fmt.Sprintf(`{"recipe":%q,"target":"unreviewed"}`, git+strings.Repeat("a", 40))
@@ -93,13 +93,16 @@ func checkGitLaunch(t *testing.T, ref, commit string) {
 	testkit.Deny(t, "adr.connector-recipe-contract.evidenced-recipe", herrors.CodeOf(err) == herrors.CodeNotFound)
 	f.assertNoRequest(f.cursor)
 	input := f.load("connect-git", []workspaceStep{
-		{Calls: []workspaceCall{{"connectors_begin", fmt.Sprintf(`{"recipe":%q,"target":"gitsource"}`, git+commit)}}},
+		{Calls: []workspaceCall{{"connectors_begin", fmt.Sprintf(`{"recipe":%q,"target":"gitsource"}`, ref)}}},
 		{ToolResult: `"state":"pending"`, Respond: "Git recipe confirmation pending."},
 	})
 	f.chat("connect-git", input, ref)
 	f.inject("approve-git", "1", f.cursor)
 	f.wait("Connector connected.")
 	f.script("read-reviewed-git", []workspaceCheck{{"conn_gitsource_read_source", `{}`, "Hello World"}})
+	f.script("repo-without-launch", []workspaceCheck{{"connectors_begin",
+		`{"recipe":"https://github.com/octocat/Spoon-Knife","target":"unreviewed"}`,
+		"No supported MCP entry point was found"}})
 }
 
 const gitReadmeMCP = `import json, sys

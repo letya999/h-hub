@@ -58,7 +58,7 @@ func TestGitCatalogNamesALaunchGap(t *testing.T) {
 	}
 	_, err := Read(t.Context(), "acme/fixture", commit, fetch)
 	var refusal *herrors.Error
-	if !errors.As(err, &refusal) || refusal.Key != "err.connector-needs-review" || refusal.Args["part"] != "launch" {
+	if !errors.As(err, &refusal) || refusal.Key != "err.git-launch" {
 		t.Fatalf("Git launch gap was not typed: %v", err)
 	}
 }

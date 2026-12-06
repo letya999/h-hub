@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"path"
 	"regexp"
 	"runtime"
@@ -18,10 +19,35 @@ import (
 )
 
 var (
-	imageName   = regexp.MustCompile(`^[a-z0-9]+([._-][a-z0-9]+)*(/[a-z0-9]+([._-][a-z0-9]+)*)+$`)
-	imageTag    = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$`)
-	imageDigest = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
+	imageName         = regexp.MustCompile(`^[a-z0-9]+([._-][a-z0-9]+)*(/[a-z0-9]+([._-][a-z0-9]+)*)+$`)
+	imageTag          = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$`)
+	imageDigest       = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
+	githubPackagePath = regexp.MustCompile(`^/([A-Za-z0-9][A-Za-z0-9_-]{0,99})/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}/pkgs/container/(.{1,300}?)/?$`)
 )
+
+func githubPackageOCI(raw string) string {
+	u, err := publicURL(raw)
+	if err != nil || u.Host != "github.com" {
+		return ""
+	}
+	parts := githubPackagePath.FindStringSubmatch(u.Path)
+	if parts == nil || strings.ContainsAny(parts[2], ":@") {
+		return ""
+	}
+	image := "ghcr.io/" + strings.ToLower(parts[1]+"/"+parts[2])
+	if u.RawQuery != "" || u.ForceQuery {
+		query, err := url.ParseQuery(u.RawQuery)
+		tags := query["tag"]
+		if err != nil || len(query) != 1 || len(tags) != 1 {
+			return ""
+		}
+		image += ":" + tags[0]
+	}
+	if _, err := imageReference(image); err != nil {
+		return ""
+	}
+	return image
+}
 
 type registryImage struct {
 	host, name, selector string
@@ -33,13 +59,17 @@ func (i registryImage) sameRepository(other registryImage) bool {
 
 func imageReference(ref string) (registryImage, error) {
 	var out registryImage
-	host, rest, ok := strings.Cut(ref, "/")
-	if !ok || !ev1.CatalogOCIAddress(ref) || len(ref) > 400 || strings.HasPrefix(rest, "hhub-packages/") {
+	host, rest, _ := strings.Cut(ref, "/")
+	if !ev1.CatalogOCIAddress(ref) || len(ref) > 400 || strings.HasPrefix(rest, "hhub-packages/") {
 		return out, fmt.Errorf("unsupported OCI registry")
 	}
 	name, selector, pin := strings.Cut(rest, "@")
 	if !pin {
-		name, selector, _ = strings.Cut(rest, ":")
+		var tagged bool
+		name, selector, tagged = strings.Cut(rest, ":")
+		if host == "ghcr.io" && !tagged {
+			selector = "latest"
+		}
 	}
 	if !imageName.MatchString(name) || pin && !imageDigest.MatchString(selector) || !pin && !imageTag.MatchString(selector) {
 		return out, fmt.Errorf("OCI reference needs an explicit tag or digest")
@@ -120,6 +150,7 @@ func (r *imageRegistry) platformManifest(ref string) (imageManifest, string, err
 type imageCommand struct {
 	argv             []string
 	catalog, workDir string
+	source, revision string
 }
 
 func (r imageRegistry) blob(pin string, limit int64) ([]byte, error) {
@@ -168,6 +199,8 @@ func (r imageRegistry) command(pin string) (imageCommand, error) {
 		argv = append([]string{"/usr/bin/env"}, argv...)
 	}
 	out.catalog = config.Config.Labels["io.modelcontextprotocol.server.name"]
+	out.source = config.Config.Labels["org.opencontainers.image.source"]
+	out.revision = config.Config.Labels["org.opencontainers.image.revision"]
 	out.workDir = config.Config.WorkingDir
 	out.argv, err = withImagePath(argv, config.Config.Env)
 	return out, err
@@ -200,8 +233,9 @@ func resolveImage(ctx context.Context, r ev1.ImageReq) (ev1.Image, error) {
 
 type inspectedImage struct {
 	ev1.Image
-	requested registryImage
-	catalog   string
+	requested        registryImage
+	catalog          string
+	source, revision string
 }
 
 func resolvePublicImage(ctx context.Context, ref string) (inspectedImage, error) {
@@ -221,5 +255,6 @@ func resolvePublicImage(ctx context.Context, ref string) (inspectedImage, error)
 	}
 	out.Image = ev1.Image{Reference: in.host + "/" + in.name + "@" + pin, Argv: command.argv, WorkDir: command.workDir}
 	out.requested, out.catalog = in, command.catalog
+	out.source, out.revision = command.source, command.revision
 	return out, nil
 }

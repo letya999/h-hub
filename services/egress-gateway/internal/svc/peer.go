@@ -10,6 +10,8 @@ import (
 	"net/url"
 	"slices"
 	"time"
+
+	herrors "github.com/letya999/h-hub/shared/errors"
 )
 
 const maxResponse = 1 << 20
@@ -117,8 +119,13 @@ func readDownload(resp *http.Response, limit int64) ([]byte, error) {
 		return nil, upstreamStatus(resp.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-	if err != nil || int64(len(body)) > limit {
-		return nil, fmt.Errorf("invalid upstream response size or body")
+	if err != nil {
+		return nil, fmt.Errorf("read upstream response: %w", err)
+	}
+	if int64(len(body)) > limit {
+		e := herrors.New(herrors.CodeInvalid, "err.upstream-size")
+		e.Args = map[string]any{"bytes": limit}
+		return nil, e
 	}
 	return body, nil
 }

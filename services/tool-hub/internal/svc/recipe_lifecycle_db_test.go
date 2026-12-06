@@ -7,11 +7,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"slices"
+	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
 
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
+	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
 	"github.com/letya999/h-hub/shared/store"
@@ -113,6 +115,23 @@ func TestRecipePublicationRequiresReviewAndKeepsEarlierRevision(t *testing.T) {
 		return requirePublishedRecipe(ctx, tx, next.recipe.Ref())
 	}); herrors.CodeOf(err) != herrors.CodeStale {
 		t.Fatalf("retired recipe admitted a new connection: %v", err)
+	}
+}
+
+func TestImportedGitLinkSelectsAnUnpublishedDraft(t *testing.T) {
+	t.Parallel()
+	ctx, db := toolDB(t)
+	recipe := recipeLifecycleFixture()
+	commit := strings.Repeat("a", 40)
+	recipe.Source = "https://codeload.github.com/example/fixture/tar.gz/" + commit
+	lock := wv1.PackageLock{URL: recipe.Source, SHA256: strings.Repeat("b", 64), Base: recipe.Packaging.Image,
+		Git: &wv1.GitBuildInput{Commit: commit}}
+	recipe.Packaging = thv1.RecipePackaging{Kind: "git", Lock: lock.Key(), Commit: commit, Build: &lock}
+	staged := stageRecipeForTest(t, db, recipe)
+	draft, err := gitRecipeDraft(ctx, db, "example/fixture", commit)
+	review := reviewForRevision(thv1.ConnectorReview{}, draft)
+	if err != nil || review.Installed || review.DraftDigest != staged.recipe.Digest {
+		t.Fatalf("Git link did not select its draft for review: %v", err)
 	}
 }
 

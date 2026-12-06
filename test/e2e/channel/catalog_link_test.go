@@ -32,24 +32,27 @@ func TestCatalogLinkConnectsInSameConversation(t *testing.T) {
 	}
 	testkit.Deny(t, "cap.connectors.review", true)
 	granted := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.review"]},"config":{"approvals":{"mode":"auto"}}}`)
-	f.script("fresh-catalog-entry", []workspaceCheck{{"connectors_begin", unreviewed, `"state":"pending"`}})
+	fresh := f.load("fresh-catalog-entry", []workspaceStep{
+		{Calls: []workspaceCall{{"connectors_begin", unreviewed}}},
+		{ToolResult: `"state":"pending"`, Respond: "review pending"},
+	})
+	f.inject("fresh-catalog-entry", fresh, 0)
+	f.wait("Inspect the MCP tools at ")
 	db := AdminDB(t, "tool_hub")
 	var published int
 	err := db.QueryRowContext(t.Context(), `SELECT count(*) FROM connector_slots WHERE owner=$1 AND space=$2`, f.scope.Owner, f.scope.Space).Scan(&published)
 	testkit.Deny(t, invariant, err == nil && published == 0)
+	f.inject("decline-fresh-catalog-entry", "2", f.cursor)
+	f.wait("Answer accepted.")
 	f.script("search-catalog-clock", []workspaceCheck{{"connectors_search", `{"query":"io.github.stacklok/time"}`, "/time/server.json"}})
 	approvePublicClock(t, f, publicClockCatalog, granted.Digest)
 	checkConnectorProjection(t, f, granted.Digest, projected, true)
 	f.script("tokyo-time", []workspaceCheck{{projected, `{"timezone":"Asia/Tokyo"}`, "+09:00"}})
 	approveConnectorRestart(f, "publicclock")
 	f.script("time-after-restart", []workspaceCheck{{projected, `{"timezone":"UTC"}`, "+00:00"}})
-	var image string
-	if err := db.QueryRowContext(t.Context(), `SELECT r.recipe#>>'{packaging,image}' FROM connector_slots s JOIN connectors c ON c.id=s.connector
-		JOIN recipe_catalog r ON r.recipe_ref=c.recipe_key WHERE s.owner=$1 AND s.space=$2 AND s.target='publicclock'`, f.scope.Owner, f.scope.Space).Scan(&image); err != nil {
-		t.Fatal(err)
-	}
 	deleteConnectorAndVerifyZero(t, f, granted.Digest, "publicclock", projected)
-	approvePublicClock(t, f, image, granted.Digest)
+	const packagePage = "https://github.com/stacklok/dockyard/pkgs/container/dockyard%2Fuvx%2Fmcp-server-time?tag=2026.11.27"
+	approvePublicClock(t, f, packagePage, granted.Digest)
 	f.script("time-from-image", []workspaceCheck{{projected, `{"timezone":"Asia/Tokyo"}`, "+09:00"}})
 }
 
@@ -75,7 +78,9 @@ func approvePublicClock(t *testing.T, f *workspaceProof, source, digest string) 
 	t.Helper()
 	mark := "catalog-clock"
 	args := fmt.Sprintf(`{"recipe":%q,"target":"publicclock"}`, source)
-	if !strings.HasPrefix(source, "https://") {
+	if strings.Contains(source, "/pkgs/container/") {
+		mark = "github-package-clock"
+	} else if !strings.HasPrefix(source, "https://") {
 		mark = "oci-clock"
 		args = fmt.Sprintf(`{"recipe":%q,"source":%q,"target":"publicclock"}`, source, publicClockCatalog)
 	}

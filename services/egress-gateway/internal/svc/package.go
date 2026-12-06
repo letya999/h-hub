@@ -36,5 +36,8 @@ func packageSizeLimit(lock wv1.PackageLock) int {
 	if lock.MCPB != nil {
 		return wv1.MaxBundleArchive
 	}
+	if lock.Git != nil {
+		return wv1.MaxGitArchive
+	}
 	return maxResponse / 2
 }

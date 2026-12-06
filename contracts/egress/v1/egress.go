@@ -128,11 +128,14 @@ func (p Package) BuildBytes(lock wv1.PackageLock) []byte {
 
 func (c Client) FetchPackage(ctx context.Context, lock wv1.PackageLock) (Package, error) {
 	var out Package
-	if lock.MCPB != nil {
-		err := c.HTTP.DoLimit(ctx, httpapi.Call{Method: http.MethodPost, Path: "/v1/" + FetchPackageOp,
-			Req: lock, Resp: &out, Limit: 2 * wv1.MaxBundleArchive, Key: lock.Key()})
-		if err != nil {
-			return out, fmt.Errorf("fetch reviewed MCPB: %w", err)
+	if lock.Git != nil || lock.MCPB != nil {
+		limit := int64(2 * wv1.MaxBundleArchive)
+		if lock.Git != nil {
+			limit = 2 * wv1.MaxGitArchive
+		}
+		if err := c.HTTP.DoLimit(ctx, httpapi.Call{Method: http.MethodPost, Path: "/v1/" + FetchPackageOp,
+			Req: lock, Resp: &out, Limit: limit, Key: lock.Key()}); err != nil {
+			return out, fmt.Errorf("fetch reviewed archive: %w", err)
 		}
 		return out, nil
 	}

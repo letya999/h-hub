@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
@@ -30,22 +31,43 @@ type registryImageCandidate struct {
 	image registryImage
 }
 
-func (c CatalogRecipes) discoverCatalogOCI(ctx context.Context, ref string) (ev1.CatalogRecord, error) {
-	image, err := resolvePublicImage(ctx, ref)
-	if err != nil {
-		return ev1.CatalogRecord{}, herrors.Wrap(herrors.CodeInvalid, "err.invalid-arg", err)
-	}
+func (c CatalogRecipes) discoverResolvedOCI(ctx context.Context, image inspectedImage) (ev1.CatalogRecord, error) {
 	record, err := c.discoverPublishedOCI(ctx, image, c.readRegistryVersions, resolveImage)
-	var reason *herrors.Error
-	if errors.As(err, &reason) && reason.Key == "err.connector-source" {
-		return c.discoverDockerOCI(ctx, image)
+	for _, discover := range []func(context.Context, inspectedImage) (ev1.CatalogRecord, error){c.discoverDockerOCI, c.discoverToolHiveOCI} {
+		var reason *herrors.Error
+		if !errors.As(err, &reason) || reason.Key != "err.connector-source" {
+			break
+		}
+		record, err = discover(ctx, image)
 	}
 	return record, err
+}
+
+func (c CatalogRecipes) discoverToolHiveOCI(ctx context.Context, image inspectedImage) (ev1.CatalogRecord, error) {
+	parts := strings.Split(image.requested.name, "/")
+	name := strings.TrimPrefix(strings.TrimPrefix(parts[len(parts)-1], "mcp-server-"), "mcp-")
+	for _, match := range c.searchToolHive(ctx, name) {
+		record, err := c.readPublishedCatalog(ctx, ev1.CatalogReq{URL: match.Provenance})
+		if err != nil {
+			continue
+		}
+		ref, err := imageReference(record.Image)
+		if err != nil || !ref.sameRepository(image.requested) {
+			continue
+		}
+		if pinned, err := matchCatalogPin(ctx, record, image.Reference, resolveImage); err == nil {
+			return pinned, nil
+		}
+	}
+	return ev1.CatalogRecord{}, herrors.New(herrors.CodeNotFound, "err.connector-source")
 }
 
 func (c CatalogRecipes) discoverPublishedOCI(ctx context.Context, image inspectedImage,
 	versions func(context.Context, string, string) (registryVersionPage, error),
 	resolve func(context.Context, ev1.ImageReq) (ev1.Image, error)) (ev1.CatalogRecord, error) {
+	if image.catalog == "" {
+		image.catalog = githubRegistryIdentity(image)
+	}
 	if len(image.catalog) > 180 || !recordName.MatchString(image.catalog) {
 		return ev1.CatalogRecord{}, herrors.New(herrors.CodeInvalid, "err.connector-source")
 	}
@@ -68,6 +90,21 @@ func (c CatalogRecipes) discoverPublishedOCI(ctx context.Context, image inspecte
 	}
 	record.Image = image.Reference
 	return record, requireReviewedPin(record)
+}
+
+func githubRegistryIdentity(image inspectedImage) string {
+	owner, name, _ := strings.Cut(image.requested.name, "/")
+	if image.requested.host != "ghcr.io" {
+		return ""
+	}
+	repo, _ := ev1.GitSourceLink(image.source)
+	if strings.HasPrefix(repo, owner+"/") {
+		return "io.github." + repo
+	}
+	if strings.Contains(name, "/") {
+		return ""
+	}
+	return "io.github." + image.requested.name
 }
 
 func (c CatalogRecipes) readRegistryVersions(ctx context.Context, name, cursor string) (registryVersionPage, error) {

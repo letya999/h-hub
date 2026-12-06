@@ -18,6 +18,7 @@ import (
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
+	"github.com/letya999/h-hub/shared/httpapi"
 )
 
 const gitPythonBase = "docker.io/library/python@sha256:9ef1a599f863231c3d91e941389bfdc4a2d6070557243d54df1a4e57015b960e"
@@ -35,7 +36,8 @@ func Read(ctx context.Context, repository, revision string,
 		return out, err
 	}
 	pin := fmt.Sprintf("%x", sha256.Sum256(raw))
-	argv, err := gitLaunch(raw, commit)
+	out.Name, out.Version = canonical, commit
+	argv, err := gitLaunch(raw)
 	if err != nil {
 		return out, err
 	}
@@ -53,7 +55,7 @@ func fetchReviewedGit(ctx context.Context, source string, fetch func(context.Con
 	if herrors.CodeOf(err) == herrors.CodeNotFound {
 		return nil, herrors.New(herrors.CodeNotFound, "err.not-found").With("kind", "repository") //nolint:wrapcheck // shared error form
 	}
-	return nil, herrors.Wrap(herrors.CodeUnavailable, "err.unavailable", err)
+	return nil, httpapi.Normalize(err) //nolint:wrapcheck // retain the typed upstream refusal
 }
 
 func resolveGitCommit(ctx context.Context, repository, revision string,
@@ -87,12 +89,10 @@ func gitCommitRepository(endpoint, commit string) string {
 	return canonical
 }
 
-func gitLaunch(raw []byte, revision string) ([]string, error) {
+func gitLaunch(raw []byte) ([]string, error) {
 	f, err := rootGitEntrypoint(raw)
 	if err != nil {
-		gap := herrors.Wrap(herrors.CodeInvalid, "err.connector-needs-review", err)
-		gap.Args = map[string]any{"part": "launch", "revision": revision}
-		return nil, gap
+		return nil, herrors.Wrap(herrors.CodeInvalid, "err.git-launch", err)
 	}
 	return []string{"/usr/local/bin/python3", "-I", wv1.GitSourceDir + "/" + f}, nil
 }
@@ -103,7 +103,7 @@ func rootGitEntrypoint(raw []byte) (file string, resultErr error) {
 		return "", fmt.Errorf("open Git source archive: %w", err)
 	}
 	defer func() { resultErr = errors.Join(resultErr, reader.Close()) }()
-	const budget = 16 << 20
+	const budget = 48 << 20
 	stream := &io.LimitedReader{R: reader, N: budget}
 	return scanGitRoot(stream)
 }

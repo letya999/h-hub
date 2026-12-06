@@ -2,6 +2,7 @@ package svc
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,7 +14,6 @@ import (
 	"strings"
 
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
-	"github.com/letya999/h-hub/services/egress-gateway/internal/gitsource"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/secretscan"
 )
@@ -148,8 +148,9 @@ func (c CatalogRecipes) readCatalog(ctx context.Context, r ev1.CatalogReq) (ev1.
 	if r.Query != "" {
 		return c.searchCatalog(ctx, r)
 	}
-	if repository, revision := ev1.GitSourceLink(r.URL); repository != "" && r.Auth == "" && r.Endpoint == "" && r.Source == "" {
-		return gitsource.Read(ctx, repository, revision, downloadGitArtifact) //nolint:wrapcheck // preserve the operator's exact revision gap
+	r.URL = cmp.Or(githubPackageOCI(r.URL), r.URL)
+	if repository, revision := ev1.GitSourceLink(r.URL); repository != "" && r.Source+r.Auth+r.Endpoint == "" {
+		return c.readGitCatalog(ctx, repository, revision)
 	}
 	if r.Source != "" {
 		if r.Auth+r.Endpoint != "" {
@@ -158,7 +159,11 @@ func (c CatalogRecipes) readCatalog(ctx context.Context, r ev1.CatalogReq) (ev1.
 		return c.readCatalogOCI(ctx, r)
 	}
 	if r.Auth+r.Endpoint == "" && ev1.CatalogOCIAddress(r.URL) {
-		return c.discoverCatalogOCI(ctx, r.URL)
+		image, err := resolvePublicImage(ctx, r.URL)
+		if err != nil {
+			return ev1.CatalogRecord{}, herrors.Wrap(herrors.CodeInvalid, "err.invalid-arg", err)
+		}
+		return c.discoverResolvedOCI(ctx, image)
 	}
 	return c.readPublishedCatalog(ctx, r)
 }

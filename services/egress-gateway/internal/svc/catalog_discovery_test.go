@@ -14,6 +14,37 @@ import (
 const discoveryRepo = "ghcr.io/example/clock-image"
 const discoveryServer = "io.example/clock"
 
+func TestGitHubPackageOCIUsesThePublishedRepository(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ link, image string }{
+		{"https://github.com/example/clock/pkgs/container/clock", "ghcr.io/example/clock"},
+		{"https://github.com/example/clock/pkgs/container/collection%2Fclock?tag=v1", "ghcr.io/example/collection/clock:v1"},
+		{"https://github.com/example/clock/pkgs/container/collection%2F..%2Fclock", ""},
+		{"https://github.com.example.org/example/clock/pkgs/container/clock", ""},
+	} {
+		if got := githubPackageOCI(tc.link); got != tc.image {
+			t.Errorf("GitHub package %s resolved to %q, want %q", tc.link, got, tc.image)
+		}
+	}
+	ref, err := imageReference("ghcr.io/example/clock")
+	if err != nil || ref.selector != "latest" {
+		t.Fatalf("untagged GHCR selector = %q, %v", ref.selector, err)
+	}
+}
+
+func TestGitImageRequiresMatchingSourceAndRevision(t *testing.T) {
+	t.Parallel()
+	candidate := ev1.CatalogRecord{Name: "example/clock", Version: strings.Repeat("a", 40)}
+	image := inspectedImage{source: "https://github.com/example/clock", revision: candidate.Version}
+	if !matchesGitRevision(image, candidate) {
+		t.Fatal("the image from the exact repository and commit was refused")
+	}
+	image.revision = strings.Repeat("b", 40)
+	if matchesGitRevision(image, candidate) {
+		t.Fatal("the image from a different commit was accepted")
+	}
+}
+
 func TestDiscoverPublishedOCISelectsTheRequestedVersion(t *testing.T) {
 	t.Parallel()
 	image := discoveryImage(":old-build")

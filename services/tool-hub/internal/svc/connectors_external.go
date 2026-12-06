@@ -45,6 +45,16 @@ func beginExternalConnector(ctx context.Context, s *Server, c toolCall, args thv
 		}
 		return beginReviewedConnector(ctx, s, c, thv1.ConnectorReview{Target: target, Passport: c.specDigest, Recipe: recipe, Installed: true})
 	}
+	if repo, revision := thv1.GitSourceLink(args.Recipe); repo != "" {
+		draft, err := gitRecipeDraft(ctx, s.db, repo, revision)
+		if err == nil {
+			review := thv1.ConnectorReview{Target: target, Passport: c.specDigest, Source: args.Recipe}
+			return beginReviewedConnector(ctx, s, c, reviewForRevision(review, draft))
+		}
+		if herrors.CodeOf(err) != herrors.CodeNotFound {
+			return thv1.BeginConnectorResult{}, err
+		}
+	}
 	client, err := connectorEgress(ctx, s)
 	if err != nil {
 		return thv1.BeginConnectorResult{}, err
@@ -60,6 +70,18 @@ func beginExternalConnector(ctx context.Context, s *Server, c toolCall, args thv
 	review.Target, review.Passport = target, c.specDigest
 	review.Lookalike = slices.ContainsFunc(recipes, func(r thv1.Recipe) bool { return thv1.CatalogLookalike(r.Name, review.Recipe.Name) })
 	return beginRecipeDraft(ctx, s, c, review, true)
+}
+
+func gitRecipeDraft(ctx context.Context, db *sql.DB, repo, revision string) (recipeRevision, error) {
+	drafts, err := catalogRecipes(ctx, db, recipeDraft)
+	if err != nil {
+		return recipeRevision{}, err
+	}
+	recipe, err := thv1.ReviewedGitRecipe(drafts, repo, revision)
+	if err != nil {
+		return recipeRevision{}, fmt.Errorf("match imported Git recipe: %w", err)
+	}
+	return recipeRevisionByRef(ctx, db, recipe.Ref())
 }
 
 func beginRecipeDraft(ctx context.Context, s *Server, c toolCall, review thv1.ConnectorReview, catalog bool) (thv1.BeginConnectorResult, error) {

@@ -83,7 +83,7 @@ toolsets:
           Pass the requested target label or choose a short lowercase label from the entry name.
           For a connector in review-stale, use its catalog reference with action review and an unused target.
           The service sends a protected form after approval when the recipe needs credentials.
-          Ask for a catalog link only if the result reports err.connector-source.
+          Ask for a catalog link only if the result requests the entry describing the image.
           If the result is choose_endpoint, use choose when available to let the user pick a listed address.
           Call again with the same recipe and auth values and the selected endpoint.
           A pending request already resolved its source and only needs the user's confirmation.
