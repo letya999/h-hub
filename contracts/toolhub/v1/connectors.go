@@ -66,12 +66,13 @@ type CLIRecipe struct {
 	Launch      wv1.CommandTemplate  `json:"launch"`
 	Access      *ev1.ConnectorAccess `json:"access,omitempty"`
 	Environment string               `json:"environment,omitempty"`
+	Hosts       []string             `json:"hosts,omitempty"`
 }
 
 func (c CLIRecipe) Draft(name, version string) (Recipe, error) {
 	r := Recipe{Registry: "command", Name: name, Version: version, Transport: "adapter:cli",
 		Packaging: RecipePackaging{Kind: "oci", Image: c.Image},
-		Launch:    RecipeLaunch{CLI: &c.Launch, WorkDir: c.WorkDir},
+		Launch:    RecipeLaunch{CLI: &c.Launch, WorkDir: c.WorkDir, Hosts: slices.Clone(c.Hosts)},
 		Inventory: RecipeInventory{Tools: map[string]string{c.Tool: "connectors.manage"}}}
 	if c.Access != nil {
 		r.Requirements = []RecipeRequirement{HTTPRequirement(c.Access, c.Environment)}

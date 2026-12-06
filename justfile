@@ -24,7 +24,8 @@ confvol := HHUB_PROJECT + "-conf"
 dsn := "postgres://postgres@postgres:5432/postgres?sslmode=disable"
 hubctl := "docker run --rm -i --network " + HHUB_PROJECT + " -e HHUB_ADMIN_DSN=" + dsn + " -e HHUB_CONFIG_DIR=/etc/hhub -e HHUB_DESCRIPTOR=/src/deploy/descriptor.yaml -e HHUB_KEK_DIR=/run/hhub-secrets -v " + confvol + ":/etc/hhub -v " + src + ":/src:ro -v " + data + "/secrets:/run/hhub-secrets hhub-hubctl:local"
 e2evols := confvol + " hhub_" + HHUB_PROJECT + "-space-worker-sockets " + HHUB_PROJECT + "_local-mcp-sockets"
-e2erun := "--network " + HHUB_PROJECT + " -e HHUB_ADMIN_DSN=" + dsn + " -e HHUB_TEST_DSN=" + dsn + " -v " + confvol + ":/etc/hhub:ro -v " + data + "/secrets:/run/hhub-secrets:ro -v hhub_" + HHUB_PROJECT + "-space-worker-sockets:/run/hhub-worker-slots -v " + HHUB_PROJECT + "_local-mcp-sockets:/run/hhub-local-mcp "
+fixturealiases := "--network-alias git-http-proof.mcp.hhub.invalid --network-alias recipe-evidence-proof.mcp.hhub.invalid "
+e2erun := "--network " + HHUB_PROJECT + " " + fixturealiases + "-e HHUB_ADMIN_DSN=" + dsn + " -e HHUB_TEST_DSN=" + dsn + " -v " + confvol + ":/etc/hhub:ro -v " + data + "/secrets:/run/hhub-secrets:ro -v hhub_" + HHUB_PROJECT + "-space-worker-sockets:/run/hhub-worker-slots -v " + HHUB_PROJECT + "_local-mcp-sockets:/run/hhub-local-mcp "
 dbcompose := "docker compose -p hhub-fast -f deploy/test-db.yaml"
 
 fast: _disk-room db

@@ -15,7 +15,7 @@ func TestShippedCLIRecipeKeepsItsBuiltinCredential(t *testing.T) {
 	recipe := Recipe{Registry: "operator", Name: "cli-proof", Version: "1",
 		Packaging: RecipePackaging{Kind: "oci", Image: "registry.example/cli@sha256:" + strings.Repeat("a", 64)},
 		Transport: "adapter:cli",
-		Launch:    RecipeLaunch{Argv: []string{"/usr/bin/tool", "check"}, Hosts: []string{"localhost"}},
+		Launch:    RecipeLaunch{Argv: []string{"/usr/bin/tool", "check"}},
 		Inventory: RecipeInventory{Tools: map[string]string{"tool_check": "tools.use"}},
 		Requirements: []RecipeRequirement{{ID: "builtin-cli",
 			Fields:   []RecipeField{{ID: "TOOL_TOKEN", Kind: "text", Required: true, Sensitive: true, Max: 2048, Label: cv1.CredentialFieldLabel("TOOL_TOKEN")}},

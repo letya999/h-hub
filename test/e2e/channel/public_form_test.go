@@ -35,8 +35,8 @@ func TestPublicTelegramFormReachesOnlyTheReviewedOCIPeer(t *testing.T) {
 	testkit.Req(t, publicFormProof, intakeFormProof, "adr.oci-credential-egress.token-at-peer")
 	stack := startPublicFormStack(t)
 	want, upstream := startGitHTTPFixture(t)
-	user, secret := "proof-"+rand.Text(), "hhub-secret-canary-"+rand.Text()
-	peer := serveGitPeer(t, upstream, user, secret)
+	secret := "hhub-secret-canary-" + rand.Text()
+	peer := serveGitPeer(t, upstream, secret)
 	ref := "command:public-form-" + Nonce + "@1"
 	draft := gitCLIRecipe()
 	if _, err := operatorPackageClient(t).RecipeImport(t.Context(), thv1.RecipeImportReq{Ref: ref, CLI: &draft}); err != nil {
@@ -44,7 +44,7 @@ func TestPublicTelegramFormReachesOnlyTheReviewedOCIPeer(t *testing.T) {
 	}
 	f := publicFormUser(t, &stack.bot)
 	link := telegramFormOffer(t, f, stack, ref)
-	stack.submitInBrowser(t, link, map[string]string{"username": user, "password": secret})
+	stack.submitInBrowser(t, link, map[string]string{"api_key": secret})
 	stack.refuseReplay(t, link, secret)
 	stack.bot.wait(t, "Connector connected.")
 	const tool = "conn_publicform_read_refs"

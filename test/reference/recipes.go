@@ -67,7 +67,7 @@ func gitlabCLIRecipe() thv1.Recipe {
 		Description: "Check the local GitLab CLI credential without network access.",
 		Packaging:   thv1.RecipePackaging{Kind: "oci", Image: "registry.gitlab.com/gitlab-org/cli@sha256:be54f6c2f4848f49841b9cd6172b9c2fb571b7bd95d47431e05cf9936e2e84cc"},
 		Transport:   "adapter:cli",
-		Launch:      thv1.RecipeLaunch{Argv: []string{"/usr/bin/glab", "config", "get", "token", "--host", "localhost"}, Hosts: []string{"localhost"}},
+		Launch:      thv1.RecipeLaunch{Argv: []string{"/usr/bin/glab", "config", "get", "token", "--host", "localhost"}},
 		Inventory:   thv1.RecipeInventory{Tools: map[string]string{"gitlab_credential_check": "gitlab.read"}},
 		Requirements: []thv1.RecipeRequirement{{ID: "builtin-cli",
 			Fields: []thv1.RecipeField{{ID: "GITLAB_TOKEN", Kind: "text", Required: true, Sensitive: true, Max: 2048,

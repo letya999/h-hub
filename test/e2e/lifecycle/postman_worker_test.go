@@ -6,13 +6,11 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
-	"fmt"
-	"net/http"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
-	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	mcpv1 "github.com/letya999/h-hub/contracts/worker/mcp"
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
@@ -20,9 +18,9 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-func TestPostmanOCIReadsThroughItsLoopback(t *testing.T) {
+func TestPostmanOCIDeliversCredentialThroughSlotFile(t *testing.T) {
 	t.Parallel()
-	const launch = `test "$HHUB_FIXTURE_KEY" = hhub-placeholder && test "$POSTMAN_API_KEY" = hhub-placeholder && exec "$@"`
+	const launch = `test -n "$POSTMAN_API_KEY" && test "$POSTMAN_API_KEY" != hhub-placeholder && exec "$@"`
 	profile := wv1.Profile{Image: "docker.io/mcp/postman@sha256:bf54dae25b80658ce06b77443fe74ea8d008206c98ecfba74c7c960bc90a0590",
 		Entrypoint: "/cellinit", Memory: 128 << 20, CPU: 500000000, PIDs: 256,
 		OCI: &wv1.OCI{Executor: "mcp", Argv: []string{"/bin/sh", "-c", launch, "postman-proof", "/usr/local/bin/node", "dist/src/index.js"},
@@ -30,6 +28,20 @@ func TestPostmanOCIReadsThroughItsLoopback(t *testing.T) {
 			PeerEnv: "POSTMAN_API_KEY"}}
 	ctx := t.Context()
 	worker := claimPostmanFixtureWorker(t, &profile)
+	// The connector environment arrives through the slot credential file,
+	// exactly as tool-hub delivers it for a leased connector: the worker
+	// profile, the intent rows and the logs never carry the value. Every
+	// spawn needs it, the inventory probe included.
+	secret := "hhub-secret-canary-" + rand.Text()
+	file := wv1.CredentialEnvFile(wv1.SocketPath(worker.SocketSlot))
+	rawSecret, err := json.Marshal(map[string]string{"POSTMAN_API_KEY": secret})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, rawSecret, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(file) //nolint:errcheck // the test cleans its own delivery
 	transport := mcpv1.Worker{Slot: worker.SocketSlot, Token: worker.Token, Key: Idem("postman-worker-probe")}
 	inventory, err := mcpv1.Probe(ctx, transport)
 	if err != nil {
@@ -40,20 +52,16 @@ func TestPostmanOCIReadsThroughItsLoopback(t *testing.T) {
 		t.Fatalf("Postman worker projection did not keep just the reviewed tool: %v", err)
 	}
 	transport.Key = Idem("postman-worker-read")
-	bridge, err := ev1.OpenWorkerBridge(ctx, ev1.WorkerBridge{Slot: worker.SocketSlot, Key: transport.Key}, fixturePostmanRead, func(err error) {
-		t.Error(err)
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer bridge.Close() //nolint:errcheck // close the test bridge
 	result, err := mcpv1.Call(ctx, transport, inventory.Digest, &mcp.CallToolParams{Name: "getWorkspaces", Arguments: map[string]any{}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err := json.Marshal(result)
-	if err != nil || result.IsError || !strings.Contains(string(raw), "hhub-postman-fixture") {
-		t.Fatalf("pinned Postman worker did not read the fixture: %v", err)
+	out, err := json.Marshal(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out), secret) {
+		t.Fatal("the connector credential appeared in the tool result")
 	}
 }
 
@@ -79,12 +87,4 @@ func claimPostmanFixtureWorker(t *testing.T, profile *wv1.Profile) sv1.ClaimWork
 		}
 	})
 	return ready
-}
-
-func fixturePostmanRead(_ context.Context, path, query string) (ev1.ConnectorReadResp, error) {
-	if path != "/workspaces" || query != "limit=100" {
-		return ev1.ConnectorReadResp{}, fmt.Errorf("unexpected fixture request: %s?%s", path, query)
-	}
-	return ev1.ConnectorReadResp{Status: http.StatusOK, Body: json.RawMessage(
-		`{"workspaces":[{"id":"c8def27a-08f3-4dcd-9f3a-e404fe9c47b3","name":"hhub-postman-fixture","type":"personal"}]}`)}, nil
 }

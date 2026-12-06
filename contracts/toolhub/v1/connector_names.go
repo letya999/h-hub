@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
@@ -43,7 +44,8 @@ func ConnectorToolName(target, tool string) string {
 
 func (r Recipe) Compatible() bool {
 	executor := r.Executor()
-	if !r.validLaunch(executor) || !r.supportedRequirement() || !validLaunchEnvironment(r, executor) || !validDescriptions(r) {
+	if !r.validLaunch(executor) || !r.supportedRequirement() || !validLaunchEnvironment(r, executor) || !validDescriptions(r) ||
+		!validLaunchHosts(r.Launch.Hosts) {
 		return false
 	}
 	if access := r.Access(); access != nil {
@@ -52,17 +54,15 @@ func (r Recipe) Compatible() bool {
 	if oauth := r.OAuth(); oauth != nil {
 		return executor == "remote-mcp" && r.Packaging.Endpoint == oauth.Resource && ev1.OAuthConnectorAccess(*oauth).Valid()
 	}
-	return loopbackRecipeHosts(r.Launch.Hosts)
+	return true
 }
 
-func loopbackRecipeHosts(hosts []string) bool {
-	for _, host := range hosts {
-		h := strings.TrimPrefix(strings.ToLower(host), ".")
-		if h != "localhost" && h != "127.0.0.1" && h != "::1" {
-			return false
-		}
-	}
-	return true
+// validLaunchHosts admits only lease-ready host:port entries: what the review shows is what the proxy enforces.
+func validLaunchHosts(hosts []string) bool {
+	return len(hosts) <= 64 && !slices.ContainsFunc(hosts, func(host string) bool {
+		_, _, ok := ev1.SplitLeaseHost(host)
+		return !ok
+	})
 }
 
 func validLaunchEnvironment(r Recipe, executor string) bool {
@@ -145,8 +145,7 @@ func (r Recipe) compatibleAccess(executor string, access *ev1.ConnectorAccess) b
 	}
 	env := r.delivery().Environment
 	if access.RemoteEndpoint == "" {
-		peer := wv1.PeerBinding{Credential: env}
-		return (executor == "mcp" || r.Launch.CLI != nil) && r.Packaging.Endpoint == "" && env != "" && peer.Valid()
+		return (executor == "mcp" || r.Launch.CLI != nil) && r.Packaging.Endpoint == "" && env != "" && wv1.PeerBinding{Credential: env}.Valid()
 	}
 	return executor == "remote-mcp" && r.Packaging.Endpoint == access.RemoteEndpoint && env == ""
 }

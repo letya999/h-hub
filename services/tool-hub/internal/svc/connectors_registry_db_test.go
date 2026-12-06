@@ -94,23 +94,6 @@ func TestRetiredAccessCannotBlockTheApprovedCatalog(t *testing.T) {
 	testkit.Deny(t, invariant, err != nil)
 }
 
-func assertReplacementStates(t *testing.T, db *sql.DB, oldRef, newRef string) {
-	t.Helper()
-	states := map[string]string{}
-	for _, ref := range []string{oldRef, newRef} {
-		var state string
-		err := db.QueryRowContext(t.Context(), `SELECT state FROM fsm.machines
-			WHERE kind='connector-recipe' AND id=$1`, ref).Scan(&state)
-		if err != nil {
-			t.Fatal(err)
-		}
-		states[ref] = state
-	}
-	if states[oldRef] != "superseded" || states[newRef] != recipePublished {
-		t.Fatalf("replacement lifecycle states: %+v", states)
-	}
-}
-
 func publishCatalogFixture(t *testing.T, db *sql.DB, recipe thv1.Recipe) {
 	t.Helper()
 	r := stageRecipeForTest(t, db, recipe)
