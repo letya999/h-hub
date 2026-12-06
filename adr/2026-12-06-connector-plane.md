@@ -5,15 +5,12 @@ The existing CONNECT listener on 9080 verifies tool-hub's Ed25519 lease for the 
 
 | Secret visibility | Before | After |
 | --- | --- | --- |
-| Credential broker | Existing credential store and scoped issuance | Existing credential store and scoped issuance |
+| Credential broker and egress gateway | Scoped credential issuance, remote MCP credentials and signed proxy leases | Same |
 | Tool-hub | The delivery code expects plaintext in memory. The broker refuses its connector lease request. | Same |
 | Worker slot and child process | Delivery path uses a slot file and the child environment | Same |
-| Egress gateway | Scoped remote MCP credential in service memory and signed lease in proxy memory | Same |
 
 | Network reachability | Before | After |
 | --- | --- | --- |
 | Connector worker with a lease | Space services, runtimes and the egress proxy | Egress CONNECT only, with destinations limited by the lease |
 | Egress gateway | Control, space and outbound networks | Control, connector and outbound networks |
 | Connector worker without a lease | Network disabled | Network disabled |
-
-Evidence follows `adr.connector-egress-proxy.lease-connect` in the [proof register](../docs/proof.md).

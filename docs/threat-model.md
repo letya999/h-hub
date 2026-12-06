@@ -1,10 +1,6 @@
 # Threat model
 
-This describes built boundaries. [Ownership](ownership.md) names decision owners. [Proof](proof.md) records allowed and denied paths, reviewed evidence and pending checks. Accepted target ADRs describe future boundaries.
-
 ## Trust boundaries
-
-The deployment descriptor defines endpoints, mounts and allowed service operations for six zones.
 
 - **Edge.** Channel-hub normalizes untrusted input. Ingress serves forms and forwards proofs. Credential-broker verifies the paired submission.
 - **Control.** Identity-hub authenticates principals. Task-engine owns durable work. Spawn-controller owns Docker lifecycle authority.
@@ -15,9 +11,7 @@ The deployment descriptor defines endpoints, mounts and allowed service operatio
 
 ## Deny paths
 
-Service tokens authenticate the caller. Descriptor edges constrain operations. A forged token, missing edge or mismatched run is refused. Tenant scope follows verified identity. An operator cannot act as a foreign owner. A run cannot answer its own approval. A substituted runtime pin or inventory mismatch prevents readiness. Missing storage refuses startup.
-
-Model reservations respect the configured ceiling. Tool-hub checks current grants on each invocation. A model route credential must be a broker lease. Unknown credential references and out-of-contract tool traffic are refused. An interrupted effect remains uncertain until resolved. A late receipt does not reopen settled work.
+Service tokens authenticate the caller. Descriptor edges constrain operations. A forged token, missing edge or mismatched run is refused. Tenant scope follows verified identity. An operator cannot act as a foreign owner. A run cannot answer its own approval. A substituted runtime pin or inventory mismatch prevents readiness. Missing storage refuses startup. Model route credentials require broker leases. Unknown credential references and out-of-contract tool traffic are refused. An interrupted effect remains uncertain until resolved. A late receipt does not reopen settled work.
 
 ## Trust assumptions
 
