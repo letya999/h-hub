@@ -19,15 +19,17 @@ import (
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	mcpv1 "github.com/letya999/h-hub/contracts/worker/mcp"
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
-	"github.com/letya999/h-hub/services/tool-hub/internal/ownerreq"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
-	"github.com/letya999/h-hub/shared/locale"
 	"github.com/letya999/h-hub/shared/store"
 )
 
 func invokeConnectorTool(ctx context.Context, s *Server, c toolCall) (json.RawMessage, error) {
-	var a thv1.ConnectorArgs
+	var a struct {
+		thv1.ConnectorArgs
+		removalArgs
+		History bool `json:"include_history"`
+	}
 	if len(c.args) != 0 {
 		if err := json.Unmarshal(c.args, &a); err != nil {
 			return nil, herrors.Wrap(herrors.CodeInvalid, "err.invalid-arg", err)
@@ -43,14 +45,15 @@ func invokeConnectorTool(ctx context.Context, s *Server, c toolCall) (json.RawMe
 		}
 		return marshalJSON(client.WebSearch(ctx, ev1.WebSearchReq{Query: a.Query}, c.key))
 	case "connectors_list":
-		items, err := connectorList(ctx, s, c.claims.Owner, c.claims.Space, false)
+		items, err := connectorList(ctx, s, c.claims.Owner, c.claims.Space, a.History)
 		return marshalJSON(items, err)
 	case "connectors_begin":
-		return marshalJSON(beginConnector(ctx, s, c, a))
+		return marshalJSON(beginConnector(ctx, s, c, a.ConnectorArgs))
 	case "connectors_delete":
-		return marshalJSON(deleteConnectorRun(ctx, s, c, a.Target))
+		a.target = a.Target
+		return marshalJSON(proposeConnectorRemoval(ctx, s, c, a.removalArgs))
 	case "connectors_edit":
-		return marshalJSON(proposeConnectorEdit(ctx, s, c, a))
+		return marshalJSON(proposeConnectorEdit(ctx, s, c, a.ConnectorArgs))
 	default:
 		return callProjectedConnector(ctx, s, c)
 	}
@@ -263,39 +266,6 @@ func (a connectorActivation) admitRecipe(ctx context.Context, tx *sql.Tx) error 
 		return requirePublishedRecipe(ctx, tx, a.RecipeKey)
 	}
 	return nil
-}
-
-func deleteConnectorRun(ctx context.Context, s *Server, c toolCall, targetRaw string) (thv1.ConnectorInfo, error) {
-	target := thv1.ConnectorTarget(targetRaw)
-	if target == "" {
-		return thv1.ConnectorInfo{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
-	}
-	conn, err := connectorSlot(ctx, s.db, c.claims.Owner, c.claims.Space, target)
-	if err != nil {
-		return thv1.ConnectorInfo{}, err
-	}
-	if conn.state == "deleting" {
-		return connectorInfo(conn, false), nil
-	}
-	if !slices.Contains([]string{"live", "pending", "review-stale"}, conn.state) {
-		return thv1.ConnectorInfo{}, herrors.New(herrors.CodeConflict, "err.machine-state").With("state", conn.state) //nolint:wrapcheck // shared error form
-	}
-	approval, err := ownerreq.ApproveHumanAction(s.oreq, ctx, c.claims, ownerreq.ActionProposal{
-		Key: connectorDeleteAction + conn.id + "/" + c.specDigest, Durable: true,
-		Prompt: locale.T(locale.FromCode(c.language), "tool.connector-delete", "target", target),
-	})
-	if err != nil {
-		return thv1.ConnectorInfo{}, fmt.Errorf("connector delete approval: %w", err)
-	}
-	if approval.State == "pending" {
-		return thv1.ConnectorInfo{ID: conn.id, Target: conn.target, Recipe: conn.key, State: "pending", Inventory: conn.inventory,
-			Request: approval.Request, Deadline: approval.Deadline, Durable: true}, nil
-	}
-	conn, err = connectorByID(ctx, s.db, conn.id)
-	if err != nil {
-		return thv1.ConnectorInfo{}, err
-	}
-	return connectorInfo(conn, false), nil
 }
 
 func callProjectedConnector(ctx context.Context, s *Server, c toolCall) (json.RawMessage, error) {

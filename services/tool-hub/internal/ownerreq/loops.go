@@ -55,7 +55,8 @@ func (s *Server) deliver(ctx context.Context, id string) (bool, error) {
 		}
 		rec.conv = rec.turn.Conversation
 	}
-	if rec.turn.Introduction != "" {
+	action, _ := DurableActionKey(rec.action)
+	if rec.turn.Introduction != "" && (s.deps.ProjectsAction == nil || !s.deps.ProjectsAction(action)) {
 		rec.prompt = rec.turn.Introduction + "\n\n" + rec.prompt
 	}
 	cl, err := s.deps.ChannelClient(ctx)

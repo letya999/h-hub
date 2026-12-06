@@ -53,9 +53,9 @@ func TestRenderStatusCardOutcome(t *testing.T) {
 	}
 	failed := renderStatusCard(locale.EN, installStatus(func(st *cv1.OperationStatus) {
 		st.Steps[2].State = cv1.StepFailed
-		st.Outcome = &cv1.OperationResult{State: "failed", Detail: "probe failed"}
+		st.Outcome = &cv1.OperationResult{State: "failed", Detail: "verify"}
 	}), 1100)
-	if !strings.Contains(failed, "failed") || !strings.Contains(failed, "✗") {
+	if !strings.Contains(failed, "failed: Verification") || !strings.Contains(failed, "✗") {
 		t.Fatalf("failure not rendered:\n%s", failed)
 	}
 }
@@ -94,7 +94,7 @@ func TestCurrentStatusStep(t *testing.T) {
 
 func TestFormatElapsed(t *testing.T) {
 	t.Parallel()
-	if formatElapsed(41) != "41 s" || formatElapsed(151) != "2:31" {
-		t.Fatalf("elapsed formatting: %q %q", formatElapsed(41), formatElapsed(151))
+	if formatElapsed(locale.EN, 41) != "41 s" || formatElapsed(locale.RU, 41) != "41 с" || formatElapsed(locale.EN, 151) != "2:31" {
+		t.Fatal("elapsed formatting must follow the card language")
 	}
 }

@@ -72,7 +72,7 @@ func New(sub string, db *sql.DB, deps Deps, l *log.L) *Server {
 	s := &Server{sub: sub, db: db, deps: deps, l: l, workspace: workspaceStorage{dir: deps.WorkspaceDir},
 		toks: idv1.NewServiceTokens(deps.IdentityURL, sub, deps.SelfKey, deps.Now)}
 	s.oreq = ownerreq.New(db, ownerreq.Deps{
-		Now: deps.Now, Mode: specMode{s}, RequestTurn: s.requestTurn,
+		Now: deps.Now, Mode: specMode{s}, RequestTurn: s.requestTurn, ProjectsAction: projectsConnectorAction,
 		ResolveOwner: func(ctx context.Context, channel, external string) (string, error) {
 			return resolveRequestOwner(s, ctx, channel, external)
 		},

@@ -42,7 +42,7 @@ func pruneConnectorHistory(ctx context.Context, db *sql.DB, before time.Time) er
 		AND NOT EXISTS (SELECT 1 FROM connector_slots s WHERE s.connector=c.id)
 		AND NOT EXISTS (SELECT 1 FROM connector_resources r WHERE r.connector=c.id AND r.cleared_at IS NULL)
 		AND NOT EXISTS (SELECT 1 FROM fsm.outbox o WHERE o.done_at IS NULL AND (
-			(o.kind='connector' AND o.machine_id=c.id) OR (o.kind='owner_request' AND EXISTS (
+			(o.kind='connector' AND o.machine_id=c.id) OR ((o.kind='owner_request' OR o.topic='connector-removal-status') AND EXISTS (
 				SELECT 1 FROM owner_requests r WHERE r.id=o.machine_id
 				AND (r.id=c.request_id OR strpos(r.action_key,c.id)>0)))))
 		ORDER BY m.updated_at,c.id LIMIT 128 FOR UPDATE OF m SKIP LOCKED
@@ -67,9 +67,13 @@ func runConnectorFinalizerPass(s *Server, ctx context.Context, l *log.L) {
 		l.Error(ctx, "connector attempt sweep", err)
 	}
 	pass := fsm.OutboxPass{Now: s.deps.Now, Kind: connectorKind, Limit: 16, Retry: time.Second}
-	fsm.DispatchOutbox(ctx, s.db, pass, fsm.ApplyEffect(func(ctx context.Context, effect fsm.OutEffect) error {
-		return runConnectorEffect(ctx, s, effect)
-	}), l)
+	fsm.DispatchOutbox(ctx, s.db, pass, func(ctx context.Context, effect fsm.OutEffect) (bool, error) {
+		if effect.Topic == removalStatusTopic {
+			return publishRemoval(ctx, s, effect)
+		}
+		err := runConnectorEffect(ctx, s, effect)
+		return err == nil, err
+	}, l)
 	attemptPass := fsm.OutboxPass{Now: s.deps.Now, Kind: attemptKind, Limit: 8, Retry: time.Second}
 	fsm.DispatchOutbox(ctx, s.db, attemptPass, fsm.ApplyEffect(func(ctx context.Context, effect fsm.OutEffect) error {
 		return publishAttemptOperation(ctx, s, effect)

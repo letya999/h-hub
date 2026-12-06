@@ -318,7 +318,9 @@ type waitingJob struct {
 // waitingJobs lists every job in waiting_owner with its request id.
 func waitingJobs(ctx context.Context, db *sql.DB) ([]waitingJob, error) {
 	rows, err := db.QueryContext(ctx, `SELECT j.id, j.owner_request, j.conversation FROM jobs j
-		JOIN fsm.machines m ON m.kind='job' AND m.id=j.id AND m.state='waiting_owner'`)
+		JOIN fsm.machines m ON m.kind='job' AND m.id=j.id AND m.state='waiting_owner'
+		WHERE NOT EXISTS (SELECT 1 FROM runs r WHERE r.job=j.id AND r.owner=j.owner AND r.space=j.space
+			AND r.conversation=j.conversation AND r.claim_released_at IS NULL)`)
 	if err != nil {
 		return nil, fmt.Errorf("waiting jobs: %w", err)
 	}

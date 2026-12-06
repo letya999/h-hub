@@ -26,9 +26,11 @@ conversation. For a remote MCP endpoint, pass `auth: "bearer"` when the user
 requests a Bearer API key or `auth: "basic"` for HTTP Basic credentials. Wait
 for the form. Use projected tool parameters for the requested resource.
 
-Use `connectors_list` for state and `connectors_delete` for removal. Deletion
-first revokes projection and admission, then finishes only after the worker
-owner verifies zero remaining resources. Never ask the user to paste secret
+Call `connectors_delete` once per deletion request. Use `target` for one,
+`targets` for several, or `all: true` for all current connections. The chat
+gets one confirmation for that exact list, then progress and the final result.
+For a follow-up use `connectors_list` with `include_history: true`. Report a
+connector removed only when it is `gone` and has a receipt. Never ask the user to paste secret
 values into chat; operator secret values belong in credential-broker through
 `hubctl secret set`.
 

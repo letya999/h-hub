@@ -118,9 +118,7 @@ func reviewRemoteTools(t *testing.T, f *workspaceProof, digest string, remote re
 		f.wait("Expose these tools from " + remote.target + "?")
 		checkConnectorProjection(t, f, digest, remote.tool, false)
 		f.inject(mark+"-tools-approved", "1", f.cursor)
-		f.wait("Answer accepted.")
-	} else {
-		f.wait("Connector connected. Its tools are available")
 	}
+	f.wait("Connector connected. Its tools are available")
 	awaitMockFormTool(t, f, digest, remote.tool)
 }

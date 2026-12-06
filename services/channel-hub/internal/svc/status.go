@@ -16,6 +16,7 @@ import (
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
 	"github.com/letya999/h-hub/shared/locale"
+	"github.com/letya999/h-hub/shared/store"
 )
 
 type statusOps struct{ *Server }
@@ -39,11 +40,14 @@ func outcomeTitle(lang locale.Lang, st cv1.OperationStatus, now int64) string {
 		return ""
 	}
 	if st.Outcome.State == "done" {
-		return " — " + locale.T(lang, "status.outcome-done", "elapsed", formatElapsed(now-st.StartedAt))
+		if st.Kind == "connector-install" {
+			return " — " + locale.T(lang, "status.outcome-done", "elapsed", formatElapsed(lang, now-st.StartedAt))
+		}
+		return " — " + locale.T(lang, "status.outcome-completed")
 	}
 	out := " — " + locale.T(lang, "status.outcome-"+st.Outcome.State)
 	if st.Outcome.Detail != "" {
-		out += ": " + st.Outcome.Detail
+		out += ": " + localizeStep(lang, cv1.OperationStep{ID: st.Outcome.Detail, Label: st.Outcome.Detail})
 	}
 	return out
 }
@@ -64,6 +68,7 @@ func renderStatusCard(lang locale.Lang, st cv1.OperationStatus, now int64) strin
 		if line := stepLine(lang, step, now); line != "" {
 			b.WriteString(" — " + line)
 		}
+		b.WriteString(step.Detail)
 	}
 	return b.String()
 }
@@ -88,9 +93,9 @@ func stepLine(lang locale.Lang, step cv1.OperationStep, now int64) string {
 	return ""
 }
 
-func formatElapsed(seconds int64) string {
+func formatElapsed(lang locale.Lang, seconds int64) string {
 	if seconds < 60 {
-		return fmt.Sprintf("%d s", seconds)
+		return locale.T(lang, "status.elapsed", "seconds", seconds)
 	}
 	return fmt.Sprintf("%d:%02d", seconds/60, seconds%60)
 }
@@ -116,6 +121,7 @@ func (o *statusOps) statusTarget(ctx context.Context, st cv1.OperationStatus) (r
 		if t, ok, err := reqOps.convTarget(ctx, st.Conversation); err != nil || ok {
 			return t, err
 		}
+		return reqTarget{}, herrors.New(herrors.CodeNotFound, "err.not-found")
 	}
 	return reqTarget{channel: "mock", external: st.Owner}, nil
 }
@@ -125,33 +131,13 @@ func (o *statusOps) commitStatus(ctx context.Context, t reqTarget, st cv1.Operat
 	if err != nil {
 		return fmt.Errorf("encode status snapshot: %w", err)
 	}
-	return execStatusTx(ctx, o, t, st, raw)
-}
-
-func execStatusTx(ctx context.Context, o *statusOps, t reqTarget, st cv1.OperationStatus, raw []byte) error {
-	tx, err := o.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("status begin: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
-	post, err := mergeStatusCard(ctx, tx, t, st, raw)
-	if err != nil || !post {
-		if err == nil {
-			err = wrapStatusCommit(tx.Commit())
+	return store.ExecTransaction(ctx, o.db, func(tx *sql.Tx) error { //nolint:wrapcheck // preserve the status publication error
+		post, err := mergeStatusCard(ctx, tx, t, st, raw)
+		if err != nil || !post {
+			return err
 		}
-		return err
-	}
-	if err := enqueueStatusCard(ctx, tx, o, t, st); err != nil {
-		return err
-	}
-	return wrapStatusCommit(tx.Commit())
-}
-
-func wrapStatusCommit(err error) error {
-	if err != nil {
-		return fmt.Errorf("commit status card: %w", err)
-	}
-	return nil
+		return enqueueStatusCard(ctx, tx, o, t, st)
+	})
 }
 
 // mergeStatusCard applies the highest-revision-wins rule and reports
@@ -200,10 +186,10 @@ func enqueueStatusCard(ctx context.Context, tx *sql.Tx, o *statusOps, t reqTarge
 	if err != nil {
 		return err
 	}
-	lang := locale.FromText(st.Title, locale.EN)
+	lang := locale.FromText(st.Title, locale.FromCode(st.Language))
 	body := renderStatusCard(lang, st, o.deps.Now().Unix())
 	if _, err := tx.ExecContext(ctx, `INSERT INTO deliveries(id,external_id,kind,body,channel,chat_id,topic,intake_id)
-		VALUES($1,$2,'status',$3,$4,$5,$6,'')`, deliveryID, t.external, body, t.channel, t.chat, t.topic); err != nil {
+		VALUES($1,$2,'operation-status',$3,$4,$5,$6,'')`, deliveryID, t.external, body, t.channel, t.chat, t.topic); err != nil {
 		return fmt.Errorf("status delivery insert: %w", err)
 	}
 	if err := o.delivery.Create(ctx, tx, clock{o.deps.Now}, fsm.CreateReq{ID: deliveryID, Initial: "queued", Actor: "channel-hub"}); err != nil {

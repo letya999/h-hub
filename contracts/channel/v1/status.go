@@ -2,16 +2,14 @@ package v1
 
 import "strings"
 
-// OperationStatus is a full snapshot of one long-running operation,
-// projected from the owning machine's transitions. Consumers render
-// the highest Revision they have seen; intermediate revisions may be
-// skipped without loss. No field carries secret material.
+// OperationStatus is a full public snapshot of one operation. The highest revision wins.
 type OperationStatus struct {
 	Operation    string           `json:"operation"`
 	Owner        string           `json:"owner"`
 	Conversation string           `json:"conversation"`
 	Kind         string           `json:"kind"`
 	Title        string           `json:"title"`
+	Language     string           `json:"language,omitempty"`
 	Steps        []OperationStep  `json:"steps"`
 	StartedAt    int64            `json:"started_at"`
 	Outcome      *OperationResult `json:"outcome,omitempty"`

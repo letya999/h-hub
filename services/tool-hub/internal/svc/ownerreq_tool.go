@@ -53,7 +53,8 @@ func ownerRequestResult(res orv1.CreateResp) (json.RawMessage, error) {
 	return marshalJSON(toolResult{Request: res.Request, State: res.State, Deadline: res.Deadline}, nil)
 }
 
-var reviewedEffects = []string{"terminal_write", "terminal_close", "config_edit", "skills_manage", "connectors_begin", "connectors_edit", "connectors_delete"}
+// Connector removal always proposes its own human approval for the exact IDs.
+var reviewedEffects = []string{"terminal_write", "terminal_close", "config_edit", "skills_manage", "connectors_begin", "connectors_edit"}
 
 func runTainted(ctx context.Context, s *Server, c toolCall) (bool, error) {
 	var tainted bool

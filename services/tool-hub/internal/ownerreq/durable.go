@@ -28,16 +28,15 @@ func (r request) replaysAnswer() bool {
 	return r.durable() && r.state != "pending" && r.state != "expired"
 }
 
-func (r request) answerResponse() orv1.AnswerResp {
-	return orv1.AnswerResp{Request: r.id, State: r.state, Outcome: r.actionResult}
+func (s *Server) answerResponse(r request) orv1.AnswerResp {
+	action, durable := DurableActionKey(r.action)
+	return orv1.AnswerResp{Request: r.id, State: r.state, Outcome: r.actionResult,
+		StatusProjected: durable && r.answer == "yes" && s.deps.ProjectsAction != nil && s.deps.ProjectsAction(action)}
 }
 
 func (r request) jobOutcome() (string, string) {
 	if r.state == "failed" || r.actionResult == "channel.owner-action-failed" {
 		r.state, r.actionResult = "failed", "channel.owner-action-failed"
-	}
-	if r.actionResult == "" {
-		return r.state, ""
 	}
 	return r.state, locale.T(locale.FromText(r.prompt, locale.EN), r.actionResult)
 }

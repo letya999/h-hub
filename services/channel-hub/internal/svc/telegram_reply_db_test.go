@@ -388,6 +388,33 @@ func TestTelegramLostEditReceiptRestoresKnownMessage(t *testing.T) {
 	})
 }
 
+func TestTelegramOperationStatusWithoutIntake(t *testing.T) {
+	t.Parallel()
+	calls := make(chan telegramReplyCall, 3)
+	s := telegramReplyServer(t, calls)
+	st := installStatus(nil)
+	st.Kind, st.Title = "connector-removal", "Connector removal"
+	st.Steps = []cv1.OperationStep{{ID: "cleanup", Label: "Cleanup verified for 0 of 2", State: cv1.StepRunning}}
+	target := reqTarget{channel: "telegram", chat: "81", topic: "thr:12"}
+	o := &statusOps{s}
+	if err := o.commitStatus(t.Context(), target, st); err != nil {
+		t.Fatal(err)
+	}
+	st.Revision++
+	st.Steps[0] = cv1.OperationStep{ID: "cleanup", Label: "Cleanup verified for 2 of 2", State: cv1.StepDone, Detail: "\nRemoved: clock, metrics"}
+	st.Outcome, st.Notify = &cv1.OperationResult{State: "done"}, true
+	for range 2 {
+		if err := o.commitStatus(t.Context(), target, st); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sendReplyDeliveries(t, s, "")
+	assertTelegramCalls(t, calls, []telegramReplyCall{
+		{method: "sendMessage", text: "Connector removal\n● Cleanup verified for 0 of 2", threadID: 12},
+		{method: "sendMessage", text: "Connector removal — completed\n✓ Cleanup verified for 2 of 2\nRemoved: clock, metrics", threadID: 12},
+	})
+}
+
 func assertTelegramCalls(t *testing.T, calls chan telegramReplyCall, want []telegramReplyCall) {
 	t.Helper()
 	close(calls)

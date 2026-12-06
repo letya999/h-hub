@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
@@ -28,13 +29,14 @@ func ApproveHumanAction(s *Server, ctx context.Context, claims idv1.RunClaims, p
 			p.Group = durablePrefix + p.Group
 		}
 	}
-	return s.create(ctx, caller{run: true, claims: claims, action: action, human: true, group: p.Group, durable: p.Durable},
+	return s.create(ctx, caller{run: true, claims: claims, action: action, human: true, group: p.Group, durable: p.Durable, merge: p.Merge},
 		orv1.CreateReq{Kind: orv1.KindApproval, Prompt: p.Prompt, TTLSec: int64(ttl.Seconds())})
 }
 
 type ActionProposal struct {
 	Group, Key, Prompt string
 	Durable            bool
+	Merge              func(previous string) (key, prompt string, err error)
 }
 
 func FollowApproval(s *Server, ctx context.Context, parent ApprovedAction, p ActionProposal) error {
@@ -85,19 +87,40 @@ func resolveApproval(ctx context.Context, tx *sql.Tx, c caller, now time.Time) (
 		($6 AND (q.job=$7 OR m.state='applying')) OR (m.state='answered' AND m.updated_at>$5
 		AND q.action_used_at IS NULL AND q.answer='yes' AND q.answered_by NOT LIKE 'mode:%'))
 		AND (q.action_key=$3 OR ($4 AND starts_with(q.action_key,$3)))
-		ORDER BY m.state,q.id LIMIT 1 FOR UPDATE OF m`, c.claims.Owner, c.claims.Space, key, c.group != "",
-		now.Add(-defaultTTL), c.durable, c.claims.Job).Scan(&out.Request, &job, &action, &out.State, &out.Deadline)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		AND (NOT $8 OR (q.job=$7 AND q.run=$9))
+		ORDER BY m.state,q.id LIMIT 1 FOR UPDATE OF m,q`, c.claims.Owner, c.claims.Space, key, c.group != "",
+		now.Add(-defaultTTL), c.durable, c.claims.Job, c.merge != nil, c.claims.Run).Scan(&out.Request, &job, &action, &out.State, &out.Deadline)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return out, false, nil
+	case err != nil:
 		return out, false, fmt.Errorf("find outstanding human approval: %w", err)
-	}
-	if err == nil && (job != c.claims.Job || action != c.action) {
-		return orv1.CreateResp{}, false, orv1.RequestClosed(out.State) //nolint:wrapcheck // preserve the owner request refusal
-	}
-	if c.durable && err == nil {
+	case job != c.claims.Job || action != c.action:
+		return out, true, mergeApproval(ctx, tx, out, action, c)
+	case c.durable || out.State == "pending":
 		return out, true, nil
-	}
-	if out.State != "pending" {
+	default:
 		return consumeAction(ctx, tx, c, now)
 	}
-	return out, true, nil
+}
+
+func mergeApproval(ctx context.Context, tx *sql.Tx, existing orv1.CreateResp, action string, c caller) error {
+	if c.merge == nil || existing.State != "pending" {
+		return orv1.RequestClosed(existing.State) //nolint:wrapcheck // preserve the owner request refusal
+	}
+	key, prompt, err := c.merge(strings.TrimPrefix(action, c.group))
+	if err != nil {
+		return err
+	}
+	// Binding happens after the run releases its claim and seals the shown offer.
+	var updated string
+	err = tx.QueryRowContext(ctx, `UPDATE owner_requests SET action_key=$2,prompt=$3
+		WHERE id=$1 AND conversation='' RETURNING id`, existing.Request, c.group+key, prompt).Scan(&updated)
+	if errors.Is(err, sql.ErrNoRows) {
+		return orv1.RequestClosed("pending") //nolint:wrapcheck // preserve the sealed request refusal
+	}
+	if err != nil {
+		return fmt.Errorf("merge owner approval: %w", err)
+	}
+	return nil
 }

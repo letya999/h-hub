@@ -25,7 +25,6 @@ type ModeResolver interface {
 	ApprovalsMode(ctx context.Context, space string) (string, error)
 }
 
-// Deps are the module's collaborators.
 type Deps struct {
 	ResolveOwner   func(context.Context, string, string) (string, error)
 	ChannelClient  func(context.Context) (*cv1.Client, error)
@@ -33,6 +32,7 @@ type Deps struct {
 	Mode           ModeResolver
 	RequestTurn    func(context.Context, tv1.RequestTurnReq) (tv1.RequestTurnResp, error)
 	ApprovedAction func(context.Context, ApprovedAction) (string, error)
+	ProjectsAction func(string) bool
 }
 
 type Server struct {

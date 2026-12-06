@@ -379,10 +379,6 @@ func (o *requestOps) refuseClosed(ctx context.Context, r inputRow, lang locale.L
 		"channel.phase.refused")
 }
 
-// answerLink forwards one answer to tool-hub and completes the
-// intake with the outcome's localized notice. The link is marked
-// only on an accepted answer — a refused one keeps the request open
-// or closes it with the request itself.
 func (o *requestOps) answerLink(ctx context.Context, r inputRow, l linkRow, raw string) error {
 	lang := l.language(r)
 	if !l.open {
@@ -395,6 +391,9 @@ func (o *requestOps) answerLink(ctx context.Context, r inputRow, l linkRow, raw 
 	res, err := client.AnswerRequest(ctx, orv1.AnswerReq{
 		Request: l.request, Channel: r.channel, External: r.external, Answer: raw})
 	if err == nil {
+		if res.StatusProjected {
+			return o.completeAnswer(ctx, r, l, "")
+		}
 		if r.channel == "telegram" && res.State == "denied" {
 			return o.completeAnswer(ctx, r, l, "channel.request-denied")
 		}
@@ -412,10 +411,11 @@ func (o *requestOps) answerLink(ctx context.Context, r inputRow, l linkRow, raw 
 	}
 }
 
-// completeAnswer marks the link answered and completes the intake
-// with the accepted notice in one transaction.
 func (o *requestOps) completeAnswer(ctx context.Context, r inputRow, l linkRow, key string) error {
-	parts := renderAnswer(r.channel, locale.T(l.language(r), key))
+	var parts []cv1.OutMessage
+	if key != "" {
+		parts = renderAnswer(r.channel, locale.T(l.language(r), key))
+	}
 	tx, err := o.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("answer begin: %w", err)

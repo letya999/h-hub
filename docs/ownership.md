@@ -20,8 +20,7 @@ Control plane · Postgres. Resolve people and issue scoped identity.
 | built | table | `channel_links`, `link_codes`, `nonces`, `operator_audit`, `principals`, `signing_keys` |
 | built | volume | `keys-identity-hub` |
 | built | contract | `identity` |
-| built | operation | `identity.ActAs`, `identity.CreatePrincipal`, `identity.DeactivateHuman`, `identity.IssueServiceToken`, `identity.LinkBegin`, `identity.LinkConfirm` |
-| built | operation | `identity.MintLinkToken`, `identity.MintRunToken`, `identity.Resolve` |
+| built | operation | `identity.ActAs`, `identity.CreatePrincipal`, `identity.DeactivateHuman`, `identity.IssueServiceToken`, `identity.LinkBegin`, `identity.LinkConfirm`, `identity.MintLinkToken`, `identity.MintRunToken`, `identity.Resolve` |
 
 ## task-engine
 
@@ -34,13 +33,11 @@ Control plane · Postgres. Orchestrate durable jobs, run admission and receipts.
 
 | Status | Kind | Items |
 |---|---|---|
-| built | table | `conversations`, `holds`, `jobs`, `operator_alerts`, `run_events`, `runs` |
-| built | table | `channel_conversations` |
+| built | table | `conversations`, `holds`, `jobs`, `operator_alerts`, `run_events`, `runs`, `channel_conversations` |
 | built | volume | `keys-task-engine` |
 | built | contract | `task` |
 | built | operation | `task.CancelJob`, `task.CreateJob`, `task.GetJob`, `task.GetRequestTurn`, `task.GetRun`, `task.ListJobs` |
-| built | operation | `task.ReportRun`, `task.RetryJob`, `task.SetHold`, `task.UnquarantineJob` |
-| built | operation | `task.ChannelConversation` |
+| built | operation | `task.ReportRun`, `task.RetryJob`, `task.SetHold`, `task.UnquarantineJob`, `task.ChannelConversation` |
 
 ## spawn-controller
 
@@ -63,8 +60,7 @@ Control plane · Postgres. Own the Docker lifecycle of spaces and workers.
 | built | operation | `spawn.Activate`, `spawn.ClaimWorker`, `spawn.CreateSpace`, `spawn.DestroySpace`, `spawn.DrainRuntime`, `spawn.EditConfig` |
 | built | operation | `spawn.CheckGrant`, `spawn.EnsureRuntime`, `spawn.Explain`, `spawn.GetSpace`, `spawn.Preview`, `spawn.ReleaseRuntime`, `spawn.ResolveSpec` |
 | built | operation | `spawn.RestartRequest`, `spawn.Rollback`, `spawn.SetModel`, `spawn.SubmitLayers`, `spawn.VerifyWorker`, `spawn.PinWorkerImage` |
-| built | operation | `spawn.WatchdogStatus`, `spawn.WorkerLease` |
-| built | operation | `spawn.BuildPackage` |
+| built | operation | `spawn.WatchdogStatus`, `spawn.WorkerLease`, `spawn.BuildPackage` |
 
 ## channel-hub
 
@@ -77,8 +73,7 @@ Edge zone · Postgres. Receive, render and deliver channel-specific messages.
 
 | Status | Kind | Items |
 |---|---|---|
-| built | table | `credential_principals`, `deliveries`, `inbound_updates`, `mock_outbox`, `mock_threads`, `request_links`, `tg_offsets` |
-| built | table | `status_cards`, `tg_status`, `tg_threads` |
+| built | table | `credential_principals`, `deliveries`, `inbound_updates`, `mock_outbox`, `mock_threads`, `request_links`, `status_cards`, `tg_offsets`, `tg_status`, `tg_threads` |
 | built | volume | `keys-channel-hub` |
 | built | contract | `channel` |
 | built | operation | `channel.Alert`, `channel.DeliverRequest`, `channel.Inject`, `channel.PublishStatus`, `channel.ReadOutbox`, `channel.RetractRequest` |
@@ -91,7 +86,7 @@ Agent zone · Postgres. Admit calls and own their durable tool state.
 - Owns durable workspace paths, immutable revision files, selections and the runtime skill view. The database retains a predecessor content column today.
 - The connector catalog feeds each harness turn's admitted tool list. Harness-runtime owns live Hermes registration and spawn-controller renders the effective tools passport.
 - Owns owner_request, terminal-call, terminal-session, connector-attempt and connector-recipe machines, plus terminal output, approval and replay receipts.
-- Owns connector slots, resource verification journal and catalog import. Effects include execute-terminal-once, connector-finalize, connector-refresh-catalog and owner-request delivery and retraction.
+- Owns connector slots, resource verification journal, catalog import and the immutable connector removal set in its owner request. Effects include execute-terminal-once, connector-finalize, connector-refresh-catalog, connector-removal-status and owner-request delivery and retraction.
 - Boundary. Spawn-controller mounts content and manages worker lifecycle. Credential-broker holds secret values. Memory-hub is the vault owner.
 - Owns conversion from the egress catalog record, immutable recipes and their review. Per-tool capabilities and removal of transfer state and duplicate rights checks remain S4 targets.
 
@@ -99,15 +94,13 @@ Agent zone · Postgres. Admit calls and own their durable tool state.
 |---|---|---|
 | built | table | `connector_attempts`, `connector_journal`, `connector_resources`, `connector_slots`, `connector_zero_receipts`, `connectors`, `owner_requests` |
 | built | table | `projection_cache`, `receipts`, `skill_change_receipts`, `skill_choices`, `skill_imports`, `memory_run_taint` |
-| built | table | `recipe_catalog` |
+| built | table | `recipe_catalog`, `terminal_sessions` |
 | built | table | `skill_registry_cutover`, `skill_revisions`, `skill_selections`, `skill_session_catalogs`, `skill_sources`, `terminal_calls` |
-| built | table | `terminal_sessions` |
 | built | volume | `keys-tool-hub`, `hhub-workspace`, `hhub-skill-projections` |
 | built | contract | `toolhub`, `ownerreq` |
 | built | operation | `toolhub.AdmitCall`, `toolhub.DeleteConnector`, `toolhub.Invoke`, `toolhub.ListConnectors`, `toolhub.NotifyProjection`, `toolhub.PrepareSkillWorker`, `toolhub.ConnectorFormProgress` |
-| built | operation | `toolhub.PrepareWorkspace`, `toolhub.Projection`, `toolhub.PurgeWorkspace`, `toolhub.RecipeExport`, `toolhub.RecipeImport`, `toolhub.SkillPrompt`, `toolhub.SkillSource` |
+| built | operation | `toolhub.PrepareWorkspace`, `toolhub.Projection`, `toolhub.PurgeWorkspace`, `toolhub.RecipeExport`, `toolhub.RecipeImport`, `toolhub.SkillPrompt`, `toolhub.SkillSource`, `toolhub.MemoryContext` |
 | built | operation | `ownerreq.AnswerRequest`, `ownerreq.BindRequest`, `ownerreq.CreateRequest`, `ownerreq.GetRequest` |
-| built | operation | `toolhub.MemoryContext` |
 
 ## model-gateway
 
@@ -137,8 +130,7 @@ Secret zone · SQLCipher. Hold secrets and issue short-lived leases.
 | retired | table | `connector_forms_next`, `outcomes_next` |
 | built | volume | `broker-data`, `keys-credential-broker` |
 | built | contract | `cred` |
-| built | operation | `cred.Acquire`, `cred.AcquireSkill`, `cred.BindSkill`, `cred.ListConnections`, `cred.Revoke`, `cred.SetSecret` |
-| built | operation | `cred.SetSkillCredential`, `cred.Snapshot` |
+| built | operation | `cred.Acquire`, `cred.AcquireSkill`, `cred.BindSkill`, `cred.ListConnections`, `cred.Revoke`, `cred.SetSecret`, `cred.SetSkillCredential`, `cred.Snapshot` |
 | built | operation | `cred.OpenConnectorForm`, `cred.ConnectorFormView`, `cred.ConnectorFormAccounts`, `cred.DecideConnectorBrowser`, `cred.RejectConnectorAccount`, `cred.SubmitConnectorForm`, `cred.ConnectorFormState`, `cred.SettleConnectorForm`, `cred.AcquireConnector`, `cred.SealWorkerCredential`, `cred.ObserveConnectorUse`, `cred.ForgetConnectorCredential`, `cred.RetireConnectorForm` |
 | built | operation | `cred.StartConnectorOAuth`, `cred.CompleteConnectorOAuth` |
 
@@ -168,8 +160,7 @@ Worker PID 1. Execute the approved terminal, MCP or CLI request inside its gener
 |---|---|---|
 | built | binary | `cellinit` |
 | built | contract | `worker` |
-| built | operation | `worker./close`, `worker./exec`, `worker./healthz`, `worker./list`, `worker./mcp`, `worker./read` |
-| built | operation | `worker./write` |
+| built | operation | `worker./close`, `worker./exec`, `worker./healthz`, `worker./list`, `worker./mcp`, `worker./read`, `worker./write` |
 
 ## hubctl
 
@@ -236,8 +227,7 @@ Egress zone · stateless service.
 | built | contract | `egress` |
 | built | volume | `keys-egress-gateway`, `local-mcp-sockets` |
 | built | operation | `egress.ReadCatalog`, `egress.ResolveImage`, `egress.RemoteMCP`, `egress.FetchPackage`, `egress.FileExec` |
-| built | operation | `egress.SSHExec`, `egress.ConnectorRead` |
-| built | operation | `egress.OAuthProvider`, `egress.WebSearch` |
+| built | operation | `egress.SSHExec`, `egress.ConnectorRead`, `egress.OAuthProvider`, `egress.WebSearch` |
 
 ## ingress-gateway
 

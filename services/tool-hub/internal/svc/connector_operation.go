@@ -1,6 +1,7 @@
 package svc
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -15,12 +16,9 @@ import (
 	"github.com/letya999/h-hub/services/tool-hub/internal/ownerreq"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
+	"github.com/letya999/h-hub/shared/locale"
 )
 
-// The connector-install operation projects the attempt machine into
-// user-visible steps. Each step owns a set of machine stages; the current
-// step is the one containing the machine's stage. A waiting-user step names
-// what the user must do instead of estimating a duration.
 var attemptStepStages = []struct {
 	id, label string
 	stages    []string
@@ -30,20 +28,29 @@ var attemptStepStages = []struct {
 	{id: "verify", label: "Verify", stages: []string{"verifying", "awaiting-review"}},
 }
 
+func projectsConnectorAction(action string) bool {
+	if strings.HasPrefix(action, connectorDeleteAction) {
+		return true
+	}
+	if raw, ok := strings.CutPrefix(action, connectorEditAction); ok {
+		edit, err := thv1.DecodeConnectorEdit(raw)
+		return err == nil && slices.Contains([]string{"resend", "retry"}, edit.Action)
+	}
+	raw, ok := strings.CutPrefix(action, externalApproval)
+	review, err := thv1.DecodeConnectorReview(raw)
+	return ok && err == nil && !review.Retire
+}
+
 type attemptTransition struct {
 	toState, event string
 	at             time.Time
 }
 
 type attemptOperationView struct {
-	id           string
-	target       string
-	owner        string
-	conversation string
-	stage        string
-	expires      time.Time
-	history      []attemptTransition
-	revision     int64
+	id, target, owner, conversation, stage, language string
+	expires                                          time.Time
+	history                                          []attemptTransition
+	revision                                         int64
 }
 
 func attemptStepIndex(stage string) int {
@@ -69,8 +76,7 @@ func terminalOutcome(stage string) string {
 	return ""
 }
 
-// failureStepIndex locates the step the machine occupied before its terminal
-// transition; a machine that never entered any step fails in prepare.
+// An attempt that never entered a step fails in prepare.
 func failureStepIndex(history []attemptTransition) int {
 	for i := len(history) - 1; i >= 0; i-- {
 		if idx := attemptStepIndex(history[i].toState); idx >= 0 {
@@ -89,9 +95,7 @@ func firstEntry(history []attemptTransition, stages []string) time.Time {
 	return time.Time{}
 }
 
-// stepExit is the first transition landing outside the step's stages after
-// the step was entered. Forward progress and the form/verify correction
-// loop both exit through it honestly.
+// Use the first exit, including a return to the form after verification.
 func stepExit(history []attemptTransition, stages []string, entered time.Time) time.Time {
 	if entered.IsZero() {
 		return time.Time{}
@@ -114,9 +118,7 @@ func unixOrZero(at time.Time) int64 {
 	return at.Unix()
 }
 
-// projectAttemptOperation renders one full snapshot at the machine's
-// current revision. Step times come from transition history only; a step
-// that never started carries no fabricated timestamps.
+// Timestamps come from transition history.
 func projectAttemptOperation(v attemptOperationView, created time.Time) chv1.OperationStatus { //nolint:gocognit,cyclop // one durable state-machine mapping; splitting would obscure the stage order
 	current := attemptStepIndex(v.stage)
 	outcome := terminalOutcome(v.stage)
@@ -159,11 +161,14 @@ func projectAttemptOperation(v attemptOperationView, created time.Time) chv1.Ope
 	}
 	status := chv1.OperationStatus{
 		Operation: "connector-attempt-" + v.id, Owner: v.owner, Conversation: v.conversation,
-		Kind: "connector-install", Title: v.target, Steps: steps,
+		Kind: "connector-install", Title: v.target, Language: v.language, Steps: steps,
 		StartedAt: created.Unix(), Revision: v.revision, Notify: terminal || waiting,
 	}
 	if terminal {
 		status.Outcome = &chv1.OperationResult{State: outcome}
+		if outcome == "failed" {
+			status.Outcome.Detail = attemptStepStages[current].id
+		}
 	}
 	return status
 }
@@ -217,18 +222,19 @@ func loadAttemptOperationView(ctx context.Context, db *sql.DB, key string) (atte
 	if err != nil {
 		return view, time.Time{}, err
 	}
-	var owner, conv, action, target string
-	err = db.QueryRowContext(ctx, `SELECT q.owner,q.conversation,q.action_key,COALESCE(c.target,'')
+	var owner, conv, action, target, prompt string
+	err = db.QueryRowContext(ctx, `SELECT q.owner,q.conversation,q.action_key,COALESCE(c.target,''),q.prompt
 		FROM owner_requests q LEFT JOIN connectors c ON c.owner=q.owner AND c.space=q.space
 		AND c.id=COALESCE(NULLIF($2,''),CASE WHEN starts_with(q.action_key,$3) THEN split_part(q.action_key,'/',3) END) WHERE q.id=$1`,
-		a.approval, a.slot, "durable/"+connectorEditAction).Scan(&owner, &conv, &action, &target)
+		a.approval, a.slot, "durable/"+connectorEditAction).Scan(&owner, &conv, &action, &target, &prompt)
 	if err != nil {
 		return view, time.Time{}, fmt.Errorf("read attempt approval: %w", err)
 	}
+	language := locale.FromText(prompt, locale.EN)
 	action, _ = ownerreq.DurableActionKey(action)
 	if raw, ok := strings.CutPrefix(action, externalApproval); ok {
 		if review, decErr := thv1.DecodeConnectorReview(raw); decErr == nil && review.Target != "" {
-			target = review.Target
+			target, language = review.Target, cmp.Or(review.Language, language)
 		}
 	}
 	history, created, err := loadAttemptHistory(ctx, db, key)
@@ -236,13 +242,10 @@ func loadAttemptOperationView(ctx context.Context, db *sql.DB, key string) (atte
 		return view, time.Time{}, err
 	}
 	view = attemptOperationView{id: key, target: target, owner: owner, conversation: conv,
-		stage: a.stage, expires: a.deadline, history: history, revision: a.revision}
+		stage: a.stage, language: string(language), expires: a.deadline, history: history, revision: a.revision}
 	return view, created, nil
 }
 
-// publishAttemptOperation projects the current machine state and delivers it
-// to the channel. Intermediate revisions may be coalesced away because the
-// highest revision always wins at the renderer.
 func publishAttemptOperation(ctx context.Context, s *Server, effect fsm.OutEffect) error {
 	view, created, err := loadAttemptOperationView(ctx, s.db, effect.MachineID)
 	if err != nil {
@@ -251,9 +254,12 @@ func publishAttemptOperation(ctx context.Context, s *Server, effect fsm.OutEffec
 	if view.id == "" {
 		return nil
 	}
-	status := projectAttemptOperation(view, created)
+	return publishConnectorOperation(ctx, s, projectAttemptOperation(view, created))
+}
+
+func publishConnectorOperation(ctx context.Context, s *Server, status chv1.OperationStatus) error {
 	if !status.Valid() {
-		return fmt.Errorf("attempt %s projected an invalid status", effect.MachineID)
+		return fmt.Errorf("invalid operation snapshot %s", status.Operation)
 	}
 	client, err := requestChannel(s, ctx)
 	if err != nil {

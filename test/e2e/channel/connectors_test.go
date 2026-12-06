@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	cv1 "github.com/letya999/h-hub/contracts/channel/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
@@ -327,14 +328,70 @@ func approveConnectorDeletion(f *workspaceProof, target string) {
 	f.inject("delete"+target, input, 0)
 	f.wait("Delete connector target " + target)
 	f.inject("delete"+target+"-yes", "1", f.cursor)
-	f.wait("Connector removal started. New calls are disabled.")
+	f.wait("Calls to the selected connectors are disabled.")
+}
+
+func TestConnectorBatchRemoval(t *testing.T) {
+	t.Parallel()
+	testkit.Req(t, "cap.connectors.manage")
+	f := newWorkspaceProof(t, "batch_remove_"+Nonce)
+	f.activate("user", `{"grants":{"allow":["tools.use"]}}`)
+	f.activate("platform", `{"tools":{"core":["ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage","connectors.review"]}}`)
+	digest := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.review"]},"config":{"approvals":{"mode":"auto"}}}`).Digest
+	ref := importReferenceRecipe(t, "reference-time").Ref()
+	names := []string{"clock-a", "clock-b", "clock-c", "clock-d", "clock-e", "clock-f"}
+	for _, name := range names {
+		approveConnector(f, name, ref, name)
+	}
+	var calls []workspaceCall
+	for _, name := range names {
+		calls = append(calls, workspaceCall{"connectors_delete", fmt.Sprintf(`{"target":%q}`, name)})
+	}
+	batch := f.load("batch-remove", []workspaceStep{
+		{Calls: []workspaceCall{{"conn_clock-a_get_current_time", `{"timezone":"UTC"}`}}},
+		{ToolResult: "+00:00", Calls: calls[:3]},
+		{ToolResult: `"durable":true`, Calls: append(calls[3:], calls[0])},
+		{ToolResult: `"durable":true`, Respond: "Look for a modal outside this chat."},
+	})
+	after := f.cursor
+	f.inject("batch-remove", batch, 0)
+	prompt := "Delete these connectors and remove their local resources?\n\n" + strings.Join(names, ", ")
+	f.wait(prompt)
+	outbox, err := MockClient(t, f.scope.Owner, "ReadOutbox").ReadOutbox(t.Context(), cv1.ReadOutboxReq{
+		External: f.scope.Owner, After: after,
+	})
+	if err != nil || len(outbox.Messages) != 1 || !strings.HasPrefix(outbox.Messages[0].Body, prompt) {
+		t.Fatalf("expected one authoritative confirmation, got %+v (%v)", outbox, err)
+	}
+	f.inject("batch-remove-yes", "1", f.cursor)
+	f.wait("Cleanup verified for 0 of 6")
+	f.wait("Removed: " + strings.Join(names, ", "))
+	history := f.load("batch-history", []workspaceStep{
+		{Calls: []workspaceCall{{"connectors_list", `{"include_history":true}`}}},
+		{ToolResult: `"receipt":true`, Respond: "verified removal history"},
+	})
+	f.inject("batch-history", history, 0)
+	f.wait("verified removal history")
+	db := AdminDB(t, "tool_hub")
+	var approvals, receipts int
+	err = db.QueryRowContext(t.Context(), `SELECT
+		(SELECT count(*) FROM owner_requests WHERE owner=$1 AND space=$2 AND starts_with(action_key,'durable/delete-connector/')),
+		(SELECT count(*) FROM connector_zero_receipts r JOIN connectors c ON c.id=r.connector WHERE c.owner=$1 AND c.space=$2)`,
+		f.scope.Owner, f.scope.Space).Scan(&approvals, &receipts)
+	if err != nil || approvals != 1 || receipts != len(names) {
+		t.Fatalf("batch approvals=%d receipts=%d err=%v", approvals, receipts, err)
+	}
+	approveConnector(f, "single-clock", ref, "clock-solo")
+	deleteConnectorAndVerifyZero(t, f, digest, "clock-solo", "conn_clock-solo_get_current_time")
 }
 
 func deleteConnectorAndVerifyZero(t *testing.T, f *workspaceProof, digest, target, targetTool string) {
 	t.Helper()
+	after := f.cursor
 	approveConnectorDeletion(f, target)
 	checkConnectorProjection(t, f, digest, targetTool, false)
 	requireConnectorRefusal(f, digest, targetTool, `{"timezone":"UTC"}`, herrors.CodeForbidden)
+	f.cursor = max(f.cursor, WaitMock(t, f.scope.Owner, after, "Removed: "+target, 30*time.Second))
 	owner := &thv1.Client{T: thv1.HTTP{C: httpapi.NewClient(ToolURL, OwnerToken(t, f.scope, "tool-hub"))}}
 	testkit.Poll(t, 30*time.Second, 250*time.Millisecond, func() bool {
 		res, err := owner.ListConnectors(context.Background(), thv1.ListConnectorsReq{IncludeHistory: true})

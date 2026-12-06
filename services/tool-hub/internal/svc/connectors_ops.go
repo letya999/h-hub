@@ -6,13 +6,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
-	"strings"
 
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	regwire "github.com/letya999/h-hub/contracts/toolhub/registry"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
-	"github.com/letya999/h-hub/services/tool-hub/internal/ownerreq"
 	"github.com/letya999/h-hub/shared/auth"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
@@ -29,32 +27,6 @@ func connectorRights(ctx context.Context, s *Server, owner, space, passport stri
 		err = herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
 	return spec, err
-}
-
-func applyConnectorDelete(ctx context.Context, s *Server, a ownerreq.ApprovedAction, approved string) (string, error) {
-	id, digest, _ := strings.Cut(approved, "/")
-	_, err := connectorRights(ctx, s, a.Owner, a.Space, digest)
-	if herrors.CodeOf(err) == herrors.CodeForbidden {
-		return "channel.connector-refused", nil
-	}
-	if err != nil {
-		return "", err
-	}
-	c, err := connectorByID(ctx, s.db, id)
-	if err != nil {
-		return "", err
-	}
-	if c.owner != a.Owner || c.space != a.Space {
-		return "channel.connector-refused", nil
-	}
-	switch c.state {
-	case "deleting", "gone":
-		return "channel.connector-deleting", nil
-	case "live", "pending", "review-stale":
-		return "channel.connector-deleting", queueConnectorDelete(ctx, s, c, digest)
-	default:
-		return "channel.connector-refused", nil
-	}
 }
 
 func connectorHandlers(s *Server) thv1.ConnectorHandlers {
@@ -198,21 +170,22 @@ func deleteConnector(ctx context.Context, s *Server, r thv1.DeleteConnectorReq) 
 }
 
 func queueConnectorDelete(ctx context.Context, s *Server, conn connectorRow, digest string) error {
+	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error { //nolint:wrapcheck // preserve typed connector refusals
+		return queueConnectorDeleteTx(ctx, tx, conn, digest)
+	})
+}
+
+func queueConnectorDeleteTx(ctx context.Context, tx *sql.Tx, conn connectorRow, digest string) error {
 	id := conn.id
 	payload, err := json.Marshal(sv1.RestartReq{Space: conn.space, Digest: digest, Key: "connector-delete-" + id, CatalogChanged: true})
 	if err != nil {
 		return fmt.Errorf("encode connector removal projection: %w", err)
 	}
 	effects := []fsm.Effect{{Topic: connectorCatalogTopic, Payload: payload}, {Topic: "connector-finalize", Payload: []byte(id)}}
-	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error { //nolint:wrapcheck // preserve typed connector refusals
-		if err := connectorJournalTx(ctx, tx, id, "admission_revoked_projection_removed"); err != nil {
-			return err
-		}
-		if err := connectorMachine().Transition(ctx, tx, fsm.Request{ID: id, Event: "delete", Actor: "owner", Effects: effects}, nil); err != nil {
-			return fmt.Errorf("connector delete transition: %w", err)
-		}
-		return nil
-	})
+	if err := connectorJournalTx(ctx, tx, id, "admission_revoked_projection_removed"); err != nil {
+		return err
+	}
+	return connectorMachine().Transition(ctx, tx, fsm.Request{ID: id, Event: "delete", Actor: "owner", Effects: effects}, nil) //nolint:wrapcheck // preserve the connector transition error
 }
 
 func connectorScopeOf(id string) string { return "connector/" + id }

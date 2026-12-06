@@ -79,8 +79,10 @@ func checkMockFormConnector(t *testing.T, peer formPeer) {
 	}
 	f.wait(begin)
 	checkConnectorProjection(t, f, active.Digest, tool, false)
-	f.inject("form-approve", "1", f.cursor)
+	approvalSeq := f.cursor
+	f.inject("form-approve", "1", approvalSeq)
 	link := awaitMockForm(t, f)
+	formSeq := f.cursor
 	submitMockForm(t, link, "http://127.0.0.1:1", peer.fields, http.StatusForbidden)
 	if peer.auth == "basic" {
 		approveExternalProvider(t, link, peer.fields)
@@ -97,7 +99,7 @@ func checkMockFormConnector(t *testing.T, peer formPeer) {
 		f.confirmWriting(tool)
 	}
 	checkCredentialedCallBoundary(t, f, active.Digest, tool, mcp)
-	assertStatusCards(t, f, target)
+	assertStatusCards(t, f, target, approvalSeq, formSeq)
 	finish()
 	assertFormCanary(t, f, peer.fields)
 	deleteConnectorAndVerifyZero(t, f, active.Digest, target, tool)
@@ -232,7 +234,7 @@ func assertFormCanary(t *testing.T, f *workspaceProof, fields map[string]string)
 	assertCanariesAbsent(t, "runtime environment", DockerOutput(t, "inspect", f.container()), canaries)
 }
 
-func assertStatusCards(t *testing.T, f *workspaceProof, target string) {
+func assertStatusCards(t *testing.T, f *workspaceProof, target string, approvalSeq, formSeq int64) {
 	t.Helper()
 	title := "Installing " + target + " — connected in"
 	WaitMock(t, f.scope.Owner, 0, title, 20*time.Second)
@@ -241,6 +243,9 @@ func assertStatusCards(t *testing.T, f *workspaceProof, target string) {
 		t.Fatal(err)
 	}
 	for _, m := range out.Messages {
+		if m.Seq > approvalSeq && m.Seq < formSeq && m.Kind == "text" && slices.Contains([]string{"", "Answer accepted."}, m.Body) {
+			t.Fatal("the connector approval emitted a separate answer receipt")
+		}
 		if strings.Contains(m.Body, title) && strings.Contains(m.Body, "✓ Prepare") {
 			testkit.Req(t, "adr.operation-status.projection")
 			return

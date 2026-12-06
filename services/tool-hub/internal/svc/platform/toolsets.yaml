@@ -104,12 +104,13 @@ toolsets:
             target: {type: string}
           required: [recipe, target]
       - name: connectors_list
-        description: List current connectors. Treat this result as the current list, even if earlier conversation messages mention old attempts.
+        description: List current connectors. Use include_history to check deletion. Only gone with receipt=true proves removal.
         capability: connectors.manage
         parameters:
           type: object
           additionalProperties: false
-          properties: {}
+          properties:
+            include_history: {type: boolean}
       - name: connectors_edit
         description: Retry a failed attempt, reissue a pending form, rotate an active credential, or restart a live connector.
         capability: connectors.manage
@@ -121,14 +122,15 @@ toolsets:
             action: {type: string, enum: [retry, resend, rotate, restart]}
           required: [target, action]
       - name: connectors_delete
-        description: Request removal of one current connector. If pending, tell the user to press Yes on the confirmation message. Use connectors_list for current state. Report removal only after confirmation and cleanup.
+        description: Request removal once for the whole list. Supply exactly one of target, targets, or all=true (all current connections except uncompleted installs). One confirmation lists the exact targets. The service posts progress and results in the same conversation.
         capability: connectors.manage
         parameters:
           type: object
           additionalProperties: false
           properties:
             target: {type: string}
-          required: [target]
+            targets: {type: array, items: {type: string}, minItems: 1}
+            all: {type: boolean}
   - name: probe
     provider: builtin
     tools:

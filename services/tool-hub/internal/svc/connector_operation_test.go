@@ -2,17 +2,36 @@ package svc
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	chv1 "github.com/letya999/h-hub/contracts/channel/v1"
+	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
+	"github.com/letya999/h-hub/services/tool-hub/internal/ownerreq"
 	"github.com/letya999/h-hub/shared/testkit"
 )
+
+func TestRemovalStatusDistinguishesUnverifiedResources(t *testing.T) {
+	t.Parallel()
+	approved := time.Unix(1000, 0)
+	a := ownerreq.ApprovedAction{Request: "req-proof", Owner: "owner", Conversation: "conversation",
+		AcceptedAt: approved, Deadline: approved.Add(removalLimit)}
+	items := []thv1.ConnectorInfo{{Target: "clock", Receipt: true}, {Target: "metrics"}}
+	active := projectRemoval(a, items, 2, approved)
+	final := projectRemoval(a, items, 2, a.Deadline)
+	if !active.Valid() || !final.Valid() || active.Revision >= final.Revision ||
+		active.Outcome != nil || final.Outcome == nil || final.Outcome.State != "failed" ||
+		!strings.Contains(final.Steps[0].Detail, "Removed: clock") ||
+		!strings.Contains(final.Steps[0].Detail, "Background retries continue for metrics") {
+		t.Fatalf("partial removal was not reported accurately: %+v", final)
+	}
+}
 
 func operationView(stage string, history []attemptTransition) attemptOperationView {
 	return attemptOperationView{
 		id: "7", target: "proofbridge", owner: "owner", conversation: "conv",
-		stage: stage, expires: time.Unix(2000, 0), history: history, revision: int64(len(history)),
+		stage: stage, language: "ru", expires: time.Unix(2000, 0), history: history, revision: int64(len(history)),
 	}
 }
 
@@ -42,7 +61,7 @@ func TestAttemptOperationProjectsTheMachineStage(t *testing.T) {
 		t.Run(tc.stage, func(t *testing.T) {
 			t.Parallel()
 			status := projectAttemptOperation(operationView(tc.stage, attemptHistory(tc.history...)), created)
-			if !status.Valid() || status.Notify != tc.notify || !slices.EqualFunc(status.Steps, tc.states,
+			if !status.Valid() || status.Language != "ru" || status.Notify != tc.notify || !slices.EqualFunc(status.Steps, tc.states,
 				func(step chv1.OperationStep, want string) bool { return step.State == want }) {
 				t.Fatalf("unexpected operation cards: %+v", status)
 			}
@@ -56,6 +75,9 @@ func assertOperationOutcome(t *testing.T, status chv1.OperationStatus, stage, wa
 	outcome := ""
 	if status.Outcome != nil {
 		outcome = status.Outcome.State
+		if stage == "failed" && status.Outcome.Detail != "verify" {
+			t.Fatalf("failure lost its recorded step: %+v", status.Outcome)
+		}
 	}
 	if outcome != want {
 		t.Fatalf("operation outcome = %q, want %q", outcome, want)

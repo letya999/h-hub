@@ -31,6 +31,7 @@ type caller struct {
 	human   bool
 	group   string
 	durable bool
+	merge   func(string) (string, string, error)
 }
 
 func callerOf(ctx context.Context) (caller, error) {
@@ -242,7 +243,7 @@ func (s *Server) answerRequest(ctx context.Context, r orv1.AnswerReq) (orv1.Answ
 		return out, err
 	}
 	if rec.replaysAnswer() {
-		return rec.answerResponse(), nil
+		return s.answerResponse(rec), nil
 	}
 	answer, event, err := orv1.CanonicalAnswer(rec.kind, rec.options, r.Answer)
 	if err != nil {
@@ -263,7 +264,8 @@ func (s *Server) answerRequest(ctx context.Context, r orv1.AnswerReq) (orv1.Answ
 	if err != nil {
 		return s.answerConflict(ctx, rec, err)
 	}
-	return orv1.AnswerResp{Request: r.Request, State: state}, nil
+	rec.state, rec.answer = state, answer
+	return s.answerResponse(rec), nil
 }
 
 func (s *Server) recordHumanAnswer(ctx context.Context, tx *sql.Tx, rec request, answer, actor string) error {
@@ -285,7 +287,7 @@ func (s *Server) answerConflict(ctx context.Context, rec request, err error) (or
 		return orv1.AnswerResp{}, err
 	}
 	if current.replaysAnswer() {
-		return current.answerResponse(), nil
+		return s.answerResponse(current), nil
 	}
 	return orv1.AnswerResp{}, orv1.RequestClosed(current.state) //nolint:wrapcheck // preserve the owner request refusal
 }
