@@ -19,7 +19,9 @@ import (
 func DecodeRecipe(raw []byte) (Recipe, error) {
 	var recipe Recipe
 	if err := json.Unmarshal(raw, &recipe); err != nil {
-		return recipe, fmt.Errorf("decode connector recipe: %w", err)
+		review := herrors.Wrap(herrors.CodeInvalid, "err.connector-needs-review", err)
+		review.Args = map[string]any{"part": "recipe"}
+		return recipe, review
 	}
 	return recipe, nil
 }
@@ -41,7 +43,7 @@ func DraftCatalogRecipe(source ev1.CatalogRecord, pin ev1.Image) (Recipe, error)
 		if (source.Git == nil && pin.Reference != source.ApprovedPin) || source.Access.RemoteEndpoint != "" || !source.Access.Valid() {
 			return recipe, herrors.ErrStale
 		}
-		recipe.Requirements = []RecipeRequirement{HTTPRequirement(source.Access, source.PeerEnv)}
+		recipe.Requirements = []RecipeRequirement{HTTPRequirement(source.Access, "")}
 	}
 	for _, name := range source.Tools {
 		if !ValidToolName(name) || recipe.Inventory.Tools[name] != "" {
@@ -117,12 +119,6 @@ func (r Recipe) RemoteAuthorization(binding cv1.ConnectorBinding, verify bool) *
 	return &ev1.RemoteAuthorization{Profile: r.OAuth(), Access: r.Access(), Binding: binding, Verify: verify}
 }
 
-type CatalogDraft struct {
-	Recipe    Recipe
-	Source    string
-	Endpoints []string
-}
-
 type ConnectorArgs struct {
 	Query    string `json:"query"`
 	Action   string `json:"action"`
@@ -181,7 +177,7 @@ func (r Recipe) matchesDirectSource(args ConnectorArgs) bool {
 	if !r.Compatible() {
 		return false
 	}
-	kind := r.auth().Kind
+	kind := authKind(r)
 	return args.Auth == "" || args.Auth == kind
 }
 
@@ -204,23 +200,23 @@ func ConnectorReadyMessage(selection Selection, target string) string {
 }
 
 // ReadCatalogDraft resolves the published metadata and Linux image pin together.
-func ReadCatalogDraft(ctx context.Context, client ev1.Client, req ev1.CatalogReq) (CatalogDraft, error) {
+func ReadCatalogDraft(ctx context.Context, client ev1.Client, req ev1.CatalogReq) (Recipe, []string, error) {
 	source, err := client.ReadCatalog(ctx, req)
 	if err != nil {
-		return CatalogDraft{}, fmt.Errorf("resolve connector link: %w", err)
+		return Recipe{}, nil, fmt.Errorf("resolve connector link: %w", err)
 	}
 	if len(source.Endpoints) > 0 {
-		return CatalogDraft{Source: source.Provenance, Endpoints: source.Endpoints}, nil
+		return Recipe{Source: source.Provenance}, source.Endpoints, nil
 	}
 	var pin ev1.Image
 	if source.Image != "" {
 		pin, err = client.ResolveImage(ctx, ev1.ImageReq{Reference: source.Image})
 		if err != nil {
-			return CatalogDraft{}, fmt.Errorf("resolve connector image: %w", err)
+			return Recipe{}, nil, fmt.Errorf("resolve connector image: %w", err)
 		}
 	}
 	draft, err := DraftCatalogRecipe(source, pin)
-	return CatalogDraft{Recipe: draft, Source: draft.Source}, err
+	return draft, nil, err
 }
 
 // MatchesCatalogLaunch compares published launch data. An empty tool list
@@ -237,17 +233,15 @@ func MatchesCatalogLaunch(r, candidate Recipe) bool {
 
 func matchesLaunch(r, candidate Recipe) bool {
 	return r.Transport == candidate.Transport && slices.Equal(r.Launch.Argv, candidate.Launch.Argv) &&
-		slices.Equal(r.Launch.Environment, candidate.Launch.Environment) &&
+		slices.Equal(r.Launch.Environment, candidate.Launch.Environment) && slices.Equal(r.Launch.Hosts, candidate.Launch.Hosts) &&
 		reflect.DeepEqual(r.Launch.SSE, candidate.Launch.SSE) &&
-		(r.Launch.WorkDir == "" || r.Launch.WorkDir == candidate.Launch.WorkDir) &&
-		r.delivery().Environment == candidate.delivery().Environment && reflect.DeepEqual(r.OAuth(), candidate.OAuth())
+		(r.Launch.WorkDir == "" || r.Launch.WorkDir == candidate.Launch.WorkDir) && reflect.DeepEqual(r.OAuth(), candidate.OAuth())
 }
 
 func (r Recipe) WorkerProfile() wv1.Profile {
 	executor := r.Executor()
-	delivery := r.delivery()
 	oci := &wv1.OCI{Executor: executor, Argv: r.Launch.Argv, WorkDir: r.Launch.WorkDir, Environment: r.Launch.Environment, Tools: r.Inventory.Tools,
-		Credential: delivery.Builtin, Probe: executor == "mcp", PeerEnv: delivery.Environment, Command: r.Launch.CLI}
+		Credential: requirement(r).Builtin, Probe: executor == "mcp", CredentialEnv: ev1.WorkerEnvironment(r.Access()), Command: r.Launch.CLI}
 	return wv1.Profile{Image: r.Packaging.Image, Entrypoint: "/cellinit", Memory: 128 << 20, CPU: 500000000, PIDs: 256,
 		OCI: oci}
 }

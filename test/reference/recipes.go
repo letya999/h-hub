@@ -70,9 +70,9 @@ func gitlabCLIRecipe() thv1.Recipe {
 		Launch:      thv1.RecipeLaunch{Argv: []string{"/usr/bin/glab", "config", "get", "token", "--host", "localhost"}},
 		Inventory:   thv1.RecipeInventory{Tools: map[string]string{"gitlab_credential_check": "gitlab.read"}},
 		Requirements: []thv1.RecipeRequirement{{ID: "builtin-cli",
-			Fields: []thv1.RecipeField{{ID: "GITLAB_TOKEN", Kind: "text", Required: true, Sensitive: true, Max: 2048,
+			Fields: []cv1.FormField{{ID: "GITLAB_TOKEN", Kind: "text", Required: true, Sensitive: true, Max: 2048,
 				Label: cv1.CredentialFieldLabel("GITLAB_TOKEN")}},
-			Delivery: thv1.RecipeDelivery{Kind: "builtin-cli", Builtin: "cred://builtin/platform/cli-gitlab"}}}}
+			Builtin: "cred://builtin/platform/cli-gitlab"}}}
 }
 
 // unbrandedBearerRecipe carries no provider evidence at all, so the form must

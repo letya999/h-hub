@@ -13,12 +13,16 @@ const FormKeyContext = "h-hub credential form v1"
 
 // FormField comes from the approved recipe, never from the presentation.
 type FormField struct {
-	ID, Kind            string
-	Label, Help         FormText `json:",omitzero"`
-	Required, Sensitive bool
-	Max                 int
-	Mode, SourceRule    string `json:",omitempty"`
-	Provenance          string `json:",omitempty"`
+	ID         string   `json:"id"`
+	Kind       string   `json:"kind"`
+	Label      FormText `json:"label,omitzero"`
+	Help       FormText `json:"help,omitzero"`
+	Required   bool     `json:"required"`
+	Sensitive  bool     `json:"sensitive"`
+	Max        int      `json:"max"`
+	Mode       string   `json:"mode,omitempty"`
+	SourceRule string   `json:"source_rule,omitempty"`
+	Provenance string   `json:"provenance,omitempty"`
 }
 
 type FormDefinition struct {

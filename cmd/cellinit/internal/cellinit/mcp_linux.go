@@ -54,7 +54,7 @@ func WorkerHandler(token string, args []string, cancel context.CancelCauseFunc) 
 		return nil, errors.New("missing MCP generation or command")
 	}
 	mux := http.NewServeMux()
-	credential, err := credentialRoutes(mux, token, program.Peer)
+	credential, err := credentialRoutes(mux, token, program.CredentialEnv)
 	if err != nil {
 		return nil, err
 	}
@@ -189,7 +189,7 @@ func mcpCommand(ctx context.Context, program wv1.MCPProgram, credential []byte) 
 			cmd.Env = append(cmd.Env, entry)
 		}
 	}
-	if name := program.Peer.Credential; name != "" {
+	if name := program.CredentialEnv; name != "" {
 		if len(credential) == 0 || strings.IndexByte(string(credential), 0) >= 0 {
 			return nil, herrors.New(herrors.CodeForbidden, "err.forbidden")
 		}
@@ -213,8 +213,8 @@ type workerCredential struct {
 	issuer ed25519.PublicKey
 }
 
-func credentialRoutes(mux *http.ServeMux, token string, peer wv1.PeerBinding) (*workerCredential, error) {
-	if peer.Credential == "" {
+func credentialRoutes(mux *http.ServeMux, token string, credentialEnv string) (*workerCredential, error) {
+	if credentialEnv == "" {
 		mux.Handle("GET "+wv1.HealthPath, httpapi.Handle(token, health))
 		return nil, nil
 	}
@@ -224,7 +224,7 @@ func credentialRoutes(mux *http.ServeMux, token string, peer wv1.PeerBinding) (*
 	}
 	_, encoded, _ := strings.Cut(selected[0], "=")
 	issuer, err := base64.RawStdEncoding.DecodeString(encoded)
-	if err != nil || len(issuer) != ed25519.PublicKeySize || strings.ContainsRune(peer.Credential, ',') {
+	if err != nil || len(issuer) != ed25519.PublicKeySize || strings.ContainsRune(credentialEnv, ',') {
 		return nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	key, err := ecdh.P256().GenerateKey(rand.Reader)

@@ -96,7 +96,7 @@ func TestRetiredAccessCannotBlockTheApprovedCatalog(t *testing.T) {
 		t.Fatalf("retired access stopped the approved catalog: %v", err)
 	}
 	_, err = loadRecipe(ctx, db, "remote:retired@1")
-	testkit.Deny(t, invariant, err != nil)
+	testkit.Deny(t, invariant, herrors.CodeOf(err) == herrors.CodeInvalid)
 }
 
 func publishCatalogFixture(t *testing.T, db *sql.DB, recipe thv1.Recipe) {

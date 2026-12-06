@@ -94,8 +94,8 @@ func TestTerminalSessionUsesChildIsolation(t *testing.T) {
 func TestMCPImagePathDoesNotRequireEnvBinary(t *testing.T) {
 	t.Parallel()
 	args := []string{"/usr/bin/env", "PATH=/server:/usr/bin", "/server/mcp", "stdio"}
-	peer := wv1.PeerBinding{Credential: "EXAMPLE_KEY"}
-	cmd, err := mcpCommand(t.Context(), wv1.MCPProgram{Argv: args, Peer: peer}, []byte("secret-value"))
+	peer := "EXAMPLE_KEY"
+	cmd, err := mcpCommand(t.Context(), wv1.MCPProgram{Argv: args, CredentialEnv: peer}, []byte("secret-value"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func TestMCPImagePathDoesNotRequireEnvBinary(t *testing.T) {
 	if want := []string{"PATH=/server:/usr/bin", "HOME=/tmp", "TMPDIR=/tmp", "EXAMPLE_KEY=secret-value"}; !slices.Equal(cmd.Env, want) {
 		t.Fatalf("MCP child environment = %q, want %q", cmd.Env, want)
 	}
-	if _, err := mcpCommand(t.Context(), wv1.MCPProgram{Argv: args, Peer: wv1.PeerBinding{Credential: "MISSING_KEY"}}, nil); err == nil {
+	if _, err := mcpCommand(t.Context(), wv1.MCPProgram{Argv: args, CredentialEnv: "MISSING_KEY"}, nil); err == nil {
 		t.Fatal("a credentialed connector started without its lease value")
 	}
 }
@@ -157,7 +157,7 @@ func TestMCPChildEnvironmentReadsOnlyApprovedNames(t *testing.T) {
 }
 
 func inspectMCPEnvironment() error {
-	program := wv1.MCPProgram{Environment: []string{"APP_REGION"}, Peer: wv1.PeerBinding{Credential: "API_KEY"},
+	program := wv1.MCPProgram{Environment: []string{"APP_REGION"}, CredentialEnv: "API_KEY",
 		Argv: []string{"/bin/sh", "-ec", `test "$APP_REGION" = fixture-region
 			test -z "${HOST_FIXTURE+x}"
 			test "$API_KEY" = lease-secret

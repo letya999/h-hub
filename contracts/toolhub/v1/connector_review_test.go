@@ -69,7 +69,7 @@ func TestRemoteReviewShowsTheExactCredentialAuthority(t *testing.T) {
 	testkit.Req(t, invariant)
 	access := &ev1.ConnectorAccess{ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationRemoteMCP, RemoteEndpoint: "https://bücher.example:8443/mcp"}}
 	review := ConnectorReview{Target: "fixture", Recipe: Recipe{Registry: "remote", Name: "fixture", Version: "1", Digest: "reviewed-digest",
-		Requirements: []RecipeRequirement{{Auth: []RecipeAuth{{HTTP: access}}}}}}
+		Requirements: []RecipeRequirement{{Access: access}}}}
 	raw, prompt, err := review.Preview(locale.EN)
 	if err != nil || !strings.Contains(prompt, "\nConfirm credential recipient https://xn--bcher-kva.example:8443") {
 		t.Fatalf("review did not identify the canonical credential recipient: %v", err)

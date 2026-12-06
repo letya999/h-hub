@@ -26,7 +26,7 @@ func TestPostmanOCIUnsealsCredentialInCellinit(t *testing.T) {
 		Entrypoint: "/cellinit", Memory: 128 << 20, CPU: 500000000, PIDs: 256,
 		OCI: &wv1.OCI{Executor: "mcp", Argv: []string{"/bin/sh", "-c", launch, "postman-proof", "/usr/local/bin/node", "dist/src/index.js"},
 			WorkDir: "/app", Probe: true, Tools: map[string]string{"getWorkspaces": "connectors.manage"},
-			PeerEnv: "POSTMAN_API_KEY"}}
+			CredentialEnv: "POSTMAN_API_KEY"}}
 	ctx := t.Context()
 	worker := claimPostmanFixtureWorker(t, &profile)
 	secret := "hhub-secret-canary-" + rand.Text()

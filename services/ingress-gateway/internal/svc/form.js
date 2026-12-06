@@ -23,7 +23,7 @@ const callForm = (path, proof) => fetch(location.pathname + path, {
 
 function renderFields(definition) {
   fields.replaceChildren();
-  const declared = new Map((definition.Fields || []).map(field => [field.ID, field]));
+  const declared = new Map((definition.Fields || []).map(field => [field.id, field]));
   const groups = definition.Screens?.flatMap(screen => screen.groups || []) ||
     definition.Groups || [Array.from(declared.keys())];
   for (const group of groups) {
@@ -31,18 +31,18 @@ function renderFields(definition) {
     for (const id of group) {
       const field = declared.get(id);
       const label = document.createElement("label");
-      const input = document.createElement(field.Kind === "json" ? "textarea" : "input");
+      const input = document.createElement(field.kind === "json" ? "textarea" : "input");
       input.id = "credential-" + id;
       input.name = id;
-      if (field.Kind === "json") {
+      if (field.kind === "json") {
         input.spellcheck = false;
         input.setAttribute("autocorrect", "off");
         input.autocapitalize = "none";
       } else {
-        input.type = field.Kind === "bytes" ? "file" : field.Sensitive ? "password" : "text";
+        input.type = field.kind === "bytes" ? "file" : field.sensitive ? "password" : "text";
       }
-      input.required = id === definition.Snapshot.Needed || (field.Mode ? field.Mode !== "optional" : field.Required);
-      input.maxLength = field.Max;
+      input.required = id === definition.Snapshot.Needed || (field.mode ? field.mode !== "optional" : field.required);
+      input.maxLength = field.max;
       input.autocomplete = "off";
       label.htmlFor = input.id;
       label.textContent = definition.Labels[id];
@@ -56,7 +56,7 @@ function renderFields(definition) {
         block.append(help);
       }
       if (definition.Snapshot.Received?.includes(id)) addRetained(block, input);
-      else if (id !== definition.Snapshot.Needed && field.Mode === "probe") block.append(skipControl(id, input));
+      else if (id !== definition.Snapshot.Needed && field.mode === "probe") block.append(skipControl(id, input));
     }
     fields.append(block);
   }
@@ -308,19 +308,19 @@ async function credentialPayload() {
   const values = Object.create(null);
   const skipped = [];
   for (const field of view.Fields) {
-    if (document.getElementById("skip-" + field.ID)?.checked) {
-      skipped.push(field.ID);
+    if (document.getElementById("skip-" + field.id)?.checked) {
+      skipped.push(field.id);
       continue;
     }
-    const input = document.getElementById("credential-" + field.ID);
+    const input = document.getElementById("credential-" + field.id);
     if (input.disabled) continue;
     const file = input.files?.[0];
-    if (file && file.size > field.Max) throw new Error();
+    if (file && file.size > field.max) throw new Error();
     const value = file ? to64(new Uint8Array(await file.arrayBuffer())) : input.value;
-    if (!file && value && new TextEncoder().encode(value).length > field.Max) throw new Error();
-    if (value || input.required) values[field.ID] = value;
+    if (!file && value && new TextEncoder().encode(value).length > field.max) throw new Error();
+    if (value || input.required) values[field.id] = value;
   }
-  const envelope = requiresConfirmation || view.Fields.some(field => field.Mode === "probe");
+  const envelope = requiresConfirmation || view.Fields.some(field => field.mode === "probe");
   const payload = envelope ? {Values: values, Skipped: skipped, ConfirmRecipient: confirmed} : values;
   return {Ciphertext: await sealFormFields(view, payload), ConfirmRecipient: confirmed};
 }

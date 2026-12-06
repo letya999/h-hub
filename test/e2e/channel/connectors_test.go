@@ -151,7 +151,7 @@ func assertConnectorSearchSources(t *testing.T, f *workspaceProof, digest string
 		t.Fatal(err)
 	}
 	var out struct {
-		Results []thv1.RecipeCandidate `json:"results"`
+		Results []struct{ Recipe thv1.Recipe } `json:"results"`
 	}
 	if err := json.Unmarshal(raw, &out); err != nil {
 		t.Fatal(err)

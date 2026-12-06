@@ -19,12 +19,12 @@ import (
 func reviewedCLIHandler(token, config string, cancel context.CancelCauseFunc) (http.Handler, error) {
 	var program wv1.CLIProgram
 	if len(token) < 32 || json.Unmarshal([]byte(config), &program) != nil ||
-		program.Command.Validate() != nil || !program.Peer.Valid() {
+		program.Command.Validate() != nil || !wv1.ValidCredentialEnvironment(program.CredentialEnv) {
 		return nil, errors.New("invalid reviewed CLI worker command")
 	}
 	var used atomic.Bool
 	mux := http.NewServeMux()
-	credential, err := credentialRoutes(mux, token, program.Peer)
+	credential, err := credentialRoutes(mux, token, program.CredentialEnv)
 	if err != nil {
 		return nil, err
 	}
@@ -62,7 +62,7 @@ func reviewedCLIArgs(r *http.Request, command wv1.CommandTemplate, key string) (
 func runReviewedCLI(ctx context.Context, p wv1.CLIProgram, argv []string, credential []byte) (wv1.ExecResp, error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(p.Command.TimeoutMillis)*time.Millisecond)
 	defer cancel()
-	cmd, err := mcpCommand(ctx, wv1.MCPProgram{Argv: argv, Peer: p.Peer}, credential)
+	cmd, err := mcpCommand(ctx, wv1.MCPProgram{Argv: argv, CredentialEnv: p.CredentialEnv}, credential)
 	if err != nil {
 		return wv1.ExecResp{}, err
 	}

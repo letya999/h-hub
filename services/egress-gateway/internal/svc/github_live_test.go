@@ -10,30 +10,6 @@ import (
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 )
 
-func TestLiveGitHubCatalogAndOCIResolveSamePin(t *testing.T) {
-	t.Parallel()
-	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Second)
-	defer cancel()
-	set, profile := githubAccessFixture(t)
-	var reviewed string
-	inputs := append([]string{profile.Source, toolhiveRaw + "github/server.json",
-		toolhiveWeb + "tree/main/registries/official/servers/github", profile.Image}, profile.Aliases...)
-	for _, input := range inputs {
-		source, err := set.readCatalog(ctx, ev1.CatalogReq{URL: input})
-		if err != nil || source.Access == nil {
-			t.Fatalf("intake %q: %v", input, err)
-		}
-		pin, err := resolveImage(ctx, ev1.ImageReq{Reference: source.Image})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if pin.Reference != profile.Pin || reviewed != "" && reviewed != pin.Reference {
-			t.Fatalf("GitHub launch pin changed from %q to %q", reviewed, pin.Reference)
-		}
-		reviewed = pin.Reference
-	}
-}
-
 func TestLiveRegistryImageDiscovery(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)

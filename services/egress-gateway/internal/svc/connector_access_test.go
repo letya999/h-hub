@@ -24,11 +24,11 @@ func TestCatalogAccessUsesPublishedProfileForAnotherOCI(t *testing.T) {
 	data := fmt.Sprintf(`{"name":"io.example/storage","version":"1",
 		"packages":[{"registryType":"oci","identifier":%q,"transport":{"type":"stdio"}}],
 		"_meta":{"io.modelcontextprotocol.registry/publisher-provided":{"io.hhub/connector-access-v1":{%q:{
-			"image":%q,"pin":%q,"peer_env":"STORE_CLIENT_ID,STORE_KEY","tools":["record_read"],
+			"image":%q,"pin":%q,"tools":["record_read"],
 			"access":{"destination":{"kind":"http-read","origin":"https://storage.example.com","paths":["/records/*"]},
-				"application":{"headers":{"X-Store-Key":"key","X-Client-Id":"client_id"}}}}}}}}`, image, image, image, pin)
+				"application":{"environment":{"STORE_CLIENT_ID":"client_id","STORE_KEY":"key"},"headers":{"X-Store-Key":"key","X-Client-Id":"client_id"}}}}}}}}`, image, image, image, pin)
 	record, err := (CatalogRecipes{}).parseCatalog("toolhive", toolhiveRaw+"storage/server.json", []byte(data), "")
-	if err != nil || record.Access == nil || record.Access.Fields() != "client_id,key" || record.ApprovedPin != pin || record.PeerEnv != "STORE_CLIENT_ID,STORE_KEY" {
+	if err != nil || record.Access == nil || record.Access.Fields() != "client_id,key" || record.ApprovedPin != pin || ev1.WorkerEnvironment(record.Access) != "STORE_CLIENT_ID,STORE_KEY" {
 		t.Fatalf("published access was not retained for recipe review: %v", err)
 	}
 }

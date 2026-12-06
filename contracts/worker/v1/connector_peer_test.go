@@ -2,16 +2,16 @@ package v1
 
 import "testing"
 
-func TestPeerBindingValidatesCredentialNames(t *testing.T) {
+func TestValidCredentialEnvironment(t *testing.T) {
 	t.Parallel()
-	for _, binding := range []PeerBinding{{}, {Credential: "ACCESS_KEY"}, {Credential: "ACCESS_KEY,APP_KEY"}} {
-		if !binding.Valid() {
+	for _, binding := range []string{"", "ACCESS_KEY", "ACCESS_KEY,APP_KEY"} {
+		if !ValidCredentialEnvironment(binding) {
 			t.Errorf("refused supported peer binding %+v", binding)
 		}
 	}
-	for _, binding := range []PeerBinding{{Credential: "APP_KEY,ACCESS_KEY"}, {Credential: "ACCESS_KEY,ACCESS_KEY"},
-		{Credential: "ACCESS_KEY,"}, {Credential: "A,B,C,D,E,F,G,H,I"}, {Credential: "access_key"}} {
-		if binding.Valid() {
+	for _, binding := range []string{"APP_KEY,ACCESS_KEY", "ACCESS_KEY,ACCESS_KEY",
+		"ACCESS_KEY,", "A,B,C,D,E,F,G,H,I", "access_key"} {
+		if ValidCredentialEnvironment(binding) {
 			t.Errorf("accepted invalid peer binding %+v", binding)
 		}
 	}

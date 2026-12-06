@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
@@ -67,30 +68,31 @@ func marshalJSON(v any, err error) (json.RawMessage, error) {
 	return raw, nil
 }
 
-func searchConnectorRecipes(ctx context.Context, s *Server, query string) ([]thv1.RecipeCandidate, error) {
-	installed, err := installedRecipes(ctx, s.db)
-	if err != nil {
-		return nil, err
+type recipeResult struct {
+	Recipe     thv1.Recipe `json:"recipe"`
+	Imported   bool        `json:"imported"`
+	Compatible bool        `json:"compatible"`
+	Reason     string      `json:"reason,omitempty"`
+	State      string      `json:"state"`
+}
+
+func searchConnectorRecipes(ctx context.Context, s *Server, query string) ([]recipeResult, error) {
+	query = strings.ToLower(strings.TrimSpace(query))
+	out := []recipeResult{}
+	for _, state := range []string{recipePublished, recipeDraft} {
+		recipes, err := catalogRecipes(ctx, s.db, state)
+		if err != nil {
+			return nil, err
+		}
+		slices.SortFunc(recipes, func(a, b thv1.Recipe) int { return strings.Compare(a.Ref(), b.Ref()) })
+		for _, recipe := range recipes {
+			if regwire.Matches(recipe, query) {
+				reason := recipe.CompatibilityReason()
+				out = append(out, recipeResult{Recipe: recipe, Imported: true, Compatible: reason == "", Reason: reason, State: state})
+			}
+		}
 	}
-	published, err := regwire.Search(installed, query)
-	if err != nil {
-		return nil, fmt.Errorf("search published recipes: %w", err)
-	}
-	drafts, err := catalogRecipes(ctx, s.db, recipeDraft)
-	if err != nil {
-		return nil, err
-	}
-	pending, err := regwire.Search(drafts, query)
-	if err != nil {
-		return nil, fmt.Errorf("search draft recipes: %w", err)
-	}
-	for i := range published {
-		published[i].State = recipePublished
-	}
-	for i := range pending {
-		pending[i].State = recipeDraft
-	}
-	return append(published, pending...), nil
+	return out, nil
 }
 
 func connectorRecipeGuidance(ctx context.Context, s *Server, p thv1.ProjectionResp) error {

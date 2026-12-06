@@ -13,16 +13,16 @@ import (
 // OCI is the operator-reviewed command in a digest-pinned image.
 // Its arguments never come from an MCP client.
 type OCI struct {
-	Inventory   string            `yaml:"inventory,omitempty" json:"inventory,omitempty"`
-	Tools       map[string]string `yaml:"tools" json:"tools"`
-	Credential  string            `yaml:"credential,omitempty" json:"credential,omitempty"`
-	Executor    string            `yaml:"executor" json:"executor"`
-	Environment []string          `yaml:"environment,omitempty" json:"environment,omitempty"`
-	Argv        []string          `yaml:"argv" json:"argv"`
-	WorkDir     string            `yaml:"work_dir,omitempty" json:"work_dir,omitempty"`
-	Probe       bool              `yaml:"probe,omitempty" json:"probe,omitempty"`
-	PeerEnv     string            `yaml:"peer_env,omitempty" json:"peer_env,omitempty"`
-	Command     *CommandTemplate  `yaml:"command,omitempty" json:"command,omitempty"`
+	Inventory     string            `yaml:"inventory,omitempty" json:"inventory,omitempty"`
+	Tools         map[string]string `yaml:"tools" json:"tools"`
+	Credential    string            `yaml:"credential,omitempty" json:"credential,omitempty"`
+	Executor      string            `yaml:"executor" json:"executor"`
+	Environment   []string          `yaml:"environment,omitempty" json:"environment,omitempty"`
+	Argv          []string          `yaml:"argv" json:"argv"`
+	WorkDir       string            `yaml:"work_dir,omitempty" json:"work_dir,omitempty"`
+	Probe         bool              `yaml:"probe,omitempty" json:"probe,omitempty"`
+	CredentialEnv string            `yaml:"credential_env,omitempty" json:"credential_env,omitempty"`
+	Command       *CommandTemplate  `yaml:"command,omitempty" json:"command,omitempty"`
 	// ProxyLease is the signed egress capability minted by tool-hub at launch.
 	// The controller places it in the worker's proxy variables; the recipe
 	// itself never carries one.
@@ -31,20 +31,20 @@ type OCI struct {
 
 type MCPProgram struct {
 	Argv, Environment []string
-	Peer              PeerBinding
+	CredentialEnv     string
 }
 
 func (p MCPProgram) Valid() bool {
-	return fixedProgram(p.Argv) && p.Peer.Valid() && ValidMCPEnvironment(p.Environment, p.Peer)
+	return fixedProgram(p.Argv) && ValidCredentialEnvironment(p.CredentialEnv) && ValidMCPEnvironment(p.Environment, p.CredentialEnv)
 }
 
-func ValidMCPEnvironment(names []string, peer PeerBinding) bool {
+func ValidMCPEnvironment(names []string, credentialEnv string) bool {
 	if len(names) > 16 {
 		return false
 	}
 	previous := ""
 	for _, name := range names {
-		if name <= previous || !allowedMCPEnvName(name, peer) {
+		if name <= previous || !allowedMCPEnvName(name, credentialEnv) {
 			return false
 		}
 		previous = name
@@ -71,15 +71,15 @@ func MCPEnvironment(names, entries []string) ([]string, error) {
 	return selected, nil
 }
 
-func allowedMCPEnvName(name string, peer PeerBinding) bool {
-	if !ValidPeerEnv(name) || strings.HasPrefix(name, "HHUB_") || name == "PATH" || name == "HOME" || name == "TMPDIR" {
+func allowedMCPEnvName(name string, credentialEnv string) bool {
+	if !ValidEnvName(name) || strings.HasPrefix(name, "HHUB_") || name == "PATH" || name == "HOME" || name == "TMPDIR" {
 		return false
 	}
-	return !slices.Contains(strings.Split(peer.Credential, ","), name)
+	return !slices.Contains(strings.Split(credentialEnv, ","), name)
 }
 
 func (r OCI) validEnvironment() bool {
-	return len(r.Environment) == 0 || r.Executor == "mcp" && ValidMCPEnvironment(r.Environment, r.PeerBinding())
+	return len(r.Environment) == 0 || r.Executor == "mcp" && ValidMCPEnvironment(r.Environment, r.CredentialEnv)
 }
 
 var toolName = regexp.MustCompile(`^[a-zA-Z0-9_.-]{1,64}$`)
@@ -87,7 +87,7 @@ var digestHex = regexp.MustCompile(`^[0-9a-f]{64}$`)
 var ociPin = regexp.MustCompile(`^[a-z0-9]+([.-][a-z0-9]+)*(:[0-9]+)?(/[a-z0-9]+([._-]+[a-z0-9]+)*)+@sha256:[0-9a-f]{64}$`)
 
 func (r OCI) valid(image string) bool {
-	return ociPin.MatchString(image) && r.validTools() && r.validCommand() && r.validPeer() && r.validEnvironment() &&
+	return ociPin.MatchString(image) && r.validTools() && r.validCommand() && r.validCredentialEnv() && r.validEnvironment() &&
 		ValidOCIWorkDir(r.WorkDir) && validProxyLease(r.ProxyLease)
 }
 
@@ -98,13 +98,8 @@ func validProxyLease(lease string) bool {
 	return lease == "" || len(lease) <= 8192 && !strings.ContainsAny(lease, "\x00\r\n\t ")
 }
 
-func (r OCI) validPeer() bool {
-	peer := r.PeerBinding()
-	return peer == (PeerBinding{}) || (r.Executor == "mcp" || r.Command != nil) && peer.Valid()
-}
-
-func (r OCI) PeerBinding() PeerBinding {
-	return PeerBinding{Credential: r.PeerEnv}
+func (r OCI) validCredentialEnv() bool {
+	return r.CredentialEnv == "" || (r.Executor == "mcp" || r.Command != nil) && ValidCredentialEnvironment(r.CredentialEnv)
 }
 
 func (r OCI) validTools() bool {

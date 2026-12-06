@@ -36,7 +36,7 @@ func TestGitCatalogDerivesThePinnedLaunchWithoutADeclaration(t *testing.T) {
 			!slices.Equal(got.LaunchArgs, []string{"/usr/local/bin/python3", "-I", wv1.GitSourceDir + "/server.py"}) {
 			t.Fatalf("Git discovery failed to derive the pinned entry: %+v %v", got, err)
 		}
-		if got.Access != nil || got.PeerEnv != "" {
+		if got.Access != nil {
 			t.Fatalf("Git discovery invented access facts: %+v", got)
 		}
 	}

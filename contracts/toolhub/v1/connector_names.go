@@ -67,7 +67,7 @@ func validLaunchHosts(hosts []string) bool {
 
 func validLaunchEnvironment(r Recipe, executor string) bool {
 	return len(r.Launch.Environment) == 0 || executor == "mcp" &&
-		wv1.ValidMCPEnvironment(r.Launch.Environment, r.WorkerProfile().OCI.PeerBinding())
+		wv1.ValidMCPEnvironment(r.Launch.Environment, r.WorkerProfile().OCI.CredentialEnv)
 }
 
 func (r Recipe) validLaunch(executor string) bool {
@@ -143,9 +143,9 @@ func (r Recipe) compatibleAccess(executor string, access *ev1.ConnectorAccess) b
 	if access.Kind == ev1.DestinationGit && r.Launch.CLI == nil {
 		return false
 	}
-	env := r.delivery().Environment
+	env := ev1.WorkerEnvironment(access)
 	if access.RemoteEndpoint == "" {
-		return (executor == "mcp" || r.Launch.CLI != nil) && r.Packaging.Endpoint == "" && env != "" && wv1.PeerBinding{Credential: env}.Valid()
+		return (executor == "mcp" || r.Launch.CLI != nil) && r.Packaging.Endpoint == "" && env != ""
 	}
 	return executor == "remote-mcp" && r.Packaging.Endpoint == access.RemoteEndpoint && env == ""
 }

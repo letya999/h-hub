@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"path"
@@ -13,6 +14,7 @@ import (
 	"strings"
 
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
+	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 )
 
 // ConnectorAccess pins where credentials go, how Egress applies them, and how access is established.
@@ -44,6 +46,7 @@ const (
 )
 
 type ConnectorApplication struct {
+	Environment  map[string]string   `json:"environment,omitempty" yaml:"environment,omitempty"`
 	Headers      map[string]string   `json:"headers,omitempty"`
 	FixedHeaders map[string]bool     `json:"fixed_headers,omitempty" yaml:"fixed_headers,omitempty"`
 	PeerHeaders  map[string]string   `json:"peer_headers,omitempty" yaml:"peer_headers,omitempty"`
@@ -96,17 +99,14 @@ func (a ConnectorAccess) validVerification() bool {
 	if v == nil {
 		return true
 	}
-	return v.validProtectedRead() && a.validSkippableFields(slices.Concat(v.Skippable, v.Optional)) && a.validSourceRules()
+	return v.validProtectedRead() && cv1.ValidOptionalHeaderFields(a.Headers, slices.Concat(v.Skippable, v.Optional),
+		a.Basic != nil || a.MTLS != nil || a.Signature != nil) && a.validSourceRules()
 }
 
 func (v ConnectorVerification) validProtectedRead() bool {
 	return !v.ExitZero && v.AccountKey != v.PermissionKey && ConnectorRoute(v.Path) && connectorQueryKey.MatchString(v.AccountKey) && connectorQueryKey.MatchString(v.PermissionKey) &&
 		v.Permission != "" && len(v.Permission) <= 128 &&
 		(v.MissingFieldHeader == "" || validConnectorHeader(v.MissingFieldHeader))
-}
-
-func (a ConnectorAccess) validSkippableFields(fields []string) bool {
-	return cv1.ValidOptionalHeaderFields(a.Headers, fields, a.Basic != nil || a.MTLS != nil || a.Signature != nil)
 }
 
 func (a ConnectorAccess) validSourceRules() bool {
@@ -166,24 +166,18 @@ func (a ConnectorAccess) Valid() bool {
 
 func (a ConnectorAccess) validHTTPAccess() bool {
 	fields := a.Fields()
-	if !a.validHTTP(fields) ||
+	if len(a.SSHKey)+len(a.FileFields) != 0 || fields == "" || cv1.ConnectorFields(fields) == nil ||
 		!a.validVerification() || !validConnectorFieldText(a) {
 		return false
 	}
 	if a.Kind == DestinationRemoteMCP {
-		return a.Provider.valid() && a.validFixedHeaders() && len(a.PeerHeaders) == 0
+		return len(a.Environment) == 0 && a.Provider.valid() && a.validFixedHeaders() && len(a.PeerHeaders) == 0
 	}
 	return a.Provider == nil && len(a.FixedHeaders) == 0 && validPeerHeaders(a.PeerHeaders, a.Headers)
 }
 
-func (a ConnectorApplication) validHTTP(fields string) bool {
-	return a.SSHKey == "" && a.FileFields == "" && fields != "" && cv1.ConnectorFields(fields) != nil
-}
-
 var connectorPublicHeader = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
 
-// validPeerHeaders stays a function rather than a method: ConnectorAccess sits
-// at the repository's method budget for a single type.
 func validPeerHeaders(peer, credential map[string]string) bool {
 	for name, value := range peer {
 		if name != "Notion-Version" || credential[name] != "" || !connectorPublicHeader.MatchString(value) {
@@ -193,8 +187,6 @@ func validPeerHeaders(peer, credential map[string]string) bool {
 	return true
 }
 
-// SetPeerHeaders carries the reviewed public protocol headers. It never
-// carries a credential: validPeerHeaders refuses a name that also names one.
 func (a ConnectorApplication) SetPeerHeaders(headers http.Header) {
 	for name, value := range a.PeerHeaders {
 		headers.Set(name, value)
@@ -213,7 +205,7 @@ func validConnectorFieldText(a ConnectorAccess) bool {
 
 func (a ConnectorAccess) validCommandAccess(sshKey, fileFields string) bool {
 	app := a.ConnectorApplication
-	return app.SSHKey == sshKey && app.FileFields == fileFields && len(app.Headers)+len(app.FixedHeaders) == 0 &&
+	return len(app.Environment) == 0 && app.SSHKey == sshKey && app.FileFields == fileFields && len(app.Headers)+len(app.FixedHeaders) == 0 &&
 		app.Basic == nil && app.MTLS == nil && app.Signature == nil && a.Provider == nil && len(a.FieldText) == 0 &&
 		a.Verification != nil && a.Verification.validExit()
 }
@@ -253,7 +245,7 @@ func (d ConnectorDestination) noReadRoutes() bool {
 
 func (d ConnectorDestination) validReadDestination() bool {
 	return d.SSH == nil && d.CLI == nil && d.RemoteEndpoint == "" && ConnectorOrigin(d.Origin) &&
-		d.validPaths() && d.validQueryKeys() && d.validLocalPeer() && (d.Kind != DestinationGit || d.validGitRoutes())
+		d.validPaths() && d.validQueryKeys() && (d.Kind != DestinationGit || d.validGitRoutes())
 }
 
 // VerificationOrigin keeps remote MCP verification on the reviewed endpoint's origin.
@@ -308,25 +300,30 @@ func (a ConnectorAccess) validFixedHeaders() bool {
 	return true
 }
 
-func (a ConnectorAccess) AcceptsRemoteAuth(kind string) bool {
-	switch kind {
-	case "":
-		return true
-	case "basic":
-		return a.Basic != nil
-	case "bearer":
-		return a.Headers["Authorization"] != ""
-	case "mtls":
-		return a.MTLS != nil
-	case "signature":
-		return a.Signature != nil
-	default:
-		return false
+func WorkerEnvironment(a *ConnectorAccess) string {
+	if a == nil || len(a.Environment) == 0 {
+		return ""
 	}
+	names := strings.Join(slices.Sorted(maps.Keys(a.Environment)), ",")
+	if !wv1.ValidCredentialEnvironment(names) || strings.Join(slices.Compact(slices.Sorted(maps.Values(a.Environment))), ",") != a.Fields() {
+		return ""
+	}
+	return names
 }
 
-func (a ConnectorDestination) validLocalPeer() bool {
-	return true
+func (a ConnectorAccess) AuthKind() string {
+	switch {
+	case a.MTLS != nil:
+		return "mtls"
+	case a.Signature != nil:
+		return "signature"
+	case a.Basic != nil:
+		return "basic"
+	case a.Headers["Authorization"] != "":
+		return "bearer"
+	default:
+		return "static-header"
+	}
 }
 
 func (a ConnectorDestination) validQueryKeys() bool {

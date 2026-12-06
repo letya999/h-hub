@@ -26,9 +26,7 @@ func fileRequirement(command ev1.FileCommand) RecipeRequirement {
 	if command.Format == "bytes" && len(fields) == 1 {
 		fields[0].Kind, fields[0].Max = "bytes", 32768
 	}
-	return RecipeRequirement{ID: "file", Scope: command.Scope(),
-		Recipient: RecipeRecipient{Destination: command.Recipient(), Operation: command.Tool},
-		Auth:      []RecipeAuth{{Kind: "static"}}, Fields: fields, Delivery: RecipeDelivery{Kind: "file"}}
+	return RecipeRequirement{ID: "file", Fields: fields}
 }
 
 type ConnectorPeerCall struct {

@@ -44,7 +44,6 @@ type CatalogRecord struct {
 	Provenance            string
 	ApprovedPin           string
 	Access                *ConnectorAccess
-	PeerEnv               string
 	LaunchArgs            []string
 	LaunchEnv             []string         `json:",omitempty"`
 	Git                   *wv1.PackageLock `json:",omitempty"`

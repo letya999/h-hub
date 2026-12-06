@@ -50,14 +50,14 @@ func beginExternalConnector(ctx context.Context, s *Server, c toolCall, args thv
 		return thv1.BeginConnectorResult{}, err
 	}
 	req := ev1.CatalogReq{URL: args.Recipe, Source: args.Source, Auth: args.Auth, Endpoint: args.Endpoint}
-	draft, err := thv1.ReadCatalogDraft(ctx, client, req)
+	recipe, options, err := thv1.ReadCatalogDraft(ctx, client, req)
 	if err != nil {
 		return thv1.BeginConnectorResult{}, fmt.Errorf("prepare catalog draft: %w", err)
 	}
-	if len(draft.Endpoints) > 0 {
-		return thv1.BeginConnectorResult{State: "choose_endpoint", Source: draft.Source, Endpoints: draft.Endpoints}, nil
+	if len(options) > 0 {
+		return thv1.BeginConnectorResult{State: "choose_endpoint", Source: recipe.Source, Endpoints: options}, nil
 	}
-	return beginRecipeDraft(ctx, s, c, thv1.ConnectorReview{Target: target, Passport: c.specDigest, Source: draft.Source, Recipe: draft.Recipe}, true)
+	return beginRecipeDraft(ctx, s, c, thv1.ConnectorReview{Target: target, Passport: c.specDigest, Source: recipe.Source, Recipe: recipe}, true)
 }
 
 func beginRecipeDraft(ctx context.Context, s *Server, c toolCall, review thv1.ConnectorReview, catalog bool) (thv1.BeginConnectorResult, error) {

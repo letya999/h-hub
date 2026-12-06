@@ -75,7 +75,7 @@ func (b MCPBInput) validateEnvironment() error {
 		return fmt.Errorf("unsupported MCPB environment")
 	}
 	for name, field := range b.SecretEnv {
-		if !ValidPeerEnv(name) || name == "PYTHONPATH" || !mcpbFieldName.MatchString(field) {
+		if !ValidEnvName(name) || name == "PYTHONPATH" || !mcpbFieldName.MatchString(field) {
 			return fmt.Errorf("invalid MCPB credential placeholder")
 		}
 	}

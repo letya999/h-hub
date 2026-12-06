@@ -8,20 +8,18 @@ import (
 	"strings"
 )
 
-var peerEnvName = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
+var envName = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
 
-func ValidPeerEnv(name string) bool { return peerEnvName.MatchString(name) }
+func ValidEnvName(name string) bool { return envName.MatchString(name) }
 
-// PeerBinding names the single credential variable in the reviewed child.
-type PeerBinding struct{ Credential string }
-
-func (p PeerBinding) Valid() bool {
-	if p.Credential == "" {
+// ValidCredentialEnvironment validates the ordered credential variable names.
+func ValidCredentialEnvironment(env string) bool {
+	if env == "" {
 		return true
 	}
-	names := strings.Split(p.Credential, ",")
+	names := strings.Split(env, ",")
 	for i, name := range names {
-		if !ValidPeerEnv(name) || i > 0 && name <= names[i-1] {
+		if !ValidEnvName(name) || i > 0 && name <= names[i-1] {
 			return false
 		}
 	}
@@ -32,7 +30,7 @@ const WorkerCredentialHeader = "X-HHub-Worker-Credential"
 const WorkerCredentialIssuer = "HHUB_WORKER_CREDENTIAL_ISSUER"
 
 func (p Profile) WorkerCredentialPin() string {
-	if p.OCI == nil || p.OCI.PeerEnv == "" {
+	if p.OCI == nil || p.OCI.CredentialEnv == "" {
 		return ""
 	}
 	oci := *p.OCI

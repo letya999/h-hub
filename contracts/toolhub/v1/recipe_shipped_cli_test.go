@@ -18,8 +18,8 @@ func TestShippedCLIRecipeKeepsItsBuiltinCredential(t *testing.T) {
 		Launch:    RecipeLaunch{Argv: []string{"/usr/bin/tool", "check"}},
 		Inventory: RecipeInventory{Tools: map[string]string{"tool_check": "tools.use"}},
 		Requirements: []RecipeRequirement{{ID: "builtin-cli",
-			Fields:   []RecipeField{{ID: "TOOL_TOKEN", Kind: "text", Required: true, Sensitive: true, Max: 2048, Label: cv1.CredentialFieldLabel("TOOL_TOKEN")}},
-			Delivery: RecipeDelivery{Kind: "builtin-cli", Builtin: "cred://builtin/platform/cli-proof"}}}}
+			Fields:  []cv1.FormField{{ID: "TOOL_TOKEN", Kind: "text", Required: true, Sensitive: true, Max: 2048, Label: cv1.CredentialFieldLabel("TOOL_TOKEN")}},
+			Builtin: "cred://builtin/platform/cli-proof"}}}
 	if !recipe.Compatible() {
 		t.Fatal("an operator CLI recipe was refused before shipping")
 	}

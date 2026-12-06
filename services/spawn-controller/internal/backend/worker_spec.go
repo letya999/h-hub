@@ -60,7 +60,7 @@ func (d *Docker) CreateAndStartWorker(ctx context.Context, l WorkerLaunch) (stri
 	if err := d.req(ctx, http.MethodGet, "/images/"+l.Profile.Image+"/json", nil, &image); err != nil {
 		return "", fmt.Errorf("inspect pinned worker image: %w", err)
 	}
-	if oci := l.Profile.OCI; oci != nil && oci.Executor == "mcp" && (len(oci.Environment) != 0 || oci.PeerEnv != "") {
+	if oci := l.Profile.OCI; oci != nil && oci.Executor == "mcp" && (len(oci.Environment) != 0 || oci.CredentialEnv != "") {
 		if err := selectMCPEnvironment(&spec, *oci, image.Config.Env, l.Profile.Entrypoint); err != nil {
 			return "", err
 		}
@@ -71,7 +71,7 @@ func (d *Docker) CreateAndStartWorker(ctx context.Context, l WorkerLaunch) (stri
 
 func selectCLIProgram(spec *createReq, profile wv1.Profile) error {
 	if oci := profile.OCI; oci != nil && oci.Command != nil {
-		program, err := json.Marshal(wv1.CLIProgram{Command: *oci.Command, Peer: oci.PeerBinding()})
+		program, err := json.Marshal(wv1.CLIProgram{Command: *oci.Command, CredentialEnv: oci.CredentialEnv})
 		if err != nil {
 			return fmt.Errorf("encode reviewed CLI worker command: %w", err)
 		}
@@ -81,7 +81,7 @@ func selectCLIProgram(spec *createReq, profile wv1.Profile) error {
 }
 
 func selectMCPEnvironment(spec *createReq, oci wv1.OCI, imageEnv []string, entrypoint string) error {
-	program := wv1.MCPProgram{Argv: oci.Argv, Peer: oci.PeerBinding(), Environment: oci.Environment}
+	program := wv1.MCPProgram{Argv: oci.Argv, CredentialEnv: oci.CredentialEnv, Environment: oci.Environment}
 	if oci.Executor != "mcp" || !program.Valid() {
 		return fmt.Errorf("invalid reviewed STDIO environment")
 	}
@@ -147,7 +147,7 @@ func workerSpec(installation string, l WorkerLaunch) createReq {
 		},
 	}
 	if recipe := l.Profile.OCI; recipe != nil {
-		if recipe.PeerEnv != "" {
+		if recipe.CredentialEnv != "" {
 			spec.Env = append(spec.Env, wv1.WorkerCredentialIssuer+"="+l.CredentialIssuer)
 		}
 		spec.WorkingDir = cmp.Or(recipe.WorkDir, "/workspace")

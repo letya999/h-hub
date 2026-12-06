@@ -61,19 +61,11 @@ func loadRecipe(ctx context.Context, db recipeWriter, key string) (thv1.Recipe, 
 	if err != nil {
 		return thv1.Recipe{}, fmt.Errorf("read recipe: %w", err)
 	}
-	return decodeCatalogRecipe(raw)
-}
-
-func decodeCatalogRecipe(raw []byte) (thv1.Recipe, error) {
-	r, err := thv1.DecodeRecipe(raw)
-	if err != nil {
-		return r, fmt.Errorf("decode catalog recipe: %w", err)
-	}
-	return r, nil
+	return thv1.DecodeRecipe(raw) //nolint:wrapcheck // the recipe codec supplies context
 }
 
 const currentCatalogShape = `NOT (r.recipe ?| ARRAY['access','oauth','argv','executor','image','peer_env','peer_url_env','remote_url'])
-		AND NOT jsonb_path_exists(r.recipe, '$.requirements[*].auth[*].http ? (!exists(@.destination) || !exists(@.application))')`
+		AND NOT jsonb_path_exists(r.recipe, '$.requirements[*] ? (exists(@.auth) || exists(@.delivery) || exists(@.recipient) || exists(@.scope))')`
 
 func catalogRecipes(ctx context.Context, db *sql.DB, state string) ([]thv1.Recipe, error) {
 	rows, err := db.QueryContext(ctx, `SELECT recipe `+recipeCatalogJoin+`
@@ -86,7 +78,7 @@ func catalogRecipes(ctx context.Context, db *sql.DB, state string) ([]thv1.Recip
 		if err := row.Scan(&raw); err != nil {
 			return thv1.Recipe{}, err //nolint:wrapcheck // CollectRows wraps the scan error.
 		}
-		return decodeCatalogRecipe(raw)
+		return thv1.DecodeRecipe(raw)
 	})
 }
 
@@ -214,10 +206,11 @@ type draftIdentity struct {
 
 func findRecipeDraft(ctx context.Context, tx *sql.Tx, r *thv1.Recipe, identity draftIdentity) (recipeRevision, error) {
 	current, err := recipeRevisionByRef(ctx, tx, r.Ref())
-	if err != nil {
+	retired := herrors.CodeOf(err) == herrors.CodeInvalid
+	if err != nil && (!retired || !identity.revised) {
 		return current, err
 	}
-	if (current.sourceRevision == identity.content || current.recipe.ContentDigest() == identity.content) &&
+	if !retired && (current.sourceRevision == identity.content || current.recipe.ContentDigest() == identity.content) &&
 		(current.state != recipeDraft || current.supersedes == identity.base) {
 		return current, nil
 	}

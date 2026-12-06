@@ -23,12 +23,12 @@ func TestWorkerPeerLaunchKeepsReviewedEnvironmentName(t *testing.T) {
 	const issuer = "credential-broker-public-key"
 	launch := WorkerLaunch{WorkspaceVol: "workspace", Slot: 1, CredentialIssuer: issuer, Profile: wv1.Profile{
 		Entrypoint: "/cellinit",
-		OCI:        &wv1.OCI{Executor: "mcp", Argv: []string{"/app/mcp", "--stdio"}, PeerEnv: "EXAMPLE_ACCESS_KEY"},
+		OCI:        &wv1.OCI{Executor: "mcp", Argv: []string{"/app/mcp", "--stdio"}, CredentialEnv: "EXAMPLE_ACCESS_KEY"},
 	}}
 	spec := workerSpec("hhub", launch)
 	var program wv1.MCPProgram
 	if err := selectMCPEnvironment(&spec, *launch.Profile.OCI, nil, launch.Profile.Entrypoint); err != nil || spec.Entrypoint[1] != "mcp-reviewed" || json.Unmarshal([]byte(spec.Entrypoint[2]), &program) != nil ||
-		program.Peer.Credential != "EXAMPLE_ACCESS_KEY" {
+		program.CredentialEnv != "EXAMPLE_ACCESS_KEY" {
 		t.Fatalf("unexpected peer entrypoint %q", spec.Entrypoint)
 	}
 	if spec.HostConfig.NetworkMode != "none" || !slices.Equal(spec.Env, []string{"PATH=/usr/local/bin:/usr/bin:/bin", wv1.WorkerCredentialIssuer + "=" + issuer}) {
@@ -38,27 +38,15 @@ func TestWorkerPeerLaunchKeepsReviewedEnvironmentName(t *testing.T) {
 	if spec.WorkingDir != "/workspace" || workerSpec("hhub", launch).WorkingDir != "/app" {
 		t.Fatal("worker ignored its default or reviewed working directory")
 	}
-}
-
-func TestWorkerLeaseLaunchJoinsOnlyTheConnectorPlane(t *testing.T) {
-	t.Parallel()
-	launch := WorkerLaunch{WorkspaceVol: "workspace", Slot: 1, Profile: wv1.Profile{
-		Entrypoint: "/cellinit",
-		OCI:        &wv1.OCI{Executor: "mcp", Argv: []string{"/app/mcp", "--stdio"}, ProxyLease: "hhub_connector-egress.payload.sig"},
-	}}
-	spec := workerSpec("hhub-space", launch)
+	launch.Profile.OCI.ProxyLease = "hhub_connector-egress.payload.sig"
+	spec = workerSpec("hhub-space", launch)
 	if spec.HostConfig.NetworkMode != "hhub-connectors" {
-		t.Fatalf("a leased connector did not join only the connector plane: %q", spec.HostConfig.NetworkMode)
+		t.Fatalf("a leased connector selected %q", spec.HostConfig.NetworkMode)
 	}
-	proxy := "http://lease:hhub_connector-egress.payload.sig@egress-gateway:9080"
-	for _, pair := range []string{"HTTPS_PROXY=" + proxy, "https_proxy=" + proxy, "HTTP_PROXY=" + proxy, "http_proxy=" + proxy, "NODE_USE_ENV_PROXY=1"} {
-		if !slices.Contains(spec.Env, pair) {
-			t.Fatalf("leased worker misses %q in %q", pair, spec.Env)
-		}
-	}
-	launch.Profile.OCI.ProxyLease = ""
-	if spec := workerSpec("hhub-space", launch); spec.HostConfig.NetworkMode != "none" {
-		t.Fatalf("an unleased connector left isolation: %q", spec.HostConfig.NetworkMode)
+	proxy := "http://lease:" + launch.Profile.OCI.ProxyLease + "@egress-gateway:9080"
+	if !slices.Equal(spec.Env, []string{"PATH=/usr/local/bin:/usr/bin:/bin", wv1.WorkerCredentialIssuer + "=" + issuer,
+		"HTTPS_PROXY=" + proxy, "https_proxy=" + proxy, "HTTP_PROXY=" + proxy, "http_proxy=" + proxy, "NODE_USE_ENV_PROXY=1"}) {
+		t.Fatal("leased worker changed the proxy environment")
 	}
 }
 
@@ -161,7 +149,7 @@ func TestWorkerOnlySelectsReviewedImageEnvironment(t *testing.T) {
 	t.Parallel()
 	const invariant = "adr.mcp-inventory-admission.review-boundary"
 	testkit.Req(t, invariant)
-	oci := wv1.OCI{Executor: "mcp", Argv: []string{"/program"}, PeerEnv: "API_KEY", Environment: []string{"APP_REGION"}}
+	oci := wv1.OCI{Executor: "mcp", Argv: []string{"/program"}, CredentialEnv: "API_KEY", Environment: []string{"APP_REGION"}}
 	image := []string{"APP_REGION=fixture-region", "API_KEY=fixture-image-default", "HOST_FIXTURE=from-image", "PATH=/image"}
 	spec := createReq{Env: []string{"PATH=/usr/local/bin:/usr/bin:/bin"}}
 	if err := selectMCPEnvironment(&spec, oci, image, "/cellinit"); err != nil {

@@ -3,7 +3,6 @@
 package svc
 
 import (
-	_ "embed"
 	"errors"
 	"reflect"
 	"strings"
@@ -12,9 +11,6 @@ import (
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 )
-
-//go:embed testdata/access.yaml
-var postmanAccessFixture []byte
 
 func TestLiveDockerCatalogPinsThePublishedImage(t *testing.T) {
 	t.Parallel()
@@ -33,20 +29,6 @@ func TestLiveDockerCatalogPinsThePublishedImage(t *testing.T) {
 	direct, err := (CatalogRecipes{Sources: publishedCatalogFixture}).readCatalog(t.Context(), ev1.CatalogReq{URL: record.Image})
 	if err != nil || direct.Image != pin.Reference || direct.Provenance != source {
 		t.Fatalf("discover Docker catalog from the image address: %+v, %v", direct, errors.Unwrap(err))
-	}
-}
-
-func TestLiveReviewedDockerPostmanUsesItsPinnedAccessRecipe(t *testing.T) {
-	t.Parallel()
-	catalog, err := loadCatalogRecipes(postmanAccessFixture)
-	if err != nil {
-		t.Fatal(err)
-	}
-	const source = dockerCatalogRoot + "postman/overview"
-	record, err := catalog.readCatalog(t.Context(), ev1.CatalogReq{URL: source})
-	profile := catalog.references["docker.io/mcp/postman:latest"]
-	if err != nil || !reflect.DeepEqual(record, profile.record(profile.Pin, source)) {
-		t.Fatalf("published Postman Linux image did not get its reviewed access recipe: %v", err)
 	}
 }
 

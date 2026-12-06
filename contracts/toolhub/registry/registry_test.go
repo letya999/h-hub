@@ -37,7 +37,7 @@ func TestRecipeDigestBindsTheReviewedRequirement(t *testing.T) {
 	if err != nil || replayed.ContentDigest() != recipe.Digest {
 		t.Fatalf("digest changed on replay: %v", err)
 	}
-	replayed.Requirements[0].Recipient.Destination = "https://other.example.com/mcp"
+	replayed.Access().RemoteEndpoint = "https://other.example.com/mcp"
 	if replayed.ContentDigest() == recipe.Digest || replayed.Compatible() {
 		t.Fatal("a different recipient retained the approved digest or became launchable")
 	}

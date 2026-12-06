@@ -28,15 +28,6 @@ type Recipe struct {
 	Digest       string              `json:"digest,omitempty"`
 }
 
-// RecipeCandidate is one catalog or registry search hit.
-type RecipeCandidate struct {
-	Recipe     Recipe `json:"recipe"`
-	Imported   bool   `json:"imported"`
-	Compatible bool   `json:"compatible"`
-	Reason     string `json:"reason,omitempty"`
-	State      string `json:"state,omitempty"`
-}
-
 // RecipeImportReq names one pinned registry record: <registry>:<name>@<version>.
 type RecipeImportReq struct {
 	Ref      string           `json:"ref"`
@@ -90,17 +81,16 @@ func SSHRecipe(name, version string, command ev1.SSHCommand) (Recipe, error) {
 	recipe := Recipe{Registry: "command", Name: name, Version: version, Transport: "adapter:ssh",
 		Packaging: RecipePackaging{Kind: "remote", Endpoint: "ssh://" + command.Address()},
 		Launch:    RecipeLaunch{SSH: &command}, Inventory: RecipeInventory{Tools: map[string]string{command.Tool: "ssh.exec"}},
-		Requirements: []RecipeRequirement{sshRequirement(command)}}
+		Requirements: []RecipeRequirement{sshRequirement()}}
 	return recipe, nil
 }
 
 type PackageRecipe struct {
-	Lock    wv1.PackageLock      `json:"lock"`
-	Module  string               `json:"module,omitempty"`
-	Argv    []string             `json:"argv,omitempty"`
-	Tools   []string             `json:"tools"`
-	Access  *ev1.ConnectorAccess `json:"access,omitempty"`
-	PeerEnv string               `json:"peer_env,omitempty"`
+	Lock   wv1.PackageLock      `json:"lock"`
+	Module string               `json:"module,omitempty"`
+	Argv   []string             `json:"argv,omitempty"`
+	Tools  []string             `json:"tools"`
+	Access *ev1.ConnectorAccess `json:"access,omitempty"`
 }
 
 var pythonModule = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*(\.[a-zA-Z_][a-zA-Z0-9_]*)*$`)
@@ -121,7 +111,7 @@ func (p PackageRecipe) Draft(name, version string) (Recipe, error) {
 	if p.Lock.MCPB != nil {
 		return draftBundleLaunch(out, p)
 	}
-	if p.Access != nil || p.PeerEnv != "" {
+	if p.Access != nil {
 		return Recipe{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	if p.Lock.Git != nil {
@@ -148,7 +138,7 @@ func reviewedConnectorTools(names []string) (map[string]string, error) {
 }
 
 func draftBundleLaunch(r Recipe, p PackageRecipe) (Recipe, error) {
-	if p.Module != "" || len(p.Argv) != 0 || p.Access == nil && p.PeerEnv != "" {
+	if p.Module != "" || len(p.Argv) != 0 {
 		return Recipe{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	r.Source, r.Packaging.Kind = p.Lock.URL, "mcpb"
@@ -163,8 +153,11 @@ func draftBundleLaunch(r Recipe, p PackageRecipe) (Recipe, error) {
 		if !p.Access.Valid() || p.Access.RemoteEndpoint != "" {
 			return Recipe{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 		}
-		r.Requirements = []RecipeRequirement{HTTPRequirement(p.Access, p.PeerEnv)}
-		if !r.compatibleAccess("mcp", p.Access) {
+		r.Requirements = []RecipeRequirement{HTTPRequirement(p.Access, "")}
+		if len(p.Lock.MCPB.SecretEnv) != 0 {
+			r.Access().Environment = maps.Clone(p.Lock.MCPB.SecretEnv)
+		}
+		if !r.compatibleAccess("mcp", r.Access()) {
 			return Recipe{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 		}
 	}
@@ -176,7 +169,7 @@ func bundleAccessMatches(p PackageRecipe) bool {
 	if len(mapping) == 0 {
 		return true
 	}
-	if p.Access == nil || p.PeerEnv != strings.Join(slices.Sorted(maps.Keys(mapping)), ",") {
+	if p.Access == nil || len(p.Access.Environment) > 0 && !maps.Equal(p.Access.Environment, mapping) {
 		return false
 	}
 	required := slices.Compact(slices.Sorted(maps.Values(mapping)))

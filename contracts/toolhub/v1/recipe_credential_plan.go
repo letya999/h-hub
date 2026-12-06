@@ -27,11 +27,7 @@ func CredentialFormDefinition(r Recipe, groups [][]string) cv1.FormDefinition {
 		}
 	}
 	for _, requirement := range r.Requirements {
-		for _, field := range requirement.Fields {
-			out.Fields = append(out.Fields, cv1.FormField{ID: field.ID, Kind: field.Kind, Label: field.Label, Help: field.Help,
-				Required: field.Required, Sensitive: field.Sensitive, Max: field.Max,
-				Mode: field.Mode, SourceRule: field.SourceRule, Provenance: field.Provenance})
-		}
+		out.Fields = append(out.Fields, requirement.Fields...)
 	}
 	if !out.ValidGroups() {
 		out.Groups = nil
@@ -94,23 +90,23 @@ func CredentialPlan(r Recipe, connector string) cv1.ConnectorBindingPlan {
 	if len(r.Requirements) != 1 {
 		return cv1.ConnectorBindingPlan{}
 	}
-	requirement, auth := r.Requirements[0], r.auth()
-	fields := make([]RecipeField, len(requirement.Fields))
-	copy(fields, requirement.Fields)
+	req := requirement(r)
+	fields := slices.Clone(req.Fields)
 	for i := range fields {
 		fields[i].Label, fields[i].Help = cv1.FormText{}, cv1.FormText{}
 	}
 	shape, err := json.Marshal(struct {
 		Kind   string
-		Fields []RecipeField
-	}{auth.Kind, fields})
+		Fields []cv1.FormField
+	}{authKind(r), fields})
 	if err != nil {
 		panic("encode credential field schema: " + err.Error())
 	}
+	destination, operation, _ := credentialRecipient(r)
 	return cv1.ConnectorBindingPlan{
-		Connector: connector, Digest: cmp.Or(r.Digest, r.ContentDigest()), Requirement: requirement.ID,
+		Connector: connector, Digest: cmp.Or(r.Digest, r.ContentDigest()), Requirement: req.ID,
 		Provider: credentialProvider(r), Purpose: fmt.Sprintf("%x", sha256.Sum256(shape)),
-		Destination: requirement.Recipient.Destination, Operation: requirement.Recipient.Operation, Consumer: "egress-gateway",
+		Destination: destination, Operation: operation, Consumer: "egress-gateway",
 		Capabilities: credentialCapabilities(r), WorkerPin: r.WorkerProfile().WorkerCredentialPin(),
 	}
 }

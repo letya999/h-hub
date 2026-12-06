@@ -1,7 +1,11 @@
 # Store each recipe axis once and derive its dependents
+Accepted (owner decision D3, 2026-12-05). Tool-hub consumes one egress catalog record and converts it into a reviewed recipe. A stored recipe declares the access application once. Executor, recipient, scope, authentication and delivery follow from the application and transport. Recipe and credential form share the field contract.
+An OCI example stores `"application":{"headers":{"Authorization":"token"},"environment":{"API_TOKEN":"token"}}` inside `requirements[].access`. The reviewed worker receives only the declared environment name. The granting digest also covers the field mapping.
+Recipes with the earlier duplicate shape require fresh review under the [store ADR](2026-11-22-store.md).
+| Secret visibility | Before | After |
+| --- | --- | --- |
+| Account plaintext | Broker, scoped egress and approved child | Same |
 
-Status: accepted (owner decision D3, 2026-12-05). Supersedes the stored credential access copies in [typed connector access](2026-12-04-typed-connector-access.md) and the duplicate binding form in [credential application](2026-12-03-credential-application.md).
-
-Application is the fact the recipe declares. Authentication kind, delivery kind, executor and what the user must supply are consequences of application, transport adapters and field shape. Storing those consequences needs consistency validators and still permits drift; deriving them in one function makes the drift impossible.
-
-Saved recipes that carry the old duplicate form receive the store ADR's clear refusal and require a new review. No second decoder is kept.
+| Network reachability | Before | After |
+| --- | --- | --- |
+| Connector worker | Leased, reviewed CONNECT authorities | Same |

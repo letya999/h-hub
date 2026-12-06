@@ -15,10 +15,9 @@ func TestStructuredRecipeRefusesUnreviewedDelivery(t *testing.T) {
 		mutate func(*Recipe)
 	}{
 		{"unknown transport", func(r *Recipe) { r.Transport = "adapter:custom" }},
-		{"missing recipient", func(r *Recipe) { r.Requirements[0].Recipient.Destination = "" }},
-		{"different delivery", func(r *Recipe) { r.Requirements[0].Delivery.Kind = "file" }},
+		{"missing recipient", func(r *Recipe) { r.Access().RemoteEndpoint = "" }},
+		{"different delivery", func(r *Recipe) { r.Access().Environment = map[string]string{"TOKEN": "api_key"} }},
 		{"invented field", func(r *Recipe) { r.Requirements[0].Fields = RecipeFields([]string{"invented"}) }},
-		{"changed scope", func(r *Recipe) { r.Requirements[0].Scope = "other" }},
 		{"different endpoint", func(r *Recipe) { r.Packaging.Endpoint = "https://other.example.com/mcp" }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

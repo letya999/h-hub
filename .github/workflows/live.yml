@@ -32,7 +32,7 @@ jobs:
       - name: Probe installed reference workers
         run: bash tools/ci/run-e2e.sh connectors
       - name: Resolve official catalog and OCI inputs
-        run: docker run --rm -v "$PWD:/src:ro" hhub-dev:local go test -tags hhublive -count=1 -timeout 55s ./services/egress-gateway/internal/svc -run '^TestLive(GitHubCatalogAndOCIResolveSamePin|RegistryImageDiscovery|PostmanRemoteMCPReportsOAuth)$'
+        run: docker run --rm -v "$PWD:/src:ro" hhub-dev:local go test -tags hhublive -count=1 -timeout 55s ./services/egress-gateway/internal/svc -run '^TestLive(DockerCatalogPinsThePublishedImage|RegistryImageDiscovery|PostmanRemoteMCPReportsOAuth)$'
       - name: Connect a fresh public OCI over a catalog link
         run: bash tools/ci/run-e2e.sh public-catalog
       - name: Build a reviewed package from its lock

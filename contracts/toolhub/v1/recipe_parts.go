@@ -1,7 +1,6 @@
 package v1
 
 import (
-	"cmp"
 	"reflect"
 	"slices"
 	"strings"
@@ -38,43 +37,11 @@ type RecipeInventory struct {
 }
 
 type RecipeRequirement struct {
-	ID        string          `json:"id"`
-	Recipient RecipeRecipient `json:"recipient,omitzero"`
-	Scope     string          `json:"scope,omitempty"`
-	Auth      []RecipeAuth    `json:"auth,omitempty"`
-	Fields    []RecipeField   `json:"fields,omitempty"`
-	Delivery  RecipeDelivery  `json:"delivery,omitzero"`
-}
-
-type RecipeRecipient struct {
-	Destination string   `json:"destination"`
-	Operation   string   `json:"operation"`
-	Routes      []string `json:"routes,omitempty"`
-}
-
-type RecipeAuth struct {
-	Kind  string               `json:"kind"`
-	HTTP  *ev1.ConnectorAccess `json:"http,omitempty"`
-	OAuth *ev1.RemoteOAuth     `json:"oauth,omitempty"`
-}
-
-type RecipeField struct {
-	ID         string       `json:"id"`
-	Kind       string       `json:"kind"`
-	Required   bool         `json:"required"`
-	Sensitive  bool         `json:"sensitive"`
-	Max        int          `json:"max"`
-	Label      cv1.FormText `json:"label,omitzero" yaml:"label"`
-	Help       cv1.FormText `json:"help,omitzero" yaml:"help,omitempty"`
-	Mode       string       `json:"mode,omitempty"`
-	SourceRule string       `json:"source_rule,omitempty"`
-	Provenance string       `json:"provenance,omitempty"`
-}
-
-type RecipeDelivery struct {
-	Kind        string `json:"kind"`
-	Environment string `json:"environment,omitempty"`
-	Builtin     string `json:"builtin,omitempty"`
+	ID      string               `json:"id"`
+	Access  *ev1.ConnectorAccess `json:"access,omitempty"`
+	OAuth   *ev1.RemoteOAuth     `json:"oauth,omitempty"`
+	Fields  []cv1.FormField      `json:"fields,omitempty"`
+	Builtin string               `json:"builtin,omitempty"`
 }
 
 type transportAdapter struct {
@@ -99,14 +66,29 @@ func (r Recipe) Executor() string {
 	return adapter.executor
 }
 
-func (r Recipe) Access() *ev1.ConnectorAccess { return r.auth().HTTP }
-func (r Recipe) OAuth() *ev1.RemoteOAuth      { return r.auth().OAuth }
+func (r Recipe) Access() *ev1.ConnectorAccess { return requirement(r).Access }
+func (r Recipe) OAuth() *ev1.RemoteOAuth      { return requirement(r).OAuth }
 
-func (r Recipe) auth() RecipeAuth {
-	if len(r.Requirements) == 1 && len(r.Requirements[0].Auth) == 1 {
-		return r.Requirements[0].Auth[0]
+func requirement(r Recipe) RecipeRequirement {
+	if len(r.Requirements) == 1 {
+		return r.Requirements[0]
 	}
-	return RecipeAuth{}
+	return RecipeRequirement{}
+}
+
+func authKind(r Recipe) string {
+	switch {
+	case r.Launch.File != nil:
+		return "static"
+	case r.Launch.SSH != nil:
+		return "signature"
+	case r.OAuth() != nil:
+		return "oauth"
+	case r.Access() != nil:
+		return r.Access().AuthKind()
+	default:
+		return ""
+	}
 }
 
 func (r Recipe) CredentialFieldIDs() []string {
@@ -119,51 +101,19 @@ func (r Recipe) CredentialFieldIDs() []string {
 	return fields
 }
 
-func (r Recipe) delivery() RecipeDelivery {
-	if len(r.Requirements) == 1 {
-		return r.Requirements[0].Delivery
-	}
-	return RecipeDelivery{}
-}
-
 func (r *Recipe) SetOAuth(oauth *ev1.RemoteOAuth) {
-	r.Requirements = []RecipeRequirement{oauthRequirement(oauth)}
-}
-
-func oauthRequirement(oauth *ev1.RemoteOAuth) RecipeRequirement {
-	return RecipeRequirement{ID: "oauth", Scope: oauth.Scope(),
-		Recipient: RecipeRecipient{Destination: oauth.Resource, Operation: "mcp"},
-		Auth:      []RecipeAuth{{Kind: "oauth", OAuth: oauth}}, Delivery: RecipeDelivery{Kind: "egress-header"}}
+	r.Requirements = []RecipeRequirement{{ID: "oauth", OAuth: oauth}}
 }
 
 func HTTPRequirement(access *ev1.ConnectorAccess, environment string) RecipeRequirement {
-	kind, delivery := httpCredentialKind(access)
-	operation := "mcp"
-	if access.RemoteEndpoint == "" {
-		operation, delivery = "GET", "container-env"
+	reviewed := *access
+	if fields := strings.Split(reviewed.Fields(), ","); environment != "" && len(fields) == 1 {
+		reviewed.Environment = map[string]string{environment: fields[0]}
 	}
-	return RecipeRequirement{ID: "http", Scope: access.Scope(),
-		Recipient: RecipeRecipient{Destination: cmp.Or(access.RemoteEndpoint, access.Origin), Operation: operation, Routes: access.Paths},
-		Auth:      []RecipeAuth{{Kind: kind, HTTP: access}}, Fields: httpRecipeFields(access),
-		Delivery: RecipeDelivery{Kind: delivery, Environment: environment}}
+	return RecipeRequirement{ID: "http", Access: &reviewed, Fields: httpRecipeFields(&reviewed)}
 }
 
-func httpCredentialKind(access *ev1.ConnectorAccess) (string, string) {
-	switch {
-	case access.MTLS != nil:
-		return "mtls", "egress-tls"
-	case access.Signature != nil:
-		return "signature", "signer"
-	case access.Basic != nil:
-		return "basic", "egress-basic"
-	case access.Headers["Authorization"] != "":
-		return "bearer", "egress-header"
-	default:
-		return "static-header", "egress-header"
-	}
-}
-
-func httpRecipeFields(access *ev1.ConnectorAccess) []RecipeField {
+func httpRecipeFields(access *ev1.ConnectorAccess) []cv1.FormField {
 	fields := RecipeFields(strings.Split(access.Fields(), ","))
 	var binary []string
 	if access.MTLS != nil {
@@ -186,7 +136,7 @@ func httpRecipeFields(access *ev1.ConnectorAccess) []RecipeField {
 	return fields
 }
 
-func setReviewedField(field *RecipeField, v *ev1.ConnectorVerification) {
+func setReviewedField(field *cv1.FormField, v *ev1.ConnectorVerification) {
 	field.SourceRule = v.SourceRules[field.ID]
 	if slices.Contains(v.Skippable, field.ID) {
 		field.Mode = "probe"
@@ -198,13 +148,13 @@ func setReviewedField(field *RecipeField, v *ev1.ConnectorVerification) {
 	}
 }
 
-func RecipeFields(names []string) []RecipeField {
+func RecipeFields(names []string) []cv1.FormField {
 	if len(names) == 0 {
 		return nil
 	}
-	fields := make([]RecipeField, len(names))
+	fields := make([]cv1.FormField, len(names))
 	for i, name := range names {
-		fields[i] = RecipeField{ID: name, Kind: "text", Required: true, Sensitive: true, Max: 2048, Label: cv1.CredentialFieldLabel(name)}
+		fields[i] = cv1.FormField{ID: name, Kind: "text", Required: true, Sensitive: true, Max: 2048, Label: cv1.CredentialFieldLabel(name)}
 	}
 	return fields
 }
@@ -217,8 +167,7 @@ func builtinCLIRequirement(r Recipe, got RecipeRequirement) bool {
 	if r.Registry != "operator" && r.Registry != "platform" {
 		return false
 	}
-	return r.Executor() == "cli" && got.Delivery.Kind == "builtin-cli" &&
-		got.Delivery.Builtin != "" && validRecipeFormText(got.Fields)
+	return r.Executor() == "cli" && got.ID == "builtin-cli" && got.Builtin != "" && validRecipeFormText(got.Fields)
 }
 
 func (r Recipe) supportedRequirement() bool {
@@ -226,7 +175,7 @@ func (r Recipe) supportedRequirement() bool {
 		return soleRequirementMatches(r.Requirements, fileRequirement(*r.Launch.File))
 	}
 	if r.Launch.SSH != nil {
-		return soleRequirementMatches(r.Requirements, sshRequirement(*r.Launch.SSH))
+		return soleRequirementMatches(r.Requirements, sshRequirement())
 	}
 	if len(r.Requirements) == 0 {
 		return true
@@ -234,12 +183,12 @@ func (r Recipe) supportedRequirement() bool {
 	if len(r.Requirements) != 1 {
 		return false
 	}
-	got := r.Requirements[0]
+	got := requirement(r)
 	switch {
-	case r.Access() != nil:
-		return matchesRequirement(got, HTTPRequirement(r.Access(), got.Delivery.Environment))
-	case r.OAuth() != nil:
-		return matchesRequirement(got, oauthRequirement(r.OAuth()))
+	case got.Access != nil:
+		return matchesRequirement(got, HTTPRequirement(got.Access, ""))
+	case got.OAuth != nil:
+		return matchesRequirement(got, RecipeRequirement{ID: "oauth", OAuth: got.OAuth})
 	default:
 		return builtinCLIRequirement(r, got)
 	}
@@ -259,7 +208,7 @@ func matchesRequirement(got, expected RecipeRequirement) bool {
 	return reflect.DeepEqual(got, expected)
 }
 
-func validRecipeFormText(fields []RecipeField) bool {
+func validRecipeFormText(fields []cv1.FormField) bool {
 	for _, field := range fields {
 		if !cv1.ValidFormText(field.Label, field.Help) {
 			return false
@@ -268,9 +217,7 @@ func validRecipeFormText(fields []RecipeField) bool {
 	return true
 }
 
-func sshRequirement(command ev1.SSHCommand) RecipeRequirement {
-	return RecipeRequirement{ID: "ssh", Scope: command.Scope(),
-		Recipient: RecipeRecipient{Destination: command.Address(), Operation: command.Tool},
-		Auth:      []RecipeAuth{{Kind: "signature"}}, Delivery: RecipeDelivery{Kind: "signer"},
-		Fields: []RecipeField{{ID: ev1.SSHPrivateKeyField, Kind: "bytes", Required: true, Sensitive: true, Max: 1536, Label: cv1.CredentialFieldLabel(ev1.SSHPrivateKeyField)}}}
+func sshRequirement() RecipeRequirement {
+	return RecipeRequirement{ID: "ssh",
+		Fields: []cv1.FormField{{ID: ev1.SSHPrivateKeyField, Kind: "bytes", Required: true, Sensitive: true, Max: 1536, Label: cv1.CredentialFieldLabel(ev1.SSHPrivateKeyField)}}}
 }

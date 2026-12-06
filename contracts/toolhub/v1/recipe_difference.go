@@ -1,10 +1,13 @@
 package v1
 
 import (
+	"cmp"
 	"maps"
 	"reflect"
 	"slices"
 	"strings"
+
+	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 )
 
 // RecipeDifferences identifies the reviewed parts that a revision changes.
@@ -13,7 +16,8 @@ func RecipeDifferences(before, after Recipe) []string {
 	if recipeHostsChanged(before, after) {
 		changed = append(changed, "hosts")
 	}
-	if !slices.Equal(before.Launch.Environment, after.Launch.Environment) || before.delivery() != after.delivery() {
+	if !slices.Equal(before.Launch.Environment, after.Launch.Environment) || !maps.Equal(recipeEnvironment(before), recipeEnvironment(after)) ||
+		requirement(before).Builtin != requirement(after).Builtin {
 		changed = append(changed, "environment")
 	}
 	if before.Transport != after.Transport || !reflect.DeepEqual(before.Packaging, after.Packaging) ||
@@ -31,8 +35,10 @@ func RecipeDifferences(before, after Recipe) []string {
 }
 
 func recipeHostsChanged(before, after Recipe) bool {
+	a, ao, ap := credentialRecipient(before)
+	b, bo, bp := credentialRecipient(after)
 	return !slices.Equal(before.Launch.Hosts, after.Launch.Hosts) || before.Packaging.Endpoint != after.Packaging.Endpoint ||
-		!reflect.DeepEqual(recipeRecipients(before), recipeRecipients(after))
+		a != b || ao != bo || !slices.Equal(ap, bp)
 }
 
 func recipeChangeSummary(r Recipe, part string) string {
@@ -42,8 +48,8 @@ func recipeChangeSummary(r Recipe, part string) string {
 		if r.Packaging.Endpoint != "" {
 			hosts = append(hosts, r.Packaging.Endpoint)
 		}
-		for _, recipient := range recipeRecipients(r) {
-			hosts = append(hosts, recipient.Destination)
+		if recipient, _, _ := credentialRecipient(r); recipient != "" {
+			hosts = append(hosts, recipient)
 		}
 		slices.Sort(hosts)
 		return strings.Join(slices.Compact(hosts), ", ")
@@ -74,7 +80,7 @@ func recipeEnvironmentSummary(r Recipe) string {
 		name, _, _ := strings.Cut(entry, "=")
 		names = append(names, name)
 	}
-	if env := r.delivery().Environment; env != "" {
+	if env := ev1.WorkerEnvironment(r.Access()); env != "" {
 		names = append(names, env)
 	}
 	return strings.Join(names, ", ")
@@ -94,10 +100,29 @@ func recipeLaunchWithoutAccess(r Recipe) RecipeLaunch {
 	return launch
 }
 
-func recipeRecipients(r Recipe) []RecipeRecipient {
-	out := make([]RecipeRecipient, 0, len(r.Requirements))
-	for _, req := range r.Requirements {
-		out = append(out, req.Recipient)
+func credentialRecipient(r Recipe) (destination, operation string, routes []string) {
+	if file := r.Launch.File; file != nil {
+		return file.Recipient(), file.Tool, nil
 	}
-	return out
+	if ssh := r.Launch.SSH; ssh != nil {
+		return ssh.Address(), ssh.Tool, nil
+	}
+	if oauth := r.OAuth(); oauth != nil {
+		return oauth.Resource, "mcp", nil
+	}
+	if access := r.Access(); access != nil {
+		operation = "GET"
+		if access.RemoteEndpoint != "" {
+			operation = "mcp"
+		}
+		return cmp.Or(access.RemoteEndpoint, access.Origin), operation, access.Paths
+	}
+	return "", "", nil
+}
+
+func recipeEnvironment(r Recipe) map[string]string {
+	if access := r.Access(); access != nil {
+		return access.Environment
+	}
+	return nil
 }

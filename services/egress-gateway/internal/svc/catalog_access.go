@@ -16,9 +16,7 @@ type catalogAccess struct {
 	Pin         string              `json:"pin"`
 	Tools       []string            `json:"tools"`
 	Args        []string            `json:"args"`
-	Aliases     []string            `json:"aliases"`
 	Environment []string            `json:"environment"`
-	PeerEnv     string              `json:"peer_env"`
 	Access      ev1.ConnectorAccess `json:"access"`
 	Revision    uint                `json:"revision"`
 }
@@ -50,12 +48,12 @@ func (p catalogAccess) valid() bool {
 	pin, pinErr := imageReference(p.Pin)
 	return err == nil && pinErr == nil && image.sameRepository(pin) &&
 		!strings.Contains(p.Image, "@") && strings.HasPrefix(pin.selector, "sha256:") &&
-		p.Access.Valid() && p.validPeer() && len(p.Aliases) <= 16
+		p.Access.Valid() && p.validPeer()
 }
 
 func (p catalogAccess) validPeer() bool {
-	binding := wv1.PeerBinding{Credential: p.PeerEnv}
-	return binding.Credential != "" && binding.Valid() && wv1.ValidMCPEnvironment(p.Environment, binding)
+	environment := ev1.WorkerEnvironment(&p.Access)
+	return environment != "" && wv1.ValidMCPEnvironment(p.Environment, environment)
 }
 
 func (p catalogAccess) record(ref, endpoint string) ev1.CatalogRecord {
@@ -64,7 +62,7 @@ func (p catalogAccess) record(ref, endpoint string) ev1.CatalogRecord {
 		version += fmt.Sprintf("+hhub.%d", p.Revision)
 	}
 	return ev1.CatalogRecord{Source: "oci", Name: name, Version: version, Image: ref,
-		ApprovedPin: p.Pin, Provenance: endpoint, Tools: p.Tools, LaunchArgs: p.Args, LaunchEnv: p.Environment, Access: &p.Access, PeerEnv: p.PeerEnv}
+		ApprovedPin: p.Pin, Provenance: endpoint, Tools: p.Tools, LaunchArgs: p.Args, LaunchEnv: p.Environment, Access: &p.Access}
 }
 
 func (p catalogAccess) taggedImage() (string, string) {

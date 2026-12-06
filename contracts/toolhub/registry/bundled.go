@@ -67,19 +67,6 @@ func countCommandSources(in thv1.RecipeImportReq) int {
 	return total
 }
 
-// Search returns matching installed recipes without opening external sources.
-func Search(installed []thv1.Recipe, query string) ([]thv1.RecipeCandidate, error) {
-	query = strings.ToLower(strings.TrimSpace(query))
-	out := []thv1.RecipeCandidate{}
-	for _, recipe := range installed {
-		if Matches(recipe, query) {
-			out = append(out, thv1.RecipeCandidate{Recipe: recipe, Imported: true, Compatible: recipe.Compatible(), Reason: recipe.CompatibilityReason()})
-		}
-	}
-	slices.SortFunc(out, func(a, b thv1.RecipeCandidate) int { return strings.Compare(a.Recipe.Ref(), b.Recipe.Ref()) })
-	return out, nil
-}
-
 func Matches(r thv1.Recipe, query string) bool {
 	if _, err := thv1.ParseRecipeRef(query); err == nil {
 		return strings.EqualFold(r.Ref(), query)

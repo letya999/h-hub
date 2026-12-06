@@ -22,8 +22,8 @@ type CommandTemplate struct {
 }
 
 type CLIProgram struct {
-	Command CommandTemplate `json:"command"`
-	Peer    PeerBinding     `json:"peer,omitzero"`
+	Command       CommandTemplate `json:"command"`
+	CredentialEnv string          `json:"credential_env,omitempty"`
 }
 
 var argumentSlot = regexp.MustCompile(`^\{([a-z][a-z0-9_]{0,31})\}$`)
