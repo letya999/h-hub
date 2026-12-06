@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -239,9 +240,19 @@ func withImagePath(argv, imageEnv []string) ([]string, error) {
 func resolveImage(ctx context.Context, r ev1.ImageReq) (ev1.Image, error) {
 	out, err := resolvePublicImage(ctx, r.Reference)
 	if err != nil {
-		return out.Image, herrors.Wrap(herrors.CodeInvalid, "err.invalid-arg", err)
+		return out.Image, imageResolutionError(err)
 	}
 	return out.Image, nil
+}
+
+func imageResolutionError(err error) error {
+	var status upstreamStatus
+	if errors.As(err, &status) {
+		refusal := herrors.Wrap(herrors.CodeUnavailable, "err.catalog-upstream-http", err)
+		refusal.Args = map[string]any{"provider": "OCI", "status": int(status)}
+		return refusal
+	}
+	return connectorNeedsReview("Linux amd64 OCI image")
 }
 
 type inspectedImage struct {

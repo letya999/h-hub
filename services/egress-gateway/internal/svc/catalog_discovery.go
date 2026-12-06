@@ -32,7 +32,7 @@ type registryImageCandidate struct {
 }
 
 func (c CatalogRecipes) discoverResolvedOCI(ctx context.Context, image inspectedImage) (ev1.CatalogRecord, error) {
-	record, err := c.discoverPublishedOCI(ctx, image, c.readRegistryVersions, resolveImage)
+	record, err := discoverPublishedOCI(ctx, image, c.readRegistryVersions, resolveImage)
 	for _, discover := range []func(context.Context, inspectedImage) (ev1.CatalogRecord, error){c.searchRegistryImage, c.discoverDockerOCI, c.discoverToolHiveOCI} {
 		var reason *herrors.Error
 		if !errors.As(err, &reason) || reason.Key != "err.connector-source" {
@@ -66,7 +66,7 @@ func (c CatalogRecipes) discoverToolHiveOCI(ctx context.Context, image inspected
 	return ev1.CatalogRecord{}, herrors.New(herrors.CodeNotFound, "err.connector-source")
 }
 
-func (c CatalogRecipes) discoverPublishedOCI(ctx context.Context, image inspectedImage,
+func discoverPublishedOCI(ctx context.Context, image inspectedImage,
 	versions func(context.Context, string, string) (registryVersionPage, error),
 	resolve func(context.Context, ev1.ImageReq) (ev1.Image, error)) (ev1.CatalogRecord, error) {
 	if image.catalog == "" {
@@ -83,7 +83,7 @@ func (c CatalogRecipes) discoverPublishedOCI(ctx context.Context, image inspecte
 	if err != nil {
 		return ev1.CatalogRecord{}, err
 	}
-	return c.recordForRegistryImage(image, candidate)
+	return recordForRegistryImage(image, candidate)
 }
 
 func (c CatalogRecipes) searchRegistryImage(ctx context.Context, image inspectedImage) (ev1.CatalogRecord, error) {
@@ -102,13 +102,13 @@ func (c CatalogRecipes) searchRegistryImage(ctx context.Context, image inspected
 	if err != nil {
 		return ev1.CatalogRecord{}, err
 	}
-	return c.recordForRegistryImage(image, candidate)
+	return recordForRegistryImage(image, candidate)
 }
 
-func (c CatalogRecipes) recordForRegistryImage(image inspectedImage, candidate registryImageCandidate) (ev1.CatalogRecord, error) {
+func recordForRegistryImage(image inspectedImage, candidate registryImageCandidate) (ev1.CatalogRecord, error) {
 	server := candidate.entry.Server
 	server.Packages = []catalogPackage{candidate.pkg}
-	record, err := c.catalogRecord("mcp", registryVersionURL(server.Name, server.Version), server, "")
+	record, err := catalogRecord("mcp", registryVersionURL(server.Name, server.Version), server, "")
 	if err != nil {
 		return ev1.CatalogRecord{}, err
 	}
@@ -207,17 +207,10 @@ func selectRegistryImage(ctx context.Context, wanted inspectedImage, candidates 
 		return c.image.selector != wanted.requested.selector && c.ref != wanted.Reference
 	})
 	if len(matches) == 0 {
-		if len(candidates) > 5 {
-			candidates = latestRegistryImages(candidates)
-		}
-		for _, c := range candidates {
-			pin, err := resolve(ctx, ev1.ImageReq{Reference: c.ref})
-			if err != nil {
-				return registryImageCandidate{}, err
-			}
-			if pin.Reference == wanted.Reference {
-				matches = append(matches, c)
-			}
+		var err error
+		matches, err = matchRegistryDigests(ctx, wanted.Reference, candidates, resolve)
+		if err != nil {
+			return registryImageCandidate{}, err
 		}
 	}
 	if len(matches) == 1 {
@@ -230,6 +223,24 @@ func selectRegistryImage(ctx context.Context, wanted inspectedImage, candidates 
 		return registryImageCandidate{}, herrors.New(herrors.CodeConflict, "err.connector-image-ambiguous")
 	}
 	return registryImageCandidate{}, herrors.New(herrors.CodeInvalid, "err.connector-source")
+}
+
+func matchRegistryDigests(ctx context.Context, wanted string, candidates []registryImageCandidate,
+	resolve func(context.Context, ev1.ImageReq) (ev1.Image, error)) ([]registryImageCandidate, error) {
+	if len(candidates) > 5 {
+		candidates = latestRegistryImages(candidates)
+	}
+	var matches []registryImageCandidate
+	for _, candidate := range candidates {
+		pin, err := resolve(ctx, ev1.ImageReq{Reference: candidate.ref})
+		if err != nil {
+			return nil, err
+		}
+		if pin.Reference == wanted {
+			matches = append(matches, candidate)
+		}
+	}
+	return matches, nil
 }
 
 func latestRegistryImages(items []registryImageCandidate) []registryImageCandidate {

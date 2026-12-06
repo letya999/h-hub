@@ -6,32 +6,19 @@ license: MIT
 
 # Connectors
 
-Use `connectors_search` with a connector name. Prefer a compatible imported recipe in `results`. Public matches in `catalog` supply a source URL in `Provenance`; pass that URL to `connectors_begin` for review.
+Pass the user's source unchanged as `recipe` to `connectors_begin` and provide a short lowercase target. Accepted sources include installed recipe references, GitHub repository and commit links, GitHub Packages container links, Docker Hub repository links, OCI references on GHCR, Docker Hub and Quay, MCP Registry, ToolHive, Docker MCP and Smithery entries, and direct MCP endpoints.
 
-With an MCP Registry, ToolHive, Docker MCP or Smithery entry link or a direct MCP endpoint,
-pass the URL to `connectors_begin` as `recipe`. Use a short lowercase target.
-The designated installer confirms a fresh recipe. The service completes URL onboarding after
-the answer. Installed recipe references can also be used. A failed probe
-leaves no active connector and frees the target slot. Projected connector
-tools are prefixed with `conn_<target>_` after activation.
+OCI addresses without a tag select `latest`. Review uses an immutable image digest. GitHub repository links prefer a published image and use its verified commit. A supported standalone Python entry point can still be built offline. If neither is available, give the tool's refusal and ask for a published image or exact catalog entry.
+
+Use `connectors_search` when the user gives only a name. Compatible installed recipes are in `results`. Public matches in `catalog` include a source link in `Provenance` and may include a `Repository` link.
 
 For `choose_endpoint`, let the user pick one of the returned addresses using
 `choose` when available. Keep the original `recipe` and `auth` values. Pass
 the exact choice in `endpoint`.
 
-For a GitHub Packages link, pass the link itself as `recipe`. A GHCR image
-without a tag uses `latest`.
+For `needs_configuration`, use the returned facts to propose the documented protected read operation. Use `proposal.basic` for HTTP Basic or `proposal.headers` for header authentication. Send field names only. Choose an account type with the user when several documented sets apply. In `proposal.selected`, include the optional fields needed by the chosen account type. If the catalog omits tools, propose exact documented names in `proposal.tools` so they can be reviewed together with the recipe. For an account-specific URL set `proposal.origin_field` and leave `proposal.origin` empty. The service collects the URL and credential values in protected forms after approval.
 
-Pass a GitHub repository or commit link directly as `recipe`. An imported Git
-draft can be reviewed from that link. If the tool requests launch or access
-metadata, report the specific gap for the requested source.
-
-For a raw OCI address, supply it as `recipe`. Ask for the entry URL and
-pass it as `source` only if the tool asks for the catalog entry. After
-approval, a recipe requiring credentials produces a protected form in this
-conversation. For a remote MCP endpoint, pass `auth: "bearer"` when the user
-requests a Bearer API key or `auth: "basic"` for HTTP Basic credentials. Wait
-for the form. Use projected tool parameters for the requested resource.
+For direct MCP, set `auth` to `bearer` or `basic` when the user requests that authentication. Follow `reason` and `error` for refusals. Ask for a catalog entry only when requested, an exact tag or digest for ambiguous images, and a retry after the reported reset for GitHub throttling. Report the returned cause when a repository cannot be found. Wait for pending confirmations and forms. Active tools use the prefix `conn_<target>_`.
 
 Call `connectors_delete` once per deletion request. Use `target` for one,
 `targets` for several, or `all: true` for all current connections. The chat

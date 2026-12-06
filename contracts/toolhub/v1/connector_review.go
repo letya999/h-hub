@@ -29,6 +29,7 @@ type ConnectorReview struct {
 	Rotates                                 string            `json:",omitempty"`
 	Language                                locale.Lang       `json:",omitempty"`
 	Facts                                   []ev1.CatalogFact `json:",omitempty"`
+	ProposedTools                           bool              `json:",omitempty"`
 	OriginTemplate                          *Recipe           `json:"-"`
 	connectionTools                         map[string]string
 }
@@ -85,6 +86,9 @@ func (r ConnectorReview) MatchesOAuthDraft(raw []byte) bool {
 }
 
 func (r ConnectorReview) DiscoveredTools(prior, inventory string, schemas map[string]json.RawMessage, descriptions map[string]string) (ConnectorReview, error) {
+	if r.OriginTemplate != nil {
+		r.Recipe = *r.OriginTemplate
+	}
 	r.Prior, r.Recipe.Inventory.Digest = cmp.Or(r.Prior, prior), inventory
 	r.Recipe.Inventory.Tools = make(map[string]string, len(schemas))
 	for name := range schemas {
@@ -237,6 +241,9 @@ func (r ConnectorReview) previewFacts(lang locale.Lang) string {
 	if access := r.Recipe.Access(); access != nil && access.Verification != nil {
 		text.WriteString("\n" + locale.T(lang, "tool.connector-proposed-check",
 			"peer", cmp.Or(access.Origin, r.Recipe.OriginField), "path", access.Verification.Path))
+	}
+	if r.ProposedTools {
+		text.WriteString("\n" + locale.T(lang, "tool.connector-proposed-tools"))
 	}
 	return text.String()
 }

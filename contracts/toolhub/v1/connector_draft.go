@@ -54,7 +54,11 @@ func draftCatalogRecipe(source ev1.CatalogRecord, pin ev1.Image, proposed *Catal
 	if err := applyCatalogAccess(&recipe, source); err != nil {
 		return recipe, err
 	}
-	for _, name := range source.Tools {
+	names := source.Tools
+	if len(names) == 0 && proposed != nil {
+		names = proposed.Tools
+	}
+	for _, name := range names {
 		if !ValidToolName(name) || recipe.Inventory.Tools[name] != "" {
 			return recipe, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 		}
@@ -221,16 +225,18 @@ func (r Recipe) RemoteAuthorization(binding cv1.ConnectorBinding, verify bool) *
 }
 
 type CatalogVerificationProposal struct {
-	Origin        string            `json:"origin"`
-	Path          string            `json:"path"`
-	Headers       map[string]string `json:"headers"`
-	AccountKey    string            `json:"account_key"`
-	PermissionKey string            `json:"permission_key"`
-	Permission    string            `json:"permission"`
-	OriginField   string            `json:"origin_field,omitempty"`
-	OriginSuffix  string            `json:"origin_suffix,omitempty"`
-	Selected      []string          `json:"selected,omitempty"`
-	SecretFields  []string          `json:"secret_fields,omitempty"`
+	Origin        string              `json:"origin"`
+	Path          string              `json:"path"`
+	Headers       map[string]string   `json:"headers"`
+	Basic         *ev1.ConnectorBasic `json:"basic,omitempty"`
+	Tools         []string            `json:"tools,omitempty"`
+	AccountKey    string              `json:"account_key"`
+	PermissionKey string              `json:"permission_key"`
+	Permission    string              `json:"permission"`
+	OriginField   string              `json:"origin_field,omitempty"`
+	OriginSuffix  string              `json:"origin_suffix,omitempty"`
+	Selected      []string            `json:"selected,omitempty"`
+	SecretFields  []string            `json:"secret_fields,omitempty"`
 }
 
 type ConnectorArgs struct {
@@ -373,7 +379,7 @@ func ReadCatalogDraft(ctx context.Context, client ev1.Client, req ev1.CatalogReq
 		return review, source.Endpoints, nil
 	}
 	if proposed != nil {
-		if source.RemoteURL != "" || len(source.Configuration) == 0 || req.Auth != "" || len(proposed.Headers) == 0 {
+		if !validCatalogVerificationProposal(source, req.Auth, proposed) {
 			return review, nil, catalogConfigurationRefusal("verification")
 		}
 		source.Configuration, err = selectCatalogConfiguration(source.Configuration, proposed)
@@ -383,7 +389,7 @@ func ReadCatalogDraft(ctx context.Context, client ev1.Client, req ev1.CatalogReq
 		review.Facts = source.Configuration
 		source.Access = &ev1.ConnectorAccess{
 			ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationHTTPRead, Origin: proposed.Origin, Paths: []string{proposed.Path}},
-			ConnectorApplication: ev1.ConnectorApplication{Headers: proposed.Headers},
+			ConnectorApplication: ev1.ConnectorApplication{Headers: proposed.Headers, Basic: proposed.Basic},
 			Verification: &ev1.ConnectorVerification{Path: proposed.Path, AccountKey: proposed.AccountKey,
 				PermissionKey: proposed.PermissionKey, Permission: proposed.Permission},
 		}
@@ -396,20 +402,19 @@ func ReadCatalogDraft(ctx context.Context, client ev1.Client, req ev1.CatalogReq
 		}
 	}
 	review.Recipe, err = draftCatalogRecipe(source, pin, proposed)
+	review.ProposedTools = proposed != nil && len(source.Tools) == 0 && len(proposed.Tools) != 0
 	return review, nil, err
 }
 
 func selectCatalogConfiguration(facts []ev1.CatalogFact, proposal *CatalogVerificationProposal) ([]ev1.CatalogFact, error) {
-	if len(facts) <= 8 && len(proposal.Selected) == 0 && !slices.ContainsFunc(facts, func(f ev1.CatalogFact) bool { return f.Proposed }) {
-		return facts, nil
-	}
+	subset := len(facts) > 8 || len(proposal.Selected) != 0 || slices.ContainsFunc(facts, func(f ev1.CatalogFact) bool { return f.Proposed })
 	selected := []ev1.CatalogFact{}
 	for _, fact := range facts {
-		if selectableCatalogFact(fact) && !slices.Contains(proposal.Selected, fact.Name) {
+		if subset && selectableCatalogFact(fact) && !selectedCatalogField(proposal, fact.Name) {
 			continue
 		}
-		if fact.Proposed && slices.Contains(proposal.SecretFields, fact.Name) {
-			fact.Role = "secret"
+		if catalogCredentialField(proposal, fact) && fact.Role != "secret" {
+			fact.Role, fact.Proposed, fact.Default, fact.Choices = "secret", true, nil, nil
 		}
 		selected = append(selected, fact)
 	}
@@ -417,6 +422,23 @@ func selectCatalogConfiguration(facts []ev1.CatalogFact, proposal *CatalogVerifi
 		return nil, catalogConfigurationRefusal("configuration")
 	}
 	return selected, nil
+}
+
+func catalogCredentialField(proposal *CatalogVerificationProposal, fact ev1.CatalogFact) bool {
+	return proposal.Basic != nil && proposal.Basic.Password == fact.Name ||
+		proposal.Headers["Authorization"] == fact.Name ||
+		fact.Proposed && slices.Contains(proposal.SecretFields, fact.Name)
+}
+
+func validCatalogVerificationProposal(source ev1.CatalogRecord, auth string, proposal *CatalogVerificationProposal) bool {
+	return source.RemoteURL == "" && len(source.Configuration) != 0 && auth == "" &&
+		(len(proposal.Headers) != 0) != (proposal.Basic != nil) && len(proposal.Tools) <= 32
+}
+
+func selectedCatalogField(proposal *CatalogVerificationProposal, name string) bool {
+	return slices.Contains(proposal.Selected, name) || proposal.OriginField == name ||
+		slices.Contains(slices.Collect(maps.Values(proposal.Headers)), name) ||
+		proposal.Basic != nil && (proposal.Basic.Username == name || proposal.Basic.Password == name)
 }
 
 func selectableCatalogFact(f ev1.CatalogFact) bool {

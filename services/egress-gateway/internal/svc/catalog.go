@@ -94,6 +94,7 @@ type catalogServer struct {
 	Name, Version string
 	Packages      []catalogPackage
 	Remotes       []catalogRemoteEntry
+	Repository    struct{ URL string }
 	Meta          struct {
 		Publisher struct {
 			ToolHive map[string]toolhiveReview `json:"io.github.stacklok"`
@@ -181,7 +182,7 @@ func (c CatalogRecipes) readCatalog(ctx context.Context, r ev1.CatalogReq) (ev1.
 	}
 	r.URL = cmp.Or(githubPackageOCI(r.URL), dockerHubImage(r.URL), r.URL)
 	if repository, revision := ev1.GitSourceLink(r.URL); repository != "" && r.Source+r.Auth+r.Endpoint == "" {
-		return c.readGitCatalog(ctx, repository, revision)
+		return c.readGitReference(ctx, gitPublication{repo: repository, revision: revision, fetch: downloadGitArtifact, resolve: resolvePublicImage})
 	}
 	if r.Source != "" {
 		if r.Auth+r.Endpoint != "" {
@@ -192,7 +193,7 @@ func (c CatalogRecipes) readCatalog(ctx context.Context, r ev1.CatalogReq) (ev1.
 	if r.Auth+r.Endpoint == "" && ev1.CatalogOCIAddress(r.URL) {
 		image, err := resolvePublicImage(ctx, r.URL)
 		if err != nil {
-			return ev1.CatalogRecord{}, herrors.Wrap(herrors.CodeInvalid, "err.invalid-arg", err)
+			return ev1.CatalogRecord{}, imageResolutionError(err)
 		}
 		return c.discoverResolvedOCI(ctx, image)
 	}
@@ -233,7 +234,7 @@ func (c CatalogRecipes) fetchCatalogEntry(ctx context.Context, source, endpoint,
 		}
 		return ev1.CatalogRecord{}, herrors.Wrap(herrors.CodeUnavailable, "err.unavailable", err)
 	}
-	return c.parseCatalog(source, endpoint, raw, choice)
+	return parseCatalog(source, endpoint, raw, choice)
 }
 
 func (c CatalogRecipes) readCatalogOCI(ctx context.Context, r ev1.CatalogReq) (ev1.CatalogRecord, error) {
@@ -247,7 +248,7 @@ func (c CatalogRecipes) readCatalogOCI(ctx context.Context, r ev1.CatalogReq) (e
 	return matchCatalogImage(ctx, record, r.URL, resolveImage)
 }
 
-func (c CatalogRecipes) parseCatalog(source, endpoint string, raw []byte, choice string) (ev1.CatalogRecord, error) {
+func parseCatalog(source, endpoint string, raw []byte, choice string) (ev1.CatalogRecord, error) {
 	if source == "smithery" {
 		record, err := parseSmitheryCatalog(endpoint, raw)
 		if err == nil && choice != "" && choice != record.RemoteURL {
@@ -262,12 +263,13 @@ func (c CatalogRecipes) parseCatalog(source, endpoint string, raw []byte, choice
 	if source == "mcp" && strings.HasSuffix(endpoint, "/versions/latest") {
 		endpoint = registryVersionURL(record.Name, record.Version)
 	}
-	return c.catalogRecord(source, endpoint, record, choice)
+	return catalogRecord(source, endpoint, record, choice)
 }
 
-func (c CatalogRecipes) catalogRecord(source, endpoint string, record catalogServer, choice string) (ev1.CatalogRecord, error) {
+func catalogRecord(source, endpoint string, record catalogServer, choice string) (ev1.CatalogRecord, error) {
 	publisher, _, _ := strings.Cut(record.Name, "/")
 	out := ev1.CatalogRecord{Source: source, Name: record.Name, Version: record.Version, Provenance: endpoint, Publisher: publisher, SecretRemoved: record.secretRemoved}
+	out.Repository = catalogRepository(record.Repository.URL)
 	if choice != "" {
 		return catalogRemote(out, record.Remotes, choice)
 	}

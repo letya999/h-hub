@@ -102,7 +102,7 @@ func checkGitLaunch(t *testing.T, ref, commit string) {
 	f.script("read-reviewed-git", []workspaceCheck{{"conn_gitsource_read_source", `{}`, "Hello World"}})
 	f.script("repo-without-launch", []workspaceCheck{{"connectors_begin",
 		`{"recipe":"https://github.com/octocat/Spoon-Knife","target":"unreviewed"}`,
-		"No supported MCP entry point was found"}})
+		`"reason":"err.git-launch"`}})
 }
 
 const gitReadmeMCP = `import json, sys

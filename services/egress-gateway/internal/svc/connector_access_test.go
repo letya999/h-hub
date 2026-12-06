@@ -39,7 +39,7 @@ func assertCatalogConfiguration(t *testing.T, provider, data string) {
 		source = registryVersionURL("io.example/storage", "1")
 		data = `{"server":` + data + `,"_meta":{"io.modelcontextprotocol.registry/official":{"status":"active"}}}`
 	}
-	record, err := (CatalogRecipes{}).parseCatalog(provider, source, []byte(data), "")
+	record, err := parseCatalog(provider, source, []byte(data), "")
 	if err != nil || len(record.Configuration) != 4 {
 		t.Fatalf("catalog configuration: %+v, %v", record.Configuration, err)
 	}

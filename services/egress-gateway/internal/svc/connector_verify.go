@@ -97,16 +97,26 @@ func verifiedPermissionBody(resp *http.Response, policy *ev1.ConnectorVerificati
 	}
 	defer clear(raw)
 	var proof map[string]json.RawMessage
-	var account, permission string
+	var account string
 	if json.Unmarshal(raw, &proof) != nil ||
 		json.Unmarshal(proof[policy.AccountKey], &account) != nil || account == "" ||
-		json.Unmarshal(proof[policy.PermissionKey], &permission) != nil || permission != policy.Permission {
+		!matchesReviewedPermission(proof[policy.PermissionKey], policy.Permission) {
 		return cv1.ConnectorInsufficientRights, "", ""
 	}
 	if proof := cv1.ProviderAccount(account); proof != "" {
 		return cv1.ConnectorConfirmed, proof, account
 	}
 	return cv1.ConnectorInsufficientRights, "", ""
+}
+
+func matchesReviewedPermission(value json.RawMessage, approved string) bool {
+	switch string(value) {
+	case "true", "false":
+		return string(value) == approved
+	default:
+		var text string
+		return json.Unmarshal(value, &text) == nil && text == approved
+	}
 }
 
 func providerAccountLabel(account string, secrets []string) string {

@@ -34,7 +34,8 @@ func (c CatalogRecipes) searchMCP(ctx context.Context, query string) []ev1.Catal
 	for _, entry := range page.Servers {
 		s := entry.Server
 		if entry.Meta.Official.Status == "active" && validCatalogIdentity(s) {
-			out = append(out, ev1.CatalogRecord{Source: "mcp", Name: s.Name, Version: s.Version, Publisher: strings.SplitN(s.Name, "/", 2)[0], Provenance: registryVersionURL(s.Name, s.Version)})
+			out = append(out, ev1.CatalogRecord{Source: "mcp", Name: s.Name, Version: s.Version,
+				Publisher: strings.SplitN(s.Name, "/", 2)[0], Provenance: registryVersionURL(s.Name, s.Version), Repository: catalogRepository(s.Repository.URL)})
 		}
 	}
 	return out[:min(len(out), 10)]
@@ -52,7 +53,8 @@ func (c CatalogRecipes) searchToolHive(ctx context.Context, query string) []ev1.
 	for _, s := range index.Data.Servers {
 		publisher, slug, _ := strings.Cut(s.Name, "/")
 		if strings.Contains(strings.ToLower(s.Name), query) && toolhiveEntry.MatchString(slug) && recordVersion.MatchString(s.Version) {
-			out = append(out, ev1.CatalogRecord{Source: "toolhive", Name: s.Name, Version: s.Version, Publisher: publisher, Provenance: toolhiveRaw + slug + "/server.json"})
+			out = append(out, ev1.CatalogRecord{Source: "toolhive", Name: s.Name, Version: s.Version,
+				Publisher: publisher, Provenance: toolhiveRaw + slug + "/server.json", Repository: catalogRepository(s.Repository.URL)})
 		}
 	}
 	return out[:min(len(out), 10)]
@@ -67,8 +69,18 @@ func (c CatalogRecipes) searchDocker(ctx context.Context, query string) []ev1.Ca
 	var out []ev1.CatalogRecord
 	for _, entry := range index.Servers {
 		name := entry.Snapshot.Server.Name
-		if strings.Contains(name, query) && toolhiveEntry.MatchString(name) {
-			out = append(out, ev1.CatalogRecord{Source: "docker", Name: name, Version: "1", Provenance: dockerCatalogRoot + name + "/overview"})
+		if !toolhiveEntry.MatchString(name) {
+			continue
+		}
+		repository := catalogRepository(knownDockerSource(entry))
+		page := dockerCatalogRoot + name + "/overview"
+		_, stem, _ := strings.Cut(query, "/")
+		if repository == nil && (query == name || strings.TrimSuffix(strings.TrimPrefix(stem, "mcp-"), "-mcp") == name) {
+			repository = dockerOverviewRepository(ctx, page)
+		}
+		if strings.Contains(name, query) || repository != nil && strings.Contains(repository.URL, query) {
+			out = append(out, ev1.CatalogRecord{Source: "docker", Name: name, Version: "1",
+				Provenance: page, Repository: repository})
 		}
 	}
 	return out[:min(len(out), 10)]

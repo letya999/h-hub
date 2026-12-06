@@ -49,7 +49,7 @@ func parseCatalogRemoteCredentials(headers string) (ev1.CatalogRecord, error) {
 	const url = toolhiveRaw + "analytics/server.json"
 	raw := fmt.Sprintf(`{"name":"io.example/analytics","version":"1","remotes":[
 		{"type":"streamable-http","url":"https://analytics.example/mcp","headers":%s}]}`, headers)
-	return (CatalogRecipes{}).parseCatalog("toolhive", url, []byte(raw), "")
+	return parseCatalog("toolhive", url, []byte(raw), "")
 }
 
 func TestExplicitRemoteCredentialsKeepSeparateRecipeIdentity(t *testing.T) {
@@ -96,7 +96,7 @@ func TestCatalogCannotSelectAnInstallationSocket(t *testing.T) {
 	t.Parallel()
 	const raw = `{"name":"io.example/analytics","version":"1","remotes":[
 		{"type":"streamable-http","url":"https://grafana.mcp.hhub.invalid/mcp"}]}`
-	if _, err := (CatalogRecipes{}).parseCatalog("toolhive", toolhiveRaw+"analytics/server.json", []byte(raw), ""); herrors.CodeOf(err) != herrors.CodeForbidden {
+	if _, err := parseCatalog("toolhive", toolhiveRaw+"analytics/server.json", []byte(raw), ""); herrors.CodeOf(err) != herrors.CodeForbidden {
 		t.Fatalf("published entry could select an installation socket: %v", err)
 	}
 }

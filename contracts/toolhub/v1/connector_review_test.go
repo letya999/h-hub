@@ -1,11 +1,15 @@
 package v1
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
+	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/locale"
 	"github.com/letya999/h-hub/shared/testkit"
 )
@@ -57,6 +61,51 @@ func assertCatalogFormRoles(t *testing.T, form cv1.FormDefinition) {
 	}
 }
 
+func TestCatalogDraftReviewsBasicAuthAndNamedToolsTogether(t *testing.T) {
+	t.Parallel()
+	const source = "https://github.com/example/storage"
+	const origin = "https://tenant.example.com"
+	image := ev1.Image{Reference: "ghcr.io/example/storage@sha256:" + strings.Repeat("a", 64), Argv: []string{"/server"}}
+	record := ev1.CatalogRecord{Source: "github", Name: "example/storage", Version: "1", Provenance: source, Image: image.Reference,
+		Configuration: []ev1.CatalogFact{
+			{Name: "STORE_URL", Source: source, Property: "env", Role: "config", Proposed: true},
+			{Name: "STORE_USER", Source: source, Property: "env", Role: "config", Proposed: true},
+			{Name: "STORE_TOKEN", Source: source, Property: "env", Role: "config", Proposed: true},
+		}}
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/"+ev1.ReadCatalogOp, func(w http.ResponseWriter, _ *http.Request) { httpapi.WriteJSON(w, record) })
+	mux.HandleFunc("POST /v1/"+ev1.ResolveImageOp, func(w http.ResponseWriter, _ *http.Request) { httpapi.WriteJSON(w, image) })
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	client := ev1.Client{HTTP: httpapi.NewClient(server.URL, "fixture")}
+	proposal := &CatalogVerificationProposal{OriginField: "STORE_URL", OriginSuffix: ".example.com",
+		Basic: &ev1.ConnectorBasic{Username: "STORE_USER", Password: "STORE_TOKEN"},
+		Tools: []string{"read_document"}, Path: "/profile", AccountKey: "id", PermissionKey: "active", Permission: "true"}
+	review, _, err := ReadCatalogDraft(t.Context(), client, ev1.CatalogReq{URL: source}, proposal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	review.Target = "storage"
+	_, prompt, err := review.Preview(locale.EN)
+	if err != nil || !strings.Contains(prompt, "Tool names above were proposed") ||
+		!strings.Contains(prompt, "read_document") || !strings.Contains(prompt, image.Reference) {
+		t.Fatalf("incomplete approval: %q, %v", prompt, err)
+	}
+	recipe, err := BindRecipeOrigin(review.Recipe, origin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	form := CredentialFormDefinition(recipe, nil)
+	if len(form.Fields) != 2 || form.Recipient.Authority != origin || recipe.Access().AuthKind() != "basic" {
+		t.Fatalf("incomplete protected form: %+v", form)
+	}
+	for _, field := range form.Fields {
+		if field.Sensitive != (field.ID == "STORE_TOKEN") {
+			t.Errorf("Basic auth field has the wrong sensitivity: %+v", field)
+		}
+	}
+}
+
 func TestOneReviewedRecipeBindsDistinctAccountOrigins(t *testing.T) {
 	t.Parallel()
 	const source = "https://catalog.example"
@@ -79,6 +128,29 @@ func TestOneReviewedRecipeBindsDistinctAccountOrigins(t *testing.T) {
 	second := assertOriginPlan(t, template, "https://second.example.com", "connector-2")
 	if first.WorkerPin == second.WorkerPin || first.Digest == second.Digest || template.Access().Origin != "" {
 		t.Fatal("binding an account changed the shared recipe or reused another account's lease")
+	}
+	assertOriginFollowup(t, template)
+}
+
+func assertOriginFollowup(t *testing.T, template Recipe) {
+	t.Helper()
+	bound, err := BindRecipeOrigin(template, "https://first.example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	review := ConnectorReview{Target: "storage", Recipe: bound, OriginTemplate: &template}
+	followup, err := review.DiscoveredTools("approved-first", "inventory", map[string]json.RawMessage{"read": json.RawMessage(`{}`)}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, _, err := followup.Preview(locale.EN)
+	if err != nil {
+		t.Fatal(err)
+	}
+	approved, err := DecodeConnectorReview(key)
+	if err != nil || strings.Contains(key, "first.example.com") || approved.Prior != "approved-first" ||
+		approved.Recipe.OriginSetup != "required" || approved.Recipe.Inventory.Digest != "inventory" {
+		t.Fatalf("second approval disclosed or lost scoped launch information: %v", err)
 	}
 }
 

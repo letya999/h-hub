@@ -53,12 +53,14 @@ func TestLiveDockerHubImageFindsItsCatalogConfiguration(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 40*time.Second)
 	defer cancel()
 	catalog := CatalogRecipes{Sources: publishedCatalogFixture}
-	record, err := catalog.readCatalog(ctx, ev1.CatalogReq{URL: "https://hub.docker.com/r/zereight050/gitlab-mcp"})
-	if err != nil {
-		t.Fatalf("Docker Hub configuration was not resolved: %s", httpapi.ErrorMessage(locale.EN, httpapi.Normalize(err)))
-	}
-	if record.Name != "io.github.zereight/gitlab-mcp" || len(record.Configuration) == 0 {
-		t.Fatalf("unexpected Docker Hub catalog record %s", record.Name)
+	for _, source := range []string{"https://hub.docker.com/r/zereight050/gitlab-mcp", "docker.io/zereight050/gitlab-mcp:latest"} {
+		record, err := catalog.readCatalog(ctx, ev1.CatalogReq{URL: source})
+		if err != nil {
+			t.Fatalf("Docker Hub configuration was not resolved: %s", httpapi.ErrorMessage(locale.EN, httpapi.Normalize(err)))
+		}
+		if record.Name != "io.github.zereight/gitlab-mcp" || len(record.Configuration) == 0 {
+			t.Fatalf("unexpected Docker Hub catalog record %s", record.Name)
+		}
 	}
 }
 

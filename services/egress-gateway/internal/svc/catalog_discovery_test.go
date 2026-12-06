@@ -184,7 +184,7 @@ func TestDiscoverPublishedOCISelectsTheRequestedVersion(t *testing.T) {
 			return registryVersionPage{}, fmt.Errorf("unexpected cursor %q", cursor)
 		}
 	}
-	record, err := (CatalogRecipes{}).discoverPublishedOCI(t.Context(), image, versions, unexpectedDiscoveryResolve)
+	record, err := discoverPublishedOCI(t.Context(), image, versions, unexpectedDiscoveryResolve)
 	wantURL := registryServers + "io.example%2Fclock/versions/1"
 	if err != nil || record.Version != "1" || record.Image != image.Reference || record.Provenance != wantURL {
 		t.Fatalf("discovery returned %+v, %v", record, err)
@@ -213,7 +213,7 @@ func TestDiscoverPublishedOCIRequiresThePublishedPin(t *testing.T) {
 				}
 				return ev1.Image{Reference: tc.pin}, nil
 			}
-			record, err := (CatalogRecipes{}).discoverPublishedOCI(t.Context(), image, versions, resolve)
+			record, err := discoverPublishedOCI(t.Context(), image, versions, resolve)
 			if tc.want != "" {
 				testkit.Deny(t, "adr.connector-recipe-source.reviewed-pin", herrors.CodeOf(err) == tc.want && record.Image == "")
 				return

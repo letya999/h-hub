@@ -62,7 +62,7 @@ func (c CatalogRecipes) readImageDeclarations(ctx context.Context, base string, 
 		if err != nil {
 			return ev1.CatalogRecord{}, connectorNeedsReview("server.json")
 		}
-		record, err := c.catalogRecord("toolhive", base+"server.json", doc, "")
+		record, err := catalogRecord("toolhive", base+"server.json", doc, "")
 		if err != nil {
 			return record, err
 		}
@@ -116,11 +116,16 @@ func (c CatalogRecipes) dockerSourceRecord(ctx context.Context, source string) (
 		return ev1.CatalogRecord{}, herrors.New(herrors.CodeNotFound, "err.connector-source")
 	}
 	entry := candidates[0]
-	return c.parseDockerCatalog(ctx, dockerCatalogRoot+entry.Snapshot.Server.Name+"/overview", raw, "")
+	return parseDockerCatalog(dockerCatalogRoot+entry.Snapshot.Server.Name+"/overview", raw, "")
 }
 
 func dockerSourceRepository(entry dockerCatalogEntry) string {
-	for _, raw := range []json.RawMessage{entry.Source, entry.Snapshot.Server.Source} {
+	repo, _ := ev1.GitSourceLink(knownDockerSource(entry))
+	return repo
+}
+
+func knownDockerSource(entry dockerCatalogEntry) string {
+	for _, raw := range []json.RawMessage{entry.Source, entry.Snapshot.Source, entry.Snapshot.Server.Source} {
 		var link string
 		if len(raw) == 0 {
 			continue
@@ -131,11 +136,19 @@ func dockerSourceRepository(entry dockerCatalogEntry) string {
 				link = source.URL
 			}
 		}
-		if repo, _ := ev1.GitSourceLink(link); repo != "" {
-			return repo
+		if ref := catalogRepository(link); ref != nil {
+			return ref.URL
 		}
 	}
 	return ""
+}
+
+func catalogRepository(raw string) *ev1.CatalogRevision {
+	repo, revision := ev1.GitSourceLink(raw)
+	if repo == "" {
+		return nil
+	}
+	return &ev1.CatalogRevision{URL: "https://github.com/" + repo, Commit: revision}
 }
 
 func pinnedConfiguration(ctx context.Context, base string, img inspectedImage,

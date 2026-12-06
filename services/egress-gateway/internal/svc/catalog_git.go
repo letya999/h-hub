@@ -15,10 +15,6 @@ import (
 	herrors "github.com/letya999/h-hub/shared/errors"
 )
 
-func (c CatalogRecipes) readGitCatalog(ctx context.Context, repo, revision string) (ev1.CatalogRecord, error) {
-	return c.readGitReference(ctx, gitPublication{repo: repo, revision: revision, fetch: downloadGitArtifact, resolve: resolvePublicImage})
-}
-
 type gitPublication struct {
 	repo, revision string
 	fetch          func(context.Context, string) ([]byte, error)
@@ -38,13 +34,14 @@ func (c CatalogRecipes) readGitReference(ctx context.Context, source gitPublicat
 			return record, err
 		}
 	}
-	if docker, err := c.dockerSourceRecord(ctx, "https://github.com/"+source.repo); err == nil {
-		if record, found, err := c.tryGitImages(ctx, source, []string{docker.Image}); found || err != nil {
+	docker, err := c.dockerSourceRecord(ctx, "https://github.com/"+source.repo)
+	if herrors.CodeOf(err) == herrors.CodeConflict {
+		return docker, err
+	}
+	for _, candidate := range []string{docker.Image, "docker.io/" + source.repo} {
+		if record, found, err := c.tryGitImages(ctx, source, []string{candidate}); found || err != nil {
 			return record, err
 		}
-	}
-	if record, found, err := c.tryGitImages(ctx, source, []string{"docker.io/" + source.repo}); found || err != nil {
-		return record, err
 	}
 	return gitsource.Read(ctx, source.repo, source.revision, source.fetch) //nolint:wrapcheck // preserve the source refusal
 }
@@ -109,8 +106,8 @@ func downloadGitArtifact(ctx context.Context, target string) ([]byte, error) {
 	}
 	if err != nil && herrors.CodeOf(err) == herrors.CodeUnavailable {
 		if status != 0 {
-			e := herrors.Wrap(herrors.CodeUnavailable, "err.github-http", err)
-			e.Args = map[string]any{"status": int(status)}
+			e := herrors.Wrap(herrors.CodeUnavailable, "err.catalog-upstream-http", err)
+			e.Args = map[string]any{"provider": "GitHub", "status": int(status)}
 			return nil, e
 		}
 		return nil, herrors.Wrap(herrors.CodeUnavailable, "err.unavailable", err)

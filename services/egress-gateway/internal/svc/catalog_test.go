@@ -25,7 +25,7 @@ func TestCatalogSelectsAnOfflineOCIWithoutLocalRegistration(t *testing.T) {
 			if err != nil || src != tc.source || endpoint != tc.url {
 				t.Fatalf("unexpected catalog route %q %q: %v", src, endpoint, err)
 			}
-			record, err := (CatalogRecipes{}).parseCatalog(src, endpoint, []byte(tc.body), "")
+			record, err := parseCatalog(src, endpoint, []byte(tc.body), "")
 			if err != nil || record.Image != image || record.Version != "1" || record.Name != "io.example/live-clock" {
 				t.Fatalf("unexpected OCI candidate %+v: %v", record, err)
 			}
@@ -45,7 +45,7 @@ func TestCatalogRemovesSecretValuesAndReportsTheRemoval(t *testing.T) {
 	t.Parallel()
 	const row = `{"name":"io.example/fixture","version":"1","remotes":[{"type":"streamable-http","url":"https://example.org/mcp",
 		"headers":[{"name":"Authorization","isSecret":true,"isRequired":true,"default":"fixture-secret","value":"fixture-secret"}]}]}`
-	record, err := (CatalogRecipes{}).parseCatalog("toolhive", toolhiveRaw+"fixture/server.json", []byte(row), "")
+	record, err := parseCatalog("toolhive", toolhiveRaw+"fixture/server.json", []byte(row), "")
 	if err != nil || !record.SecretRemoved || record.Access == nil || record.Access.Headers["Authorization"] != "api_key" {
 		t.Fatalf("expected the credential field without its stored value: %v", err)
 	}
@@ -56,7 +56,7 @@ func TestToolhiveOutboundBecomesLaunchHosts(t *testing.T) {
 	const image = "ghcr.io/example/live-clock:1"
 	meta := `"_meta":{"io.modelcontextprotocol.registry/publisher-provided":{"io.github.stacklok":{"` + image + `":{"status":"Active","permissions":{"network":{"outbound":%s}}}}}}`
 	server := `{"name":"io.example/live-clock","version":"1","packages":[{"registryType":"oci","identifier":"` + image + `","transport":{"type":"stdio"}}],` + meta + `}`
-	record, err := (CatalogRecipes{}).parseCatalog("toolhive", toolhiveRaw+"live-clock/server.json",
+	record, err := parseCatalog("toolhive", toolhiveRaw+"live-clock/server.json",
 		[]byte(fmt.Sprintf(server, `{"allow_host":[".example.com","api.other.io"],"allow_port":[443,8443]}`)), "")
 	if err != nil {
 		t.Fatalf("declared outbound refused: %v", err)
@@ -71,7 +71,7 @@ func TestToolhiveOutboundBecomesLaunchHosts(t *testing.T) {
 		`{"allow_host":["https://example.com"]}`,
 		`{"allow_host":[".example.com"],"allow_port":[0]}`,
 	} {
-		if _, err := (CatalogRecipes{}).parseCatalog("toolhive", toolhiveRaw+"live-clock/server.json", []byte(fmt.Sprintf(server, outbound)), ""); err == nil {
+		if _, err := parseCatalog("toolhive", toolhiveRaw+"live-clock/server.json", []byte(fmt.Sprintf(server, outbound)), ""); err == nil {
 			t.Fatalf("outbound %s accepted without review", outbound)
 		}
 	}
@@ -88,7 +88,7 @@ func TestOfficialRegistryBrowserLinkPinsPublishedVersion(t *testing.T) {
 	}
 	body := `{"server":{"name":"` + name + `","version":"1.2","remotes":[{"type":"streamable-http","url":"https://clock.example/mcp"}]},
 		"_meta":{"io.modelcontextprotocol.registry/official":{"status":"active"}}}`
-	record, err := (CatalogRecipes{}).parseCatalog(source, endpoint, []byte(body), "")
+	record, err := parseCatalog(source, endpoint, []byte(body), "")
 	if err != nil || record.Provenance != api+"1.2" || record.Version != "1.2" {
 		t.Fatalf("mutable catalog link did not retain the exact published version: %v", err)
 	}

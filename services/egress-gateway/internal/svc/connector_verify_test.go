@@ -25,6 +25,8 @@ func TestReviewedVerificationRejectsAnonymousAndInsufficientRights(t *testing.T)
 		challenge, status int
 	}{
 		{"confirmed", `{"account":"fixture","permission":"read"}`, "confirmed", 401, 200},
+		{"active-account", `{"account":"fixture","permission":true}`, "confirmed", 401, 200},
+		{"inactive-account", `{"account":"fixture","permission":false}`, "insufficient-rights", 401, 200},
 		{"scope", `{"account":"fixture","permission":"login"}`, "insufficient-rights", 401, 200},
 		{"missing-account", `{"permission":"read"}`, "insufficient-rights", 401, 200},
 		{"anonymous", `{"account":"anonymous","permission":"read"}`, "review-required", 200, 200},
@@ -61,6 +63,11 @@ func assertVerificationAudit(t *testing.T, out ev1.ConnectorReadResp, want cv1.C
 }
 
 func verificationTestAccess(access ev1.ConnectorAccess, scenario string) ev1.ConnectorAccess {
+	if scenario == "active-account" || scenario == "inactive-account" {
+		policy := *access.Verification
+		policy.Permission = "true"
+		access.Verification = &policy
+	}
 	if scenario == "needs-originally-optional-field" {
 		policy := *access.Verification
 		policy.Optional, policy.Skippable = policy.Skippable, nil

@@ -15,7 +15,7 @@ func TestSmitheryEntryResolvesToPublishedDirectMCP(t *testing.T) {
 		t.Fatalf("entry was not normalized to the public catalog: %v", err)
 	}
 	const unrelated = `<article><code>https://description.example/mcp</code></article>`
-	record, err := (CatalogRecipes{}).parseCatalog(source, endpoint, []byte(unrelated+connectCard("https://mcp.grep.app/")), "")
+	record, err := parseCatalog(source, endpoint, []byte(unrelated+connectCard("https://mcp.grep.app/")), "")
 	if err != nil || record.RemoteURL != "https://mcp.grep.app/" || record.Provenance != page || record.Access != nil {
 		t.Fatalf("direct MCP endpoint was not retrieved from the Connect card: %v", err)
 	}

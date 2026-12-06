@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
@@ -19,6 +20,9 @@ import (
 
 const dockerCatalogRoot = "https://hub.docker.com/mcp/server/"
 const catalogIndexLimit = 8 << 20
+
+// shortcut: Docker currently publishes the GitHub link on its overview page; use an artifact field when available.
+var dockerOverviewGitHub = regexp.MustCompile(`<a\b[^>]*data-slot="external-link"[^>]*href="(https://github\.com/[^"?#]+)"[^>]*>\s*<svg\b[^>]*data-testid="GithubIcon"`)
 
 var dockerCatalogPath = regexp.MustCompile(`^/mcp/server/([a-z0-9]+(?:-[a-z0-9]+)*)(?:/(?:overview|tools|config))?/?$`)
 var dockerHubMCPPath = regexp.MustCompile(`^/r/mcp/([a-z0-9]+(?:-[a-z0-9]+)*)/?$`)
@@ -39,7 +43,36 @@ func (c CatalogRecipes) readDockerCatalog(ctx context.Context, source, choice st
 	if err != nil {
 		return ev1.CatalogRecord{}, herrors.Wrap(herrors.CodeUnavailable, "err.unavailable", err)
 	}
-	return c.parseDockerCatalog(ctx, source, raw, choice)
+	record, err := parseDockerCatalog(source, raw, choice)
+	if err == nil && record.Repository == nil {
+		record.Repository = dockerOverviewRepository(ctx, source)
+	}
+	return record, err
+}
+
+func dockerOverviewRepository(ctx context.Context, source string) *ev1.CatalogRevision {
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	page, err := download(ctx, publicClient(), source, nil)
+	if err != nil {
+		return nil
+	}
+	return parseDockerOverviewRepository(page)
+}
+
+func parseDockerOverviewRepository(page []byte) *ev1.CatalogRevision {
+	var found *ev1.CatalogRevision
+	for _, match := range dockerOverviewGitHub.FindAllSubmatch(page, 10) {
+		repo := catalogRepository(string(match[1]))
+		if repo == nil {
+			continue
+		}
+		if found != nil && *repo != *found {
+			return nil
+		}
+		found = repo
+	}
+	return found
 }
 
 func (c CatalogRecipes) discoverDockerOCI(ctx context.Context, image inspectedImage) (ev1.CatalogRecord, error) {
@@ -84,7 +117,10 @@ func loadDockerCatalog(ctx context.Context, source string) ([]byte, error) {
 type dockerCatalogEntry struct {
 	Type, Image, Endpoint string
 	Source                json.RawMessage
-	Snapshot              struct{ Server dockerCatalogServer }
+	Snapshot              struct {
+		Server dockerCatalogServer
+		Source json.RawMessage
+	}
 }
 
 type dockerCatalogServer struct {
@@ -105,7 +141,7 @@ type dockerCatalogServer struct {
 
 type dockerCatalogIndex struct{ Servers []dockerCatalogEntry }
 
-func (c CatalogRecipes) parseDockerCatalog(ctx context.Context, source string, raw []byte, choice string) (ev1.CatalogRecord, error) {
+func parseDockerCatalog(source string, raw []byte, choice string) (ev1.CatalogRecord, error) {
 	var index dockerCatalogIndex
 	if err := json.Unmarshal(raw, &index); err != nil {
 		return ev1.CatalogRecord{}, herrors.Wrap(herrors.CodeInvalid, "err.invalid-arg", err)
@@ -172,6 +208,7 @@ func dockerImageRecord(source, choice string, entry dockerCatalogEntry) (ev1.Cat
 	}
 	out := ev1.CatalogRecord{Source: "docker", Name: s.Name, Version: strings.TrimPrefix(image.selector, "sha256:"),
 		Image: ref, Provenance: source, LaunchArgs: slices.Clone(s.Command)}
+	out.Repository = catalogRepository(knownDockerSource(entry))
 	for _, tool := range s.Tools {
 		out.Tools = append(out.Tools, tool.Name)
 	}

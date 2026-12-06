@@ -33,6 +33,8 @@ jobs:
         run: bash tools/ci/run-e2e.sh connectors
       - name: Resolve official catalog and OCI inputs
         run: docker run --rm -v "$PWD:/src:ro" hhub-dev:local go test -tags hhublive -count=1 -timeout 55s ./services/egress-gateway/internal/svc -run '^TestLive(DockerCatalogPinsThePublishedImage|RegistryImageDiscovery|PostmanRemoteMCPReportsOAuth)$'
+      - name: Resolve GitHub Packages, GHCR, GitHub and Docker Hub inputs
+        run: docker run --rm -v "$PWD:/src:ro" hhub-dev:local go test -tags hhublive -count=1 -parallel 4 -timeout 2m ./services/egress-gateway/internal/svc -run '^TestLive(GHCRImageUsesARevisionFromItsSourceRepository|GitHubRepositoryPrefersTheVerifiedPublishedImage|DockerHubImageFindsItsCatalogConfiguration|DockerCatalogAtlassianUsesItsPublishedFacts|DockerPostmanIdentifiesItsDeclaredCredential)$'
       - name: Connect a fresh public OCI over a catalog link
         run: bash tools/ci/run-e2e.sh public-catalog
       - name: Build a reviewed package from its lock

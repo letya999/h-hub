@@ -25,7 +25,7 @@ func catalogRemote(out ev1.CatalogRecord, entries []catalogRemoteEntry, chosen s
 		options[option.RemoteURL] = option
 	}
 	if len(options) == 0 {
-		return ev1.CatalogRecord{}, herrors.New(herrors.CodeInvalid, "err.connector-missing-hosts")
+		return ev1.CatalogRecord{}, connectorNeedsReview("network hosts")
 	}
 	endpoints := slices.Sorted(maps.Keys(options))
 	if chosen == "" && len(endpoints) == 1 {
