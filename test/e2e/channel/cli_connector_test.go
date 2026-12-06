@@ -41,7 +41,7 @@ func TestReviewedCLIBindsOnlyDeclaredWorkerArguments(t *testing.T) {
 	f.wait("Connector connected.")
 	const tool = "conn_clitest_read_label"
 	f.script("run-reviewed-cli", []workspaceCheck{{tool, `{"label":"reviewed cli beyond the limit"}`, `"stdout":"reviewed cli"`}})
-	client, run := connectorRunClient(t, f, active.Digest)
+	client, run := probeClient(t, f, active.Digest)
 	output, err := invokeConnectorTool(t, client, run, active.Digest, tool, `{"label":"unexpected;parameter"}`)
 	testkit.Deny(t, "adr.command-recipes.bounded-call", herrors.CodeOf(err) == herrors.CodeInvalid && !strings.Contains(string(output), "unexpected"))
 }

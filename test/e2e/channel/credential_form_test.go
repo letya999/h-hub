@@ -41,10 +41,8 @@ func TestMockFormApprovalToCredentialedCall(t *testing.T) {
 
 func TestMockFormBasicAuthCredentialedCall(t *testing.T) {
 	t.Parallel()
-	testkit.Req(t, "adr.credential-intake.paired-schema")
-	testkit.Req(t, "adr.connector-recipient-approval.exact-address")
-	testkit.Req(t, "adr.credential-form-text.reviewed-presentation")
-	testkit.Req(t, credentialCanaryProof)
+	testkit.Req(t, "adr.credential-intake.paired-schema", "adr.connector-recipient-approval.exact-address",
+		"adr.credential-form-text.reviewed-presentation", credentialCanaryProof)
 	username, password := "fixture-user", rand.Text()
 	header := "Basic " + base64.StdEncoding.EncodeToString([]byte(username+":"+password))
 	checkMockFormConnector(t, formPeer{"mock-form-basic", "basic", "with a username and password?", header,
@@ -70,21 +68,11 @@ func checkMockFormConnector(t *testing.T, peer formPeer) {
 	tool := "conn_" + target + "_verified_value"
 	checkReferenceHermesTools(t, f, "before-form", tool, false)
 	runtime := f.container()
-	// The provider identity, verification probe and reviewed field text used
-	// to come from an operator declaration; they now travel inside the recipe.
 	source := importReferenceRecipe(t, "mock-form-"+peer.auth).Ref()
 	reviewed := publishedRecipeRef(t, source)
-	// A recipe reference carries its credential plan inside, so the call
-	// must not repeat the mode; a direct endpoint still takes the hint.
-	args := `{"recipe":"` + source + `","target":"` + target + `"`
-	if strings.HasPrefix(source, "https://") {
-		args += `,"auth":"` + peer.auth + `"`
-	}
-	call := workspaceCall{"connectors_begin", args + `}`}
+	call := workspaceCall{"connectors_begin", fmt.Sprintf(`{"recipe":%q,"target":%q}`, source, target)}
 	input := f.load("form-start-"+peer.auth, []workspaceStep{{Calls: []workspaceCall{call}}, {ToolResult: `"state":"pending"`, Respond: "review pending"}})
 	f.inject("form-start", input, 0)
-	// A published recipe is approved as a reviewed one; only a first review
-	// names the credential the peer will ask for.
 	begin := "Connect " + target + " " + peer.prompt
 	if reviewed {
 		begin = "Connect local target " + target + " with reviewed recipe"
@@ -124,7 +112,7 @@ func checkCredentialedCallBoundary(t *testing.T, f *workspaceProof, digest, tool
 	f.script("denied-model-secret-tool-"+f.scope.Owner, []workspaceCheck{{"files_read", `{"path":"/run/hhub-secrets/credential-broker/db-key"}`,
 		locale.T(locale.EN, "err.workspace-absolute")}})
 	peer.reflect.Store(true)
-	client, run := connectorRunClient(t, f, digest)
+	client, run := probeClient(t, f, digest)
 	_, err := invokeConnectorTool(t, client, run, digest, tool, "{}")
 	testkit.Deny(t, credentialCanaryProof, err != nil && peer.reflected.Load() == 1)
 	assertCanariesAbsent(t, "reflected MCP error", []byte(fmt.Sprint(err)), []string{peer.header, strings.TrimPrefix(peer.header, "Bearer ")})
@@ -243,11 +231,6 @@ func assertFormCanary(t *testing.T, f *workspaceProof, fields map[string]string)
 	assertCanariesAbsent(t, "runtime environment", DockerOutput(t, "inspect", f.container()), canaries)
 }
 
-
-// assertStatusCards proves the operation projection reached the owner as
-// living cards: the final card is terminal, carries the elapsed total and
-// keeps every step visible. A failure prints the outbox so the real
-// rendering is visible in the test output.
 func assertStatusCards(t *testing.T, f *workspaceProof, target string) {
 	t.Helper()
 	out, err := MockClient(t, f.scope.Owner, "ReadOutbox").ReadOutbox(t.Context(), cv1.ReadOutboxReq{External: f.scope.Owner})
@@ -390,7 +373,7 @@ func postMockForm(t *testing.T, link *url.URL, origin string, payload credv1.Sub
 
 func awaitMockFormTool(t *testing.T, f *workspaceProof, digest, tool string) {
 	t.Helper()
-	c, token := connectorRunClient(t, f, digest)
+	c, token := probeClient(t, f, digest)
 	testkit.Poll(t, 45*time.Second, 250*time.Millisecond, func() bool {
 		p, err := c.Projection(t.Context(), thv1.ProjectionReq{Run: token, Digest: digest})
 		if err != nil {

@@ -283,8 +283,9 @@ Infrastructure used by services, contracts and tools.
 Repository governance and proof.
 
 - Descriptor declares networks, endpoints, mounts and token edges. Compose is generated from it.
+- Spawn-controller owns the `<project>-connectors` plane: the network exists for leased connector workers only, egress-gateway is the single service attached, and the generator attaches no other service to it.
 - Every service-to-service call needs a declared operation, a scoped token, a timeout and an idempotency key.
-- Space containers have no database access. The worker socket volume is a narrow exception to the no-shared-volume rule, because workers run with network none.
+- Space containers have no database access. Worker control uses the socket volume as a narrow exception to the no-shared-volume rule.
 - Zones are control, agent, edge, secret, egress and space. A transport route grants no service rights.
 - The terminal e2e runner owns its per-run fixture and removes its containers and anonymous volumes on exit.
 

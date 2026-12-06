@@ -64,7 +64,7 @@ func serve(ctx context.Context, verify httpapi.Verifier, credentials svc.Credent
 	if err := svc.PrepareCredentialFiles(); err != nil {
 		return fmt.Errorf("prepare credential file delivery: %w", err)
 	}
-	server := &http.Server{Addr: ":9000", ReadHeaderTimeout: 5 * time.Second,
+	server := &http.Server{Addr: "egress-control:9000", ReadHeaderTimeout: 5 * time.Second,
 		Handler: svc.Mux(verify, credentials)}
 	protected := []string{"ReadCatalog", "ResolveImage", "RemoteMCP", "ConnectorRead", "OAuthProvider", "SSHExec", "FileExec", "WebSearch"}
 	errCh := make(chan error, 2)

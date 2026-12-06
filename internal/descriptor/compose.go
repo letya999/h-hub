@@ -197,13 +197,15 @@ networks:
   hhub:
     name: ${HHUB_PROJECT:-hhub}
     internal: true
-  # hhub-space is the space zone: runtimes join only this net and can
-  # reach just the services their descriptor edges name.
+  # hhub-space is the space zone: runtimes join only this net.
   hhub-space:
     name: ${HHUB_PROJECT:-hhub}-space
     internal: true
-  # hhub-egress is the only net with outbound; egress-zone services
-  # and the cliproxy upstream live here.
+  # hhub-connectors is the leased connector plane: the proxy is its only service.
+  hhub-connectors:
+    name: ${HHUB_PROJECT:-hhub}-connectors
+    internal: true
+  # hhub-egress is the only net with outbound.
   hhub-egress:
     name: ${HHUB_PROJECT:-hhub}-egress
 `))
@@ -326,6 +328,10 @@ func (s Service) networks(spaceTarget bool) []networkView {
 	for _, name := range names {
 		out = append(out, networkView{Name: name, Aliases: alias})
 	}
+	if s.Name == "egress-gateway" {
+		out[0].Aliases = strings.TrimPrefix(alias+", egress-control", ", ")
+		out = append(out, networkView{Name: "hhub-connectors"})
+	}
 	return out
 }
 
@@ -400,11 +406,11 @@ func (s Service) envValue(e, endpointTable string, f *File) (string, error) {
 		return composeStorage(value), err
 	}
 	if e == "HHUB_DSN" {
-		db := dbIdent(s.Name)
+		db := strings.ReplaceAll(s.Name, "-", "_")
 		return "postgres://" + db + "@postgres:5432/" + db + "?sslmode=disable", nil
 	}
 	if e == "HHUB_DB_KEY" {
-		return "/run/hhub-secrets/" + dbIdent(s.Name) + "-db-key", nil
+		return "/run/hhub-secrets/" + strings.ReplaceAll(s.Name, "-", "_") + "-db-key", nil
 	}
 	if v, ok := envFixed[e]; ok {
 		return v, nil
@@ -438,16 +444,16 @@ func (f *File) Storage() (string, error) {
 
 // SkillProjections returns the volume/path pair for generated skill files.
 func (f *File) SkillProjections() (string, error) {
-	mount, err := f.storageMount("tool-hub", "hhub-skill-projections")
-	if err != nil {
-		return "", err
-	}
-	return storagePair(mount), nil
+	return f.singleStoragePair("tool-hub", "hhub-skill-projections")
 }
 
 // MemoryVault returns the volume/path pair for published memory files.
 func (f *File) MemoryVault() (string, error) {
-	mount, err := f.storageMount("memory-hub", "memory-vault")
+	return f.singleStoragePair("memory-hub", "memory-vault")
+}
+
+func (f *File) singleStoragePair(service, volume string) (string, error) {
+	mount, err := f.storageMount(service, volume)
 	if err != nil {
 		return "", err
 	}
@@ -469,16 +475,4 @@ func (f *File) storageMount(service, volume string) (Mount, error) {
 
 func storagePair(m Mount) string {
 	return composeProject + "_" + m.Name + ":" + m.Path
-}
-
-func dbIdent(name string) string {
-	out := make([]byte, 0, len(name))
-	for i := 0; i < len(name); i++ {
-		if name[i] == '-' {
-			out = append(out, '_')
-		} else {
-			out = append(out, name[i])
-		}
-	}
-	return string(out)
 }

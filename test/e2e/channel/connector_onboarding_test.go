@@ -79,7 +79,7 @@ func reissueOnboardingForm(t *testing.T, f *workspaceProof, target string, old *
 
 func callBuiltGitConnector(t *testing.T, f *workspaceProof, digest string) []byte {
 	t.Helper()
-	client, run := connectorRunClient(t, f, digest)
+	client, run := probeClient(t, f, digest)
 	result, err := invokeConnectorTool(t, client, run, digest, "conn_newgit_source", "{}")
 	if err != nil {
 		t.Fatal(err)

@@ -268,8 +268,9 @@ services:
       keydist: {condition: service_completed_successfully}
     networks:
       hhub:
-      hhub-space:
+        aliases: [egress-control]
       hhub-egress:
+      hhub-connectors:
   model-gateway:
     image: hhub-model-gateway:${HHUB_IMAGE_TAG:-local}
     container_name: ${HHUB_CONTAINER_PREFIX:-}model-gateway
@@ -344,12 +345,14 @@ networks:
   hhub:
     name: ${HHUB_PROJECT:-hhub}
     internal: true
-  # hhub-space is the space zone: runtimes join only this net and can
-  # reach just the services their descriptor edges name.
+  # hhub-space is the space zone: runtimes join only this net.
   hhub-space:
     name: ${HHUB_PROJECT:-hhub}-space
     internal: true
-  # hhub-egress is the only net with outbound; egress-zone services
-  # and the cliproxy upstream live here.
+  # hhub-connectors is the leased connector plane: the proxy is its only service.
+  hhub-connectors:
+    name: ${HHUB_PROJECT:-hhub}-connectors
+    internal: true
+  # hhub-egress is the only net with outbound.
   hhub-egress:
     name: ${HHUB_PROJECT:-hhub}-egress

@@ -71,8 +71,8 @@ func (p peerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 func (i *Identity) Serve(ctx context.Context, plain *http.Server, protected []string) error {
-	handler := plain.Handler
-	tlsServer := &http.Server{Addr: ":" + Port, Handler: handler, ReadHeaderTimeout: plain.ReadHeaderTimeout,
+	host := (&url.URL{Host: plain.Addr}).Hostname()
+	tlsServer := &http.Server{Addr: net.JoinHostPort(host, Port), Handler: plain.Handler, ReadHeaderTimeout: plain.ReadHeaderTimeout,
 		ReadTimeout: plain.ReadTimeout, WriteTimeout: plain.WriteTimeout, TLSConfig: &tls.Config{
 			MinVersion: tls.VersionTLS13, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: i.ca, Certificates: []tls.Certificate{i.cert},
 		}}
@@ -81,7 +81,7 @@ func (i *Identity) Serve(ctx context.Context, plain *http.Server, protected []st
 			http.Error(w, "authenticated transport required", http.StatusForbidden)
 			return
 		}
-		handler.ServeHTTP(w, r)
+		tlsServer.Handler.ServeHTTP(w, r)
 	})
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()

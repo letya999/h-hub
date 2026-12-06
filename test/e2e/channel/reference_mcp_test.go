@@ -5,6 +5,7 @@ package channel
 import (
 	"crypto/rand"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -26,7 +27,9 @@ func TestReferenceMCPConnectors(t *testing.T) {
 	f.activate("platform", `{"tools":{"core":["connectors","ownerreq","files"]},"grants":{"allow":["tools.use","connectors.manage","connectors.review","workspace.read","workspace.write"]}}`)
 	active := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.review","workspace.read","workspace.write"]},"config":{"approvals":{"mode":"ask"}}}`)
 	for _, server := range servers {
-		server.Recipe = importReferenceRecipe(t, recipeArtifactName(server.Recipe)).Ref()
+		_, ref, _ := strings.Cut(server.Recipe, ":")
+		name, _, _ := strings.Cut(ref, "@")
+		server.Recipe = importReferenceRecipe(t, name).Ref()
 		approveConnector(f, server.Target, server.Recipe, server.Target)
 		verifyReferenceConnector(t, f, server)
 		checks := referenceToolChecks(server.Target)
@@ -53,7 +56,7 @@ func checkReferenceHermesTools(t *testing.T, f *workspaceProof, mark, tool strin
 	for _, message := range out.Messages {
 		if message.Seq == f.cursor && strings.HasPrefix(message.Body, prefix) {
 			names := strings.Split(strings.TrimSuffix(strings.TrimPrefix(message.Body, prefix), "]"), ",")
-			if containsString(names, tool) != want {
+			if slices.Contains(names, tool) != want {
 				t.Fatalf("Hermes tools after %s: %s", mark, message.Body)
 			}
 			return

@@ -87,7 +87,7 @@ func checkGitLaunch(t *testing.T, ref, commit string) {
 	f.activate("platform", `{"tools":{"core":["ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage"]}}`)
 	active := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage"]}}`)
 	const git = "https://github.com/octocat/Hello-World/tree/"
-	client, run := connectorRunClient(t, f, active.Digest)
+	client, run := probeClient(t, f, active.Digest)
 	args := fmt.Sprintf(`{"recipe":%q,"target":"unreviewed"}`, git+strings.Repeat("a", 40))
 	_, err := invokeConnectorTool(t, client, run, active.Digest, "connectors_begin", args)
 	testkit.Deny(t, "adr.connector-recipe-contract.evidenced-recipe", herrors.CodeOf(err) == herrors.CodeNotFound)

@@ -38,7 +38,7 @@ func TestRemoteInventoryChangeWithdrawsTheConnector(t *testing.T) {
 	f.script("inventory-before-change", []workspaceCheck{{tool, "{}", "approved inventory result"}})
 	previous := calls.Load()
 	add("unreviewed")
-	client, run := connectorRunClient(t, f, digest)
+	client, run := probeClient(t, f, digest)
 	_, err := invokeConnectorTool(t, client, run, digest, tool, "{}")
 	testkit.Deny(t, invariant, herrors.CodeOf(err) == herrors.CodeStale && previous > 0 && calls.Load() == previous)
 	checkConnectorProjection(t, f, digest, tool, false)

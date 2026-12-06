@@ -46,7 +46,7 @@ func TestConnectorReviewDoesNotRequireModelDraft(t *testing.T) {
 	if _, err := operatorPackageClient(t).RecipeImport(t.Context(), thv1.RecipeImportReq{Ref: ref, CLI: &draft}); err != nil {
 		t.Fatal(err)
 	}
-	client, run := connectorRunClient(t, f, digest)
+	client, run := probeClient(t, f, digest)
 	args := fmt.Sprintf(`{"recipe":%q,"target":"deterministic"}`, ref)
 	out, err := invokeConnectorTool(t, client, run, digest, "connectors_begin", args)
 	if err != nil || !strings.Contains(string(out), `"state":"pending"`) {
@@ -58,7 +58,7 @@ func TestConnectorReviewRefusesCredentialWithoutReviewedProbe(t *testing.T) {
 	t.Parallel()
 	testkit.Req(t, recipeEvidence)
 	f, digest := onboardingOwner(t, "missing-probe-"+Nonce)
-	client, run := connectorRunClient(t, f, digest)
+	client, run := probeClient(t, f, digest)
 	const args = `{"recipe":"https://recipe-evidence-proof.mcp.hhub.invalid/mcp","target":"missing-probe","auth":"bearer"}`
 	_, err := invokeConnectorTool(t, client, run, digest, "connectors_begin", args)
 	testkit.Deny(t, recipeEvidence, herrors.CodeOf(err) == herrors.CodeForbidden)
@@ -67,7 +67,7 @@ func TestConnectorReviewRefusesCredentialWithoutReviewedProbe(t *testing.T) {
 
 func refuseUnsupportedRecipeEvidence(t *testing.T, f *workspaceProof, digest string) {
 	t.Helper()
-	client, run := connectorRunClient(t, f, digest)
+	client, run := probeClient(t, f, digest)
 	before := f.cursor
 	for _, name := range []string{"unknownadapter", "missingrecipient"} {
 		recipe, err := gitCLIRecipe().Draft(name+"-"+Nonce, "1")

@@ -120,7 +120,7 @@ func reviewRemoteTools(t *testing.T, f *workspaceProof, digest string, remote re
 	} else {
 		f.wait("Connector connected. Its tools are available")
 	}
-	c, token := connectorRunClient(t, f, digest)
+	c, token := probeClient(t, f, digest)
 	testkit.Poll(t, 30*time.Second, 200*time.Millisecond, func() bool {
 		p, err := c.Projection(t.Context(), thv1.ProjectionReq{Run: token, Digest: digest})
 		if err != nil {

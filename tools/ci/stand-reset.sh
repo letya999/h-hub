@@ -11,7 +11,7 @@ fi
 for id in $(docker ps -aq --filter label=hhub.managed=true); do
     networks=$(docker inspect --format '{{json .NetworkSettings.Networks}}' "$id")
     case "$networks" in
-        *\"$project\"*|*\"$project-space\"*)
+        *\"$project\"*|*\"$project-space\"*|*\"$project-connectors\"*)
             docker rm -f "$id" >/dev/null
             ;;
     esac
@@ -24,16 +24,11 @@ bad=0
 for id in $(docker ps -aq --filter "name=$prefix"); do
     found=1
     name=$(docker inspect --format '{{.Name}}' "$id")
-    svc=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.service"}}' "$id")
-    if [ -n "$svc" ]; then
-        want=$(docker image inspect --format '{{.Id}}' "hhub-$svc:local" 2>/dev/null || echo no-local)
-        if [ "$want" != no-local ]; then
-            image=$(docker inspect --format '{{.Image}}' "$id")
-            if [ "$image" != "$want" ]; then
-                echo "STALE $svc" >&2
-                bad=1
-            fi
-        fi
+    ref=$(docker inspect --format '{{.Config.Image}}' "$id")
+    image=$(docker inspect --format '{{.Image}}' "$id")
+    if ! want=$(docker image inspect --format '{{.Id}}' "$ref") || [ "$image" != "$want" ]; then
+        echo "STALE $name ($ref)" >&2
+        bad=1
     fi
     status=$(docker inspect --format '{{.State.Status}}' "$id")
     health=$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$id")

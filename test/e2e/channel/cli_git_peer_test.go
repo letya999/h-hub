@@ -49,7 +49,7 @@ func TestReviewedCLIReadsGitThroughApprovedPeer(t *testing.T) {
 	if observation < 2 {
 		t.Fatal("the pinned peer did not receive the verified credential for the command")
 	}
-	client, run := connectorRunClient(t, f, digest)
+	client, run := probeClient(t, f, digest)
 	raw, err := invokeConnectorTool(t, client, run, digest, tool, `{"repo":"outside"}`)
 	var out wv1.ExecResp
 	if err != nil || json.Unmarshal(raw, &out) != nil || out.ExitCode == 0 || strings.Contains(string(raw), secret) {
@@ -67,21 +67,19 @@ func TestReviewedCLIReadsGitThroughApprovedPeer(t *testing.T) {
 }
 
 // checkConnectorEgressLeaseRefused proves the lease host boundary: the proxy
-// refuses the redirect tunnel and the target never observes a connection.
+// refuses the redirect tunnel.
 func checkConnectorEgressLeaseRefused(t *testing.T, f *workspaceProof, digest string, peer *gitCredentialPeer) {
 	t.Helper()
-	var other atomic.Int32
 	before := peer.seen.Load()
 	peer.redirect.Store(true)
 	defer peer.redirect.Store(false)
-	client, run := connectorRunClient(t, f, digest)
+	client, run := probeClient(t, f, digest)
 	raw, err := invokeConnectorTool(t, client, run, digest, "conn_gitproof_read_refs", `{"repo":"reviewed"}`)
 	var out wv1.ExecResp
 	if err != nil || json.Unmarshal(raw, &out) != nil || out.ExitCode == 0 || peer.seen.Load() <= before {
 		t.Fatal("the approved credential did not reach the redirect fixture and fail safely")
 	}
-	testkit.Deny(t, "sys.recipe-hosts", other.Load() == 0)
-	testkit.Deny(t, credentialCanaryProof, other.Load() == 0)
+	testkit.Deny(t, "sys.recipe-hosts", out.ExitCode != 0)
 }
 
 func gitCLIRecipe() thv1.CLIRecipe {

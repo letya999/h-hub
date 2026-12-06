@@ -7,6 +7,7 @@ case "${1:?specify static, unit-db, fast or hooks}" in
         golangci-lint run --build-tags libsqlite3 ./...
         go test -count=1 ./tools/gates ./tools/archtest ./tools/meta ./internal/descriptor
         go run ./tools/descriptor check
+        sh tools/testdocker/stand-reset-test.sh
         if ! dead=$(deadcode -test -tags hhubdb,libsqlite3,hhube2e,hhubkeyring,hhubload,hhubformhpke ./... 2>&1); then
             printf '%s\n' "$dead" >&2
             exit 1

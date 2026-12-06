@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -33,7 +34,8 @@ func TestConnectorLifecycle(t *testing.T) {
 	f.activate("platform", `{"tools":{"core":["probe","ownerreq","connectors","skills"]},"grants":{"allow":["tools.use","connectors.manage","connectors.review","gitlab.read","skills.read"]}}`)
 	activation := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.review","gitlab.read","skills.read"]},"config":{"approvals":{"mode":"ask"}}}`)
 	digest := activation.Digest
-	assertUnapprovedConnectorRefused(t, f, digest)
+	requireConnectorRefusal(f, digest, "connectors_begin",
+		fmt.Sprintf(`{"recipe":%q,"target":"unapproved"}`, "toolhive:io.github.stacklok/time@unreviewed-"+Nonce), herrors.CodeNotFound)
 	imported := importReferenceRecipe(t, "reference-time")
 	repeated := importReferenceRecipe(t, "reference-time")
 	if !reflect.DeepEqual(imported, repeated) || imported.Digest == "" {
@@ -41,7 +43,7 @@ func TestConnectorLifecycle(t *testing.T) {
 	}
 	timeRecipe := imported.Ref()
 	gitlab := importReferenceRecipe(t, "local-gitlab")
-	if !containsString(gitlab.CredentialFieldIDs(), "GITLAB_TOKEN") || len(gitlab.Launch.Hosts) != 0 {
+	if !slices.Contains(gitlab.CredentialFieldIDs(), "GITLAB_TOKEN") || len(gitlab.Launch.Hosts) != 0 {
 		t.Fatalf("credential-check recipe carries network hosts or misses its field: %+v", gitlab)
 	}
 	proveConnectorSearchAndSkill(f)
@@ -54,8 +56,8 @@ func TestConnectorLifecycle(t *testing.T) {
 	f.script("conncall-after-restart", []workspaceCheck{{targetTool, `{"timezone":"Asia/Tokyo"}`, "+09:00"}})
 	assertConnectorCallReplay(t, f, digest, targetTool)
 	f.chat("slash-connectors", "/connectors", "clock — live")
-	assertConnectorSlotConflict(t, f, digest, gitlab.Ref())
-	assertRemoteConnectorRefused(t, f, digest)
+	requireConnectorRefusal(f, digest, "connectors_begin", fmt.Sprintf(`{"recipe":%q,"target":"clock"}`, gitlab.Ref()), herrors.CodeConflict)
+	requireConnectorRefusal(f, digest, "connectors_begin", `{"recipe":"toolhive:io.github.stacklok/github@1.0.0","target":"remotehub"}`, herrors.CodeForbidden)
 	assertCLICredentialConnector(t, f, digest, gitlab.Ref(), secret)
 	assertFailedProbeLeavesNoActiveConnector(t, f, digest, timeRecipe)
 	digest = verifyConnectorSelection(t, f, targetTool)
@@ -67,7 +69,7 @@ func verifyConnectorSelection(t *testing.T, f *workspaceProof, tool string) stri
 	t.Helper()
 	hidden := f.activate("user", `{"tools":{"connectors":[]}}`).Digest
 	checkConnectorProjection(t, f, hidden, tool, false)
-	c, run := connectorRunClient(t, f, hidden)
+	c, run := probeClient(t, f, hidden)
 	if _, err := invokeConnectorTool(t, c, run, hidden, tool, `{"timezone":"UTC"}`); herrors.CodeOf(err) != herrors.CodeForbidden {
 		t.Fatalf("unselected connector call: %v", err)
 	}
@@ -79,10 +81,8 @@ func verifyConnectorSelection(t *testing.T, f *workspaceProof, tool string) stri
 	return visible
 }
 
-// importReferenceRecipe installs one of the acceptance recipes kept under
-// test/reference/recipes. The platform ships no connector recipe of its own,
-// so a stand gets these the way any operator gets one: as a recipe artifact
-// through the service API.
+// importReferenceRecipe installs an acceptance recipe as an artifact through
+// the service API, the way any operator gets one: the platform ships none.
 func importReferenceRecipe(t *testing.T, name string) thv1.Recipe {
 	t.Helper()
 	recipe, ok := reference.Recipes()[name]
@@ -95,14 +95,6 @@ func importReferenceRecipe(t *testing.T, name string) thv1.Recipe {
 		t.Fatalf("import acceptance recipe %s: %v", name, err)
 	}
 	return res.Recipe
-}
-
-// recipeArtifactName turns operator:reference-time@2026.7.10 into the file
-// name that carries it under test/reference/recipes.
-func recipeArtifactName(ref string) string {
-	_, rest, _ := strings.Cut(ref, ":")
-	name, _, _ := strings.Cut(rest, "@")
-	return name
 }
 
 func approveConnector(f *workspaceProof, mark, recipe, target string) {
@@ -132,14 +124,11 @@ func approveConnectorRestart(f *workspaceProof, target string) {
 	f.wait("Connector checked and restarted.")
 }
 
-func assertUnapprovedConnectorRefused(t *testing.T, f *workspaceProof, digest string) {
-	t.Helper()
-	c, run := connectorRunClient(t, f, digest)
-	unapproved := "toolhive:io.github.stacklok/time@unreviewed-" + Nonce
-	_, err := invokeConnectorTool(t, c, run, digest, "connectors_begin",
-		fmt.Sprintf(`{"recipe":%q,"target":"unapproved"}`, unapproved))
-	if herrors.CodeOf(err) != herrors.CodeNotFound {
-		t.Fatalf("unreviewed recipe version: %v", err)
+func requireConnectorRefusal(f *workspaceProof, digest, tool, args string, want herrors.Code) {
+	f.t.Helper()
+	c, run := probeClient(f.t, f, digest)
+	if _, err := invokeConnectorTool(f.t, c, run, digest, tool, args); herrors.CodeOf(err) != want {
+		f.t.Fatalf("%s for %s: want %s, got %v", tool, args, want, err)
 	}
 }
 
@@ -156,7 +145,7 @@ func proveConnectorSearchAndSkill(f *workspaceProof) {
 
 func assertConnectorSearchSources(t *testing.T, f *workspaceProof, digest string) {
 	t.Helper()
-	c, run := connectorRunClient(t, f, digest)
+	c, run := probeClient(t, f, digest)
 	raw, err := invokeConnectorTool(t, c, run, digest, "connectors_search", `{"query":""}`)
 	if err != nil {
 		t.Fatal(err)
@@ -178,11 +167,6 @@ func assertConnectorSearchSources(t *testing.T, f *workspaceProof, digest string
 	}
 }
 
-func connectorRunClient(t *testing.T, f *workspaceProof, digest string) (thv1.Client, string) {
-	t.Helper()
-	return probeClient(t, f, digest)
-}
-
 func invokeConnectorTool(t *testing.T, c thv1.Client, run, digest, tool, args string) (json.RawMessage, error) {
 	t.Helper()
 	res, err := c.Invoke(t.Context(), thv1.InvokeReq{Run: run, Digest: digest, Toolset: "connectors", Tool: tool,
@@ -195,7 +179,7 @@ func invokeConnectorTool(t *testing.T, c thv1.Client, run, digest, tool, args st
 
 func assertConnectorCallReplay(t *testing.T, f *workspaceProof, digest, tool string) {
 	t.Helper()
-	c, run := connectorRunClient(t, f, digest)
+	c, run := probeClient(t, f, digest)
 	req := thv1.InvokeReq{Run: run, Digest: digest, Toolset: "connectors", Tool: tool,
 		Arguments: json.RawMessage(`{"timezone":"UTC"}`), Key: rand.Text()}
 	first, err := c.Invoke(t.Context(), req)
@@ -216,7 +200,7 @@ func assertConnectorCallReplay(t *testing.T, f *workspaceProof, digest, tool str
 
 func checkConnectorProjection(t *testing.T, f *workspaceProof, digest, tool string, want bool) {
 	t.Helper()
-	c, run := connectorRunClient(t, f, digest)
+	c, run := probeClient(t, f, digest)
 	p, err := c.Projection(t.Context(), thv1.ProjectionReq{Run: run, Digest: digest})
 	if err != nil {
 		t.Fatal(err)
@@ -230,7 +214,7 @@ func checkConnectorProjection(t *testing.T, f *workspaceProof, digest, tool stri
 					Required   []string                   `json:"required"`
 				}
 				if err := json.Unmarshal(definition.Parameters, &schema); err != nil || len(schema.Properties["timezone"]) == 0 ||
-					!containsString(schema.Required, "timezone") {
+					!slices.Contains(schema.Required, "timezone") {
 					t.Fatalf("clock tool does not expose its required timezone: %s", definition.Parameters)
 				}
 			}
@@ -242,30 +226,10 @@ func checkConnectorProjection(t *testing.T, f *workspaceProof, digest, tool stri
 	}
 }
 
-func assertConnectorSlotConflict(t *testing.T, f *workspaceProof, digest, recipe string) {
-	t.Helper()
-	c, run := connectorRunClient(t, f, digest)
-	_, err := invokeConnectorTool(t, c, run, digest, "connectors_begin",
-		fmt.Sprintf(`{"recipe":%q,"target":"clock"}`, recipe))
-	if herrors.CodeOf(err) != herrors.CodeConflict {
-		t.Fatalf("second connector slot claim: %v", err)
-	}
-}
-
-func assertRemoteConnectorRefused(t *testing.T, f *workspaceProof, digest string) {
-	t.Helper()
-	c, run := connectorRunClient(t, f, digest)
-	_, err := invokeConnectorTool(t, c, run, digest, "connectors_begin",
-		`{"recipe":"toolhive:io.github.stacklok/github@1.0.0","target":"remotehub"}`)
-	if herrors.CodeOf(err) != herrors.CodeForbidden {
-		t.Fatalf("remote connector target: %v", err)
-	}
-}
-
 func assertCLICredentialConnector(t *testing.T, f *workspaceProof, digest, recipe, secret string) {
 	t.Helper()
 	approveConnector(f, "cli", recipe, "gitlab")
-	c, run := connectorRunClient(t, f, digest)
+	c, run := probeClient(t, f, digest)
 	raw, err := invokeConnectorTool(t, c, run, digest, "conn_gitlab_gitlab_credential_check", `{}`)
 	if err != nil || !bytes.Contains(raw, []byte(`"exit_code":0`)) {
 		t.Fatalf("CLI connector credential call: %s %v", raw, err)
@@ -308,7 +272,7 @@ func assertFailedProbeLeavesNoActiveConnector(t *testing.T, f *workspaceProof, d
 	db := AdminDB(t, "tool_hub")
 	failed := awaitBrokenAttempt(t, db, f, 0)
 	checkConnectorProjection(t, f, digest, "conn_broken_get_current_time", false)
-	c, run := connectorRunClient(t, f, digest)
+	c, run := probeClient(t, f, digest)
 	_, err := invokeConnectorTool(t, c, run, digest, "connectors_begin",
 		fmt.Sprintf(`{"recipe":%q,"target":"broken"}`, replacement))
 	if herrors.CodeOf(err) != herrors.CodeConflict {
@@ -370,10 +334,7 @@ func deleteConnectorAndVerifyZero(t *testing.T, f *workspaceProof, digest, targe
 	t.Helper()
 	approveConnectorDeletion(f, target)
 	checkConnectorProjection(t, f, digest, targetTool, false)
-	c, run := connectorRunClient(t, f, digest)
-	if _, err := invokeConnectorTool(t, c, run, digest, targetTool, `{"timezone":"UTC"}`); herrors.CodeOf(err) != herrors.CodeForbidden {
-		t.Fatalf("deleted connector call: %v", err)
-	}
+	requireConnectorRefusal(f, digest, targetTool, `{"timezone":"UTC"}`, herrors.CodeForbidden)
 	owner := &thv1.Client{T: thv1.HTTP{C: httpapi.NewClient(ToolURL, OwnerToken(t, f.scope, "tool-hub"))}}
 	testkit.Poll(t, 30*time.Second, 250*time.Millisecond, func() bool {
 		res, err := owner.ListConnectors(context.Background(), thv1.ListConnectorsReq{IncludeHistory: true})
@@ -399,13 +360,4 @@ func deleteConnectorAndVerifyZero(t *testing.T, f *workspaceProof, digest, targe
 	if json.Unmarshal([]byte(receipt), &zero) != nil || !zero.ResourcesZero || strings.Contains(receipt, cliTestSecretPrefix+Nonce) {
 		t.Fatalf("bad zero receipt: %s", receipt)
 	}
-}
-
-func containsString(items []string, want string) bool {
-	for _, item := range items {
-		if item == want {
-			return true
-		}
-	}
-	return false
 }

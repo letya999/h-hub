@@ -26,7 +26,7 @@ func TestCatalogLinkConnectsInSameConversation(t *testing.T) {
 	checkConnectorProjection(t, f, without.Digest, projected, false)
 	// A direct endpoint has its own recipe ID and needs no network call before review.
 	unreviewed := fmt.Sprintf(`{"recipe":"https://example.com/mcp/%s","target":"unreviewed"}`, rand.Text())
-	c, run := connectorRunClient(t, f, without.Digest)
+	c, run := probeClient(t, f, without.Digest)
 	if _, err := invokeConnectorTool(t, c, run, without.Digest, "connectors_begin", unreviewed); herrors.CodeOf(err) != herrors.CodeForbidden {
 		t.Fatalf("ordinary binding grant could stage a fresh recipe: %v", err)
 	}

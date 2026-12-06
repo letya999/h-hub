@@ -28,10 +28,6 @@ func TestPostmanOCIDeliversCredentialThroughSlotFile(t *testing.T) {
 			PeerEnv: "POSTMAN_API_KEY"}}
 	ctx := t.Context()
 	worker := claimPostmanFixtureWorker(t, &profile)
-	// The connector environment arrives through the slot credential file,
-	// exactly as tool-hub delivers it for a leased connector: the worker
-	// profile, the intent rows and the logs never carry the value. Every
-	// spawn needs it, the inventory probe included.
 	secret := "hhub-secret-canary-" + rand.Text()
 	file := wv1.CredentialEnvFile(wv1.SocketPath(worker.SocketSlot))
 	rawSecret, err := json.Marshal(map[string]string{"POSTMAN_API_KEY": secret})

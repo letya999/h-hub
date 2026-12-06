@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"path"
 	"regexp"
+	"strings"
 
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 )
@@ -89,13 +90,12 @@ func selectMCPEnvironment(spec *createReq, oci wv1.OCI, imageEnv []string, entry
 	return nil
 }
 
-// applyProxyLease connects a leased connector to the space network: its only
-// outbound path is the egress proxy the lease authorizes. Without a lease the
-// worker keeps no route anywhere, exactly as before.
-func applyProxyLease(spec *createReq, oci *wv1.OCI, network string) {
+// applyProxyLease puts only leased connectors on the proxy's isolated network.
+func applyProxyLease(spec *createReq, oci *wv1.OCI, space string) {
 	if oci.ProxyLease == "" {
 		return
 	}
+	network := strings.TrimSuffix(space, "-space") + "-connectors"
 	spec.HostConfig.NetworkMode = network
 	proxy := "http://lease:" + oci.ProxyLease + "@egress-gateway:9080"
 	spec.Env = append(spec.Env, "HTTPS_PROXY="+proxy, "https_proxy="+proxy,
