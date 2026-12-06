@@ -2,6 +2,7 @@ package svc
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"encoding/base64"
@@ -29,9 +30,7 @@ func proxyKeys(t *testing.T) (ed25519.PublicKey, ed25519.PrivateKey) {
 func leaseToken(t *testing.T, priv ed25519.PrivateKey, hosts []string) string {
 	t.Helper()
 	token, err := ev1.MintProxyLease(priv, ev1.ProxyLease{
-		Recipe:  "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-		Hosts:   hosts,
-		Expires: time.Now().Add(time.Minute).Unix(),
+		Recipe: strings.Repeat("a", 64), Hosts: hosts, Expires: time.Now().Add(time.Minute).Unix(),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -42,7 +41,7 @@ func leaseToken(t *testing.T, priv ed25519.PrivateKey, hosts []string) string {
 func TestConnectProxyRefusesWithoutLeaseOrListing(t *testing.T) {
 	t.Parallel()
 	pub, priv := proxyKeys(t)
-	handler := connectProxy(pub, time.Now)
+	handler := connectProxyDial(pub, time.Now, dialLeased(nil))
 	connect := func(target, token string) *http.Request {
 		r := httptest.NewRequest(http.MethodConnect, "//"+target, nil)
 		r.Host = target
@@ -51,32 +50,29 @@ func TestConnectProxyRefusesWithoutLeaseOrListing(t *testing.T) {
 		}
 		return r
 	}
-	cases := []struct {
-		name   string
-		target string
-		token  string
-		want   int
+	for _, tc := range []struct {
+		name, target, token string
+		want                int
 	}{
 		{"missing token", "api.example.com:443", "", http.StatusProxyAuthRequired},
 		{"forged token", "api.example.com:443", "hhub_connector-egress.forged.sig", http.StatusProxyAuthRequired},
 		{"unlisted host", "other.example.com:443", leaseToken(t, priv, []string{"api.example.com:443"}), http.StatusForbidden},
 		{"unlisted port", "api.example.com:8443", leaseToken(t, priv, []string{"api.example.com:443"}), http.StatusForbidden},
 		{"bad authority", "no-port", leaseToken(t, priv, []string{"api.example.com:443"}), http.StatusForbidden},
-	}
-	for _, tc := range cases {
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			recorder := httptest.NewRecorder()
 			handler.ServeHTTP(recorder, connect(tc.target, tc.token))
-			if recorder.Code != tc.want {
+			if recorder.Code != tc.want || tc.want == http.StatusProxyAuthRequired && recorder.Header().Get("Proxy-Authenticate") == "" {
 				t.Fatalf("%s: got %d want %d", tc.name, recorder.Code, tc.want)
 			}
 		})
 	}
-	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "http://api.example.com/", nil))
-	if recorder.Code != http.StatusMethodNotAllowed {
-		t.Fatalf("plain proxying got %d", recorder.Code)
+	plain := httptest.NewRecorder()
+	handler.ServeHTTP(plain, httptest.NewRequest(http.MethodGet, "http://api.example.com/", nil))
+	if plain.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("plain proxying got %d", plain.Code)
 	}
 }
 
@@ -93,7 +89,7 @@ func TestConnectProxyTunnelsBytesBothWays(t *testing.T) {
 	}
 	server := httptest.NewUnstartedServer(connectProxyDial(pub, time.Now, dial))
 	server.Start()
-	defer server.Close()
+	t.Cleanup(server.Close)
 	conn, reader := openConnectTunnel(t, server, leaseToken(t, priv, []string{"api.example.com:443"}))
 	defer conn.Close() //nolint:errcheck // test teardown
 	if target := <-dialed; target != "api.example.com:443" {
@@ -102,22 +98,25 @@ func TestConnectProxyTunnelsBytesBothWays(t *testing.T) {
 	go func() {
 		buf := make([]byte, 4)
 		if _, err := io.ReadFull(peer, buf); err == nil && string(buf) == "ping" {
-			peer.Write([]byte("pong")) //nolint:errcheck // test echo
+			io.Copy(peer, io.MultiReader(strings.NewReader("pong"), bytes.NewReader(make([]byte, maxTunnelBytes)))) //nolint:errcheck // tunnel closes on budget
 		}
 	}()
-	if _, err := fmt.Fprintf(conn, "ping"); err != nil {
+	if _, err := io.WriteString(conn, "ping"); err != nil {
 		t.Fatal(err)
 	}
 	buf := make([]byte, 4)
 	if _, err := io.ReadFull(reader, buf); err != nil || string(buf) != "pong" {
 		t.Fatalf("tunnel did not relay: %q %v", buf, err)
 	}
+	if n, err := io.Copy(io.Discard, reader); err != nil || n != maxTunnelBytes-4 {
+		t.Fatalf("tunnel downstream exceeded its byte budget: %d %v", n, err)
+	}
 }
 
 func openConnectTunnel(t *testing.T, server *httptest.Server, token string) (net.Conn, *bufio.Reader) {
 	t.Helper()
 	proxyAuth := "Basic " + base64.StdEncoding.EncodeToString([]byte("lease:"+token))
-	conn, err := net.Dial("tcp", strings.TrimPrefix(server.URL, "http://"))
+	conn, err := net.DialTimeout("tcp", strings.TrimPrefix(server.URL, "http://"), time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

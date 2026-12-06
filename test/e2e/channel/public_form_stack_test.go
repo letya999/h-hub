@@ -45,16 +45,16 @@ type publicFormStack struct {
 func startPublicFormStack(t *testing.T) *publicFormStack {
 	t.Helper()
 	host := dockerTestAddress(t)
-	certificate, ca, pin := publicFormCert(t, host)
+	certificate, ca, pin := fixtureCertificate(t, host, "api.telegram.org")
 	s := &publicFormStack{ca: ca, pin: pin, submissions: make(chan []byte, 4), channelContainer: "proof-telegram-" + Nonce}
 	s.bot.chat = time.Now().UnixMilli()
 	s.bot.firstID = s.bot.chat * 1000
 	formIngress := "proof-ingress-" + Nonce
-	page := serveFixture(t, publicIngress(t, formIngress, s.submissions), &certificate)
+	page := serveFixture(t, publicIngress(t, formIngress, s.submissions), &certificate, "0.0.0.0:0")
 	s.origin = "https://" + net.JoinHostPort(host.String(), fixturePort(t, page))
-	bot := serveFixture(t, &s.bot, &certificate)
-	proxy := serveFixture(t, telegramTunnel(bot.Listener.Addr().String()), nil)
-	broker := serveFixture(t, http.HandlerFunc(telegramBroker), nil)
+	bot := serveFixture(t, &s.bot, &certificate, "0.0.0.0:0")
+	proxy := serveFixture(t, telegramTunnel(bot.Listener.Addr().String()), nil, "0.0.0.0:0")
+	broker := serveFixture(t, http.HandlerFunc(telegramBroker), nil, "0.0.0.0:0")
 	proofEndpoints, err := endpoints.Parse(EndpointEnv())
 	if err != nil {
 		t.Fatal(err)
@@ -81,16 +81,19 @@ func dockerTestAddress(t *testing.T) net.IP {
 	return ip
 }
 
-func publicFormCert(t *testing.T, ip net.IP) (tls.Certificate, []byte, string) {
+func fixtureCertificate(t *testing.T, ip net.IP, host string) (tls.Certificate, []byte, string) {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
 	}
 	cert := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Now().Add(-time.Minute),
-		NotAfter: time.Now().Add(time.Hour), IPAddresses: []net.IP{ip}, DNSNames: []string{"api.telegram.org"},
+		NotAfter: time.Now().Add(time.Hour), DNSNames: []string{host},
 		BasicConstraintsValid: true, IsCA: true, KeyUsage: x509.KeyUsageCertSign | x509.KeyUsageDigitalSignature,
 		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
+	if ip != nil {
+		cert.IPAddresses = []net.IP{ip}
+	}
 	data, err := x509.CreateCertificate(rand.Reader, cert, cert, key.Public(), key)
 	if err != nil {
 		t.Fatal(err)
@@ -104,13 +107,13 @@ func publicFormCert(t *testing.T, ip net.IP) (tls.Certificate, []byte, string) {
 		pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: data}), base64.StdEncoding.EncodeToString(hash[:])
 }
 
-func serveFixture(t *testing.T, handler http.Handler, cert *tls.Certificate) *httptest.Server {
+func serveFixture(t *testing.T, handler http.Handler, cert *tls.Certificate, address string) *httptest.Server {
 	t.Helper()
 	server := httptest.NewUnstartedServer(handler)
 	if err := server.Listener.Close(); err != nil {
 		t.Fatal(err)
 	}
-	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "0.0.0.0:0")
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp4", address)
 	if err != nil {
 		t.Fatal(err)
 	}

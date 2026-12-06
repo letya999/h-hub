@@ -256,8 +256,7 @@ services:
       HHUB_CATALOG_SOURCES: "{\"mcp_registry\":\"https://registry.modelcontextprotocol.io/v0.1/servers/\",\"toolhive\":\"https://raw.githubusercontent.com/stacklok/toolhive-catalog/main/\",\"smithery\":\"https://www.smithery.ai/servers/\",\"docker_artifact\":\"docker.io/mcp/docker-mcp-catalog:latest\"}"
       HHUB_EGRESS_PRIVATE_MCP: ${HHUB_EGRESS_PRIVATE_MCP:-}
       HHUB_EGRESS_LOCAL_MCP: ${HHUB_EGRESS_LOCAL_MCP:-}
-      HHUB_EGRESS_PRIVATE_SSH: ${HHUB_EGRESS_PRIVATE_SSH:-}
-      HHUB_EGRESS_PRIVATE_CONNECT: ${HHUB_EGRESS_PRIVATE_CONNECT:-}
+      HHUB_EGRESS_PRIVATE_PEERS: ${HHUB_EGRESS_PRIVATE_PEERS:-}
       HHUB_EGRESS_WEB_SEARCH: "{}"
       HHUB_FORM_ORIGIN: ${HHUB_FORM_ORIGIN:-}
     volumes:

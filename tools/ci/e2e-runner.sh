@@ -44,7 +44,7 @@ prepare_stack() {
     # ever set by deploy/compose-test.yaml.
     if [ -z "$model" ] || [ -z "$egress" ] || [ -z "$keydist" ] ||
         ! docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$egress" |
-            grep -q '^HHUB_EGRESS_PRIVATE_SSH='; then
+            grep -q '^HHUB_EGRESS_PRIVATE_PEERS=ssh=ssh-proof:2222'; then
         echo "e2e: $project must already be running with deploy/compose-test.yaml and the test profile" >&2
         exit 2
     fi

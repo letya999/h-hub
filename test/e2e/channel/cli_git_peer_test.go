@@ -6,9 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"fmt"
-	"net"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -35,7 +33,7 @@ func TestReviewedCLIReadsGitThroughApprovedPeer(t *testing.T) {
 	f := newWorkspaceProof(t, gitPeerHost+"-"+Nonce)
 	finish := watchCredentialCanary(f, []string{secret})
 	ref := "command:git-http-" + Nonce + "@1"
-	draft := gitCLIRecipe()
+	draft := gitCLIRecipe(peer.ca)
 	if _, err := operatorPackageClient(t).RecipeImport(t.Context(), thv1.RecipeImportReq{Ref: ref, CLI: &draft}); err != nil {
 		t.Fatal(err)
 	}
@@ -77,23 +75,26 @@ func checkConnectorEgressLeaseRefused(t *testing.T, f *workspaceProof, digest st
 	testkit.Deny(t, "sys.recipe-hosts", out.ExitCode != 0)
 }
 
-func gitCLIRecipe() thv1.CLIRecipe {
+func gitCLIRecipe(ca []byte) thv1.CLIRecipe {
+	argv := []string{"/bin/sh", "-ec", gitProofArgv, "git-proof", "{repo}"}
+	if len(ca) != 0 {
+		argv = append(argv, string(ca))
+	}
 	return thv1.CLIRecipe{Image: gitCLIImage, Tool: "read_refs", Environment: "GIT_AUTH",
 		Hosts: []string{gitPeerHost + ".mcp.hhub.invalid:443"},
 		Access: &ev1.ConnectorAccess{ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationGit, Origin: gitPeerOrigin, Paths: []string{"/reviewed.git/info/refs", "/reviewed.git/HEAD"}},
 			ConnectorApplication: ev1.ConnectorApplication{Headers: map[string]string{"Authorization": "api_key"}},
 			Verification:         &ev1.ConnectorVerification{Path: "/reviewed.git/access", AccountKey: "account", PermissionKey: "permission", Permission: "git.read"}},
-		Launch: wv1.CommandTemplate{Argv: []string{"/bin/sh", "-ec", gitProofArgv, "git-proof", "{repo}"},
+		Launch: wv1.CommandTemplate{Argv: argv,
 			TimeoutMillis: 10000, OutputBytes: 2048,
 			Parameters: json.RawMessage(`{"type":"object","additionalProperties":false,"required":["repo"],"properties":{"repo":{"type":"string","enum":["reviewed","outside"]}}}`)}}
 }
 
-// The connector receives the real credential in its environment — the reviewed
-// delivery; fixture TLS verification is not the property under test.
 const gitProofArgv = `test -n "$GIT_AUTH"
 if grep -rsq 'hhub-secr[e]t-canary-' /tmp /var/tmp; then exit 92; fi
-export GIT_SMART_HTTP=0 GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1 GIT_SSL_NO_VERIFY=true
-exec /usr/bin/git -c http.proxyAuthMethod=basic -c "http.extraHeader=Authorization: Bearer $GIT_AUTH" ls-remote --exit-code "` + gitPeerOrigin + `/$1.git" HEAD`
+if [ -n "${2-}" ]; then printf %s "$2" >/tmp/fixture-ca.pem; export GIT_SSL_CAINFO=/tmp/fixture-ca.pem; fi
+export GIT_SMART_HTTP=0 GIT_TERMINAL_PROMPT=0 GIT_CONFIG_NOSYSTEM=1
+exec /usr/bin/git -c "http.extraHeader=Authorization: Bearer $GIT_AUTH" ls-remote --exit-code "` + gitPeerOrigin + `/$1.git" HEAD`
 
 func connectGitCLI(t *testing.T, f *workspaceProof, ref string, fields map[string]string) string {
 	t.Helper()
@@ -113,6 +114,7 @@ func connectGitCLI(t *testing.T, f *workspaceProof, ref string, fields map[strin
 }
 
 type gitCredentialPeer struct {
+	ca                []byte
 	seen              atomic.Int32
 	reflect, redirect atomic.Bool
 }
@@ -151,17 +153,9 @@ func serveGitPeer(t *testing.T, secret string) *gitCredentialPeer {
 			t.Error(err)
 		}
 	})
-	server := httptest.NewUnstartedServer(handler)
-	if err := server.Listener.Close(); err != nil {
-		t.Fatal(err)
-	}
-	listener, err := net.Listen("tcp4", ":443")
-	if err != nil {
-		t.Fatal(err)
-	}
-	server.Listener = listener
-	server.StartTLS()
-	t.Cleanup(server.Close)
+	cert, ca, _ := fixtureCertificate(t, nil, gitPeerHost+".mcp.hhub.invalid")
+	peer.ca = ca
+	serveFixture(t, handler, &cert, "0.0.0.0:443")
 	serveConnectorSocket(t, gitPeerHost, handler)
 	return &peer
 }

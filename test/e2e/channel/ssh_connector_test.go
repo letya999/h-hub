@@ -41,8 +41,8 @@ func TestReviewedSSHUsesUserKeyAtPinnedPeer(t *testing.T) {
 	}
 	f := newWorkspaceProof(t, "ssh-proof-"+Nonce)
 	f.activate("user", `{"grants":{"allow":["tools.use"]}}`)
-	f.activate("platform", `{"tools":{"core":["probe","ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage","ssh.exec"]}}`)
-	active := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","ssh.exec"]},"config":{"approvals":{"mode":"ask"}}}`)
+	f.activate("platform", `{"tools":{"core":["probe","ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage","connectors.review","ssh.exec"]}}`)
+	active := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.review","ssh.exec"]},"config":{"approvals":{"mode":"ask"}}}`)
 	const tool = "conn_sshproof_read_label"
 	reviewSSHFixture(t, f, sshProofReview{recipe: ref, target: "sshproof", digest: active.Digest, key: encoded})
 	awaitMockFormTool(t, f, active.Digest, tool)

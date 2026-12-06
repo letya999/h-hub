@@ -28,10 +28,9 @@ An SSH import uses `ssh` with `host`, `port`,
 private key through the connector form. Egress checks the pinned host key and
 returns bounded command output. Activate `ssh.exec` for the intended space.
 Connector workers reach CONNECT on the connector network. The service API listens on the control network.
-Private SSH peers require an exact `host:port` in `HHUB_EGRESS_PRIVATE_SSH`. Private CONNECT
-peers for the connector egress proxy require the same exact `host:port` in
-`HHUB_EGRESS_PRIVATE_CONNECT`; without an entry a lease never reaches a private
-address.
+Set `HHUB_EGRESS_PRIVATE_PEERS` to space-separated `ssh=host:port` or `connect=host:port` entries.
+When upgrading, prefix entries from the former SSH and CONNECT variables with their protocol before restarting egress.
+A CONNECT lease reaches a private address only when the exact authority has a `connect` entry.
 
 To enable web search, declare `web_search` in the installation descriptor
 with adapter `searxng-json` and an exact HTTPS search endpoint. Enable JSON

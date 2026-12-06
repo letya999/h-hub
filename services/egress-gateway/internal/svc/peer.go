@@ -63,6 +63,17 @@ func resolvePublic(ctx context.Context, host string) ([]netip.Addr, error) {
 	return addresses, nil
 }
 
+func resolvePeer(ctx context.Context, host string, private bool) ([]netip.Addr, error) {
+	if !private {
+		return resolvePublic(ctx, host)
+	}
+	addresses, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	if err != nil || len(addresses) == 0 || slices.ContainsFunc(addresses, func(ip netip.Addr) bool { return !ip.Unmap().IsPrivate() }) {
+		return nil, fmt.Errorf("private peer did not resolve to private addresses")
+	}
+	return addresses, nil
+}
+
 func dialAddresses(ctx context.Context, network, port string, addresses []netip.Addr) (net.Conn, error) {
 	dialer := net.Dialer{Timeout: 4 * time.Second}
 	var last error

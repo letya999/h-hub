@@ -66,7 +66,7 @@ ps) case "$*" in
     esac ;;
 inspect) case "$*" in
     */run/hhub-keyring*) printf 'anonymous-volume\n' ;;
-    *) printf '%s\n' "${E2E_STAND_ENV:-HHUB_EGRESS_PRIVATE_SSH=ssh-proof:2222}" ;;
+    *) printf '%s\n' "${E2E_STAND_ENV:-HHUB_EGRESS_PRIVATE_PEERS=ssh=ssh-proof:2222}" ;;
     esac ;;
 cp) : ;;
 run) case "$*" in

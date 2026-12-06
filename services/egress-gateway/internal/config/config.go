@@ -15,8 +15,7 @@ type C struct {
 	Sub, Keys, Identity, Broker, PrivateMCP, LocalMCP string
 	CatalogSources                                    ev1.CatalogSources
 	WebSearch                                         ev1.WebSearchProvider
-	PrivateSSH                                        []string
-	PrivateConnect                                    []string
+	PrivatePeers                                      []string
 	FormHost                                          string
 }
 
@@ -32,8 +31,7 @@ func Env() (C, error) {
 	cfg.Identity, cfg.Broker = peers["identity-hub"], peers["credential-broker"]
 	cfg.PrivateMCP = os.Getenv("HHUB_EGRESS_PRIVATE_MCP")
 	cfg.LocalMCP = os.Getenv("HHUB_EGRESS_LOCAL_MCP")
-	cfg.PrivateSSH = strings.Fields(os.Getenv("HHUB_EGRESS_PRIVATE_SSH"))
-	cfg.PrivateConnect = strings.Fields(os.Getenv("HHUB_EGRESS_PRIVATE_CONNECT"))
+	cfg.PrivatePeers = strings.Fields(os.Getenv("HHUB_EGRESS_PRIVATE_PEERS"))
 	if raw := os.Getenv("HHUB_FORM_ORIGIN"); raw != "" {
 		origin, parseErr := cv1.ParseFormOrigin(raw)
 		if parseErr != nil {

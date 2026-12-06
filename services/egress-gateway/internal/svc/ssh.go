@@ -8,8 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"net/netip"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -53,7 +51,7 @@ func (c Credentials) runSSH(ctx context.Context, command ev1.SSHCommand, argv []
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(command.Launch.TimeoutMillis)*time.Millisecond)
 	defer cancel()
-	addrs, err := sshAddresses(ctx, command.Host, c.PrivateSSH[command.Address()])
+	addrs, err := resolvePeer(ctx, command.Host, c.PrivatePeers["ssh="+command.Address()])
 	if err != nil {
 		return ev1.SSHResult{}, herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
@@ -75,17 +73,6 @@ func sshPrivateSigner(encoded string) (ssh.Signer, error) {
 		return nil, herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
 	return signer, nil
-}
-
-func sshAddresses(ctx context.Context, host string, allowPrivate bool) ([]netip.Addr, error) {
-	if !allowPrivate {
-		return resolvePublic(ctx, host)
-	}
-	addresses, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
-	if err != nil || len(addresses) == 0 || slices.ContainsFunc(addresses, func(ip netip.Addr) bool { return !ip.Unmap().IsPrivate() }) {
-		return nil, fmt.Errorf("private SSH peer did not resolve to private addresses")
-	}
-	return addresses, nil
 }
 
 func runReviewedSSH(ctx context.Context, conn net.Conn, command ev1.SSHCommand, signer ssh.Signer,

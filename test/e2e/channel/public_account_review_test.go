@@ -22,7 +22,7 @@ func TestPrivateChatCanRejectVerifiedFirstAccount(t *testing.T) {
 	secret := "hhub-account-check-" + rand.Text()
 	peer := serveGitPeer(t, secret)
 	ref := "command:public-account-" + Nonce + "@1"
-	draft := gitCLIRecipe()
+	draft := gitCLIRecipe(peer.ca)
 	if _, err := operatorPackageClient(t).RecipeImport(t.Context(), thv1.RecipeImportReq{Ref: ref, CLI: &draft}); err != nil {
 		t.Fatal(err)
 	}

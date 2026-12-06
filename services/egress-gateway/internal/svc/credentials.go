@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"strconv"
+	"strings"
 	"time"
 
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
@@ -17,17 +19,16 @@ import (
 )
 
 type Credentials struct {
-	Tokens         *idv1.ServiceTokens
-	Broker         string
-	Private        PrivateMCP
-	Local          LocalMCP
-	Catalog        ev1.CatalogSources
-	Reviewer       ed25519.PublicKey
-	PrivateSSH     map[string]bool
-	PrivateConnect map[string]bool
-	WebSearch      ev1.WebSearchProvider
-	Peer           *peertls.Identity
-	FormHost       string
+	Tokens       *idv1.ServiceTokens
+	Broker       string
+	Private      PrivateMCP
+	Local        LocalMCP
+	Catalog      ev1.CatalogSources
+	Reviewer     ed25519.PublicKey
+	PrivatePeers map[string]bool
+	WebSearch    ev1.WebSearchProvider
+	Peer         *peertls.Identity
+	FormHost     string
 }
 
 func (c Credentials) ownFormHost(raw string) bool {
@@ -116,12 +117,15 @@ func commandVerification(result ev1.SSHResult, err error, verify bool) (ev1.SSHR
 
 func ReviewedPrivatePeers(addresses []string) (map[string]bool, error) {
 	peers := make(map[string]bool, len(addresses))
-	for _, address := range addresses {
+	for _, entry := range addresses {
+		protocol, address, _ := strings.Cut(entry, "=")
 		host, port, err := net.SplitHostPort(address)
-		if err != nil || host == "" || port == "" || peers[address] {
+		number, portErr := strconv.ParseUint(port, 10, 16)
+		if protocol != "ssh" && protocol != "connect" || err != nil || host == "" ||
+			portErr != nil || number == 0 || strconv.FormatUint(number, 10) != port || peers[entry] {
 			return nil, fmt.Errorf("invalid private endpoint")
 		}
-		peers[address] = true
+		peers[entry] = true
 	}
 	return peers, nil
 }

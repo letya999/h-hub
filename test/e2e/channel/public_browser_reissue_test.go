@@ -23,7 +23,7 @@ func TestPublicBrowserDenialReissuesOnlyAfterChatApproval(t *testing.T) {
 	testkit.Req(t, publicFormProof, "adr.credential-intake.attempt-revision", credentialCanaryProof)
 	s := startPublicFormStack(t)
 	ref := "command:public-reissue-" + Nonce + "@1"
-	draft := gitCLIRecipe()
+	draft := gitCLIRecipe(nil)
 	if _, err := operatorPackageClient(t).RecipeImport(t.Context(), thv1.RecipeImportReq{Ref: ref, CLI: &draft}); err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestPublicBrowserDenialReissuesOnlyAfterChatApproval(t *testing.T) {
 func TestCredentialCanaryBlocksPairingAttemptLimit(t *testing.T) {
 	testkit.Req(t, credentialCanaryProof)
 	s := startPublicFormStack(t)
-	ref, draft := "command:public-pairing-limit-"+Nonce+"@1", gitCLIRecipe()
+	ref, draft := "command:public-pairing-limit-"+Nonce+"@1", gitCLIRecipe(nil)
 	if _, err := operatorPackageClient(t).RecipeImport(t.Context(), thv1.RecipeImportReq{Ref: ref, CLI: &draft}); err != nil {
 		t.Fatal(err)
 	}

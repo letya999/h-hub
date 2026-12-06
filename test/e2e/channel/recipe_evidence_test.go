@@ -41,7 +41,7 @@ func TestConnectorReviewDoesNotRequireModelDraft(t *testing.T) {
 	t.Parallel()
 	testkit.Req(t, recipeEvidence)
 	f, digest := onboardingOwner(t, "deterministic-recipe-"+Nonce)
-	draft := gitCLIRecipe()
+	draft := gitCLIRecipe(nil)
 	ref := "command:deterministic-recipe-" + Nonce + "@1"
 	if _, err := operatorPackageClient(t).RecipeImport(t.Context(), thv1.RecipeImportReq{Ref: ref, CLI: &draft}); err != nil {
 		t.Fatal(err)
@@ -70,7 +70,7 @@ func refuseUnsupportedRecipeEvidence(t *testing.T, f *workspaceProof, digest str
 	client, run := probeClient(t, f, digest)
 	before := f.cursor
 	for _, name := range []string{"unknownadapter", "missingrecipient"} {
-		recipe, err := gitCLIRecipe().Draft(name+"-"+Nonce, "1")
+		recipe, err := gitCLIRecipe(nil).Draft(name+"-"+Nonce, "1")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -98,7 +98,7 @@ func refuseUnsupportedRecipeEvidence(t *testing.T, f *workspaceProof, digest str
 
 func refuseChangedRecipeRevision(t *testing.T, f *workspaceProof) {
 	t.Helper()
-	draft := gitCLIRecipe()
+	draft := gitCLIRecipe(nil)
 	name := "stale-evidence-" + Nonce
 	ref := "command:" + name + "@1"
 	admin := operatorPackageClient(t)
