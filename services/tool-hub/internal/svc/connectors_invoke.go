@@ -35,8 +35,7 @@ func invokeConnectorTool(ctx context.Context, s *Server, c toolCall) (json.RawMe
 	}
 	switch c.name {
 	case "connectors_search":
-		items, err := searchConnectorRecipes(ctx, s, a.Query)
-		return marshalJSON(map[string]any{"results": items}, err)
+		return marshalJSON(searchConnectorRecipes(ctx, s, a.Query))
 	case "search_web":
 		client, err := connectorEgress(ctx, s)
 		if err != nil {
@@ -76,7 +75,7 @@ type recipeResult struct {
 	State      string      `json:"state"`
 }
 
-func searchConnectorRecipes(ctx context.Context, s *Server, query string) ([]recipeResult, error) {
+func searchConnectorRecipes(ctx context.Context, s *Server, query string) (map[string]any, error) {
 	query = strings.ToLower(strings.TrimSpace(query))
 	out := []recipeResult{}
 	for _, state := range []string{recipePublished, recipeDraft} {
@@ -92,7 +91,13 @@ func searchConnectorRecipes(ctx context.Context, s *Server, query string) ([]rec
 			}
 		}
 	}
-	return out, nil
+	result := map[string]any{"results": out}
+	if len(query) >= 3 {
+		if client, err := connectorEgress(ctx, s); err == nil {
+			result["catalog"] = thv1.SearchCatalog(ctx, client, query)
+		}
+	}
+	return result, nil
 }
 
 func connectorRecipeGuidance(ctx context.Context, s *Server, p thv1.ProjectionResp) error {

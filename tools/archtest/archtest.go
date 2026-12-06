@@ -42,7 +42,7 @@ var budgets = map[string]lineBudget{
 	"contracts/ownerreq":                  {prod: 658, test: 26},
 	"contracts/spawn":                     {prod: 994, test: 26},
 	"contracts/task":                      {prod: 587, test: 26},
-	"contracts/toolhub":                   {prod: 4225, test: 468},
+	"contracts/toolhub":                   {prod: 4090, test: 432},
 	"contracts/worker":                    {prod: 1737, test: 333},
 	"internal/descriptor":                 {prod: 1064, test: 311},
 	"services/channel-hub":                {prod: 3322, test: 1541},

@@ -27,6 +27,9 @@ func configuredCatalogURL(sources ev1.CatalogSources, provider, canonical string
 	if !ok || suffix == "" || strings.HasPrefix(suffix, "/") {
 		return "", fmt.Errorf("catalog path does not belong to the selected provider")
 	}
+	if strings.HasPrefix(suffix, "?") {
+		return strings.TrimSuffix(declared, "/") + suffix, nil
+	}
 	return declared + suffix, nil
 }
 

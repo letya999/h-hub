@@ -39,10 +39,7 @@ func (c CatalogRecipes) discoverCatalogOCI(ctx context.Context, ref string) (ev1
 	record, err := c.discoverPublishedOCI(ctx, image, c.readRegistryVersions, resolveImage)
 	var reason *herrors.Error
 	if errors.As(err, &reason) && reason.Key == "err.connector-source" {
-		record, err = c.discoverDockerOCI(ctx, image)
-		if herrors.CodeOf(err) == herrors.CodeNotFound {
-			return c.discoverToolHiveOCI(ctx, image)
-		}
+		return c.discoverDockerOCI(ctx, image)
 	}
 	return record, err
 }
@@ -129,10 +126,6 @@ func appendRegistryImages(out []registryImageCandidate, wanted inspectedImage, e
 	if entry.Meta.Official.Status != "active" || entry.Server.Name != wanted.catalog || !recordVersion.MatchString(entry.Server.Version) {
 		return out
 	}
-	return appendPublishedImages(out, wanted, entry)
-}
-
-func appendPublishedImages(out []registryImageCandidate, wanted inspectedImage, entry registryVersion) []registryImageCandidate {
 	for _, pkg := range entry.Server.Packages {
 		ref, err := pkg.image()
 		if pkg.RegistryType != "oci" || pkg.Transport.Type != "stdio" || err != nil {
@@ -148,49 +141,32 @@ func appendPublishedImages(out []registryImageCandidate, wanted inspectedImage, 
 
 func selectRegistryImage(ctx context.Context, wanted inspectedImage, candidates []registryImageCandidate,
 	resolve func(context.Context, ev1.ImageReq) (ev1.Image, error)) (registryImageCandidate, error) {
-	matches := exactRegistryImages(wanted, candidates)
+	matches := slices.DeleteFunc(slices.Clone(candidates), func(c registryImageCandidate) bool {
+		return c.image.selector != wanted.requested.selector && c.ref != wanted.Reference
+	})
 	if len(matches) == 0 {
-		var err error
-		matches, err = matchingRegistryPins(ctx, wanted, candidates, resolve)
-		if err != nil {
-			return registryImageCandidate{}, err
+		if len(candidates) > 5 {
+			candidates = latestRegistryImages(candidates)
 		}
+		for _, c := range candidates {
+			pin, err := resolve(ctx, ev1.ImageReq{Reference: c.ref})
+			if err != nil {
+				return registryImageCandidate{}, err
+			}
+			if pin.Reference == wanted.Reference {
+				matches = append(matches, c)
+			}
+		}
+	}
+	if len(matches) != 1 {
+		matches = latestRegistryImages(matches)
 	}
 	if len(matches) == 1 {
 		return matches[0], nil
 	}
-	latest := slices.DeleteFunc(matches, func(c registryImageCandidate) bool { return !c.entry.Meta.Official.IsLatest })
-	if len(latest) == 1 {
-		return latest[0], nil
-	}
 	return registryImageCandidate{}, herrors.New(herrors.CodeInvalid, "err.connector-source")
 }
 
-func exactRegistryImages(wanted inspectedImage, candidates []registryImageCandidate) []registryImageCandidate {
-	var out []registryImageCandidate
-	for _, candidate := range candidates {
-		if candidate.image.selector == wanted.requested.selector || candidate.ref == wanted.Reference {
-			out = append(out, candidate)
-		}
-	}
-	return out
-}
-
-func matchingRegistryPins(ctx context.Context, wanted inspectedImage, candidates []registryImageCandidate,
-	resolve func(context.Context, ev1.ImageReq) (ev1.Image, error)) ([]registryImageCandidate, error) {
-	// shortcut: bound tag comparisons for historical images, use the exact catalog version for larger histories.
-	if len(candidates) > 5 {
-		candidates = slices.DeleteFunc(candidates, func(c registryImageCandidate) bool { return !c.entry.Meta.Official.IsLatest })
-	}
-	var out []registryImageCandidate
-	for _, candidate := range candidates {
-		pin, err := resolve(ctx, ev1.ImageReq{Reference: candidate.ref})
-		if err != nil {
-			return nil, err
-		}
-		if pin.Reference == wanted.Reference {
-			out = append(out, candidate)
-		}
-	}
-	return out, nil
+func latestRegistryImages(items []registryImageCandidate) []registryImageCandidate {
+	return slices.DeleteFunc(items, func(c registryImageCandidate) bool { return !c.entry.Meta.Official.IsLatest })
 }

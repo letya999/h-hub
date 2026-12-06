@@ -1,10 +1,7 @@
 package svc
 
 import (
-	"cmp"
-	"fmt"
 	"maps"
-	"net/url"
 	"slices"
 	"strings"
 
@@ -31,8 +28,8 @@ func catalogRemote(out ev1.CatalogRecord, entries []catalogRemoteEntry, chosen s
 		return ev1.CatalogRecord{}, herrors.New(herrors.CodeInvalid, "err.connector-missing-hosts")
 	}
 	endpoints := slices.Sorted(maps.Keys(options))
-	if len(endpoints) == 1 {
-		chosen = cmp.Or(chosen, endpoints[0])
+	if chosen == "" && len(endpoints) == 1 {
+		chosen = endpoints[0]
 	}
 	option, ok := options[chosen]
 	if !ok {
@@ -48,22 +45,19 @@ func catalogRemote(out ev1.CatalogRecord, entries []catalogRemoteEntry, chosen s
 
 func publishedRemote(entry catalogRemoteEntry) (ev1.CatalogRecord, error) {
 	var out ev1.CatalogRecord
-	if entry.Type != "streamable-http" && entry.Type != "sse" {
+	if !slices.Contains([]string{"streamable-http", "sse"}, entry.Type) {
 		return out, connectorUnsupportedProtocol(entry.Type)
 	}
-	endpoint, err := remoteURL(entry.URL)
+	u, err := parseRemoteURL(entry.URL)
 	if err != nil {
 		return out, err
 	}
+	endpoint := u.String()
 	if localMCPAddress(endpoint) {
 		return out, herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
 	out.RemoteURL = endpoint
 	if entry.Type == "sse" {
-		u, err := url.Parse(endpoint)
-		if err != nil {
-			return out, fmt.Errorf("parse published SSE endpoint: %w", err)
-		}
 		out.SSE = &ev1.SSEMessages{Path: u.Path, Query: "sessionid"}
 		if !out.SSE.Valid(endpoint) {
 			return out, connectorUnsupportedProtocol("sse")

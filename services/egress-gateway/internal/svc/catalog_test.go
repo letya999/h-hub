@@ -3,6 +3,7 @@ package svc
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
@@ -30,6 +31,18 @@ func TestCatalogSelectsAnOfflineOCIWithoutLocalRegistration(t *testing.T) {
 				t.Fatalf("unexpected OCI candidate %+v: %v", record, err)
 			}
 		})
+	}
+}
+
+func TestCatalogRefusesUnreviewedSecretDefaults(t *testing.T) {
+	t.Parallel()
+	const row = `{"name":"io.example/fixture","version":"1","packages":[{"registryType":"oci","identifier":"ghcr.io/example/fixture:1","transport":{"type":"stdio"},%s}]}`
+	for _, key := range []string{"runtimeArguments", "environmentVariables"} {
+		metadata := fmt.Sprintf(`%q:[{"name":"TOKEN","isSecret":true,"default":"fixture-private-default"}]`, key)
+		record, err := (CatalogRecipes{}).parseCatalog("toolhive", toolhiveRaw+"fixture/server.json", []byte(fmt.Sprintf(row, metadata)), "")
+		if err == nil || record.Image != "" || strings.Contains(err.Error(), "fixture-private-default") {
+			t.Fatal("an unreviewed secret became launchable or appeared in the error")
+		}
 	}
 }
 

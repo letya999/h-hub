@@ -16,7 +16,7 @@ func (c Credentials) remoteOAuthProvider(ctx context.Context, r ev1.OAuthProvide
 		return ev1.OAuthProviderResp{}, err
 	}
 	if r.Profile.ClientSecretRef == "" || r.Action == "register" {
-		return useOAuthProvider(ctx, client, r)
+		return grantOAuthProvider(ctx, client, r, "")
 	}
 	if !approvedOAuthProfile(r.Profile) {
 		return ev1.OAuthProviderResp{}, herrors.New(herrors.CodeForbidden, "err.tool-denied")
@@ -32,24 +32,18 @@ func (c Credentials) remoteOAuthProvider(ctx context.Context, r ev1.OAuthProvide
 	})
 }
 
-func useOAuthProvider(ctx context.Context, client *http.Client, r ev1.OAuthProviderReq) (ev1.OAuthProviderResp, error) {
-	return grantOAuthProvider(ctx, client, r, "")
-}
-
 func grantOAuthProvider(ctx context.Context, client *http.Client, r ev1.OAuthProviderReq, secret string) (ev1.OAuthProviderResp, error) {
 	if !approvedOAuthProfile(r.Profile) {
 		return ev1.OAuthProviderResp{}, herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
 	out, err := oauthprovider.Grant(ctx, client, r, secret)
-	if out.Device != nil && !allowedDevicePrompt(r.Profile, *out.Device) {
-		return ev1.OAuthProviderResp{}, herrors.New(herrors.CodeForbidden, "err.tool-denied")
+	if out.Device != nil {
+		issuer, err := oauthEndpoint(r.Profile.Issuer)
+		if err != nil || !out.Device.AllowsPrompt(issuer) {
+			return ev1.OAuthProviderResp{}, herrors.New(herrors.CodeForbidden, "err.tool-denied")
+		}
 	}
 	return out, err //nolint:wrapcheck // the grant handler labels refusal
-}
-
-func allowedDevicePrompt(profile ev1.RemoteOAuth, grant ev1.DeviceGrant) bool {
-	issuer, err := oauthEndpoint(profile.Issuer)
-	return err == nil && grant.AllowsPrompt(issuer)
 }
 
 func approvedOAuthProfile(p ev1.RemoteOAuth) bool {

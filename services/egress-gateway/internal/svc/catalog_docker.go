@@ -13,7 +13,7 @@ import (
 )
 
 const dockerCatalogRoot = "https://hub.docker.com/mcp/server/"
-const dockerCatalogLimit = 8 << 20
+const catalogIndexLimit = 8 << 20
 
 var dockerCatalogPath = regexp.MustCompile(`^/mcp/server/([a-z0-9]+(?:-[a-z0-9]+)*)(?:/(?:overview|tools|config))?/?$`)
 var dockerHubMCPPath = regexp.MustCompile(`^/r/mcp/([a-z0-9]+(?:-[a-z0-9]+)*)/?$`)
@@ -38,27 +38,22 @@ func (c CatalogRecipes) readDockerCatalog(ctx context.Context, source, choice st
 }
 
 func (c CatalogRecipes) discoverDockerOCI(ctx context.Context, image inspectedImage) (ev1.CatalogRecord, error) {
-	var out ev1.CatalogRecord
 	name, ok := strings.CutPrefix(image.requested.host+"/"+image.requested.name, "docker.io/mcp/")
 	if !ok || !toolhiveEntry.MatchString(name) {
-		return out, herrors.New(herrors.CodeNotFound, "err.connector-source")
+		return ev1.CatalogRecord{}, herrors.New(herrors.CodeNotFound, "err.connector-source")
 	}
 	record, err := c.readDockerCatalog(ctx, dockerCatalogRoot+name+"/overview", "")
 	if err != nil {
-		return out, err
+		return record, err
 	}
 	if record.Image == "" {
-		return out, herrors.New(herrors.CodeNotFound, "err.connector-source")
+		return ev1.CatalogRecord{}, herrors.New(herrors.CodeNotFound, "err.connector-source")
 	}
-	published, err := resolveImage(ctx, ev1.ImageReq{Reference: record.Image})
-	if err != nil {
-		return out, err
+	record, err = matchCatalogPin(ctx, record, image.Reference, resolveImage)
+	if herrors.CodeOf(err) == herrors.CodeConflict {
+		err = herrors.New(herrors.CodeNotFound, "err.connector-source")
 	}
-	if published.Reference != image.Reference {
-		return out, herrors.New(herrors.CodeNotFound, "err.connector-source")
-	}
-	record.Image = image.Reference
-	return record, nil
+	return record, err
 }
 
 func loadDockerCatalog(ctx context.Context, source string) ([]byte, error) {
@@ -75,7 +70,7 @@ func loadDockerCatalog(ctx context.Context, source string) ([]byte, error) {
 		return nil, fmt.Errorf("invalid Docker catalog artifact")
 	}
 	layer := manifest.Layers[0]
-	if layer.MediaType != "application/json" || layer.Size <= 0 || layer.Size > dockerCatalogLimit {
+	if layer.MediaType != "application/json" || layer.Size <= 0 || layer.Size > catalogIndexLimit {
 		return nil, fmt.Errorf("invalid Docker catalog layer")
 	}
 	return registry.blob(layer.Digest, layer.Size)
@@ -101,8 +96,10 @@ type dockerCatalogServer struct {
 	}
 }
 
+type dockerCatalogIndex struct{ Servers []dockerCatalogEntry }
+
 func (c CatalogRecipes) parseDockerCatalog(ctx context.Context, source string, raw []byte, choice string) (ev1.CatalogRecord, error) {
-	var index struct{ Servers []dockerCatalogEntry }
+	var index dockerCatalogIndex
 	if err := json.Unmarshal(raw, &index); err != nil {
 		return ev1.CatalogRecord{}, herrors.Wrap(herrors.CodeInvalid, "err.invalid-arg", err)
 	}

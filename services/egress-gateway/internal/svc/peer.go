@@ -45,31 +45,21 @@ func dialPublic(ctx context.Context, network, addr string) (net.Conn, error) {
 	if err != nil || port != "443" {
 		return nil, fmt.Errorf("invalid HTTPS peer")
 	}
-	addresses, err := resolvePublic(ctx, host)
+	addresses, err := resolvePeer(ctx, host, false)
 	if err != nil {
 		return nil, err
 	}
 	return dialAddresses(ctx, network, port, addresses)
 }
 
-func resolvePublic(ctx context.Context, host string) ([]netip.Addr, error) {
-	addresses, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
-	if err != nil || len(addresses) == 0 {
-		return nil, fmt.Errorf("could not resolve HTTPS peer")
-	}
-	if slices.ContainsFunc(addresses, func(ip netip.Addr) bool { return !publicIP(ip) }) {
-		return nil, fmt.Errorf("non-public HTTPS peer")
-	}
-	return addresses, nil
-}
-
 func resolvePeer(ctx context.Context, host string, private bool) ([]netip.Addr, error) {
-	if !private {
-		return resolvePublic(ctx, host)
+	allowed := publicIP
+	if private {
+		allowed = func(ip netip.Addr) bool { return ip.Unmap().IsPrivate() }
 	}
 	addresses, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
-	if err != nil || len(addresses) == 0 || slices.ContainsFunc(addresses, func(ip netip.Addr) bool { return !ip.Unmap().IsPrivate() }) {
-		return nil, fmt.Errorf("private peer did not resolve to private addresses")
+	if err != nil || len(addresses) == 0 || slices.ContainsFunc(addresses, func(ip netip.Addr) bool { return !allowed(ip) }) {
+		return nil, fmt.Errorf("peer did not resolve to permitted addresses")
 	}
 	return addresses, nil
 }

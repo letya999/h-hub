@@ -77,24 +77,6 @@ func TestDiscoverPublishedOCIRequiresThePublishedPin(t *testing.T) {
 	}
 }
 
-func TestToolHiveIndexRejectsAmbiguousOCIEntries(t *testing.T) {
-	t.Parallel()
-	image := discoveryImage(":published")
-	entry := publishedFixture("1", "active", discoveryRepo+":published").Server
-	wrongRepo := publishedFixture("2", "active", "ghcr.io/other/clock-image:published").Server
-	candidates := toolhiveImages(image, []catalogServer{entry, wrongRepo})
-	selected, err := selectRegistryImage(t.Context(), image, candidates, unexpectedDiscoveryResolve)
-	if err != nil || selected.ref != discoveryRepo+":published" {
-		t.Fatalf("unexpected candidate %q: %v", selected.ref, err)
-	}
-	second := entry
-	second.Name = "io.example/another-clock"
-	candidates = toolhiveImages(image, []catalogServer{entry, second})
-	if _, err := selectRegistryImage(t.Context(), image, candidates, unexpectedDiscoveryResolve); herrors.CodeOf(err) != herrors.CodeInvalid {
-		t.Fatalf("two matching entries must require an explicit source: %v", err)
-	}
-}
-
 func discoveryImage(selector string) inspectedImage {
 	return inspectedImage{Image: ev1.Image{Reference: discoveryRepo + "@sha256:" + strings.Repeat("a", 64)},
 		requested: registryImage{host: "ghcr.io", name: "example/clock-image", selector: strings.TrimPrefix(selector, ":")}, catalog: discoveryServer}

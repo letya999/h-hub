@@ -34,7 +34,7 @@ func Read(ctx context.Context, repository, revision string,
 		return out, err
 	}
 	pin := fmt.Sprintf("%x", sha256.Sum256(raw))
-	argv, err := gitLaunch(raw, nil, commit)
+	argv, err := gitLaunch(raw, commit)
 	if err != nil {
 		return out, err
 	}
@@ -73,10 +73,7 @@ func resolveGitCommit(ctx context.Context, repository, revision string,
 	return commit.SHA, nil
 }
 
-func gitLaunch(raw []byte, declared []string, revision string) ([]string, error) {
-	if wv1.ValidGitProgram(declared) {
-		return declared, nil
-	}
+func gitLaunch(raw []byte, revision string) ([]string, error) {
 	f, err := rootGitEntrypoint(raw)
 	if err != nil {
 		gap := herrors.Wrap(herrors.CodeInvalid, "err.connector-needs-review", err)

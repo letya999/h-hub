@@ -6,9 +6,7 @@ license: MIT
 
 # Connectors
 
-Use `connectors_search` to inspect the operator catalog and the pinned MCP
-Registry and ToolHive data when the user supplies a name or purpose. Use a
-compatible, imported recipe reference from those results.
+Use `connectors_search` with a connector name. Prefer a compatible imported recipe in `results`. Public matches in `catalog` supply a source URL in `Provenance`; pass that URL to `connectors_begin` for review.
 
 With an MCP Registry, ToolHive, Docker MCP or Smithery entry link or a direct MCP endpoint,
 pass the URL to `connectors_begin` as `recipe`. Use a short lowercase target.

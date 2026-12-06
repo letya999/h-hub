@@ -51,7 +51,7 @@ func localMCPAddress(raw string) bool {
 
 func (c Credentials) readCatalog(ctx context.Context, r ev1.CatalogReq) (ev1.CatalogRecord, error) {
 	catalog := CatalogRecipes{Sources: c.Catalog}
-	if localMCPAddress(r.URL) {
+	if r.Query == "" && localMCPAddress(r.URL) {
 		return readLocalCatalog(r, c.Local)
 	}
 	return catalog.readCatalog(ctx, r)

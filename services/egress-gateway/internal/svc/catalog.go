@@ -1,6 +1,7 @@
 package svc
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -159,6 +160,9 @@ type catalogPackage struct {
 }
 
 func (c CatalogRecipes) readCatalog(ctx context.Context, r ev1.CatalogReq) (ev1.CatalogRecord, error) {
+	if r.Query != "" {
+		return c.searchCatalog(ctx, r)
+	}
 	if repository, revision := ev1.GitSourceLink(r.URL); repository != "" && r.Auth == "" && r.Endpoint == "" && r.Source == "" {
 		return gitsource.Read(ctx, repository, revision, downloadGitArtifact) //nolint:wrapcheck // preserve the operator's exact revision gap
 	}
@@ -242,10 +246,10 @@ func (c CatalogRecipes) catalogRecord(source, endpoint string, record catalogSer
 		return catalogRemote(out, record.Remotes, "")
 	}
 	review := record.Meta.Publisher.ToolHive[pkg.Identifier]
-	if !review.offline() {
+	hosts, ok := review.outboundHosts()
+	if !ok || len(review.Tools) > 32 || review.Status != "" && review.Status != "Active" {
 		return ev1.CatalogRecord{}, connectorNeedsReview("network")
 	}
-	hosts, _ := review.outboundHosts()
 	out.Hosts = hosts
 	if source == "toolhive" {
 		out.Tools = slices.Clone(review.Tools)
@@ -278,14 +282,15 @@ func (p catalogPackage) image() (string, error) {
 		return p.Identifier, nil
 	}
 	registry := strings.TrimSuffix(p.RegistryBaseURL, "/")
-	switch registry {
-	case "", "https://docker.io", "https://registry-1.docker.io":
-		return "docker.io/" + p.Identifier, nil
-	case "https://ghcr.io":
-		return "ghcr.io/" + p.Identifier, nil
-	default:
+	if slices.Contains([]string{"", "https://registry-1.docker.io"}, registry) {
+		registry = "https://docker.io"
+	}
+	host, https := strings.CutPrefix(registry, "https://")
+	ref := host + "/" + p.Identifier
+	if !https || !ev1.CatalogOCIAddress(ref) {
 		return "", herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
+	return ref, nil
 }
 
 func (p catalogPackage) offline() bool {
@@ -295,27 +300,24 @@ func (p catalogPackage) offline() bool {
 
 func (p catalogPackage) missingFields() string {
 	fields := []string{}
-	if len(p.RuntimeArguments) != 0 {
-		fields = append(fields, "runtimeArguments")
-	}
-	if len(p.PackageArguments) != 0 {
-		fields = append(fields, "packageArguments")
-	}
-	if len(p.EnvironmentVariables) != 0 {
-		fields = append(fields, "environmentVariables")
+	for _, field := range []struct {
+		key    string
+		values []json.RawMessage
+	}{
+		{"runtimeArguments", p.RuntimeArguments}, {"packageArguments", p.PackageArguments}, {"environmentVariables", p.EnvironmentVariables},
+	} {
+		if len(field.values) != 0 {
+			fields = append(fields, field.key)
+		}
 	}
 	if !slices.Contains([]string{"", "docker"}, p.RuntimeHint) {
 		fields = append(fields, "runtimeHint")
 	}
-	if len(fields) == 0 {
-		fields = append(fields, "identifier")
-	}
-	return strings.Join(fields, ", ")
+	return cmp.Or(strings.Join(fields, ", "), "identifier")
 }
 
-func (r toolhiveReview) offline() bool {
-	_, ok := r.outboundHosts()
-	return ok && len(r.Tools) <= 32 && slices.Contains([]string{"", "Active"}, r.Status)
+func validCatalogIdentity(s catalogServer) bool {
+	return len(s.Name) <= 180 && recordName.MatchString(s.Name) && recordVersion.MatchString(s.Version)
 }
 
 func decodeCatalog(source, endpoint string, raw []byte) (catalogServer, error) {
@@ -329,7 +331,7 @@ func decodeCatalog(source, endpoint string, raw []byte) (catalogServer, error) {
 	if err != nil {
 		return record, fmt.Errorf("decode catalog entry: %w", err)
 	}
-	if !recordName.MatchString(record.Name) || !recordVersion.MatchString(record.Version) || len(record.Name) > 180 {
+	if !validCatalogIdentity(record) {
 		return record, fmt.Errorf("invalid catalog name or version")
 	}
 	return record, nil

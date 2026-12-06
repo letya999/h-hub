@@ -2,22 +2,11 @@ package registry
 
 import (
 	"encoding/json"
-	"strings"
 	"testing"
 
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
-	herrors "github.com/letya999/h-hub/shared/errors"
 )
-
-func TestRegistryRefusesSecretRuntimeDefaults(t *testing.T) {
-	t.Parallel()
-	server := registryFixture(t)
-	recipe, err := Draft("toolhive", server, nil)
-	if herrors.CodeOf(err) != herrors.CodeInvalid || strings.Contains(err.Error(), "fixture-private-default") || len(recipe.Launch.Argv) != 0 {
-		t.Fatal("a secret runtime argument reached launch data or the failure message")
-	}
-}
 
 func TestRecipeDigestBindsTheReviewedRequirement(t *testing.T) {
 	t.Parallel()
@@ -41,29 +30,4 @@ func TestRecipeDigestBindsTheReviewedRequirement(t *testing.T) {
 	if replayed.ContentDigest() == recipe.Digest || replayed.Compatible() {
 		t.Fatal("a different recipient retained the approved digest or became launchable")
 	}
-}
-
-func TestRegistryOmitsSecretEnvironmentDefaults(t *testing.T) {
-	t.Parallel()
-	server := registryFixture(t)
-	server.Packages[0].RuntimeArgs = nil
-	recipe, err := Draft("toolhive", server, nil)
-	if err != nil || len(recipe.Requirements) != 1 || len(recipe.Requirements[0].Fields) != 1 ||
-		recipe.Requirements[0].Fields[0].ID != "FIXTURE_KEY" || recipe.Compatible() {
-		t.Fatalf("an environment field without reviewed delivery became launchable: %v", err)
-	}
-}
-
-func registryFixture(t *testing.T) Server {
-	t.Helper()
-	const raw = `{"servers":[{"name":"example/fixture","version":"1","packages":[{
-		"registryType":"oci","identifier":"example.com/fixture@sha256:` + "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" + `",
-		"runtimeHint":"/fixture","transport":{"type":"stdio"},
-		"runtimeArguments":[{"isSecret":true,"default":"fixture-private-default"}],
-		"environmentVariables":[{"name":"FIXTURE_KEY","isSecret":true,"default":"fixture-env-default"}]}]}]}`
-	servers, err := Decode([]byte(raw))
-	if err != nil || len(servers) != 1 {
-		t.Fatalf("registry fixture: %v", err)
-	}
-	return servers[0]
 }

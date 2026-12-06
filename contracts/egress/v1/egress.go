@@ -8,46 +8,46 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 	"github.com/letya999/h-hub/shared/httpapi"
+	"github.com/letya999/h-hub/shared/secretscan"
 )
 
 type CatalogReq struct {
+	Query    string `json:"query,omitempty"`
 	URL      string `json:"url"`
 	Source   string `json:"source,omitempty"`
 	Auth     string `json:"auth,omitempty"`
 	Endpoint string `json:"endpoint,omitempty"`
 }
 
-func (r CatalogReq) reviewBytes() ([]byte, error) {
-	raw, err := json.Marshal(r)
-	if err != nil {
-		return nil, fmt.Errorf("encode catalog request: %w", err)
-	}
-	return raw, nil
+func ValidCatalogQuery(query string) bool {
+	return len(query) <= 120 && utf8.RuneCountInString(query) >= 3 && !secretscan.Contains(query)
 }
 
 func CatalogOCIAddress(raw string) bool {
-	return strings.HasPrefix(raw, "ghcr.io/") || strings.HasPrefix(raw, "docker.io/")
+	return strings.HasPrefix(raw, "ghcr.io/") || strings.HasPrefix(raw, "docker.io/") || strings.HasPrefix(raw, "quay.io/")
 }
 
 type CatalogRecord struct {
-	Source, Name, Version string
-	Image                 string
-	Hosts                 []string `json:",omitempty"`
-	RemoteURL             string
-	SSE                   *SSEMessages `json:",omitempty"`
-	Endpoints             []string     `json:",omitempty"`
-	Tools                 []string
-	Provenance            string
-	ApprovedPin           string
-	Access                *ConnectorAccess
-	LaunchArgs            []string
-	LaunchEnv             []string         `json:",omitempty"`
-	Git                   *wv1.PackageLock `json:",omitempty"`
-	OAuth                 *RemoteOAuth     `json:",omitempty"`
+	Matches                          []CatalogRecord `json:",omitempty"`
+	Source, Name, Version, Publisher string
+	Image                            string       `json:",omitempty"`
+	Hosts                            []string     `json:",omitempty"`
+	RemoteURL                        string       `json:",omitempty"`
+	SSE                              *SSEMessages `json:",omitempty"`
+	Endpoints                        []string     `json:",omitempty"`
+	Tools                            []string     `json:",omitempty"`
+	Provenance                       string
+	ApprovedPin                      string           `json:",omitempty"`
+	Access                           *ConnectorAccess `json:",omitempty"`
+	LaunchArgs                       []string         `json:",omitempty"`
+	LaunchEnv                        []string         `json:",omitempty"`
+	Git                              *wv1.PackageLock `json:",omitempty"`
+	OAuth                            *RemoteOAuth     `json:",omitempty"`
 }
 
 type ImageReq struct {
@@ -106,9 +106,9 @@ type Client struct {
 
 func (c Client) ReadCatalog(ctx context.Context, r CatalogReq) (CatalogRecord, error) {
 	var out CatalogRecord
-	body, err := r.reviewBytes()
+	body, err := json.Marshal(r)
 	if err != nil {
-		return out, err
+		return out, fmt.Errorf("encode catalog request: %w", err)
 	}
 	err = c.call(ctx, "ReadCatalog", r, &out, fmt.Sprintf("%x", sha256.Sum256(body)))
 	return out, err

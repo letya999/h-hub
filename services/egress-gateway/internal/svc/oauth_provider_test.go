@@ -40,8 +40,8 @@ func TestOAuthProviderRegistersExactPublicCallback(t *testing.T) {
 		return oauthFixtureResponse(http.StatusCreated, `{"client_id":"fixture-client","token_endpoint_auth_method":"none",`+
 			`"redirect_uris":["`+fixtureOAuthCallback+`"]}`), nil
 	})}
-	res, err := useOAuthProvider(t.Context(), client, ev1.OAuthProviderReq{
-		Profile: oauthProviderFixture(), Action: "register", Callback: fixtureOAuthCallback})
+	res, err := grantOAuthProvider(t.Context(), client, ev1.OAuthProviderReq{
+		Profile: oauthProviderFixture(), Action: "register", Callback: fixtureOAuthCallback}, "")
 	if err != nil || res.ClientID != "fixture-client" || res.Token != nil {
 		t.Fatalf("public client registration failed: %v", err)
 	}
@@ -58,7 +58,7 @@ func TestOAuthProviderBindsExchangeAndRefreshToResource(t *testing.T) {
 				return oauthFixtureResponse(http.StatusOK, `{"access_token":"fixture.bearer","refresh_token":"fixture-refresh-next",`+
 					`"token_type":"Bearer","expires_in":3600,"scope":"data:read"}`), nil
 			})}
-			res, err := useOAuthProvider(t.Context(), client, req)
+			res, err := grantOAuthProvider(t.Context(), client, req, "")
 			if err != nil || res.Token == nil || res.Token.ExpiresIn != 3600 || res.Token.RefreshToken != "fixture-refresh-next" {
 				t.Fatalf("token operation failed: %v", err)
 			}
@@ -77,11 +77,11 @@ func TestOAuthProviderRefusesForeignTokenPeersAndRedirects(t *testing.T) {
 		return out, nil
 	})}
 	grant := fixtureOAuthGrant("exchange")
-	if out, err := useOAuthProvider(t.Context(), client, grant); err == nil || out.Token != nil {
+	if out, err := grantOAuthProvider(t.Context(), client, grant, ""); err == nil || out.Token != nil {
 		t.Fatal("token response redirect was accepted")
 	}
 	grant.Profile.Token = "https://other.example.com/token"
-	if _, err := useOAuthProvider(t.Context(), client, grant); herrors.CodeOf(err) != herrors.CodeForbidden {
+	if _, err := grantOAuthProvider(t.Context(), client, grant, ""); herrors.CodeOf(err) != herrors.CodeForbidden {
 		t.Fatalf("foreign token endpoint returned %v", err)
 	}
 }
@@ -92,7 +92,7 @@ func TestOAuthProviderRefusesUnapprovedGrantedScope(t *testing.T) {
 		return oauthFixtureResponse(http.StatusOK, `{"access_token":"fixture.bearer",`+
 			`"token_type":"Bearer","expires_in":3600,"scope":"data:write"}`), nil
 	})}
-	res, err := useOAuthProvider(t.Context(), client, fixtureOAuthGrant("refresh"))
+	res, err := grantOAuthProvider(t.Context(), client, fixtureOAuthGrant("refresh"), "")
 	if res.Token != nil || herrors.CodeOf(err) != herrors.CodeForbidden {
 		t.Fatalf("unapproved token scope returned %v", err)
 	}

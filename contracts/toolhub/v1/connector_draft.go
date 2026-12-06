@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"time"
 
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
@@ -197,6 +198,40 @@ func ConnectorReadyMessage(selection Selection, target string) string {
 		return "channel.connector-unselected"
 	}
 	return "channel.connector-ready"
+}
+
+// SearchCatalog collects public facts over the existing authorized catalog edge.
+func SearchCatalog(ctx context.Context, client ev1.Client, query string) []ev1.CatalogRecord {
+	if !ev1.ValidCatalogQuery(query) {
+		return nil
+	}
+	out := make(chan []ev1.CatalogRecord, 3)
+	for _, source := range []string{"mcp", "toolhive", "docker"} {
+		go func() {
+			request, cancel := context.WithTimeout(ctx, 5*time.Second)
+			defer cancel()
+			record, err := client.ReadCatalog(request, ev1.CatalogReq{Source: source, Query: query})
+			if err != nil {
+				out <- nil
+				return
+			}
+			out <- record.Matches
+		}()
+	}
+	var matches []ev1.CatalogRecord
+	for range 3 {
+		matches = append(matches, <-out...)
+	}
+	slices.SortFunc(matches, func(a, b ev1.CatalogRecord) int {
+		if (a.Source == "mcp") != (b.Source == "mcp") {
+			if a.Source == "mcp" {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.Source+"/"+a.Name, b.Source+"/"+b.Name)
+	})
+	return matches
 }
 
 // ReadCatalogDraft resolves the published metadata and Linux image pin together.

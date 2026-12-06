@@ -34,7 +34,7 @@ func (i registryImage) sameRepository(other registryImage) bool {
 func imageReference(ref string) (registryImage, error) {
 	var out registryImage
 	host, rest, ok := strings.Cut(ref, "/")
-	if !ok || (host != "ghcr.io" && host != "docker.io") || len(ref) > 400 || strings.HasPrefix(rest, "hhub-packages/") {
+	if !ok || !ev1.CatalogOCIAddress(ref) || len(ref) > 400 || strings.HasPrefix(rest, "hhub-packages/") {
 		return out, fmt.Errorf("unsupported OCI registry")
 	}
 	name, selector, pin := strings.Cut(rest, "@")

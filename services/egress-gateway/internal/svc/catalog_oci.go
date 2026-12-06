@@ -13,17 +13,22 @@ func matchCatalogImage(ctx context.Context, record ev1.CatalogRecord, requested 
 	if record.Image == "" {
 		return out, herrors.New(herrors.CodeInvalid, "err.connector-source")
 	}
-	published, err := resolve(ctx, ev1.ImageReq{Reference: record.Image})
-	if err != nil {
-		return out, err
-	}
 	pin, err := resolve(ctx, ev1.ImageReq{Reference: requested})
 	if err != nil {
 		return out, err
 	}
-	if pin.Reference != published.Reference {
-		return out, herrors.New(herrors.CodeConflict, "err.stale")
+	return matchCatalogPin(ctx, record, pin.Reference, resolve)
+}
+
+func matchCatalogPin(ctx context.Context, record ev1.CatalogRecord, pin string,
+	resolve func(context.Context, ev1.ImageReq) (ev1.Image, error)) (ev1.CatalogRecord, error) {
+	published, err := resolve(ctx, ev1.ImageReq{Reference: record.Image})
+	if err != nil {
+		return ev1.CatalogRecord{}, err
 	}
-	record.Image = pin.Reference
+	if pin != published.Reference {
+		return ev1.CatalogRecord{}, herrors.New(herrors.CodeConflict, "err.stale")
+	}
+	record.Image = pin
 	return record, requireReviewedPin(record)
 }

@@ -21,10 +21,7 @@ type catalogAccess struct {
 	Revision    uint                `json:"revision"`
 }
 
-// CatalogRecipes carries only the configured catalog and search origins.
-type CatalogRecipes struct {
-	Sources ev1.CatalogSources
-}
+type CatalogRecipes struct{ Sources ev1.CatalogSources }
 
 func (c CatalogRecipes) reviewedPackage(record catalogServer, endpoint string) (ev1.CatalogRecord, bool) {
 	for _, pack := range record.Packages {
@@ -46,28 +43,19 @@ func (c CatalogRecipes) reviewedPackage(record catalogServer, endpoint string) (
 func (p catalogAccess) valid() bool {
 	image, err := imageReference(p.Image)
 	pin, pinErr := imageReference(p.Pin)
+	environment := ev1.WorkerEnvironment(&p.Access)
 	return err == nil && pinErr == nil && image.sameRepository(pin) &&
 		!strings.Contains(p.Image, "@") && strings.HasPrefix(pin.selector, "sha256:") &&
-		p.Access.Valid() && p.validPeer()
-}
-
-func (p catalogAccess) validPeer() bool {
-	environment := ev1.WorkerEnvironment(&p.Access)
-	return environment != "" && wv1.ValidMCPEnvironment(p.Environment, environment)
+		p.Access.Valid() && environment != "" && wv1.ValidMCPEnvironment(p.Environment, environment)
 }
 
 func (p catalogAccess) record(ref, endpoint string) ev1.CatalogRecord {
-	name, version := p.taggedImage()
+	name, version, _ := strings.Cut(p.Image, ":")
 	if p.Revision != 0 {
 		version += fmt.Sprintf("+hhub.%d", p.Revision)
 	}
 	return ev1.CatalogRecord{Source: "oci", Name: name, Version: version, Image: ref,
 		ApprovedPin: p.Pin, Provenance: endpoint, Tools: p.Tools, LaunchArgs: p.Args, LaunchEnv: p.Environment, Access: &p.Access}
-}
-
-func (p catalogAccess) taggedImage() (string, string) {
-	name, version, _ := strings.Cut(p.Image, ":")
-	return name, version
 }
 
 func requireReviewedPin(record ev1.CatalogRecord) error {

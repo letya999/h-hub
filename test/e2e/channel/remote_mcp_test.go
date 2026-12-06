@@ -34,7 +34,7 @@ func TestRemoteMCPRequestsDeclaredCredentials(t *testing.T) {
 	f.activate("user", `{"grants":{"allow":["tools.use"]}}`)
 	f.activate("platform", `{"tools":{"core":["ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage","connectors.review"]}}`)
 	f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.review"]},"config":{"approvals":{"mode":"ask"}}}`)
-	call := workspaceCall{"connectors_begin", `{"recipe":"https://api.githubcopilot.com/mcp","target":"github"}`}
+	call := workspaceCall{"connectors_begin", `{"recipe":"https://api.githubcopilot.com/mcp","target":"github","auth":"bearer"}`}
 	input := f.load("review-remote-credentials", []workspaceStep{{Calls: []workspaceCall{call}},
 		{ToolResult: `"state":"pending"`, Respond: "review pending"}})
 	f.inject("review-remote-credentials", input, 0)
