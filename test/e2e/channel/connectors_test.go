@@ -58,7 +58,7 @@ func TestConnectorLifecycle(t *testing.T) {
 	assertConnectorCallReplay(t, f, digest, targetTool)
 	f.chat("slash-connectors", "/connectors", "clock — live")
 	requireConnectorRefusal(f, digest, "connectors_begin", fmt.Sprintf(`{"recipe":%q,"target":"clock"}`, gitlab.Ref()), herrors.CodeConflict)
-	requireConnectorRefusal(f, digest, "connectors_begin", `{"recipe":"toolhive:io.github.stacklok/github@1.0.0","target":"remotehub"}`, herrors.CodeForbidden)
+	requireConnectorRefusal(f, digest, "connectors_begin", `{"recipe":"toolhive:io.github.stacklok/github@1.0.0","target":"remotehub"}`, herrors.CodeInvalid)
 	assertCLICredentialConnector(t, f, digest, gitlab.Ref(), secret)
 	assertFailedProbeLeavesNoActiveConnector(t, f, digest, timeRecipe)
 	digest = verifyConnectorSelection(t, f, targetTool)
