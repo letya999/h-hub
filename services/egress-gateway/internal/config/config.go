@@ -16,6 +16,7 @@ type C struct {
 	CatalogSources                                    ev1.CatalogSources
 	WebSearch                                         ev1.WebSearchProvider
 	PrivateSSH                                        []string
+	PrivateConnect                                    []string
 	FormHost                                          string
 }
 
@@ -32,6 +33,7 @@ func Env() (C, error) {
 	cfg.PrivateMCP = os.Getenv("HHUB_EGRESS_PRIVATE_MCP")
 	cfg.LocalMCP = os.Getenv("HHUB_EGRESS_LOCAL_MCP")
 	cfg.PrivateSSH = strings.Fields(os.Getenv("HHUB_EGRESS_PRIVATE_SSH"))
+	cfg.PrivateConnect = strings.Fields(os.Getenv("HHUB_EGRESS_PRIVATE_CONNECT"))
 	if raw := os.Getenv("HHUB_FORM_ORIGIN"); raw != "" {
 		origin, parseErr := cv1.ParseFormOrigin(raw)
 		if parseErr != nil {

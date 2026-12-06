@@ -93,9 +93,13 @@ func configureCredentials(cfg config.C, key ed25519.PrivateKey) (svc.Credentials
 	if err != nil {
 		return svc.Credentials{}, fmt.Errorf("load catalog review key: %w", err)
 	}
-	sshPeers, err := svc.ReviewedPrivateSSH(cfg.PrivateSSH)
+	sshPeers, err := svc.ReviewedPrivatePeers(cfg.PrivateSSH)
 	if err != nil {
 		return svc.Credentials{}, fmt.Errorf("private SSH routes: %w", err)
+	}
+	connectPeers, err := svc.ReviewedPrivatePeers(cfg.PrivateConnect)
+	if err != nil {
+		return svc.Credentials{}, fmt.Errorf("private CONNECT routes: %w", err)
 	}
 	peer, err := peertls.Load(cfg.Keys)
 	if err != nil {
@@ -103,5 +107,5 @@ func configureCredentials(cfg config.C, key ed25519.PrivateKey) (svc.Credentials
 	}
 	return svc.Credentials{Tokens: idv1.NewServiceTokens(cfg.Identity, cfg.Sub, key, time.Now), Broker: cfg.Broker,
 		Private: private, Local: local, Catalog: cfg.CatalogSources, Reviewer: reviewer,
-		PrivateSSH: sshPeers, WebSearch: cfg.WebSearch, Peer: peer, FormHost: cfg.FormHost}, nil
+		PrivateSSH: sshPeers, PrivateConnect: connectPeers, WebSearch: cfg.WebSearch, Peer: peer, FormHost: cfg.FormHost}, nil
 }

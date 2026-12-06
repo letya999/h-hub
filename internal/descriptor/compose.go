@@ -353,18 +353,19 @@ func (s Service) mounts() []string {
 // service identity. A name outside it (and the per-service cases
 // below) fails generation.
 var envFixed = map[string]string{
-	"HHUB_EGRESS_PRIVATE_MCP": "${HHUB_EGRESS_PRIVATE_MCP:-}",
-	"HHUB_EGRESS_LOCAL_MCP":   "${HHUB_EGRESS_LOCAL_MCP:-}",
-	"HHUB_EGRESS_PRIVATE_SSH": "${HHUB_EGRESS_PRIVATE_SSH:-}",
-	"HHUB_FORM_ORIGIN":        "${HHUB_FORM_ORIGIN:-}",
-	"HHUB_KEYS":               keysPath,
-	"HHUB_KEK_PATH":           "/run/hhub-secrets/seal-kek",
-	"HHUB_CONFIG":             keysPath + "/config.json",
-	"HHUB_WORKER_POLICY":      keysPath + "/worker-policy.json",
-	"HHUB_RUNTIME_IMAGE":      runtimeImage,
-	"HHUB_DOCKER_SOCK":        "/var/run/docker.sock",
-	"HHUB_DB_PATH":            "/data/broker.db",
-	"HHUB_NETWORK":            "${HHUB_PROJECT:-hhub}-space",
+	"HHUB_EGRESS_PRIVATE_MCP":     "${HHUB_EGRESS_PRIVATE_MCP:-}",
+	"HHUB_EGRESS_LOCAL_MCP":       "${HHUB_EGRESS_LOCAL_MCP:-}",
+	"HHUB_EGRESS_PRIVATE_SSH":     "${HHUB_EGRESS_PRIVATE_SSH:-}",
+	"HHUB_EGRESS_PRIVATE_CONNECT": "${HHUB_EGRESS_PRIVATE_CONNECT:-}",
+	"HHUB_FORM_ORIGIN":            "${HHUB_FORM_ORIGIN:-}",
+	"HHUB_KEYS":                   keysPath,
+	"HHUB_KEK_PATH":               "/run/hhub-secrets/seal-kek",
+	"HHUB_CONFIG":                 keysPath + "/config.json",
+	"HHUB_WORKER_POLICY":          keysPath + "/worker-policy.json",
+	"HHUB_RUNTIME_IMAGE":          runtimeImage,
+	"HHUB_DOCKER_SOCK":            "/var/run/docker.sock",
+	"HHUB_DB_PATH":                "/data/broker.db",
+	"HHUB_NETWORK":                "${HHUB_PROJECT:-hhub}-space",
 }
 
 // envValue resolves each declared variable to its compose value.

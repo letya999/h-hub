@@ -17,16 +17,17 @@ import (
 )
 
 type Credentials struct {
-	Tokens     *idv1.ServiceTokens
-	Broker     string
-	Private    PrivateMCP
-	Local      LocalMCP
-	Catalog    ev1.CatalogSources
-	Reviewer   ed25519.PublicKey
-	PrivateSSH map[string]bool
-	WebSearch  ev1.WebSearchProvider
-	Peer       *peertls.Identity
-	FormHost   string
+	Tokens         *idv1.ServiceTokens
+	Broker         string
+	Private        PrivateMCP
+	Local          LocalMCP
+	Catalog        ev1.CatalogSources
+	Reviewer       ed25519.PublicKey
+	PrivateSSH     map[string]bool
+	PrivateConnect map[string]bool
+	WebSearch      ev1.WebSearchProvider
+	Peer           *peertls.Identity
+	FormHost       string
 }
 
 func (c Credentials) ownFormHost(raw string) bool {
@@ -113,12 +114,12 @@ func commandVerification(result ev1.SSHResult, err error, verify bool) (ev1.SSHR
 	return result, err
 }
 
-func ReviewedPrivateSSH(addresses []string) (map[string]bool, error) {
+func ReviewedPrivatePeers(addresses []string) (map[string]bool, error) {
 	peers := make(map[string]bool, len(addresses))
 	for _, address := range addresses {
 		host, port, err := net.SplitHostPort(address)
 		if err != nil || host == "" || port == "" || peers[address] {
-			return nil, fmt.Errorf("invalid private SSH endpoint")
+			return nil, fmt.Errorf("invalid private endpoint")
 		}
 		peers[address] = true
 	}

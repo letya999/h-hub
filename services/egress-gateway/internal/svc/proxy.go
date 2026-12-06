@@ -8,6 +8,8 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
+	"slices"
 	"strings"
 	"time"
 
@@ -19,7 +21,7 @@ import (
 // Everything else — plain HTTP proxying, absent or expired leases, unlisted
 // or non-public destinations — is refused.
 func connectProxy(pub ed25519.PublicKey, now func() time.Time) http.Handler {
-	return connectProxyDial(pub, now, dialLeased)
+	return connectProxyDial(pub, now, dialLeased(nil))
 }
 
 func connectProxyDial(pub ed25519.PublicKey, now func() time.Time, dial func(context.Context, string, string) (net.Conn, error)) http.Handler {
@@ -65,13 +67,34 @@ func connectLease(pub ed25519.PublicKey, now func() time.Time, r *http.Request) 
 }
 
 // dialLeased reaches only public addresses: a lease must never become a path
-// back into the installation networks.
-func dialLeased(ctx context.Context, host, port string) (net.Conn, error) {
-	addresses, err := resolvePublic(ctx, host)
-	if err != nil {
-		return nil, err
+// back into the installation networks. The single exception is a destination
+// the operator explicitly installed as private — exactly like the SSH proof
+// route — and even then the name must resolve to private addresses only, so
+// the exception can never widen back out to the public internet.
+func dialLeased(private map[string]bool) func(context.Context, string, string) (net.Conn, error) {
+	return func(ctx context.Context, host, port string) (net.Conn, error) {
+		var addresses []netip.Addr
+		var err error
+		if private[net.JoinHostPort(host, port)] {
+			addresses, err = resolvePrivate(ctx, host)
+		} else {
+			addresses, err = resolvePublic(ctx, host)
+		}
+		if err != nil {
+			return nil, err
+		}
+		return dialAddresses(ctx, "tcp", port, addresses)
 	}
-	return dialAddresses(ctx, "tcp", port, addresses)
+}
+
+// resolvePrivate mirrors sshAddresses: an operator-installed private route
+// must resolve to private addresses exclusively.
+func resolvePrivate(ctx context.Context, host string) ([]netip.Addr, error) {
+	addresses, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+	if err != nil || len(addresses) == 0 || slices.ContainsFunc(addresses, func(ip netip.Addr) bool { return !ip.Unmap().IsPrivate() }) {
+		return nil, fmt.Errorf("private CONNECT peer did not resolve to private addresses")
+	}
+	return addresses, nil
 }
 
 func tunnel(w http.ResponseWriter, upstream net.Conn) {
@@ -107,7 +130,7 @@ func relay(dst net.Conn, src io.Reader, closeboth ...net.Conn) {
 // network path connector workers receive; the service API stays on :9000.
 func ServeConnectProxy(ctx context.Context, c Credentials) error {
 	server := &http.Server{Addr: ":9080", ReadHeaderTimeout: 5 * time.Second,
-		Handler: connectProxy(c.Reviewer, time.Now)}
+		Handler: connectProxyDial(c.Reviewer, time.Now, dialLeased(c.PrivateConnect))}
 	go func() {
 		<-ctx.Done()
 		server.Close() //nolint:errcheck // shutdown releases the listener

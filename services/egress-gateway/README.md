@@ -27,7 +27,10 @@ An SSH import uses `ssh` with `host`, `port`,
 `user`, `host_key`, `tool` and a `launch` plan. A user submits the base64-encoded
 private key through the connector form. Egress checks the pinned host key and
 returns bounded command output. Activate `ssh.exec` for the intended space.
-Private SSH peers require an exact `host:port` in `HHUB_EGRESS_PRIVATE_SSH`.
+Private SSH peers require an exact `host:port` in `HHUB_EGRESS_PRIVATE_SSH`. Private CONNECT
+peers for the connector egress proxy require the same exact `host:port` in
+`HHUB_EGRESS_PRIVATE_CONNECT`; without an entry a lease never reaches a private
+address.
 
 To enable web search, declare `web_search` in the installation descriptor
 with adapter `searxng-json` and an exact HTTPS search endpoint. Enable JSON
