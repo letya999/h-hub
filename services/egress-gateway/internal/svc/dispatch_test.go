@@ -9,14 +9,53 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
+	"github.com/letya999/h-hub/shared/log"
 	"github.com/letya999/h-hub/shared/testkit"
 )
+
+func TestCatalogRefusalLogsOneCorrelatedSanitizedRecord(t *testing.T) {
+	t.Parallel()
+	var output bytes.Buffer
+	verify := func(*http.Request) (httpapi.Principal, error) { return httpapi.Principal{Sub: "tool-hub"}, nil }
+	httpHandler := Mux(verify, Credentials{}, log.New("egress-gateway", &output))
+	transport := fixtureTransport(func(req *http.Request) (*http.Response, error) {
+		// A real network hop rebuilds the server's context from the wire.
+		res := httptest.NewRecorder()
+		httpHandler.ServeHTTP(res, req.WithContext(context.Background()))
+		return res.Result(), nil
+	})
+	client := ev1.Client{HTTP: httpapi.NewClientTransport("https://egress.local", "test", time.Second, transport)}
+	ctx := log.Correlate(t.Context(), "test-run")
+	source := "https://fixture.example/private-path?access=fixture-secret"
+	_, err := client.ReadCatalog(ctx, ev1.CatalogReq{URL: source, Auth: "invalid-mode"})
+	if herrors.CodeOf(err) != herrors.CodeInvalid {
+		t.Fatalf("catalog refusal: %v", err)
+	}
+	assertCatalogRefusalLog(t, output.String(), log.RequestID(ctx))
+}
+
+func assertCatalogRefusalLog(t *testing.T, raw, wantID string) {
+	t.Helper()
+	var row struct {
+		ID     string `json:"request_id"`
+		Fields map[string]string
+	}
+	if err := json.Unmarshal([]byte(raw), &row); err != nil {
+		t.Fatalf("expected exactly one structured line: %v", err)
+	}
+	if row.ID != wantID || row.Fields["operation"] != ev1.ReadCatalogOp ||
+		row.Fields["reason"] != "err.invalid-arg" || row.Fields["host"] != "fixture.example" ||
+		strings.Contains(raw, "private-path") || strings.Contains(raw, "fixture-secret") {
+		t.Fatalf("unexpected refusal log: %s", raw)
+	}
+}
 
 func TestReviewedDispatchRejectsChangedDestinationAndCall(t *testing.T) {
 	t.Parallel()

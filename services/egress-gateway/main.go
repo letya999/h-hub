@@ -26,13 +26,13 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	l := log.New("egress-gateway", os.Stderr)
-	if err := run(ctx); err != nil {
+	if err := run(ctx, l); err != nil {
 		l.Error(ctx, "fatal", err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context) error {
+func run(ctx context.Context, l *log.L) error {
 	cfg, err := config.Env()
 	if err != nil {
 		return fmt.Errorf("configure tool egress: %w", err)
@@ -57,15 +57,15 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return serve(ctx, httpapi.ServiceVerifier(issuer, cfg.Sub, tab, time.Now), credentials)
+	return serve(ctx, httpapi.ServiceVerifier(issuer, cfg.Sub, tab, time.Now), credentials, l)
 }
 
-func serve(ctx context.Context, verify httpapi.Verifier, credentials svc.Credentials) error {
+func serve(ctx context.Context, verify httpapi.Verifier, credentials svc.Credentials, l *log.L) error {
 	if err := svc.PrepareCredentialFiles(); err != nil {
 		return fmt.Errorf("prepare credential file delivery: %w", err)
 	}
 	server := &http.Server{Addr: "egress-control:9000", ReadHeaderTimeout: 5 * time.Second,
-		Handler: svc.Mux(verify, credentials)}
+		Handler: svc.Mux(verify, credentials, l)}
 	protected := []string{"ReadCatalog", "ResolveImage", "RemoteMCP", "ConnectorRead", "OAuthProvider", "SSHExec", "FileExec", "WebSearch"}
 	errCh := make(chan error, 2)
 	go func() {

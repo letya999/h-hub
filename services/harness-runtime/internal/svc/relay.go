@@ -16,6 +16,7 @@ import (
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/locale"
+	"github.com/letya999/h-hub/shared/log"
 	"github.com/letya999/h-hub/shared/secretscan"
 )
 
@@ -197,7 +198,14 @@ func (s *Server) serveTool(w http.ResponseWriter, r *http.Request, a *Admission)
 		return fmt.Errorf("tool is outside the admitted projection")
 	}
 	c := toolClient(s, a)
-	res, err := c.Invoke(a.ctx, thv1.InvokeReq{Run: a.Run, Digest: a.Digest, Toolset: set,
+	ctx := a.ctx
+	if call.Name == "connectors_begin" {
+		ctx = log.Correlate(ctx, a.Run)
+		if s.deps.Log != nil {
+			s.deps.Log.Info(ctx, "connector tool invoked")
+		}
+	}
+	res, err := c.Invoke(ctx, thv1.InvokeReq{Run: a.Run, Digest: a.Digest, Toolset: set,
 		Tool: call.Name, Arguments: call.Arguments, Key: call.Key, Language: string(a.language)})
 	if !res.OwnerApproval && connectorTool(thv1.ToolInfo{Toolset: set, Name: call.Name}) {
 		writeConnectorOutput(w, a.language, res.Result, err)

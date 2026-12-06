@@ -1,6 +1,7 @@
 package ownerreq
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	orv1 "github.com/letya999/h-hub/contracts/ownerreq/v1"
 	"github.com/letya999/h-hub/shared/fsm"
 	"github.com/letya999/h-hub/shared/locale"
+	"github.com/letya999/h-hub/shared/log"
 )
 
 const durablePrefix = "durable/"
@@ -50,6 +52,7 @@ func (s *Server) applyApprovedAction(ctx context.Context, id string, last bool) 
 	if !ok || r.state != "applying" || r.answer != "yes" || !r.usedAt.Valid || s.deps.ApprovedAction == nil {
 		return "", fmt.Errorf("invalid approved action binding")
 	}
+	ctx = log.Correlate(ctx, cmp.Or(r.run, r.id))
 	return s.deps.ApprovedAction(ctx, ApprovedAction{Request: id, Owner: r.owner, Space: r.space, Job: r.job, Key: key, Conversation: r.conv,
 		AcceptedAt: r.usedAt.Time, Deadline: r.deadline, LastClaim: last, Language: string(locale.FromText(r.prompt, locale.EN))})
 }

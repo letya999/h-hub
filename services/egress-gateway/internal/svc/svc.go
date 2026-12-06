@@ -1,26 +1,32 @@
 package svc
 
 import (
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"fmt"
 	"net/http"
+	"net/url"
+	"strings"
 	"time"
 
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
+	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
+	"github.com/letya999/h-hub/shared/log"
+	"github.com/letya999/h-hub/shared/secretscan"
 )
 
-func Mux(verify httpapi.Verifier, creds Credentials) *http.ServeMux {
+func Mux(verify httpapi.Verifier, creds Credentials, l *log.L) *http.ServeMux {
 	m := http.NewServeMux()
-	m.Handle("POST /v1/"+ev1.ReadCatalogOp, operation(verify, creds.readCatalog, nil))
-	m.Handle("POST /v1/"+ev1.ResolveImageOp, operation(verify, resolveImage, nil))
+	m.Handle("POST /v1/"+ev1.ReadCatalogOp, operation(verify, creds.readCatalog, nil, l))
+	m.Handle("POST /v1/"+ev1.ResolveImageOp, operation(verify, resolveImage, nil, l))
 	m.Handle("POST /v1/"+ev1.RemoteMCPOp, reviewedOperation(verify, creds.Reviewer, creds.remoteMCP))
-	m.Handle("POST /v1/"+ev1.OAuthProviderOp, operation(verify, creds.remoteOAuthProvider, nil))
+	m.Handle("POST /v1/"+ev1.OAuthProviderOp, operation(verify, creds.remoteOAuthProvider, nil, nil))
 	m.Handle("POST /v1/"+ev1.ConnectorReadOp, reviewedOperation(verify, creds.Reviewer, creds.connectorRead))
 	m.Handle("POST /v1/"+ev1.WebSearchOp, reviewedOperation(verify, creds.Reviewer, creds.webSearch))
-	m.Handle("POST /v1/"+ev1.FetchPackageOp, operation(verify, creds.fetchPackage, nil))
+	m.Handle("POST /v1/"+ev1.FetchPackageOp, operation(verify, creds.fetchPackage, nil, l))
 	m.Handle("POST /v1/"+ev1.SSHExecOp, reviewedOperation(verify, creds.Reviewer, creds.sshExec))
 	m.Handle("POST /v1/"+ev1.FileExecOp, reviewedOperation(verify, creds.Reviewer, creds.fileExec))
 	m.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
@@ -40,17 +46,26 @@ func reviewedOperation[R reviewedDispatch, O any](verify httpapi.Verifier, revie
 			return fmt.Errorf("verify reviewed dispatch: %w", err)
 		}
 		return nil
-	})
+	}, nil)
 }
 
 func operation[R, O any](verify httpapi.Verifier, handle func(context.Context, R) (O, error),
-	preflight func(string, R) error) http.HandlerFunc {
-	return httpapi.HandleAuth(verify, func(w http.ResponseWriter, r *http.Request, _ httpapi.Principal) error {
+	preflight func(string, R) error, l *log.L) http.HandlerFunc {
+	return httpapi.HandleAuth(verify, func(w http.ResponseWriter, r *http.Request, _ httpapi.Principal) (err error) {
 		key := r.Header.Get("Idempotency-Key")
+		ctx := r.Context()
+		if l != nil && log.RequestID(ctx) == "" && len(key) <= 1024 {
+			ctx = log.Correlate(ctx, key)
+		}
+		var req R
+		defer func() {
+			if l != nil && err != nil {
+				logSourceRefusal(ctx, l, req, err)
+			}
+		}()
 		if len(key) == 0 || len(key) > 1024 {
 			return herrors.New(herrors.CodeInvalid, "err.missing-input")
 		}
-		var req R
 		if err := httpapi.Decode(r, &req); err != nil {
 			return fmt.Errorf("decode egress request: %w", err)
 		}
@@ -59,7 +74,7 @@ func operation[R, O any](verify httpapi.Verifier, handle func(context.Context, R
 				return err
 			}
 		}
-		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
 		out, err := handle(ctx, req)
 		if err != nil {
@@ -68,4 +83,48 @@ func operation[R, O any](verify httpapi.Verifier, handle func(context.Context, R
 		httpapi.WriteJSON(w, out)
 		return nil
 	})
+}
+
+func logSourceRefusal(ctx context.Context, l *log.L, req any, err error) {
+	op, provider, host := sourceLogFields(req)
+	refusal := httpapi.Normalize(err)
+	l.Info(ctx, "connector source refused", "operation", op, "provider", provider, "host", host,
+		"code", refusal.Code, "reason", refusal.Key)
+}
+
+func sourceLogFields(req any) (op, provider, host string) {
+	switch r := req.(type) {
+	case ev1.CatalogReq:
+		raw := cmp.Or(r.Source, r.URL)
+		if ev1.CatalogOCIAddress(raw) {
+			host, _, _ = strings.Cut(raw, "/")
+			return ev1.ReadCatalogOp, "oci", host
+		}
+		provider, _, entryErr := catalogEntry(raw)
+		host = sourceHostname(raw)
+		if entryErr != nil && host == "github.com" {
+			provider = "github"
+		}
+		return ev1.ReadCatalogOp, cmp.Or(provider, "catalog"), host
+	case ev1.ImageReq:
+		host, _, _ = strings.Cut(r.Reference, "/")
+		if !ev1.CatalogOCIAddress(r.Reference) {
+			host = ""
+		}
+		return ev1.ResolveImageOp, "oci", host
+	case wv1.PackageLock:
+		return ev1.FetchPackageOp, "package", sourceHostname(r.URL)
+	}
+	return "", "", ""
+}
+
+func sourceHostname(raw string) string {
+	u, err := url.Parse(raw)
+	if err == nil {
+		host := strings.ToLower(u.Hostname())
+		if len(host) <= 253 && outboundHost.MatchString(host) && !secretscan.Contains(host) {
+			return host
+		}
+	}
+	return ""
 }

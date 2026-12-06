@@ -85,8 +85,12 @@ func (s *Server) Mux() *http.ServeMux {
 		op := op
 		run := func(w http.ResponseWriter, r *http.Request) error {
 			err := op(w, r)
-			if err != nil && s.deps.Log != nil {
-				s.deps.Log.Error(r.Context(), "op "+name, err)
+			if s.deps.Log != nil {
+				if err != nil {
+					s.deps.Log.Error(r.Context(), "op "+name, err)
+				} else if log.RequestID(r.Context()) != "" {
+					s.deps.Log.Info(r.Context(), "op "+name)
+				}
 			}
 			return err
 		}

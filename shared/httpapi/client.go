@@ -10,6 +10,7 @@ import (
 	"time"
 
 	herrors "github.com/letya999/h-hub/shared/errors"
+	"github.com/letya999/h-hub/shared/log"
 )
 
 // Client is the shared outbound HTTP plumbing: bearer token, default
@@ -85,6 +86,9 @@ func (c *Client) open(ctx context.Context, call Call) (*http.Response, error) {
 	}
 	r.Header.Set("Authorization", "Bearer "+c.token)
 	r.Header.Set("Content-Type", "application/json")
+	if id := log.RequestID(ctx); requestIDPattern.MatchString(id) {
+		r.Header.Set("X-Request-Id", id)
+	}
 	if call.Key != "" {
 		r.Header.Set("Idempotency-Key", call.Key)
 	}

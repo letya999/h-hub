@@ -21,6 +21,7 @@ import (
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
+	"github.com/letya999/h-hub/shared/log"
 	"github.com/letya999/h-hub/shared/store"
 )
 
@@ -120,6 +121,10 @@ func connectorRecipeGuidance(ctx context.Context, s *Server, p thv1.ProjectionRe
 }
 
 func beginConnector(ctx context.Context, s *Server, c toolCall, a thv1.ConnectorArgs) (thv1.BeginConnectorResult, error) {
+	ctx = log.Correlate(ctx, c.claims.Run)
+	if s.l != nil {
+		s.l.Info(ctx, "connector source requested")
+	}
 	key, target := a.Recipe, thv1.ConnectorTarget(a.Target)
 	repository, _ := thv1.GitSourceLink(key)
 	if target == "" || key == "" || !a.ValidSourceOptions(repository != "") {
