@@ -1,6 +1,6 @@
 # Resolve published entries and OCI addresses to one recipe
 
-Status: accepted. [Structured recipe target](2026-12-03-connector-recipe-contract.md).
+Status: accepted. [Structured recipe target](2026-11-30-connector-catalog.md).
 
 Resolve MCP Registry and ToolHive entries at request time. Smithery supplies direct remote endpoints. Docker MCP supplies a verified catalog blob with pinned stdio OCI or a remote endpoint. For multiple eligible endpoints the user chooses before review. The recipe pins that endpoint and preserves published header bindings when Bearer is requested.
 

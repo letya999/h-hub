@@ -1,2 +1,0 @@
-# Use one evidenced recipe per connector revision
-See [recipe axes](2026-12-05-recipe-derived-axes.md) and proof `adr.connector-recipe-contract.evidenced-recipe`. Tool-hub pins launch, inventory and access in one digest. SSE pins its stream URL, same-origin POST path and session parameter. Spawn-controller builds offline. Missing or conflicting facts require review before a form opens. An equivalent import preserves the approved digest.

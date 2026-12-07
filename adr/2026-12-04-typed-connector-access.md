@@ -1,2 +1,0 @@
-# Validate the three parts of connector credential access
-See [recipe axes](2026-12-05-recipe-derived-axes.md), [application](2026-12-03-credential-application.md) and proof `adr.credential-application.typed-access`. Independent destination, application and verification checks run before leasing. Remote, HTTP, SSH and CLI bind the approved scope and use. A reviewed SSH or CLI probe may test access by exit code. Broker settlement distinguishes lease expiry, binding revocation and provider-confirmed revocation.
