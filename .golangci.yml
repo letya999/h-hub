@@ -61,6 +61,9 @@ linters:
       check-type-assertions: true
       exclude-functions:
         - '(*database/sql.Tx).Rollback'
+        - 'syscall.Close'
+        - '(*net.UnixListener).Close'
+        - '(*compress/gzip.Reader).Close'
         - '(*database/sql.Rows).Close'
         - '(*database/sql.DB).Close'
         - '(*os.Root).Close'
@@ -70,6 +73,15 @@ linters:
         - '(*io.PipeReader).Close'
         - '(*io.PipeWriter).Close'
     wrapcheck:
+      extra-ignore-sigs:
+        # These common boundaries already preserve typed failures or label database errors.
+        - 'github.com/letya999/h-hub/shared/store.Transaction['
+        - 'github.com/letya999/h-hub/shared/store.ExecTransaction('
+        - 'github.com/letya999/h-hub/shared/store.CollectRows['
+        - 'github.com/letya999/h-hub/shared/store.RowScanner).Scan('
+        - 'github.com/letya999/h-hub/shared/fsm.Machine).Transition('
+      ignore-sig-regexps:
+        - ' [*]github[.]com/letya999/h-hub/shared/errors[.]Error$'
       ignore-package-globs:
         - 'github.com/letya999/h-hub/shared/errors'
       ignoreSigs:
@@ -272,6 +284,13 @@ linters:
       comparison: true
   exclusions:
     rules:
+      # The MCP stream must preserve io.EOF exactly for the SDK's stream transport.
+      - path: '^contracts/worker/v1/mcp_linux[.]go$'
+        linters: [wrapcheck]
+        text: 'sig: func [(][*]bufio[.]Reader[)][.]Read[(]'
+      # Remove with the staged H8 suppression cleanup. The existing per-file ceilings still apply.
+      - linters: [nolintlint]
+        text: 'is unused for linter "(errcheck|wrapcheck)"'
       - path: '^shared/locale/catalog\.go$'
         linters: [revive]
         text: 'file-length-limit: file length is 50[1-5] lines, which exceeds the limit of 500$'
