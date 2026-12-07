@@ -19,4 +19,4 @@ The operator, host and Docker daemon are trusted. Physical access, host or daemo
 
 - Secret pasted into chat, browser replay or cross-origin requests follow the [pairing and envelope ADR](../adr/2026-12-03-credential-intake.md), exercised by `credentials-canary`.
 - Recipient substitution and reflected credentials follow [recipient approval](../adr/2026-12-03-credential-intake.md) and [typed access](../adr/2026-11-30-connector-catalog.md), exercised by `TestReviewedCLIReadsGitThroughApprovedPeer` and `TestMockFormBasicAuthCredentialedCall`.
-- Wrong-account publication and ambiguous verification follow the [credential verdict ADR](../adr/2026-12-04-credential-verdict.md), exercised by `TestOIDCSubjectMustMatchReviewedPermissionAccount` and `TestUncertainVerificationExpiryDiscardsTheDraft`.
+- Wrong-account publication and ambiguous verification follow the [credential verdict ADR](../adr/2026-12-03-credential-lifecycle.md), exercised by `TestOIDCSubjectMustMatchReviewedPermissionAccount` and `TestUncertainVerificationExpiryDiscardsTheDraft`.
