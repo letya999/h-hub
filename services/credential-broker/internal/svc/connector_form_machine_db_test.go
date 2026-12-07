@@ -3,39 +3,28 @@
 package svc
 
 import (
-	"database/sql"
-	"io/fs"
-	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
-	"github.com/letya999/h-hub/shared/seal"
 	"github.com/letya999/h-hub/shared/testkit"
 )
 
-func TestConnectorFormLifecycleMigratesAndExpires(t *testing.T) {
+func TestConnectorFormLifecycleExpires(t *testing.T) {
 	t.Parallel()
 	testkit.Req(t, "adr.credential-lifecycle.auditable-replay")
-	db := openLegacyIntakeFixture(t)
-	now := time.Now().Truncate(time.Second)
-	sealer, err := seal.New(make([]byte, seal.KeyLen))
-	if err != nil {
-		t.Fatal(err)
-	}
-	ops := connectorFormOps{New("credential-broker", db, Deps{Sealer: sealer, Now: func() time.Time { return now }, CheckGrant: allowTestConnectorGrant}, nil)}
-	ready := legacyCredentialIntake(t, ops, "req-import-ready", now, now.Unix())
-	pending := legacyCredentialIntake(t, ops, "req-import-pending", now, nil)
-	if err := migrate(t.Context(), db); err != nil {
-		t.Fatal(err)
-	}
-	lease, err := ops.acquireConnector(t.Context(), cv1.AcquireConnectorReq{Binding: ready})
-	if err != nil || lease.Fields["value"] != "synthetic-intake" {
-		t.Fatalf("migration lost a published credential: %v", err)
+	ops := connectorFormTestBroker(t)
+	now := ops.deps.Now()
+	ops.deps.Now = func() time.Time { return now }
+	ready := stageLifecycleCredential(t, ops, "req-lifecycle-ready")
+	pending := stageLifecycleCredential(t, ops, "req-lifecycle-pending")
+	if state, err := ops.settleConnectorForm(t.Context(), cv1.SettleConnectorFormReq{Binding: ready, Outcome: cv1.ConnectorConfirmed}); err != nil || state.State != "ready" {
+		t.Fatalf("activate ready credential: %s %v", state.State, err)
 	}
 	now = now.Add(2 * time.Minute)
-	count, err := connectorFormMachine.Sweep(t.Context(), db, now, 10, clearConnectorIntake)
+	count, err := connectorFormMachine.Sweep(t.Context(), ops.db, now, 10, clearConnectorIntake)
 	if err != nil || count != 1 {
 		t.Fatalf("expiry moved %d intakes: %v", count, err)
 	}
@@ -44,7 +33,7 @@ func TestConnectorFormLifecycleMigratesAndExpires(t *testing.T) {
 		t.Fatalf("expired intake kept material or the wrong state: %v", err)
 	}
 	var discarded bool
-	if err := db.QueryRowContext(t.Context(), `SELECT v.material IS NULL FROM connector_versions v
+	if err := ops.db.QueryRowContext(t.Context(), `SELECT v.material IS NULL FROM connector_versions v
 		JOIN connector_bindings b ON b.candidate_version=v.id WHERE b.request=?1`, pending.Request).Scan(&discarded); err != nil || !discarded {
 		t.Fatalf("expire did not discard the staged version: %v", err)
 	}
@@ -53,7 +42,48 @@ func TestConnectorFormLifecycleMigratesAndExpires(t *testing.T) {
 	if _, err := ops.settleConnectorForm(t.Context(), cv1.SettleConnectorFormReq{Binding: ready, Outcome: cv1.ConnectorRejected}); herrors.CodeOf(err) != herrors.CodeConflict {
 		t.Fatal("a late failed verification revoked a published credential")
 	}
+	lease, err := ops.acquireConnector(t.Context(), cv1.AcquireConnectorReq{Binding: ready})
+	if err != nil || lease.Fields["value"] != "synthetic-intake" {
+		t.Fatalf("published credential unavailable: %v", err)
+	}
 	assertRevokedBindingPreservesAccount(t, ops, ready)
+}
+
+func stageLifecycleCredential(t *testing.T, ops connectorFormOps, request string) cv1.ConnectorBinding {
+	t.Helper()
+	binding := cv1.ConnectorBinding{Request: request, Owner: "owner", Space: "space", Recipe: "connector", Scope: "scope"}
+	form, err := ops.openConnectorForm(t.Context(), cv1.OpenConnectorFormReq{Binding: binding, Loopback: true, ExpiresAt: ops.deps.Now().Add(time.Minute).Unix()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	submit := cv1.SubmitConnectorFormReq{Request: request, BrowserTicket: form.BrowserTicket, Loopback: true}
+	sealBrokerForm(t, ops, &submit, map[string]string{"value": "synthetic-intake"})
+	if state, err := ops.submitConnectorForm(t.Context(), submit); err != nil || state.State != "pending" {
+		t.Fatalf("stage credential: %s %v", state.State, err)
+	}
+	return binding
+}
+
+func TestBrokerRejectsUnknownSchemaWatermark(t *testing.T) {
+	t.Parallel()
+	ops := connectorFormTestBroker(t)
+	ctx := t.Context()
+	if version, err := schemaVersion(ctx, ops.db); err != nil || version != 1 {
+		t.Fatalf("installed schema version is %d: %v", version, err)
+	}
+	if _, err := ops.db.ExecContext(ctx, `UPDATE meta SET value='2' WHERE key='schema_version'`); err != nil {
+		t.Fatal(err)
+	}
+	db, err := Open(ctx, ops.deps.DBPath, connectorFormTestKey)
+	if db != nil {
+		if closeErr := db.Close(); closeErr != nil {
+			t.Error(closeErr)
+		}
+		t.Fatal("startup returned a handle with an unknown schema version")
+	}
+	if err == nil || !strings.Contains(err.Error(), "schema version 2 exceeds migration head 1") {
+		t.Fatalf("startup accepted an unknown schema version: %v", err)
+	}
 }
 
 func assertRevokedBindingPreservesAccount(t *testing.T, ops connectorFormOps, binding cv1.ConnectorBinding) {
@@ -70,47 +100,4 @@ func assertRevokedBindingPreservesAccount(t *testing.T, ops connectorFormOps, bi
 		WHERE b.request=?1`, binding.Request).Scan(&retained); err != nil || !retained {
 		t.Fatalf("binding revocation erased the account's published version: %v", err)
 	}
-}
-
-func openLegacyIntakeFixture(t *testing.T) *sql.DB {
-	t.Helper()
-	db, err := openDB(filepath.Join(t.TempDir(), "broker.db"), connectorFormTestKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := db.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-	migrationsBeforeLifecycle, err := fs.Glob(migrations, "migrations/000[1-6]_*.sql")
-	if err != nil || len(migrationsBeforeLifecycle) != 6 {
-		t.Fatalf("find preceding migrations: %v", err)
-	}
-	for i, path := range migrationsBeforeLifecycle {
-		raw, err := migrations.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := applyOne(t.Context(), db, i+1, string(raw)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	return db
-}
-
-func legacyCredentialIntake(t *testing.T, ops connectorFormOps, request string, now time.Time, verified any) cv1.ConnectorBinding {
-	t.Helper()
-	binding := cv1.ConnectorBinding{Request: request, Owner: "owner", Space: "space", Recipe: "connector", Scope: "scope"}
-	blob, err := ops.deps.Sealer.Seal(connectorSealPurpose, binding.Request, []byte("synthetic-intake"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := ops.db.ExecContext(t.Context(), `INSERT INTO connector_forms
-		(request,owner,space,recipe,repository,telegram_user,telegram_bot,expires_at,submitted_at,verified_at,sealed)
-		VALUES(?1,?2,?3,?4,?5,10,20,?6,?7,?8,?9)`, binding.Request, binding.Owner, binding.Space, binding.Recipe,
-		binding.Scope, now.Add(time.Minute).Unix(), now.Unix(), verified, blob); err != nil {
-		t.Fatal(err)
-	}
-	return binding
 }

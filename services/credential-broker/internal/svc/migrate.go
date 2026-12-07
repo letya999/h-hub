@@ -14,9 +14,7 @@ import (
 //go:embed migrations
 var migrations embed.FS
 
-// migrate applies numbered migrations in order inside one
-// transaction each; the applied watermark lives in meta. Expand-only
-// like every h-hub schema (rule 30): new files only, no downs.
+// migrate applies gap-free migrations, one transaction per step.
 func migrate(ctx context.Context, db *sql.DB) error {
 	names, err := fs.Glob(migrations, "migrations/*.sql")
 	if err != nil {
@@ -27,10 +25,13 @@ func migrate(ctx context.Context, db *sql.DB) error {
 	if err != nil {
 		return err
 	}
-	for _, name := range names {
-		num, err := migNum(name)
-		if err != nil {
-			return err
+	if cur > len(names) {
+		return fmt.Errorf("schema version %d exceeds migration head %d", cur, len(names))
+	}
+	for idx, name := range names {
+		num := idx + 1
+		if !strings.HasPrefix(name, fmt.Sprintf("migrations/%04d_", num)) {
+			return fmt.Errorf("expected migration %04d, found %s", num, name)
 		}
 		if num <= cur {
 			continue
@@ -61,15 +62,6 @@ func schemaVersion(ctx context.Context, db *sql.DB) (int, error) {
 	n, err := strconv.Atoi(v)
 	if err != nil {
 		return 0, fmt.Errorf("schema version %q: %w", v, err)
-	}
-	return n, nil
-}
-
-func migNum(name string) (int, error) {
-	base := name[strings.LastIndex(name, "/")+1:]
-	n, err := strconv.Atoi(base[:4])
-	if err != nil {
-		return 0, fmt.Errorf("migration name %s: %w", name, err)
 	}
 	return n, nil
 }

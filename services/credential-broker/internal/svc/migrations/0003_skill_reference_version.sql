@@ -1,1 +1,0 @@
-ALTER TABLE skill_bindings ADD COLUMN version INTEGER NOT NULL DEFAULT 0;

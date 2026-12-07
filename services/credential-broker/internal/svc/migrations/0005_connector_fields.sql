@@ -1,1 +1,0 @@
-ALTER TABLE connector_forms ADD COLUMN fields TEXT NOT NULL DEFAULT '';
