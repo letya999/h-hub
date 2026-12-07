@@ -103,8 +103,7 @@ func Probe(ctx context.Context, transport mcp.Transport) (Inventory, error) {
 	return inventory, errors.Join(err, session.Close())
 }
 
-// Call checks the current inventory on the same session used for the call.
-// The caller supplies the digest from the approved record after grant admission.
+// Call checks the approved inventory on the session used for the tool call.
 func Call(ctx context.Context, transport mcp.Transport, digest string, params *mcp.CallToolParams) (*mcp.CallToolResult, error) {
 	if params == nil || params.Name == "" || digest == "" {
 		return nil, errors.New("missing approved tool or inventory")
@@ -153,7 +152,8 @@ func (s *reviewedSession) callReviewed(ctx context.Context, digest string, param
 		return nil, err
 	}
 	result, err := s.CallTool(ctx, params)
-	if s.changed.Load() {
+	// A peer may omit list-change notifications or deliver them late.
+	if err == nil || s.changed.Load() {
 		if checkErr := s.checkInventory(ctx, digest, params.Name); checkErr != nil {
 			return nil, checkErr
 		}
