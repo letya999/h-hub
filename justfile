@@ -149,10 +149,6 @@ skill-projections-transfer:
     {{ run }}-v /var/run/docker.sock:/var/run/docker.sock \
       {{ img }} sh /src/tools/upgrade/skill-projections-transfer.sh
 
-# Switch registry ownership with both database writers stopped.
-skill-cutover:
-    {{ run }}--network {{ HHUB_PROJECT }} -e HHUB_ADMIN_DSN={{ dsn }} {{ img }} go run ./tools/skill-transfer cutover
-
 # Move saved channel bindings after starting the new task-engine and stopping channel-hub.
 conversation-transfer:
     {{ run }}-e HHUB_PROJECT -v /var/run/docker.sock:/var/run/docker.sock {{ img }} sh tools/upgrade/conversation-transfer.sh
