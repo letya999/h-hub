@@ -85,6 +85,11 @@ func confirmPublicBrowser(t *testing.T, s *publicFormStack, browser *http.Client
 	}
 	s.bot.approve(t, s.bot.wait(t, "Confirm only if it shows this code: "+approved.PairingCode))
 	var updated publicBrowserSnapshot
+	t.Cleanup(func() {
+		if updated.Snapshot.State != "open" || len(updated.PublicKey) == 0 || len(updated.Fields) != 2 {
+			t.Logf("replacement form state=%q key=%t fields=%d", updated.Snapshot.State, len(updated.PublicKey) > 0, len(updated.Fields))
+		}
+	})
 	status := publicBrowserAction(t, link, "/status")
 	testkit.Poll(t, 15*time.Second, 200*time.Millisecond, func() bool {
 		updated = readPublicBrowser(t, browser, http.MethodGet, status, s.origin)

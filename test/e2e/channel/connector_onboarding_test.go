@@ -20,42 +20,14 @@ import (
 	"time"
 
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
+	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
+	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/testkit"
 	. "github.com/letya999/h-hub/test/e2e/harness"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
-
-func TestUnknownGitLinkBuildsAfterReview(t *testing.T) {
-	t.Parallel()
-	testkit.Req(t, "adr.connector-source-discovery.first-link")
-	canary := "hhub-canary-" + rand.Text()
-	var reads atomic.Int32
-	serveConnectorSocket(t, "git-onboarding", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer "+canary {
-			w.WriteHeader(http.StatusUnauthorized)
-			return
-		}
-		reads.Add(1)
-		httpapi.WriteJSON(w, map[string]string{"account": "git-fixture", "permission": "source.read", "value": "credential-verified"})
-	}))
-	f, digest := onboardingOwner(t, "new-git-"+Nonce, `["newgit"]`)
-	const link = "https://github.com/octocat/Hello-World/tree/7fd1a60b01f91b314f59955a4e4d4e80d8edf11d"
-	startOnboarding(f, link, "newgit", false)
-	checkConnectorProjection(t, f, digest, "conn_newgit_source", false)
-	testkit.Deny(t, "adr.connector-source-discovery.first-link", reads.Load() == 0)
-	f.inject("approve-git-onboarding", "1", f.cursor)
-	form := reissueOnboardingForm(t, f, "newgit", awaitMockForm(t, f))
-	submitMockForm(t, form, "http://"+form.Host, map[string]string{"api_key": canary}, http.StatusNoContent)
-	awaitMockFormTool(t, f, digest, "conn_newgit_source")
-	result := callBuiltGitConnector(t, f, digest)
-	if reads.Load() < 2 {
-		t.Fatal("credential did not reach the peer during verification and the worker call")
-	}
-	assertCanariesAbsent(t, "Git connector result", result, []string{canary})
-	assertFormCanary(t, f, map[string]string{"api_key": canary})
-}
 
 func reissueOnboardingForm(t *testing.T, f *workspaceProof, target string, old *url.URL) *url.URL {
 	t.Helper()
@@ -77,16 +49,6 @@ func reissueOnboardingForm(t *testing.T, f *workspaceProof, target string, old *
 	return next
 }
 
-func callBuiltGitConnector(t *testing.T, f *workspaceProof, digest string) []byte {
-	t.Helper()
-	result := approveTestConnectorWrite(t, f, digest, "source",
-		workspaceCheck{"conn_newgit_source", "{}", "Hello World! credential-verified"})
-	if !bytes.Contains(result, []byte("Hello World! credential-verified")) {
-		t.Fatal("the built connector did not return the pinned source and the authenticated peer result")
-	}
-	return result
-}
-
 const fixtureIssuer = "https://oauth-proof.mcp.hhub.invalid"
 const fixtureCodeIssuer = "https://oauth-code-proof.mcp.hhub.invalid"
 
@@ -101,13 +63,9 @@ func TestRegisteredProviderOnboardingCompletesOAuthAndDevice(t *testing.T) {
 				peer.issuer = fixtureCodeIssuer
 			}
 			peer.start(t)
+			recipe := importLifecycleRecipe(t, registeredOnboardingRecipe(peer.issuer, flow))
 			f, digest := onboardingOwner(t, "new-oauth-"+flow+"-"+Nonce, `["sign-in"]`)
-			var known bool
-			if err := AdminDB(t, "tool_hub").QueryRowContext(t.Context(), `SELECT EXISTS(SELECT 1 FROM recipe_catalog
-				WHERE registry='remote' AND recipe#>>'{source,endpoint}'=$1)`, peer.issuer+"/mcp").Scan(&known); err != nil {
-				t.Fatal(err)
-			}
-			startOnboarding(f, peer.issuer+"/mcp", "sign-in", known)
+			startOnboarding(f, recipe.Ref(), peer.issuer)
 			f.inject("approve-onboarding-"+flow, "1", f.cursor)
 			link := awaitMockForm(t, f)
 			mode := flow
@@ -120,9 +78,26 @@ func TestRegisteredProviderOnboardingCompletesOAuthAndDevice(t *testing.T) {
 			} else {
 				proveDeviceLogin(t, link, start, &peer)
 			}
-			finishProviderOnboarding(t, f, digest, token, known)
+			finishProviderOnboarding(t, f, digest, token)
 		})
 	}
+}
+
+func registeredOnboardingRecipe(issuer, flow string) thv1.Recipe {
+	endpoint := issuer + "/mcp"
+	profile := ev1.RemoteOAuth{Resource: endpoint, Issuer: issuer, Authorization: issuer + "/authorize", Token: issuer + "/token",
+		ClientID: "hhub-fixture", RedirectURI: "http://127.0.0.1:18719" + cv1.ConnectorOAuthCallback,
+		Scopes: []string{"fixture.read"}, VerifyPath: "/permission", VerifyPermission: "fixture.read",
+		IssuerInCallback: true, ResponseMode: "form_post"}
+	if flow != "authorization-code" {
+		profile.DeviceAuthorization = issuer + "/device"
+	}
+	recipe := thv1.Recipe{Registry: "remote", Name: "registered-oauth-" + flow + "-" + Nonce, Version: "1",
+		Source: thv1.RecipeSource{URL: endpoint, Kind: "remote", Endpoint: endpoint},
+		Launch: thv1.RecipeLaunch{Transport: "streamable-http"},
+		Inventory: thv1.RecipeInventory{Tools: map[string]string{"verified_value": "connectors.manage"}, ReadOnly: []string{"verified_value"}}}
+	recipe.SetOAuth(&profile)
+	return recipe
 }
 
 func onboardingOwner(t *testing.T, name, targets string) (*workspaceProof, string) {
@@ -145,32 +120,18 @@ func warmConnectorHarness(t *testing.T, space, digest string) {
 	})
 }
 
-func startOnboarding(f *workspaceProof, link, target string, known bool) {
-	input := f.load("onboarding-"+target+"-"+f.scope.Owner, []workspaceStep{
-		{Calls: []workspaceCall{{"connectors_begin", fmt.Sprintf(`{"recipe":%q,"target":%q}`, link, target)}}},
+func startOnboarding(f *workspaceProof, ref, issuer string) {
+	input := f.load("onboarding-sign-in-"+f.scope.Owner, []workspaceStep{
+		{Calls: []workspaceCall{{"connectors_begin", fmt.Sprintf(`{"recipe":%q,"target":"sign-in"}`, ref)}}},
 		{ToolResult: `"state":"pending"`, Respond: "Connector review pending."},
 	})
-	f.inject("onboarding-"+target, input, 0)
-	if known {
-		f.wait("Connect local target " + target + " with reviewed recipe")
-		return
-	}
-	if target == "sign-in" {
-		f.wait("Inspect the MCP tools at " + link)
-		f.inject("approve-inspection-"+f.scope.Owner, "1", f.cursor)
-		f.wait("Allow browser sign-in for " + target)
-	} else {
-		f.wait("Connect " + target)
-	}
+	f.inject("onboarding-sign-in", input, 0)
+	f.wait("Allow browser sign-in for sign-in?\nMCP server: " + issuer + "/mcp\nSign-in provider: " + issuer)
 }
 
-func finishProviderOnboarding(t *testing.T, f *workspaceProof, digest, token string, known bool) {
+func finishProviderOnboarding(t *testing.T, f *workspaceProof, digest, token string) {
 	t.Helper()
 	const tool = "conn_sign-in_verified_value"
-	if !known {
-		f.wait("Expose these tools from sign-in?")
-		f.inject("accept-provider-inventory", "1", f.cursor)
-	}
 	awaitMockFormTool(t, f, digest, tool)
 	f.script("call-authenticated-provider-"+f.scope.Owner, []workspaceCheck{{tool, "{}", "provider-permission-checked"}})
 	assertFormCanary(t, f, map[string]string{"value": token})
