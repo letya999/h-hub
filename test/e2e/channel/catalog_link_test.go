@@ -47,13 +47,13 @@ func TestCatalogLinkConnectsInSameConversation(t *testing.T) {
 	f.script("search-catalog-clock", []workspaceCheck{{"connectors_search", `{"query":"io.github.stacklok/time"}`, "/time/server.json"}})
 	approvePublicClock(t, f, publicClockCatalog, granted.Digest)
 	checkConnectorProjection(t, f, granted.Digest, projected, true)
-	f.script("tokyo-time", []workspaceCheck{{projected, `{"timezone":"Asia/Tokyo"}`, "+09:00"}})
+	approveTestConnectorWrite(t, f, granted.Digest, "get_current_time", workspaceCheck{projected, `{"timezone":"Asia/Tokyo"}`, "+09:00"})
 	approveConnectorRestart(f, "publicclock")
-	f.script("time-after-restart", []workspaceCheck{{projected, `{"timezone":"UTC"}`, "+00:00"}})
+	approveTestConnectorWrite(t, f, granted.Digest, "get_current_time", workspaceCheck{projected, `{"timezone":"UTC"}`, "+00:00"})
 	deleteConnectorAndVerifyZero(t, f, granted.Digest, "publicclock", projected)
 	const packagePage = "https://github.com/stacklok/dockyard/pkgs/container/dockyard%2Fuvx%2Fmcp-server-time?tag=2026.11.27"
 	approvePublicClock(t, f, packagePage, granted.Digest)
-	f.script("time-from-image", []workspaceCheck{{projected, `{"timezone":"Asia/Tokyo"}`, "+09:00"}})
+	approveTestConnectorWrite(t, f, granted.Digest, "get_current_time", workspaceCheck{projected, `{"timezone":"Asia/Tokyo"}`, "+09:00"})
 }
 
 func TestDockerCatalogConnectsInSameConversation(t *testing.T) {
@@ -70,8 +70,8 @@ func TestDockerCatalogConnectsInSameConversation(t *testing.T) {
 	checkConnectorProjection(t, f, active.Digest, projected, false)
 	f.inject("docker-catalog-approved", "1", f.cursor)
 	f.wait("Connector connected. Its tools are available")
-	f.script("docker-catalog-call", []workspaceCheck{{projected,
-		`{"thought":"Read the Docker catalog proof","thoughtNumber":1,"totalThoughts":1,"nextThoughtNeeded":false}`, "thoughtHistoryLength"}})
+	approveTestConnectorWrite(t, f, active.Digest, "sequentialthinking", workspaceCheck{projected,
+		`{"thought":"Read the Docker catalog proof","thoughtNumber":1,"totalThoughts":1,"nextThoughtNeeded":false}`, "thoughtHistoryLength"})
 }
 
 func approvePublicClock(t *testing.T, f *workspaceProof, source, digest string) {

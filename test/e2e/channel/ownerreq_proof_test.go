@@ -149,7 +149,7 @@ func TestOwnerApprovalOutcomes(t *testing.T) {
 		res, err := cl.GetRequest(context.Background(), orv1.GetReq{Request: yesID})
 		return err == nil && res.State == "answered" && res.Answer == "yes"
 	})
-	accepted := WaitMock(t, owner, next, locale.T(locale.EN, "channel.request-accepted"), 30*time.Second)
+	accepted := WaitMock(t, owner, next, locale.T(locale.EN, "channel.connector-ready"), 30*time.Second)
 	if _, err := MockClient(t, owner, "Inject").Inject(context.Background(),
 		cv1.InjectReq{External: owner, UpdateID: Idem("repeated-yes"), Text: "1", ReplyTo: cursor}); err != nil {
 		t.Fatal(err)

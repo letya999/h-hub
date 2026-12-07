@@ -42,7 +42,7 @@ func TestUnknownGitLinkBuildsAfterReview(t *testing.T) {
 	}))
 	f, digest := onboardingOwner(t, "new-git-"+Nonce, `["newgit"]`)
 	const link = "https://github.com/octocat/Hello-World/tree/7fd1a60b01f91b314f59955a4e4d4e80d8edf11d"
-	startOnboarding(f, link, "newgit")
+	startOnboarding(f, link, "newgit", false)
 	checkConnectorProjection(t, f, digest, "conn_newgit_source", false)
 	testkit.Deny(t, "adr.connector-source-discovery.first-link", reads.Load() == 0)
 	f.inject("approve-git-onboarding", "1", f.cursor)
@@ -107,7 +107,7 @@ func TestRegisteredProviderOnboardingCompletesOAuthAndDevice(t *testing.T) {
 				WHERE registry='remote' AND recipe#>>'{source,endpoint}'=$1)`, peer.issuer+"/mcp").Scan(&known); err != nil {
 				t.Fatal(err)
 			}
-			startOnboarding(f, peer.issuer+"/mcp", "sign-in")
+			startOnboarding(f, peer.issuer+"/mcp", "sign-in", known)
 			f.inject("approve-onboarding-"+flow, "1", f.cursor)
 			link := awaitMockForm(t, f)
 			mode := flow
@@ -145,13 +145,19 @@ func warmConnectorHarness(t *testing.T, space, digest string) {
 	})
 }
 
-func startOnboarding(f *workspaceProof, link, target string) {
+func startOnboarding(f *workspaceProof, link, target string, known bool) {
 	input := f.load("onboarding-"+target+"-"+f.scope.Owner, []workspaceStep{
 		{Calls: []workspaceCall{{"connectors_begin", fmt.Sprintf(`{"recipe":%q,"target":%q}`, link, target)}}},
 		{ToolResult: `"state":"pending"`, Respond: "Connector review pending."},
 	})
 	f.inject("onboarding-"+target, input, 0)
+	if known {
+		f.wait("Connect local target " + target + " with reviewed recipe")
+		return
+	}
 	if target == "sign-in" {
+		f.wait("Inspect the MCP tools at " + link)
+		f.inject("approve-inspection-"+f.scope.Owner, "1", f.cursor)
 		f.wait("Allow browser sign-in for " + target)
 	} else {
 		f.wait("Connect " + target)

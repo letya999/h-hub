@@ -52,7 +52,8 @@ func TestRemoteMCPSmitheryConnectsInSameConversation(t *testing.T) {
 	reviewRemoteTools(t, f, active.Digest, remoteFixture{
 		"https://www.smithery.ai/servers/vercel/grep", "https://mcp.grep.app/", "grep", tool,
 	})
-	f.script("smithery-read", []workspaceCheck{{tool, `{"query":"func WithTimeout(","repo":"golang/go","path":"src/context/context.go"}`, "golang/go"}})
+	approveTestConnectorWrite(t, f, active.Digest, "searchGitHub", workspaceCheck{tool,
+		`{"query":"func WithTimeout(","repo":"golang/go","path":"src/context/context.go"}`, "golang/go"})
 }
 
 func TestRemoteMCPOAuthReviewsLoginInSameConversation(t *testing.T) {

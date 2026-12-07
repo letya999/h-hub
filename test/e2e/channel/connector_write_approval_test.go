@@ -4,6 +4,7 @@ package channel
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -69,26 +70,39 @@ func TestConnectorWriteWaitsForOneExactApproval(t *testing.T) {
 
 func approveTestConnectorWrite(t *testing.T, f *workspaceProof, digest, actual string, check workspaceCheck) json.RawMessage {
 	t.Helper()
-	mark := f.scope.Owner + "-" + check.name
+	mark := f.scope.Owner + "-" + check.name + "-" + rand.Text()
 	input := f.load(mark, []workspaceStep{
 		{Calls: []workspaceCall{{check.name, check.args}}},
 		{ToolResult: `"state":"pending"`, Respond: "waiting for one write"},
 	})
 	f.chat(mark, input, "Run "+actual+" once?")
+	var job string
+	if err := AdminDB(t, "task_engine").QueryRowContext(t.Context(),
+		`SELECT id FROM jobs WHERE owner=$1 AND space=$2 AND input=$3`, f.scope.Owner, f.scope.Space, input).Scan(&job); err != nil {
+		t.Fatal(err)
+	}
 	f.inject(mark+"-yes", "1", f.cursor)
-	client, req := connectorWriteReplay(t, f, digest, check.name)
+	client, req := connectorWriteReplay(t, f, digest, check.name, job)
+	if string(req.Arguments) != check.args {
+		t.Fatalf("approved changed connector arguments: %s", req.Arguments)
+	}
+	db := AdminDB(t, "tool_hub")
 	var raw json.RawMessage
 	testkit.Poll(t, 30*time.Second, 100*time.Millisecond, func() bool {
 		res, err := client.Invoke(t.Context(), req)
 		raw = res.Result
-		return err == nil && !res.OwnerApproval && strings.Contains(string(raw), check.result)
+		var outcome string
+		seen := db.QueryRowContext(t.Context(), `SELECT action_result FROM owner_requests
+			WHERE job=$1 AND starts_with(action_key,'durable/connector-write/')`, job).Scan(&outcome)
+		return err == nil && !res.OwnerApproval && seen == nil && outcome == "channel.phase.done" &&
+			strings.Contains(string(raw), check.result)
 	})
 	return raw
 }
 
 func assertConnectorWriteReplay(t *testing.T, f *workspaceProof, digest, tool string) {
 	t.Helper()
-	client, req := connectorWriteReplay(t, f, digest, tool)
+	client, req := connectorWriteReplay(t, f, digest, tool, "")
 	testkit.Poll(t, 10*time.Second, 100*time.Millisecond, func() bool {
 		res, err := client.Invoke(t.Context(), req)
 		return err == nil && !res.OwnerApproval && strings.Contains(string(res.Result), "exact note stored")
@@ -105,15 +119,15 @@ func assertConnectorWriteReplay(t *testing.T, f *workspaceProof, digest, tool st
 	}
 }
 
-func connectorWriteReplay(t *testing.T, f *workspaceProof, digest, tool string) (thv1.Client, thv1.InvokeReq) {
+func connectorWriteReplay(t *testing.T, f *workspaceProof, digest, tool, jobID string) (thv1.Client, thv1.InvokeReq) {
 	t.Helper()
 	var job, run, key, args string
 	if err := AdminDB(t, "tool_hub").QueryRowContext(t.Context(), `SELECT job,run,review->>'Key',review->>'Args'
 		FROM (
 			SELECT job,run,substring(action_key from '{.*$')::jsonb AS review
 			FROM owner_requests WHERE owner=$1 AND space=$2 AND starts_with(action_key,'durable/connector-write/')
-		) AS approved WHERE review->>'Tool'=$3`,
-		f.scope.Owner, f.scope.Space, tool).Scan(&job, &run, &key, &args); err != nil {
+		) AS approved WHERE review->>'Tool'=$3 AND ($4='' OR job=$4)`,
+		f.scope.Owner, f.scope.Space, tool, jobID).Scan(&job, &run, &key, &args); err != nil {
 		t.Fatal(err)
 	}
 	token := MintRunToken(t, f.scope, job, run, digest)
