@@ -197,6 +197,11 @@ jobs:
       - run: sh tools/ci/stack.sh
       - run: bash tools/ci/run-e2e.sh load
       - run: bash tools/ci/restore.sh
+      - name: Show failed rehearsal service state
+        if: failure()
+        run: |
+          docker compose -f deploy/compose.yaml --profile test ps -a
+          docker compose -f deploy/compose.yaml --profile test logs --no-color --tail 80 channel-hub task-engine spawn-controller model-gateway
 
   ci-ok:
     name: check

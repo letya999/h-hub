@@ -32,3 +32,17 @@ status=0
 BACKUP_CASE='backup failure' sh "$script" > "$scratch/events" 2>&1 || status=$?
 test "$status" -eq 23
 test "$(cat "$scratch/events")" = cleanup
+
+. "$(dirname "$script")/../backup/sessions.sh"
+probe_hubctl() {
+    case "$*" in
+        'chat probe remember marker')
+            printf 'sent\n' >> "$scratch/probe-events"
+            echo 'Working'
+            ;;
+        'chat read probe') echo 'answer: remember marker' ;;
+        *) return 1 ;;
+    esac
+}
+expect_session_reply probe_hubctl probe 'answer: remember marker' 'remember marker'
+test "$(cat "$scratch/probe-events")" = sent
