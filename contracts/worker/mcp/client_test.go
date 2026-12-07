@@ -115,7 +115,7 @@ func testTransport(t *testing.T, server *mcp.Server) mcp.Transport {
 	return client
 }
 
-func TestToolsListChangedRereadsTheAuthenticatedSession(t *testing.T) {
+func TestToolCallRereadsTheAuthenticatedSession(t *testing.T) {
 	t.Parallel()
 	const invariant = "adr.mcp-inventory-admission.review-boundary"
 	testkit.Req(t, invariant)
@@ -134,21 +134,21 @@ func TestToolsListChangedRereadsTheAuthenticatedSession(t *testing.T) {
 	state, approved := testReviewedSession(t, server)
 	params := &mcp.CallToolParams{Name: "read", Arguments: map[string]any{}}
 	tool(original)
-	testkit.Poll(t, 5*time.Second, 10*time.Millisecond, state.changed.Load)
 	if _, err := state.callReviewed(ctx, approved.Digest, params); err != nil || calls.Load() != 1 {
 		t.Fatalf("unchanged inventory was not retained: %v", err)
 	}
 	tool("Read a different source")
-	testkit.Poll(t, 5*time.Second, 10*time.Millisecond, state.changed.Load)
 	_, err := state.callReviewed(ctx, approved.Digest, params)
 	testkit.Deny(t, invariant, IsInventoryChange(err) && calls.Load() == 1)
 }
 
-func TestInventoryNotificationFencesAnInFlightResult(t *testing.T) {
+func TestInventoryChangeFencesAnInFlightResultWithoutNotifications(t *testing.T) {
 	t.Parallel()
 	const invariant = "adr.mcp-inventory-admission.review-boundary"
 	testkit.Req(t, invariant)
-	server := mcp.NewServer(&mcp.Implementation{Name: "fixture", Version: "1"}, nil)
+	server := mcp.NewServer(&mcp.Implementation{Name: "fixture", Version: "1"}, &mcp.ServerOptions{
+		Capabilities: &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
+	})
 	entered, finish := make(chan struct{}), make(chan struct{})
 	mcp.AddTool(server, &mcp.Tool{Name: "read"}, func(ctx context.Context, _ *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 		close(entered)
@@ -174,7 +174,6 @@ func TestInventoryNotificationFencesAnInFlightResult(t *testing.T) {
 	mcp.AddTool(server, &mcp.Tool{Name: "unreviewed"}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
 		return nil, nil, nil
 	})
-	testkit.Poll(t, 5*time.Second, 10*time.Millisecond, state.changed.Load)
 	close(finish)
 	select {
 	case denied := <-refused:
