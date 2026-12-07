@@ -136,12 +136,16 @@ type packageFile struct {
 }
 
 func checkShapes(root string, files []string, limits map[string]shapeLimit) error {
+	suppressions, err := suppressionLimits()
+	if err != nil {
+		return err
+	}
 	types := typesByName{}
 	fset := token.NewFileSet()
 	names := map[string]string{}
 	var parsed []packageFile
 	for _, file := range files {
-		pkg, err := parsePackageFile(root, file, fset)
+		pkg, err := parsePackageFile(root, file, fset, suppressions)
 		if err != nil {
 			return err
 		}
@@ -161,15 +165,18 @@ func checkShapes(root string, files []string, limits map[string]shapeLimit) erro
 	return violations
 }
 
-func parsePackageFile(root, file string, fset *token.FileSet) (packageFile, error) {
-	rel, err := filepath.Rel(root, filepath.Dir(file))
+func parsePackageFile(root, file string, fset *token.FileSet, suppressions map[string]map[string]int) (packageFile, error) {
+	rel, err := filepath.Rel(root, file)
 	if err != nil {
 		return packageFile{}, fmt.Errorf("archtest relative package: %w", err)
 	}
-	dir := filepath.ToSlash(rel)
-	f, err := parser.ParseFile(fset, file, nil, parser.SkipObjectResolution)
+	dir := filepath.ToSlash(filepath.Dir(rel))
+	f, err := parser.ParseFile(fset, file, nil, parser.SkipObjectResolution|parser.ParseComments)
 	if err != nil {
 		return packageFile{}, fmt.Errorf("archtest parse %s: %w", file, err)
+	}
+	if err := checkSuppressions(file, f.Comments, suppressions[filepath.ToSlash(rel)]); err != nil {
+		return packageFile{}, err
 	}
 	if err := checkContractIO(file, dir, f); err != nil {
 		return packageFile{}, err

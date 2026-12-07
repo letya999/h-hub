@@ -1,0 +1,225 @@
+"cmd/cellinit/internal/cellinit/exec.go":
+  errcheck: 1
+"cmd/cellinit/internal/cellinit/harden_linux.go":
+  errcheck: 2
+"cmd/cellinit/internal/cellinit/mcp_linux.go":
+  errcheck: 1
+"cmd/cellinit/internal/cellinit/pty_linux.go":
+  errcheck: 2
+"cmd/cellinit/internal/cellinit/reviewed_cli_linux.go":
+  wrapcheck: 1
+"cmd/cellinit/internal/cellinit/session_linux.go":
+  errcheck: 7
+"cmd/cellinit/internal/cellinit/terminal_linux.go":
+  errcheck: 2
+"cmd/cellinit/main.go":
+  errcheck: 1
+"cmd/hubctl/install/doctor.go":
+  errcheck: 2
+"cmd/hubctl/install/init.go":
+  errcheck: 1
+"cmd/hubctl/secret/secret.go":
+  errcheck: 4
+"cmd/keydist/recipes.go":
+  errcheck: 1
+"contracts/egress/v1/proxy_lease.go":
+  wrapcheck: 2
+"contracts/model/v1/fake.go":
+  wrapcheck: 1
+"contracts/toolhub/registry/skill_bundle.go":
+  errcheck: 1
+"contracts/toolhub/v1/connector_worker_inventory.go":
+  wrapcheck: 3
+"contracts/toolhub/v1/skill_bundle.go":
+  errcheck: 1
+"contracts/worker/mcp/worker_linux.go":
+  wrapcheck: 1
+"contracts/worker/v1/connection.go":
+  errcheck: 2
+"contracts/worker/v1/listen.go":
+  errcheck: 3
+"contracts/worker/v1/mcp_linux.go":
+  wrapcheck: 1
+"internal/descriptor/descriptor.go":
+  wrapcheck: 1
+"services/channel-hub/internal/svc/status.go":
+  wrapcheck: 1
+"services/channel-hub/internal/svc/telegram_test.go":
+  errcheck: 2
+"services/credential-broker/internal/svc/connector_form_correction.go":
+  wrapcheck: 1
+"services/credential-broker/internal/svc/connector_form_envelope.go":
+  wrapcheck: 4
+"services/credential-broker/internal/svc/connector_forms.go":
+  wrapcheck: 2
+"services/credential-broker/internal/svc/connector_intake_decision.go":
+  wrapcheck: 1
+"services/credential-broker/internal/svc/oauth_device.go":
+  wrapcheck: 2
+"services/credential-broker/internal/svc/oauth_device_poll.go":
+  wrapcheck: 2
+"services/credential-broker/internal/svc/oauth_forms.go":
+  wrapcheck: 4
+"services/credential-broker/internal/svc/oauth_machine.go":
+  wrapcheck: 2
+"services/credential-broker/internal/svc/oauth_refresh.go":
+  wrapcheck: 1
+"services/credential-broker/internal/svc/oauth_store.go":
+  wrapcheck: 4
+"services/credential-broker/internal/svc/ops.go":
+  wrapcheck: 2
+"services/credential-broker/internal/svc/recovery.go":
+  wrapcheck: 1
+"services/credential-broker/internal/svc/skills.go":
+  wrapcheck: 1
+"services/credential-broker/internal/svc/sqlitedrv.go":
+  errcheck: 3
+"services/credential-broker/internal/svc/store.go":
+  wrapcheck: 2
+"services/credential-broker/recovery.go":
+  errcheck: 1
+"services/egress-gateway/internal/gitsource/catalog.go":
+  wrapcheck: 1
+"services/egress-gateway/internal/svc/catalog.go":
+  wrapcheck: 1
+"services/egress-gateway/internal/svc/catalog_discovery.go":
+  wrapcheck: 1
+"services/egress-gateway/internal/svc/catalog_git.go":
+  wrapcheck: 1
+"services/egress-gateway/internal/svc/catalog_oci.go":
+  wrapcheck: 1
+"services/egress-gateway/internal/svc/file_exec_linux.go":
+  errcheck: 1
+  wrapcheck: 1
+"services/egress-gateway/internal/svc/local_mcp.go":
+  wrapcheck: 1
+"services/egress-gateway/internal/svc/oauth_provider.go":
+  wrapcheck: 1
+"services/egress-gateway/internal/svc/proxy.go":
+  errcheck: 3
+  wrapcheck: 1
+"services/egress-gateway/internal/svc/proxy_test.go":
+  errcheck: 1
+"services/egress-gateway/internal/svc/ssh.go":
+  wrapcheck: 1
+"services/egress-gateway/internal/svc/web_search.go":
+  wrapcheck: 1
+"services/harness-runtime/internal/svc/model_catalog.go":
+  wrapcheck: 2
+"services/harness-runtime/internal/svc/relay.go":
+  wrapcheck: 1
+"services/harness-runtime/internal/svc/runner.go":
+  wrapcheck: 1
+"services/ingress-gateway/internal/svc/oauth.go":
+  wrapcheck: 1
+"services/spawn-controller/internal/backend/git_archive.go":
+  errcheck: 1
+"services/spawn-controller/internal/svc/worker_loops.go":
+  nilerr: 2
+"services/spawn-controller/internal/svc/worker_ops.go":
+  wrapcheck: 1
+"services/spawn-controller/internal/svc/worker_package.go":
+  wrapcheck: 1
+"services/spawn-controller/internal/svc/worker_scope.go":
+  wrapcheck: 1
+"services/spawn-controller/internal/svc/workspace.go":
+  wrapcheck: 1
+"services/tool-hub/internal/ownerreq/action.go":
+  wrapcheck: 2
+"services/tool-hub/internal/ownerreq/ops.go":
+  wrapcheck: 12
+"services/tool-hub/internal/ownerreq/store.go":
+  wrapcheck: 1
+"services/tool-hub/internal/svc/connector_attempt.go":
+  gocognit: 1
+  wrapcheck: 3
+"services/tool-hub/internal/svc/connector_operation.go":
+  cyclop: 1
+  gocognit: 1
+"services/tool-hub/internal/svc/connectors_credentials.go":
+  wrapcheck: 1
+"services/tool-hub/internal/svc/connectors_edit.go":
+  wrapcheck: 2
+"services/tool-hub/internal/svc/connectors_external.go":
+  wrapcheck: 1
+"services/tool-hub/internal/svc/connectors_finalize.go":
+  wrapcheck: 1
+"services/tool-hub/internal/svc/connectors_invoke.go":
+  wrapcheck: 2
+"services/tool-hub/internal/svc/connectors_oauth.go":
+  wrapcheck: 2
+"services/tool-hub/internal/svc/connectors_ops.go":
+  wrapcheck: 5
+"services/tool-hub/internal/svc/connectors_packages.go":
+  wrapcheck: 1
+"services/tool-hub/internal/svc/connectors_registry.go":
+  wrapcheck: 8
+"services/tool-hub/internal/svc/connectors_removal.go":
+  wrapcheck: 2
+"services/tool-hub/internal/svc/connectors_restart.go":
+  wrapcheck: 4
+"services/tool-hub/internal/svc/connectors_store.go":
+  wrapcheck: 3
+"services/tool-hub/internal/svc/oci.go":
+  wrapcheck: 3
+"services/tool-hub/internal/svc/ops.go":
+  wrapcheck: 2
+"services/tool-hub/internal/svc/registry_changes.go":
+  wrapcheck: 1
+"services/tool-hub/internal/svc/registry_inventory.go":
+  wrapcheck: 1
+"services/tool-hub/internal/svc/registry_projection.go":
+  wrapcheck: 3
+"services/tool-hub/internal/svc/registry_sources.go":
+  wrapcheck: 1
+"services/tool-hub/internal/svc/registry_store.go":
+  wrapcheck: 2
+"services/tool-hub/internal/svc/skill_revision_files.go":
+  wrapcheck: 2
+"services/tool-hub/internal/svc/skill_revision_transfer.go":
+  wrapcheck: 1
+"services/tool-hub/internal/svc/skill_workspace.go":
+  wrapcheck: 1
+"services/tool-hub/internal/svc/svc.go":
+  wrapcheck: 1
+"services/tool-hub/internal/svc/terminal.go":
+  wrapcheck: 1
+"services/tool-hub/internal/svc/terminal_receipt.go":
+  wrapcheck: 2
+"services/tool-hub/internal/svc/workspace_access.go":
+  wrapcheck: 2
+"services/tool-hub/internal/svc/workspace_ops.go":
+  wrapcheck: 1
+"shared/fsm/schema.go":
+  errcheck: 2
+"shared/fsm/sql.go":
+  wrapcheck: 3
+"shared/httpapi/httpapi.go":
+  errcheck: 2
+"shared/locale/catalog.go":
+  dupl: 2
+"shared/locale/locale_test.go":
+  cyclop: 1
+  gocognit: 1
+"shared/log/log.go":
+  errcheck: 1
+"shared/peertls/transport.go":
+  wrapcheck: 1
+"shared/store/files.go":
+  errcheck: 1
+"shared/testkit/testkit.go":
+  errcheck: 2
+"shared/workspacefs/files.go":
+  errcheck: 1
+"test/e2e/lifecycle/terminal_confinement_test.go":
+  errcheck: 1
+"test/reference/mcp_live_test.go":
+  errcheck: 1
+"test/scripted-model/main.go":
+  gocritic: 1
+"tools/devenv/main.go":
+  errcheck: 1
+"tools/skill-transfer/main.go":
+  forbidigo: 1
+"tools/tracecheck/main.go":
+  errcheck: 1

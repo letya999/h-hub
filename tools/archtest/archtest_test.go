@@ -39,6 +39,8 @@ func TestBudgetLines(t *testing.T) {
 func TestBroken(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ fixture, omit, want string }{
+		{"suppression-errcheck", "", "1 nolint:errcheck directives, max 0"},
+		{"suppression-wrapcheck", "", "1 nolint:wrapcheck directives, max 0"},
 		{"type-fields", "", "svc/Combined has 21 fields, max 20"},
 		{"type-operations", "", "svc/Controller has 21 operations, max 20"},
 		{"type-operations", "indirect.go", "svc/Controller has 21 operations, max 20"},

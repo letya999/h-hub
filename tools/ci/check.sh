@@ -1,6 +1,24 @@
 #!/bin/sh
 set -eu
 
+# Keep the measured legacy findings outside the added-line check.
+check_magic() (
+    patch=$(mktemp)
+    trap 'rm -f -- "$patch"' EXIT
+    if [ "$1" = commit ]; then
+        git diff --cached --no-renames --unified=0 -- '*.go' > "$patch"
+    else
+        base=78788f93b7477b684698966712e0f4fd0dc33971
+        if ! git merge-base --is-ancestor "$base" HEAD; then
+            base=${BASE:-HEAD^}
+        fi
+        git diff --no-renames --unified=0 "$base" HEAD -- '*.go' > "$patch"
+    fi
+    if [ -s "$patch" ]; then
+        golangci-lint run --no-config --default=none -E mnd --build-tags libsqlite3 --new-from-patch="$patch" ./...
+    fi
+)
+
 # The same commands run on the workstation and in CI.
 case "${1:?specify static, unit-db, fast or commit}" in
     static)
@@ -8,6 +26,7 @@ case "${1:?specify static, unit-db, fast or commit}" in
         case "${BASE:-}" in
             0000000000000000000000000000000000000000) BASE= ;;
         esac
+        check_magic static
         go test -count=1 ./tools/gates -args -commit-base "${BASE:-}" -commit-head "${POLICY_HEAD:-}"
         go test -count=1 ./tools/archtest ./tools/meta ./internal/descriptor
         go run ./tools/descriptor check
@@ -43,6 +62,7 @@ case "${1:?specify static, unit-db, fast or commit}" in
     commit)
         gitleaks git --staged --redact .
         golangci-lint run --build-tags libsqlite3 ./...
+        check_magic commit
         go vet -tags libsqlite3 ./...
         go test -count=1 ./tools/gates ./tools/archtest
         changes=$(git diff --cached --no-renames --name-only)
