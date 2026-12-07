@@ -19,7 +19,7 @@ Cap documentation words, ADR count and non-table line width.
 2026-12-07:
 
 - Match 6e6d770 temporarily, cut 3,000 production lines by stage 8 and tighten after each stage.
-- Limit documentation to 208 characters per non-table line.
+- Limit non-table documentation lines to 208 characters.
 - Allow justified increases and exact type exceptions after reducing coupling. Default to 20.
   Tighten each exception as its type shrinks. Budget archtest for expanded types,
   operation counts and budget commands.
@@ -28,13 +28,13 @@ Cap documentation words, ADR count and non-table line width.
 - Allow four e2e lines for Hermes timing, eight tool-hub lines for terminal approval provenance
   and 25 e2e lines for connector approval regressions. Tighten after stage 1.
 - Allow 22 meta-test lines for OAuth import denials and exact exceptions until stage 7.
-- For H8, allow up to 120 production and 20 test lines for cleanup, error context and limits.
-- For H10, allow nine production and nine test lines for checked subtests and refusal evidence.
-- Budget 57 test lines for live MCP registry comparison.
+- H8 permits up to 120 production and 20 test lines for cleanup, error context and limits.
+- H10 permits nine production and nine test lines for checked subtests and refusal evidence.
+- Allow 57 MCP registry test lines plus 1 production and 35 test lines for passport restart.
 
 ## Invariants
 
-Every change fits the active ceilings. Each increase requires an owner-decision commit.
+Changes fit active ceilings. Increases require owner-decision commits.
 
 ## Rejected
 
