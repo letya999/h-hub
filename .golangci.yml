@@ -251,9 +251,6 @@ linters:
       comparison: true
   exclusions:
     rules:
-      # Remove this transition rule together with the migration's duplicate directives.
-      - linters: [nolintlint]
-        text: 'directive .* is unused for linter "(errcheck|wrapcheck)"'
       - path: 'services/.*/internal/config'
         linters: [forbidigo]
         text: 'os\.(Getenv|LookupEnv)'
