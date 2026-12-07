@@ -13,6 +13,6 @@ type CheckGrantResp struct {
 
 func CheckGrant(ctx context.Context, c *Client, r CheckGrantReq) (CheckGrantResp, error) {
 	var out CheckGrantResp
-	err := call(c, ctx, "CheckGrant", r, &out)
+	err := call(c.T, ctx, "CheckGrant", r, &out)
 	return out, err
 }

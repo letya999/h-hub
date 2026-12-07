@@ -16,6 +16,6 @@ type EditConfigReq struct {
 
 func (c *Client) EditConfig(ctx context.Context, req EditConfigReq) (ActivateResp, error) {
 	var out ActivateResp
-	err := call(c, ctx, "EditConfig", req, &out)
+	err := call(c.T, ctx, "EditConfig", req, &out)
 	return out, err
 }

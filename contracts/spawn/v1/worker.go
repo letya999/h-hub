@@ -91,28 +91,28 @@ type PackageImage struct {
 
 func BuildPackage(ctx context.Context, c *Client, lock wv1.PackageLock) (PackageImage, error) {
 	var out PackageImage
-	err := call(c, ctx, "BuildPackage", lock, &out)
+	err := call(c.T, ctx, "BuildPackage", lock, &out)
 	return out, err
 }
 
 func (c *Client) PinWorkerImage(ctx context.Context, r ClaimWorkerReq) error {
-	return call(c, ctx, "PinWorkerImage", r, nil)
+	return call(c.T, ctx, "PinWorkerImage", r, nil)
 }
 
 func (c *Client) ClaimWorker(ctx context.Context, r ClaimWorkerReq) (ClaimWorkerResp, error) {
 	var out ClaimWorkerResp
-	err := call(c, ctx, "ClaimWorker", r, &out)
+	err := call(c.T, ctx, "ClaimWorker", r, &out)
 	return out, err
 }
 
 func (c *Client) WorkerLease(ctx context.Context, r WorkerLeaseReq) (WorkerLeaseResp, error) {
 	var out WorkerLeaseResp
-	err := call(c, ctx, "WorkerLease", r, &out)
+	err := call(c.T, ctx, "WorkerLease", r, &out)
 	return out, err
 }
 
 func (c *Client) VerifyWorker(ctx context.Context, r VerifyWorkerReq) (VerifyWorkerResp, error) {
 	var out VerifyWorkerResp
-	err := call(c, ctx, "VerifyWorker", r, &out)
+	err := call(c.T, ctx, "VerifyWorker", r, &out)
 	return out, err
 }

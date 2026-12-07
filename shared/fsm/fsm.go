@@ -83,7 +83,7 @@ func New(s Spec) (*Machine, error) {
 	if err := checkSchema(m.schema); err != nil {
 		return nil, err
 	}
-	collectStates(m, s)
+	collectStates(m.states, s)
 	for _, e := range s.Edges {
 		if err := m.checkEdge(e); err != nil {
 			return nil, err
@@ -114,19 +114,19 @@ func set(ss []string) map[string]bool {
 	return out
 }
 
-func collectStates(m *Machine, s Spec) {
+func collectStates(states map[string]bool, s Spec) {
 	for st := range s.Deadlines {
-		m.states[st] = true
+		states[st] = true
 	}
 	for _, e := range s.Edges {
-		m.states[e.From] = true
-		m.states[e.To] = true
+		states[e.From] = true
+		states[e.To] = true
 	}
-	for st := range m.final {
-		m.states[st] = true
+	for _, st := range s.Final {
+		states[st] = true
 	}
-	for st := range m.longLived {
-		m.states[st] = true
+	for _, st := range s.LongLived {
+		states[st] = true
 	}
 }
 
