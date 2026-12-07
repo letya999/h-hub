@@ -20,8 +20,8 @@ Cap documentation words, ADR count and non-table line width.
 
 - Match 6e6d770 temporarily, cut 3,000 production lines by stage 8 and tighten after each stage.
 - Limit documentation to 208 characters per non-table line.
-- Allow justified increases and exact type exceptions after reducing coupling. Keep the default
-  at 20 and tighten each exception as the type shrinks. Budget archtest for expanded types,
+- Allow justified increases and exact type exceptions after reducing coupling. Default to 20.
+  Tighten each exception as its type shrinks. Budget archtest for expanded types,
   operation counts and budget commands.
 - Centralize cleanup exceptions and typed errors. Freeze suppressions by file and linter.
   Check added lines with mnd.
@@ -30,6 +30,7 @@ Cap documentation words, ADR count and non-table line width.
 - Allow 22 meta-test lines for OAuth import denials and exact exceptions until stage 7.
 - For H8, allow up to 120 production and 20 test lines for cleanup, error context and limits.
 - For H10, allow nine production and nine test lines for checked subtests and refusal evidence.
+- Budget 57 test lines for live MCP registry comparison.
 
 ## Invariants
 
@@ -37,4 +38,4 @@ Every change fits the active ceilings. Each increase requires an owner-decision 
 
 ## Rejected
 
-Lower bounds on size, Markdown counted only in lines, and growth by moving code between packages.
+Minimum sizes, line-only Markdown budgets and moving code to evade ceilings.
