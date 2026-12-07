@@ -22,10 +22,10 @@ func TestRepo(t *testing.T) {
 		t.Run(g.Name, func(t *testing.T) {
 			t.Parallel()
 			if g.Name == "fix-needs-test" && *commitHead != "" {
-				checkPolicyResult(t, checkRange(root, *commitBase, *commitHead), "")
+				checkExpectedRefusal(t, checkRange(root, *commitBase, *commitHead), "")
 				return
 			}
-			checkPolicyResult(t, g.Run(root), "")
+			checkExpectedRefusal(t, g.Run(root), "")
 		})
 	}
 }

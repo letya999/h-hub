@@ -61,7 +61,7 @@ func parseInvariantRow(line string) (string, invariantRow, error) {
 }
 
 func checkRegister(root string, rows map[string]invariantRow,
-	adrs map[string]map[string]bool, caps map[string]bool) error {
+	adrs map[string]string, caps map[string]bool) error {
 	if err := checkDeclared(rows, adrs, caps); err != nil {
 		return err
 	}
@@ -78,16 +78,14 @@ func checkRegister(root string, rows map[string]invariantRow,
 	return nil
 }
 
-func checkDeclared(rows map[string]invariantRow, adrs map[string]map[string]bool,
+func checkDeclared(rows map[string]invariantRow, adrs map[string]string,
 	caps map[string]bool) error {
 	if err := checkDeclaredSys(rows); err != nil {
 		return err
 	}
-	for slug, invs := range adrs {
-		for inv := range invs {
-			if _, ok := rows["adr."+slug+"."+inv]; !ok {
-				return fmt.Errorf("trace: unregistered adr.%s.%s", slug, inv)
-			}
+	for id := range adrs {
+		if _, ok := rows[id]; !ok {
+			return fmt.Errorf("trace: unregistered %s", id)
 		}
 	}
 	for name := range caps {

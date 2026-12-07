@@ -24,14 +24,7 @@ func TestTraceChecksProofWithoutPhaseFiles(t *testing.T) {
 			if tc.ref != "" {
 				mustTraceFile(t, filepath.Join(root, "x_test.go"), "// req: "+tc.ref)
 			}
-			err := Trace(root)
-			if tc.want == "" {
-				if err != nil {
-					t.Fatal(err)
-				}
-			} else if err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("Trace() = %v, want %q", err, tc.want)
-			}
+			checkExpectedRefusal(t, Trace(root), tc.want)
 		})
 	}
 }
@@ -49,19 +42,25 @@ func traceFixtureRows(omitted, status string) string {
 func TestADRProofRequiresDeclarationInOwningFile(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	writeFixture(t, root, "adr/2026-12-01-demo.md", "See adr.other.foreign. Owns adr.demo.scoped.\n")
+	const owner, moved = "2026-12-01-demo.md", "adr.old.policy"
+	writeFixture(t, root, "adr/"+owner, "See adr.other.foreign. Owns adr.demo.scoped.\nOwns transferred invariant `"+moved+"`.\n")
 	adrs, err := adrIndex(root)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || adrs[moved] != owner {
+		t.Fatalf("transferred invariant has incorrect ownership: %v, %v", adrs, err)
 	}
 	if err := checkID("adr.demo.scoped", adrs, nil); err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{"adr.demo.foreign", "adr.demo.scoped.extra", "adr.missing.scoped"} {
+	for _, id := range []string{"adr.other.foreign", "adr.demo.foreign", "adr.demo.scoped.extra", "adr.missing.scoped"} {
 		if err := checkID(id, adrs, nil); err == nil {
 			t.Errorf("accepted undeclared ID %s", id)
 		}
 	}
+	writeFixture(t, root, "docs/proof.md", traceFixtureRows("", "deferred")+"| `adr.demo.scoped` | deferred | owner | — | Forbidden path must fail. |\n")
+	checkExpectedRefusal(t, Trace(root), "unregistered "+moved)
+	writeFixture(t, root, "adr/2026-12-01-old.md", moved+"\n")
+	_, err = adrIndex(root)
+	checkExpectedRefusal(t, err, "declared by both")
 }
 
 func mustTraceDir(t *testing.T, path string) {

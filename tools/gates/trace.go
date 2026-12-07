@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -31,10 +32,11 @@ var sysIDs = map[string]bool{
 }
 
 var (
-	reqLineRe = regexp.MustCompile(`\b(req:|requires:|testkit\.(Req|Deny)\()`)
-	idRe      = regexp.MustCompile(`\b(adr|cap|sys)\.[a-z0-9_-]+(\.[a-z0-9_-]+)*`)
-	adrFileRe = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}-([a-z0-9-]+)\.md$`)
-	adrInvRe  = regexp.MustCompile(`\badr\.[a-z0-9-]+\.[a-z0-9-]+\b`)
+	reqLineRe     = regexp.MustCompile(`\b(req:|requires:|testkit\.(Req|Deny)\()`)
+	idRe          = regexp.MustCompile(`\b(adr|cap|sys)\.[a-z0-9_-]+(\.[a-z0-9_-]+)*`)
+	adrFileRe     = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}-([a-z0-9-]+)\.md$`)
+	adrInvRe      = regexp.MustCompile(`\badr\.[a-z0-9-]+\.[a-z0-9-]+\b`)
+	adrTransferRe = regexp.MustCompile("(?m)^Owns transferred invariant `(adr\\.[a-z0-9-]+\\.[a-z0-9-]+)`\\.\\r?$")
 )
 
 // Trace checks every declared ID against the register and test references.
@@ -67,7 +69,7 @@ func Trace(root string) error {
 	})
 }
 
-func checkID(id string, adrs map[string]map[string]bool,
+func checkID(id string, adrs map[string]string,
 	caps map[string]bool) error {
 	parts := strings.SplitN(id, ".", 2)
 	if len(parts) != 2 {
@@ -77,7 +79,10 @@ func checkID(id string, adrs map[string]map[string]bool,
 	case "sys":
 		return checkSysID(parts[1], id)
 	case "adr":
-		return checkADRID(id, parts[1], adrs)
+		if adrs[id] == "" {
+			return fmt.Errorf("unknown ADR invariant %s", id)
+		}
+		return nil
 	case "cap":
 		if !caps[parts[1]] {
 			return fmt.Errorf("unknown capability %s", id)
@@ -95,18 +100,6 @@ func checkSysID(slug, id string) error {
 	return nil
 }
 
-func checkADRID(id, tail string, adrs map[string]map[string]bool) error {
-	parts := strings.SplitN(tail, ".", 2)
-	invs, ok := adrs[parts[0]]
-	if !ok {
-		return fmt.Errorf("unknown ADR %s", id)
-	}
-	if len(parts) != 2 || !invs[parts[1]] {
-		return fmt.Errorf("ADR %s declares no invariant %s", parts[0], id)
-	}
-	return nil
-}
-
 // capabilityNames resolves the catalog for cap.* ids; roots without
 // a catalog (gate unit tests) carry no capabilities.
 func capabilityNames(root string) (map[string]bool, error) {
@@ -120,39 +113,48 @@ func capabilityNames(root string) (map[string]bool, error) {
 	return names, nil
 }
 
-// adrIndex maps each ADR slug to the invariant IDs it declares. An
-// invariant exists only when the ADR text contains its full
-// adr.<slug>.<invariant> token.
-func adrIndex(root string) (map[string]map[string]bool, error) {
+// adrIndex maps each invariant to the ADR that declares or explicitly takes ownership of it.
+func adrIndex(root string) (map[string]string, error) {
 	dir := filepath.Join(root, "adr")
 	entries, err := os.ReadDir(dir)
 	if os.IsNotExist(err) {
-		return map[string]map[string]bool{}, nil
+		return map[string]string{}, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("trace: read adr dir: %w", err)
 	}
-	out := map[string]map[string]bool{}
+	out := map[string]string{}
+	slugs := map[string]bool{}
 	for _, e := range entries {
 		m := adrFileRe.FindStringSubmatch(e.Name())
 		if m == nil {
 			continue
 		}
 		slug := m[1]
-		if _, exists := out[slug]; exists {
+		if slugs[slug] {
 			return nil, fmt.Errorf("trace: duplicate ADR %s", slug)
 		}
+		slugs[slug] = true
 		body, err := os.ReadFile(filepath.Join(dir, e.Name()))
 		if err != nil {
 			return nil, fmt.Errorf("trace: read %s: %w", e.Name(), err)
 		}
-		invs := map[string]bool{}
-		for _, id := range adrInvRe.FindAllString(string(body), -1) {
-			if name, ok := strings.CutPrefix(id, "adr."+slug+"."); ok {
-				invs[name] = true
+		for _, id := range adrDeclarations(string(body), slug) {
+			if previous := out[id]; previous != "" && previous != e.Name() {
+				return nil, fmt.Errorf("trace: invariant %s declared by both %s and %s", id, previous, e.Name())
 			}
+			out[id] = e.Name()
 		}
-		out[slug] = invs
 	}
 	return out, nil
+}
+
+func adrDeclarations(body, slug string) []string {
+	declared := slices.DeleteFunc(adrInvRe.FindAllString(body, -1), func(id string) bool {
+		return !strings.HasPrefix(id, "adr."+slug+".")
+	})
+	for _, transfer := range adrTransferRe.FindAllStringSubmatch(body, -1) {
+		declared = append(declared, transfer[1])
+	}
+	return declared
 }

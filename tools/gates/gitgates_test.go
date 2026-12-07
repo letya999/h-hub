@@ -21,7 +21,7 @@ var commitHead = flag.String("commit-head", "", "head commit for checking the CI
 func TestFixNeedsTestCommit(t *testing.T) {
 	t.Parallel()
 	if *commitMsgFile != "" {
-		checkPolicyResult(t, checkStaged(repoRoot(t), *commitMsgFile), "")
+		checkExpectedRefusal(t, checkStaged(repoRoot(t), *commitMsgFile), "")
 	}
 }
 
@@ -84,7 +84,7 @@ func TestFixNeedsTestRange(t *testing.T) {
 			commit("feat(x): add code", "before.go")
 			commit(tc.subject, tc.files...)
 			commit("docs(y): note", "after.go")
-			checkPolicyResult(t, FixNeedsTest(dir), tc.refusal)
+			checkExpectedRefusal(t, FixNeedsTest(dir), tc.refusal)
 		})
 	}
 	t.Run("skips merge commits", func(t *testing.T) {
@@ -96,16 +96,16 @@ func TestFixNeedsTestRange(t *testing.T) {
 		gitRun(t, dir, "checkout", "-q", "main")
 		gitRun(t, dir, "-c", "user.email=t@t", "-c", "user.name=t",
 			"merge", "--no-ff", "-m", "fix: merge side", "side")
-		checkPolicyResult(t, FixNeedsTest(dir), "")
+		checkExpectedRefusal(t, FixNeedsTest(dir), "")
 		gitRun(t, dir, "checkout", "-q", "-b", "policy-side")
 		commit("feat: side work", "side.go")
 		gitRun(t, dir, "checkout", "-q", "main")
 		gitRun(t, dir, "-c", "user.email=t@t", "-c", "user.name=t", "merge", "--no-ff", "--no-commit", "policy-side")
 		commit("ci: merge policy", ".githooks/pre-push")
-		checkPolicyResult(t, FixNeedsTest(dir), "require an Owner-Decision trailer")
+		checkExpectedRefusal(t, FixNeedsTest(dir), "require an Owner-Decision trailer")
 		gitRun(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
-		checkPolicyResult(t, checkRange(dir, "HEAD^", "HEAD"), "require an Owner-Decision trailer")
-		checkPolicyResult(t, checkRange(dir, "HEAD^", "HEAD^2"), "")
+		checkExpectedRefusal(t, checkRange(dir, "HEAD^", "HEAD"), "require an Owner-Decision trailer")
+		checkExpectedRefusal(t, checkRange(dir, "HEAD^", "HEAD^2"), "")
 	})
 }
 
@@ -137,16 +137,16 @@ func TestCommitPolicyStaged(t *testing.T) {
 			if err := os.WriteFile(msg, []byte(tc.message+"\n"), 0o644); err != nil {
 				t.Fatal(err)
 			}
-			checkPolicyResult(t, checkStaged(dir, msg), tc.refusal)
+			checkExpectedRefusal(t, checkStaged(dir, msg), tc.refusal)
 			commit(tc.message, tc.files...)
-			checkPolicyResult(t, FixNeedsTest(dir), tc.refusal)
+			checkExpectedRefusal(t, FixNeedsTest(dir), tc.refusal)
 		})
 	}
 }
 
-func checkPolicyResult(t *testing.T, err error, refusal string) {
+func checkExpectedRefusal(t *testing.T, err error, refusal string) {
 	t.Helper()
 	if refusal == "" && err != nil || refusal != "" && (err == nil || !strings.Contains(err.Error(), refusal)) {
-		t.Fatalf("policy result %v, expected refusal %q", err, refusal)
+		t.Fatalf("got %v, expected refusal %q", err, refusal)
 	}
 }
