@@ -15,7 +15,6 @@ import (
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
-	"github.com/letya999/h-hub/shared/fsm"
 	"github.com/letya999/h-hub/shared/store"
 	"github.com/letya999/h-hub/shared/testkit"
 )
