@@ -49,6 +49,23 @@ check-commit message:
 _commit-message:
     {{ run }}{{ img }} go test ./tools/gates -run '^TestFixNeedsTestCommit$' -count=1 -args -commit-msg .git/COMMIT_EDITMSG
 
+budget:
+    {{ run }}{{ img }} go run ./tools/archtest/cmd
+
+[unix]
+budget-tighten:
+    #!/bin/sh
+    set -eu
+    patch=$({{ run }}{{ img }} go run ./tools/archtest/cmd -tighten)
+    if [ -n "$patch" ]; then printf '%s\n' "$patch" | git apply --unidiff-zero -; fi
+
+[windows]
+budget-tighten:
+    #!pwsh -NoProfile -File
+    $patch = {{ run }}{{ img }} go run ./tools/archtest/cmd -tighten
+    if ($LASTEXITCODE) { exit $LASTEXITCODE }
+    if ($patch) { $patch | git apply --unidiff-zero -; exit $LASTEXITCODE }
+
 images *targets: devenv
     docker buildx bake --load --set '*.labels.org.hhub.local-build=1' {{ targets }}
     {{ run }}-v /var/run/docker.sock:/var/run/docker.sock {{ img }} go run ./tools/devenv prune-images

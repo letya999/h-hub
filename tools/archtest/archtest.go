@@ -4,14 +4,16 @@
 package archtest
 
 import (
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 )
 
@@ -27,7 +29,7 @@ type lineBudget struct {
 }
 
 // budgets accounts every Go file to exactly one path prefix. Budgets are
-// measured facts; growth beyond them is refused.
+// measured facts; a ceiling refuses growth.
 var budgets = map[string]lineBudget{
 	"cmd/cellinit":                        {prod: 2517, test: 445},
 	"cmd/hubctl":                          {prod: 2056, test: 74},
@@ -92,10 +94,19 @@ var budgets = map[string]lineBudget{
 	"tools/tracecheck":                    {prod: 60, test: 0},
 }
 
-// Check runs all AST checks over root.
+// Check runs the type, contract and line ceilings over root.
 func Check(root string) error {
-	fset := token.NewFileSet()
-	types := map[string]*typeInfo{}
+	files, err := goFiles(root)
+	if err != nil {
+		return err
+	}
+	if err := checkShapes(root, files, shapeLimits); err != nil {
+		return err
+	}
+	return budgetLines(root, files, budgets)
+}
+
+func goFiles(root string) ([]string, error) {
 	var files []string
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -108,21 +119,65 @@ func Check(root string) error {
 		if skip(filepath.ToSlash(rel), d) {
 			return filepath.SkipDir
 		}
-		if d.IsDir() || !strings.HasSuffix(p, ".go") {
-			return nil
+		if !d.IsDir() && strings.HasSuffix(p, ".go") {
+			files = append(files, p)
 		}
-		files = append(files, p)
-		return collect(fset, p, filepath.ToSlash(filepath.Dir(rel)), types)
+		return nil
 	})
 	if err != nil {
-		return fmt.Errorf("archtest walk: %w", err)
+		return nil, fmt.Errorf("archtest walk: %w", err)
 	}
-	for _, t := range types {
-		if err := t.check(); err != nil {
+	return files, nil
+}
+
+type packageFile struct {
+	dir  string
+	file *ast.File
+}
+
+func checkShapes(root string, files []string, limits map[string]shapeLimit) error {
+	types := typesByName{}
+	fset := token.NewFileSet()
+	names := map[string]string{}
+	var parsed []packageFile
+	for _, file := range files {
+		pkg, err := parsePackageFile(root, file, fset)
+		if err != nil {
 			return err
 		}
+		parsed = append(parsed, pkg)
+		if !strings.HasSuffix(pkg.file.Name.Name, "_test") {
+			names[pkg.dir] = pkg.file.Name.Name
+		}
 	}
-	return budgetLines(root, files, budgets)
+	for _, pkg := range parsed {
+		types.collect(pkg.dir, localImports(pkg.file, names), pkg.file)
+	}
+	counts := types.operationCounts()
+	var violations error
+	for _, name := range slices.Sorted(maps.Keys(types)) {
+		violations = errors.Join(violations, types.check(name, counts[name], limits[name]))
+	}
+	return violations
+}
+
+func parsePackageFile(root, file string, fset *token.FileSet) (packageFile, error) {
+	rel, err := filepath.Rel(root, filepath.Dir(file))
+	if err != nil {
+		return packageFile{}, fmt.Errorf("archtest relative package: %w", err)
+	}
+	dir := filepath.ToSlash(rel)
+	f, err := parser.ParseFile(fset, file, nil, parser.SkipObjectResolution)
+	if err != nil {
+		return packageFile{}, fmt.Errorf("archtest parse %s: %w", file, err)
+	}
+	if err := checkContractIO(file, dir, f); err != nil {
+		return packageFile{}, err
+	}
+	if strings.HasSuffix(f.Name.Name, "_test") {
+		dir += "/" + f.Name.Name
+	}
+	return packageFile{dir, f}, nil
 }
 
 // skip reports whether a walk path is excluded (.git, broken examples).
@@ -131,22 +186,6 @@ func skip(rel string, d fs.DirEntry) bool {
 		return true
 	}
 	return rel == brokenPrefix || strings.HasPrefix(rel, brokenPrefix+"/")
-}
-
-type typeInfo struct {
-	name    string
-	methods int
-	fields  int
-}
-
-func (t *typeInfo) check() error {
-	if t.methods > maxMethods {
-		return fmt.Errorf("archtest: type %s has %d methods, max %d", t.name, t.methods, maxMethods)
-	}
-	if t.fields > maxFields {
-		return fmt.Errorf("archtest: type %s has %d fields, max %d", t.name, t.fields, maxFields)
-	}
-	return nil
 }
 
 var contractFileIO = map[string]bool{
@@ -191,96 +230,28 @@ func osFileInput(call *ast.CallExpr) string {
 	return "os." + sel.Sel.Name
 }
 
-// collect parses one file and accumulates method/field counts. Types
-// are keyed by directory so same-named types in different packages are
-// counted separately — the rule is per-type, not per-identifier.
-func collect(fset *token.FileSet, path, dir string, types map[string]*typeInfo) error {
-	f, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
-	if err != nil {
-		return fmt.Errorf("archtest parse %s: %w", path, err)
-	}
-	if err := checkContractIO(path, dir, f); err != nil {
-		return err
-	}
-	for _, decl := range f.Decls {
-		switch d := decl.(type) {
-		case *ast.FuncDecl:
-			addMethod(types, dir, d)
-		case *ast.GenDecl:
-			addStruct(types, dir, d)
-		}
-	}
-	return nil
-}
-
-func addMethod(types map[string]*typeInfo, dir string, d *ast.FuncDecl) {
-	if d.Recv == nil || len(d.Recv.List) == 0 {
-		return
-	}
-	expr := d.Recv.List[0].Type
-	if star, ok := expr.(*ast.StarExpr); ok {
-		expr = star.X
-	}
-	id, ok := expr.(*ast.Ident)
-	if !ok {
-		return
-	}
-	info(types, dir+"/"+id.Name).methods++
-}
-
-func addStruct(types map[string]*typeInfo, dir string, d *ast.GenDecl) {
-	for _, spec := range d.Specs {
-		ts, ok := spec.(*ast.TypeSpec)
-		if !ok {
-			continue
-		}
-		st, ok := ts.Type.(*ast.StructType)
-		if !ok {
-			continue
-		}
-		t := info(types, dir+"/"+ts.Name.Name)
-		for _, f := range st.Fields.List {
-			if len(f.Names) == 0 {
-				t.fields++
-				continue
-			}
-			t.fields += len(f.Names)
-		}
-	}
-}
-
-func info(types map[string]*typeInfo, name string) *typeInfo {
-	t, ok := types[name]
-	if !ok {
-		t = &typeInfo{name: name}
-		types[name] = t
-	}
-	return t
-}
-
 // budgetLines enforces coverage and ceilings for every Go file.
 func budgetLines(root string, files []string, table map[string]lineBudget) error {
-	use := map[string]*lineBudget{}
-	for _, p := range files {
-		if err := accountLineFile(root, p, use); err != nil {
-			return err
-		}
+	used, err := countLines(root, files, table)
+	if err != nil {
+		return err
 	}
-	keys := make([]string, 0, len(table))
-	for key := range table {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	for _, key := range keys {
-		u := use[key]
-		if u == nil {
-			u = &lineBudget{}
-		}
-		if err := checkLineBudget(key, *u, table[key]); err != nil {
+	for _, key := range slices.Sorted(maps.Keys(table)) {
+		if err := checkLineBudget(key, used[key], table[key]); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func countLines(root string, files []string, table map[string]lineBudget) (map[string]lineBudget, error) {
+	used := map[string]lineBudget{}
+	for _, file := range files {
+		if err := accountLineFile(root, file, table, used); err != nil {
+			return nil, err
+		}
+	}
+	return used, nil
 }
 
 func checkLineBudget(key string, got, budget lineBudget) error {
@@ -290,13 +261,13 @@ func checkLineBudget(key string, got, budget lineBudget) error {
 	return checkLineKind(key, "test", got.test, budget.test)
 }
 
-func accountLineFile(root, p string, use map[string]*lineBudget) error {
+func accountLineFile(root, p string, table, used map[string]lineBudget) error {
 	rel, err := filepath.Rel(root, p)
 	if err != nil {
 		return fmt.Errorf("archtest rel: %w", err)
 	}
 	rel = filepath.ToSlash(rel)
-	key := budgetKey(rel)
+	key := budgetKey(rel, table)
 	if key == "" {
 		return fmt.Errorf("archtest: Go file %s has no line-budget entry", rel)
 	}
@@ -304,11 +275,7 @@ func accountLineFile(root, p string, use map[string]*lineBudget) error {
 	if err != nil {
 		return fmt.Errorf("archtest read %s: %w", p, err)
 	}
-	u := use[key]
-	if u == nil {
-		u = &lineBudget{}
-		use[key] = u
-	}
+	u := used[key]
 	n := strings.Count(string(data), "\n")
 	if len(data) > 0 && data[len(data)-1] != '\n' {
 		n++
@@ -318,14 +285,15 @@ func accountLineFile(root, p string, use map[string]*lineBudget) error {
 	} else {
 		u.prod += n
 	}
+	used[key] = u
 	return nil
 }
 
 // budgetKey chooses the most specific declared prefix, so a nested budget
 // owns its files instead of also charging them to its parent.
-func budgetKey(rel string) string {
+func budgetKey(rel string, table map[string]lineBudget) string {
 	best := ""
-	for prefix := range budgets {
+	for prefix := range table {
 		if (rel == prefix || strings.HasPrefix(rel, prefix+"/")) && len(prefix) > len(best) {
 			best = prefix
 		}
