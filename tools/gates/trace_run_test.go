@@ -14,11 +14,13 @@ func TestTraceExecutedRequiresPassedRefusal(t *testing.T) {
 	row := "| `sys.store-missing` | proved | task-engine | [TestMissing](../test/e2e/missing_test.go#TestMissing) | Missing database refuses startup. |\n"
 	writeFixture(t, root, "docs/proof.md", row)
 	for _, tc := range []struct {
-		name, action, output, want string
+		name, scenario, action, output, child, want string
 	}{
-		{"passed refusal", "pass", "TRACE_DENY sys.store-missing\n", ""},
-		{"label only", "pass", "no refusal\n", "unproved scenarios"},
-		{"failed test", "fail", "TRACE_DENY sys.store-missing\n", "unproved scenarios"},
+		{"passed refusal", "TestMissing", "pass", "TRACE_DENY sys.store-missing\n", "", ""},
+		{"label only", "TestMissing", "pass", "no refusal\n", "", "unproved scenarios"},
+		{"failed test", "TestMissing", "fail", "TRACE_DENY sys.store-missing\n", "", "unproved scenarios"},
+		{"passed subtest", "TestMissing/subtest", "pass", "TRACE_DENY sys.store-missing\n", "pass", ""},
+		{"failed subtest", "TestMissing/subtest", "pass", "TRACE_DENY sys.store-missing\n", "fail", "unproved scenarios"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -26,7 +28,8 @@ func TestTraceExecutedRequiresPassedRefusal(t *testing.T) {
 			for _, ev := range []testEvent{
 				{Action: "run", Package: "example.test/test/e2e", Test: "TestMissing"},
 				{Action: "output", Package: "example.test/test/e2e", Test: "TestMissing", Output: "TRACE_REQ sys.store-missing\n"},
-				{Action: "output", Package: "example.test/test/e2e", Test: "TestMissing", Output: tc.output},
+				{Action: "output", Package: "example.test/test/e2e", Test: tc.scenario, Output: tc.output},
+				{Action: tc.child, Package: "example.test/test/e2e", Test: tc.scenario},
 				{Action: tc.action, Package: "example.test/test/e2e", Test: "TestMissing"},
 			} {
 				if err := json.NewEncoder(&out).Encode(ev); err != nil {

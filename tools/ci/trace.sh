@@ -6,9 +6,6 @@ for group in ${HHUB_E2E_GROUPS:-}; do
     test -s "$report_dir/tests-$group/tests.json"
 done
 set -- "$report_dir"/*/tests.json
-if [ "${FULL:-false}" = true ]; then
-    exec go run ./tools/tracecheck "$@"
-fi
 scope=$(mktemp)
 trap 'rm -f "$scope"' EXIT
 units=$(go test -tags hhubdb,libsqlite3 -list '^Test' ./...)

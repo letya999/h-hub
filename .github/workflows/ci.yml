@@ -19,7 +19,6 @@ jobs:
   changes:
     runs-on: ubuntu-latest
     outputs:
-      full: ${{ steps.plan.outputs.full }}
       code: ${{ steps.plan.outputs.code }}
       e2e: ${{ steps.plan.outputs.e2e }}
       groups: ${{ steps.plan.outputs.groups }}
@@ -229,10 +228,15 @@ jobs:
       - name: Verify executed evidence
         if: needs.changes.outputs.code == 'true'
         env:
-          FULL: ${{ needs.changes.outputs.full }}
           GROUP_MATRIX: ${{ needs.changes.outputs.groups }}
         run: |
+          set -o pipefail
           bash tools/ci/dev-image.sh
           selected_groups=$(jq -r '.[]' <<< "$GROUP_MATRIX")
-          docker run --init --rm -e FULL -e HHUB_E2E_GROUPS="$selected_groups" -v "$PWD:/src:ro" hhub-dev:local \
-            sh tools/ci/trace.sh out/reports
+          trace_log="$RUNNER_TEMP/trace.log"
+          if ! docker run --init --rm -e HHUB_E2E_GROUPS="$selected_groups" -v "$PWD:/src:ro" hhub-dev:local \
+            sh tools/ci/trace.sh out/reports 2>&1 | tee "$trace_log"; then
+            printf '\n**Evidence check failed**\n\n' >> "$GITHUB_STEP_SUMMARY"
+            tail -n 8 "$trace_log" | sed 's/^/    /' >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
