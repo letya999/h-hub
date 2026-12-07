@@ -43,8 +43,11 @@ commit-gate:
 _commit-snapshot:
     {{ run }}{{ img }} sh -ec 'snapshot=$(mktemp -d); cp -a /src/. "$snapshot"; cd "$snapshot"; exec sh tools/ci/check.sh commit'
 
-check-commit:
-    {{ run }}-e HHUB_COMMIT_MSG_FILE {{ img }} sh -ec 'go test ./tools/gates -run "^TestFixNeedsTestCommit$" -count=1 -args -commit-msg "$HHUB_COMMIT_MSG_FILE"'
+check-commit message:
+    sh tools/ci/commit-gate.sh {{ quote(message) }}
+
+_commit-message:
+    {{ run }}{{ img }} go test ./tools/gates -run '^TestFixNeedsTestCommit$' -count=1 -args -commit-msg .git/COMMIT_EDITMSG
 
 images *targets: devenv
     docker buildx bake --load --set '*.labels.org.hhub.local-build=1' {{ targets }}

@@ -5,7 +5,11 @@ set -eu
 case "${1:?specify static, unit-db, fast or commit}" in
     static)
         golangci-lint run --build-tags libsqlite3 ./...
-        go test -count=1 ./tools/gates ./tools/archtest ./tools/meta ./internal/descriptor
+        case "${BASE:-}" in
+            0000000000000000000000000000000000000000) BASE= ;;
+        esac
+        go test -count=1 ./tools/gates -args -commit-base "${BASE:-}" -commit-head "${POLICY_HEAD:-}"
+        go test -count=1 ./tools/archtest ./tools/meta ./internal/descriptor
         go run ./tools/descriptor check
         sh tools/testdocker/stand-reset-test.sh
         sh tools/ci/commit-gate-test.sh

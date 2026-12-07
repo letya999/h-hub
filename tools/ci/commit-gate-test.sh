@@ -28,7 +28,12 @@ printf 'untracked\n' > untracked
 cat > "$scratch/bin/just" <<'EOF'
 #!/bin/sh
 set -eu
-test "$*" = _commit-snapshot
+test "$*" = "$CHECK_RECIPE"
+case "$*" in
+    _commit-snapshot) test ! -e .git/COMMIT_EDITMSG ;;
+    _commit-message) test "$(cat .git/COMMIT_EDITMSG)" = 'ci: reviewed message' ;;
+    *) exit 1 ;;
+esac
 test "$(cat tracked)" = staged
 test "$(cat added)" = new
 test ! -e removed
@@ -43,13 +48,17 @@ export EXPECTED_TREE CHECKED_FILE PATH
 EXPECTED_TREE=$(git write-tree)
 CHECKED_FILE="$scratch/checked"
 PATH="$scratch/bin:$PATH"
-CHECK_EXIT=0 sh "$gate"
+CHECK_RECIPE=_commit-snapshot CHECK_EXIT=0 sh "$gate"
 test -f "$CHECKED_FILE"
 rm -- "$CHECKED_FILE"
 status=0
-CHECK_EXIT=37 sh "$gate" || status=$?
+CHECK_RECIPE=_commit-snapshot CHECK_EXIT=37 sh "$gate" || status=$?
 test -f "$CHECKED_FILE"
 test "$status" -eq 37
+rm -- "$CHECKED_FILE"
+printf 'ci: reviewed message\n\n# git comment\n' > "$scratch/message"
+CHECK_RECIPE=_commit-message CHECK_EXIT=0 sh "$gate" "$scratch/message"
+test -f "$CHECKED_FILE"
 test "$(cat tracked)" = unstaged
 test "$(git show :tracked)" = staged
 unset GIT_INDEX_FILE

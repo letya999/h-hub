@@ -14,6 +14,9 @@ trap 'exit 1' HUP INT TERM
 
 git diff --binary --full-index --no-ext-diff --no-textconv --no-renames "$base" "$tree" > "$scratch/staged.patch"
 snapshot="$scratch/src"
+if [ "$#" -ne 0 ]; then
+    git stripspace --strip-comments < "$1" > "$scratch/message"
+fi
 
 # Git can pass an alternate index to hooks for a path-limited commit.
 unset $(git rev-parse --local-env-vars)
@@ -25,4 +28,9 @@ if [ -s "$scratch/staged.patch" ]; then
 fi
 test "$(git -C "$snapshot" write-tree)" = "$tree"
 git -C "$snapshot" checkout-index --all
-(cd "$snapshot" && just _commit-snapshot)
+if [ "$#" -ne 0 ]; then
+    cp "$scratch/message" "$snapshot/.git/COMMIT_EDITMSG"
+    (cd "$snapshot" && just _commit-message)
+else
+    (cd "$snapshot" && just _commit-snapshot)
+fi

@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -90,145 +91,143 @@ func tracked(root string) ([]string, error) {
 
 var fixSubjectRe = regexp.MustCompile(`^fix!?[:(]`)
 
-// FixNeedsTest rejects a fix commit that changes no test (rule 21).
-// Three inputs: a fixture dir (subject.txt/files.txt), the commit being
-// created (checkStaged, driven by .githooks/commit-msg through the
-// -commit-msg test flag), or the range origin/main..HEAD that CI merges.
+const ownerPolicyBase = "7fae2ea962834c7af351c2bbcd359a13bea03303"
+
+// FixNeedsTest checks fix commits and the owner decision policy.
 func FixNeedsTest(root string) error {
-	if _, err := os.Stat(filepath.Join(root, "subject.txt")); err == nil {
-		subject, files, err := fixtureCommit(root)
+	if _, err := os.Stat(filepath.Join(root, ".git")); !os.IsNotExist(err) {
+		return checkRange(root, "", "HEAD")
+	}
+	if message, err := os.ReadFile(filepath.Join(root, "subject.txt")); err == nil {
+		paths, err := os.ReadFile(filepath.Join(root, "files.txt"))
 		if err != nil {
-			return err
+			return fmt.Errorf("commit policy fixture: %w", err)
 		}
-		return checkCommit(subject, files)
-	}
-	if _, err := os.Stat(filepath.Join(root, ".git")); os.IsNotExist(err) {
-		return nil
-	}
-	return checkRange(root)
-}
-
-func checkCommit(subject string, files []string) error {
-	if !fixSubjectRe.MatchString(subject) {
-		return nil
-	}
-	for _, f := range files {
-		if strings.HasSuffix(f, "_test.go") {
-			return nil
-		}
-	}
-	return fmt.Errorf("fix-needs-test: %q changes no *_test.go", subject)
-}
-
-// fixtureCommit reads a broken example's recorded commit metadata.
-func fixtureCommit(root string) (string, []string, error) {
-	b, err := os.ReadFile(filepath.Join(root, "subject.txt"))
-	if err != nil {
-		return "", nil, fmt.Errorf("commit subject.txt: %w", err)
-	}
-	f, err := os.ReadFile(filepath.Join(root, "files.txt"))
-	if err != nil {
-		return "", nil, fmt.Errorf("commit files.txt: %w", err)
-	}
-	return strings.TrimSpace(string(b)), strings.Fields(string(f)), nil
-}
-
-// checkStaged verifies the commit a commit-msg hook is validating:
-// subject from the prepared message file, files from the staged tree.
-// A relative msgFile resolves against root. An amend/reword commit
-// stages nothing; the resulting commit keeps HEAD's file list, so the
-// check falls back to it.
-func checkStaged(root, msgFile string) error {
-	if !filepath.IsAbs(msgFile) {
-		msgFile = filepath.Join(root, msgFile)
-	}
-	subject, err := msgSubject(msgFile)
-	if err != nil {
-		return err
-	}
-	out, err := gitOut(root, "diff", "--cached", "--name-only")
-	if err != nil {
-		return err
-	}
-	files := strings.Fields(out)
-	if len(files) == 0 {
-		out, err = gitOut(root, "show", "--name-only", "--format=", "HEAD")
-		if err != nil {
-			return err
-		}
-		files = strings.Fields(out)
-	}
-	return checkCommit(subject, files)
-}
-
-// msgSubject returns the first non-empty, non-comment line of the
-// prepared commit message.
-func msgSubject(msgFile string) (string, error) {
-	b, err := os.ReadFile(msgFile)
-	if err != nil {
-		return "", fmt.Errorf("fix-needs-test: read %s: %w", msgFile, err)
-	}
-	for _, line := range strings.Split(string(b), "\n") {
-		line = strings.TrimRight(line, "\r")
-		if line != "" && !strings.HasPrefix(line, "#") {
-			return line, nil
-		}
-	}
-	return "", fmt.Errorf("fix-needs-test: %s has no subject", msgFile)
-}
-
-// checkRange verifies every non-merge commit the branch adds over
-// origin/main. Without the upstream ref (a clone with no remote) the
-// gate can see only HEAD.
-func checkRange(root string) error {
-	if err := exec.Command("git", "-C", root,
-		"rev-parse", "--verify", "--quiet", "origin/main").Run(); err != nil {
-		subject, files, err := commitInfo(root, "HEAD")
-		if err != nil {
-			return err
-		}
-		return checkCommit(subject, files)
-	}
-	out, err := gitOut(root, "log", "--no-merges",
-		"--format=%x01%H%x01%s", "--name-only", "origin/main..HEAD")
-	if err != nil {
-		return err
-	}
-	// Layout per commit: "\x01 sha \x01 subject \n file1 \n file2 \n\n",
-	// so the split yields sha, subject-with-files pairs.
-	parts := strings.Split(string(out), "\x01")
-	var bad []string
-	for i := 1; i+1 < len(parts); i += 2 {
-		lines := strings.Split(parts[i+1], "\n")
-		subject := lines[0]
-		var files []string
-		for _, f := range lines[1:] {
-			if f = strings.TrimSpace(f); f != "" {
-				files = append(files, f)
-			}
-		}
-		if err := checkCommit(subject, files); err != nil {
-			bad = append(bad, parts[i][:12]+" "+subject)
-		}
-	}
-	if len(bad) > 0 {
-		return fmt.Errorf("fix-needs-test: commits change no *_test.go: %s",
-			strings.Join(bad, "; "))
+		return checkCommit(root, string(message), strings.Fields(string(paths)), true, false)
 	}
 	return nil
 }
 
-// commitInfo reads the subject and changed files of one revision.
-func commitInfo(root, rev string) (string, []string, error) {
-	subj, err := gitOut(root, "show", "-s", "--format=%s", rev)
-	if err != nil {
-		return "", nil, err
+func checkCommit(root, message string, paths []string, ownerRules, merge bool) error {
+	subject, _, _ := strings.Cut(strings.TrimSpace(message), "\n")
+	if !merge && fixSubjectRe.MatchString(subject) && !slices.ContainsFunc(paths, func(p string) bool { return strings.HasSuffix(p, "_test.go") }) {
+		return fmt.Errorf("fix-needs-test: %q changes no *_test.go", subject)
 	}
-	names, err := gitOut(root, "show", "--name-only", "--format=", rev)
-	if err != nil {
-		return "", nil, err
+	if ownerRules && slices.ContainsFunc(paths, steeringPath) {
+		return checkOwnerDecision(root, message, paths)
 	}
-	return strings.TrimSpace(subj), strings.Fields(names), nil
+	return nil
+}
+
+func steeringDoc(path string) bool {
+	return path == "AGENTS.md" || path == "docs/vision.md" || strings.HasPrefix(path, "adr/")
+}
+
+func steeringPath(path string) bool {
+	switch path {
+	case ".golangci.yml", ".gitleaks.toml", "justfile", ".github/CODEOWNERS", ".github/ci-paths.yml":
+		return true
+	}
+	return steeringDoc(path) || slices.ContainsFunc([]string{"tools/gates/", "tools/archtest/", "tools/ci/", ".githooks/", ".github/workflows/"}, func(prefix string) bool {
+		return strings.HasPrefix(path, prefix)
+	})
+}
+
+func checkOwnerDecision(root, message string, paths []string) error {
+	docs := slices.ContainsFunc(paths, steeringDoc)
+	for _, path := range paths {
+		if docs && strings.HasSuffix(path, ".go") || !policyCompanion(path) {
+			return fmt.Errorf("owner-decision: keep policy changes separate from %s", path)
+		}
+	}
+	cmd := exec.Command("git", "-C", root, "interpret-trailers", "--parse")
+	cmd.Stdin = strings.NewReader(message)
+	trailers, err := cmd.Output()
+	if err != nil {
+		return fmt.Errorf("owner-decision: parse commit trailers: %w", err)
+	}
+	for line := range strings.Lines(string(trailers)) {
+		key, value, _ := strings.Cut(line, ":")
+		if strings.EqualFold(key, "Owner-Decision") && strings.TrimSpace(value) != "" {
+			return nil
+		}
+	}
+	return fmt.Errorf("owner-decision: policy changes require an Owner-Decision trailer")
+}
+
+func policyCompanion(path string) bool {
+	if path == "" || steeringPath(path) || strings.HasPrefix(path, brokenPrefix+"/") {
+		return true
+	}
+	return strings.HasSuffix(path, ".md") && (!strings.Contains(path, "/") || strings.HasPrefix(path, "docs/") ||
+		strings.HasPrefix(path, "services/") && strings.Count(path, "/") == 2 && strings.HasSuffix(path, "/README.md"))
+}
+
+func checkStaged(root, msgFile string) error {
+	if !filepath.IsAbs(msgFile) {
+		msgFile = filepath.Join(root, msgFile)
+	}
+	message, err := os.ReadFile(msgFile)
+	if err != nil {
+		return fmt.Errorf("commit policy message: %w", err)
+	}
+	if strings.TrimSpace(string(message)) == "" {
+		return fmt.Errorf("commit policy message has no subject")
+	}
+	paths, err := gitOut(root, "diff", "--cached", "--name-only", "--no-renames", "-z")
+	if err == nil && paths == "" {
+		_, paths, err = commitInfo(root, "HEAD")
+	}
+	if err != nil {
+		return err
+	}
+	return checkCommit(root, string(message), strings.Split(paths, "\x00"), true, false)
+}
+
+// checkRange retains the fix rule for older history and applies owner policy
+// to changes after the published Phase 18 hook migration.
+func checkRange(root, base, head string) error {
+	revs := []string{"--max-count=1", head}
+	if base != "" {
+		revs = []string{base + ".." + head}
+	} else if _, err := gitOut(root, "rev-parse", "--verify", "origin/main"); err == nil {
+		revs = []string{"origin/main.." + head}
+	}
+	commits, err := gitOut(root, append([]string{"rev-list", "--parents"}, revs...)...)
+	if err != nil {
+		return err
+	}
+	newCommits := commits
+	if _, err := gitOut(root, "rev-parse", "--verify", ownerPolicyBase+"^{commit}"); err == nil {
+		newCommits, err = gitOut(root, "rev-list", head, "^"+ownerPolicyBase)
+		if err != nil {
+			return err
+		}
+	}
+	for line := range strings.Lines(commits) {
+		parents := strings.Fields(line)
+		rev, merge := parents[0], len(parents) > 2
+		message, files, err := commitInfo(root, rev)
+		if err != nil {
+			return err
+		}
+		if err := checkCommit(root, message, strings.Split(files, "\x00"), strings.Contains(newCommits, rev), merge); err != nil {
+			return fmt.Errorf("commit %s: %w", rev, err)
+		}
+	}
+	return nil
+}
+
+func commitInfo(root, rev string) (string, string, error) {
+	out, err := gitOut(root, "show", "--no-show-signature", "--format=%B%x00", "--diff-merges=combined", "--name-only", "--no-renames", "-z", rev)
+	if err != nil {
+		return "", "", err
+	}
+	message, paths, ok := strings.Cut(out, "\x00")
+	if !ok {
+		return "", "", fmt.Errorf("commit policy: missing message separator for %s", rev)
+	}
+	return message, strings.TrimPrefix(paths, "\x00\n"), nil
 }
 
 func gitOut(root string, args ...string) (string, error) {

@@ -80,10 +80,11 @@ jobs:
       - name: Static gates and changed secrets
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          POLICY_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
           CODE_CHANGED: ${{ needs.changes.outputs.code }}
         run: |
           bash tools/ci/dev-image.sh
-          docker run --init --rm -v "$PWD:/src:ro" hhub-dev:local sh tools/ci/check.sh static
+          docker run --init --rm -e BASE -e POLICY_HEAD -v "$PWD:/src:ro" hhub-dev:local sh tools/ci/check.sh static
           if [[ "$CODE_CHANGED" == true ]]; then
             docker run --init --rm -v "$PWD:/src:ro" hhub-dev:local sh tools/ci/e2e-coverage.sh
           fi

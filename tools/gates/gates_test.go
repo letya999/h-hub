@@ -21,9 +21,11 @@ func TestRepo(t *testing.T) {
 	for _, g := range All {
 		t.Run(g.Name, func(t *testing.T) {
 			t.Parallel()
-			if err := g.Run(root); err != nil {
-				t.Error(err)
+			if g.Name == "fix-needs-test" && *commitHead != "" {
+				checkPolicyResult(t, checkRange(root, *commitBase, *commitHead), "")
+				return
 			}
+			checkPolicyResult(t, g.Run(root), "")
 		})
 	}
 }
@@ -51,7 +53,7 @@ var broken = map[string][]string{
 	"sql-eol":            {"sql-eol"},
 	"module-ban":         {"module-ban"},
 	"blob-size":          {"blob-size"},
-	"fix-needs-test":     {"fix-needs-test", "fix-needs-test-blind", "fix-needs-test-breaking"},
+	"fix-needs-test":     {"fix-needs-test", "fix-needs-test-blind", "fix-needs-test-breaking", "owner-decision-mixed", "owner-decision-missing"},
 	"cron-alert":         {"cron-alert"},
 }
 
