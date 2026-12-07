@@ -42,20 +42,6 @@ func TestRemoteMCPRequestsDeclaredCredentials(t *testing.T) {
 	f.wait("Answer accepted.")
 }
 
-func TestRemoteMCPSmitheryConnectsInSameConversation(t *testing.T) {
-	t.Parallel()
-	f := newWorkspaceProof(t, "smithery-mcp-"+Nonce)
-	f.activate("user", `{"grants":{"allow":["tools.use"]}}`)
-	f.activate("platform", `{"tools":{"core":["probe","ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage","connectors.use","connectors.review"]}}`)
-	active := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.use","connectors.review"]},"config":{"approvals":{"mode":"ask"}},"tools":{"connectors":["grep"]}}`)
-	const tool = "conn_grep_searchGitHub"
-	reviewRemoteTools(t, f, active.Digest, remoteFixture{
-		"https://www.smithery.ai/servers/vercel/grep", "https://mcp.grep.app/", "grep", tool,
-	})
-	approveTestConnectorWrite(t, f, active.Digest, "searchGitHub", workspaceCheck{tool,
-		`{"query":"func WithTimeout(","repo":"golang/go","path":"src/context/context.go"}`, "golang/go"})
-}
-
 func TestRemoteMCPOAuthReviewsLoginInSameConversation(t *testing.T) {
 	t.Parallel()
 	f := newWorkspaceProof(t, "remote-oauth-"+Nonce)

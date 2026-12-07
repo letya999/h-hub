@@ -91,7 +91,7 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
 run_restored_skill_probe() (
   revision=$1 owner=$2 space=$3
   go build -o "$scratch/probe-passport" ./tools/backup/probe-passport
-  dev_image=$(docker image inspect -f '{{.Id}}' hhub-dev:local)
+  dev_image=$(docker inspect -f '{{.Image}}' "$(hostname)")
   docker create --name "$registry_tool" --network "$net" -v "$operator_conf:/etc/hhub:ro" \
     --entrypoint /tmp/probe-passport "$dev_image" "$owner" "$space" >/dev/null
   docker cp "$scratch/probe-passport" "$registry_tool:/tmp/probe-passport"
