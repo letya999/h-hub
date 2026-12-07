@@ -21,10 +21,10 @@ import (
 
 func TestOutboxRecordsPermanentFailureAndBoundsTransientRetries(t *testing.T) {
 	t.Parallel()
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
 	conn, kind := db(t)
-	if err := EnsureSchema(ctx, conn, "fsm"); err != nil {
+	setup, cancelSetup := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancelSetup()
+	if err := EnsureSchema(setup, conn, "fsm"); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
@@ -33,10 +33,12 @@ func TestOutboxRecordsPermanentFailureAndBoundsTransientRetries(t *testing.T) {
 		}
 	})
 	now := time.Now().UTC()
-	if _, err := conn.ExecContext(ctx, `INSERT INTO fsm.outbox (kind,machine_id,topic,due_at)
+	if _, err := conn.ExecContext(setup, `INSERT INTO fsm.outbox (kind,machine_id,topic,due_at)
 		VALUES($1,'permanent','test',$2),($1,'temporary','test',$2),($1,'polling','test',$2)`, kind, now); err != nil {
 		t.Fatal(err)
 	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
 	pass := OutboxPass{Kind: kind, Now: func() time.Time { return now }, Limit: 8, Retry: time.Second}
 	runs := map[string]int{}
 	refusals := map[string]error{
@@ -63,9 +65,7 @@ func TestOutboxRecordsPermanentFailureAndBoundsTransientRetries(t *testing.T) {
 	}
 }
 
-// db opens a pool and gives the test its own scratch schema with the
-// fsm tables in it; the schema is dropped on cleanup, so tests never
-// share or clean tables by hand.
+// db opens a pool and prepares an FSM schema that is dropped on cleanup.
 func db(t *testing.T) (*sql.DB, string) {
 	t.Helper()
 	ctx := context.Background()
