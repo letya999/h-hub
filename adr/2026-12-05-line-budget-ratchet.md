@@ -28,6 +28,8 @@ Cap documentation words, ADR count and non-table line width.
 - Allow four e2e lines for Hermes timing, eight tool-hub lines for terminal approval provenance
   and 25 e2e lines for connector approval regressions. Tighten after stage 1.
 - Allow 22 meta-test lines for OAuth import denials and exact exceptions until stage 7.
+- Allow up to 120 production and 20 test lines for checked cleanup errors,
+  error context and the H8 limits. Set each ceiling to the measured change.
 
 ## Invariants
 
