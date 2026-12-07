@@ -62,6 +62,7 @@ workspace="hhub-restore-workspace-$id"
 projections="hhub-restore-skill-projections-$id"
 worker_sockets="hhub_$net-worker-sockets"
 operator_conf="hhub-restore-conf-$id"
+registry_tool="hhub-restore-probe-passport-$id"
 restore_probe_space=
 services=$recovery_services
 endpoint_table=$(go run ./tools/descriptor endpoints)
@@ -113,7 +114,7 @@ cleanup() {
   docker volume rm "$projections" >/dev/null 2>&1 || true
   docker volume rm "$vault" >/dev/null 2>&1 || true
   docker volume rm "$worker_sockets" >/dev/null 2>&1 || true
-  docker rm -f "$operator_conf" >/dev/null 2>&1 || true
+  docker rm -f "$operator_conf" "$registry_tool" >/dev/null 2>&1 || true
   docker volume rm "$operator_conf" >/dev/null 2>&1 || true
   while IFS= read -r space; do
     docker volume rm "$net-session-$space-main" >/dev/null 2>&1 || true

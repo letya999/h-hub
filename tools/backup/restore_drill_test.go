@@ -10,10 +10,7 @@ import (
 	"github.com/letya999/h-hub/internal/descriptor"
 )
 
-// A spec compiled by current code renders tool_url, so the restored
-// runtime dials tool-hub on every turn; without a drill container the
-// projection call fails and the restore probe turns refuse. The drill
-// must carry every service a rendered config can name.
+// The restored runtime needs every service named by its rendered config.
 func TestRestoreDrillRunsToolHub(t *testing.T) {
 	t.Parallel()
 	script := readBackupScript(t, "restore-drill.sh")
@@ -139,6 +136,9 @@ func TestRestoreDrillVerifiesDatabaseAndSkillRevisionsBeforeBoot(t *testing.T) {
 			t.Fatalf("missing or out-of-order restore step %q", step)
 		}
 		last = index
+	}
+	if !strings.Contains(script, `registry_tool="hhub-restore-probe-passport-$id"`) || !strings.Contains(script, `docker rm -f "$operator_conf" "$registry_tool"`) {
+		t.Fatal("restore drill must name the passport probe and clean it up on failure")
 	}
 }
 

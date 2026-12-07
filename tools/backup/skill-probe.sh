@@ -91,7 +91,7 @@ with zipfile.ZipFile(sys.argv[1]) as archive:
 run_restored_skill_probe() (
   revision=$1 owner=$2 space=$3
   go build -o "$scratch/probe-passport" ./tools/backup/probe-passport
-  dev_image="hhub-dev@$(cat /src/deploy/dev-image.ref)"
+  dev_image=$(docker image inspect -f '{{.Id}}' hhub-dev:local)
   docker create --name "$registry_tool" --network "$net" -v "$operator_conf:/etc/hhub:ro" \
     --entrypoint /tmp/probe-passport "$dev_image" "$owner" "$space" >/dev/null
   docker cp "$scratch/probe-passport" "$registry_tool:/tmp/probe-passport"
@@ -112,16 +112,11 @@ steps:
     expect_tool_result: "restored skill $owner"
     respond: "restored skill executed"
 EOF
-  answer=$(restore_hubctl chat "$owner" "scenario:$scenario go")
-  case "$answer" in
-    *"restored skill executed"*) ;;
-    *)
-      printf 'restore drill: restored skill scenario returned %s\n' "$answer" >&2
-      docker exec "$pg" psql -U postgres -d task_engine -Atc \
-        "SELECT e.data FROM run_events e JOIN runs r ON r.id=e.run
-         JOIN jobs j ON j.id=r.job WHERE j.input='scenario:restored-skill go' AND e.kind='final-fail'" >&2
-      exit 1
-      ;;
-  esac
+  if ! expect_session_reply restore_hubctl "$owner" 'restored skill executed' "scenario:$scenario go"; then
+    docker exec "$pg" psql -U postgres -d task_engine -Atc \
+      "SELECT e.data FROM run_events e JOIN runs r ON r.id=e.run
+       JOIN jobs j ON j.id=r.job WHERE j.input='scenario:restored-skill go' AND e.kind='final-fail'" >&2
+    exit 1
+  fi
   echo 'restore drill: active skill executed in a real worker via the mock channel and scripted model'
 )
