@@ -43,7 +43,8 @@ source_hubctl() {
 }
 
 seed_session_probe() {
-  probe="backup-probe-$stamp"
+  # The channel refuses long credential-like tokens, including synthetic markers.
+  probe="backup-$stamp"
   registration=$(source_hubctl user add "$probe")
   set -- $registration
   if test "$#" -ne 3 || test "$1" != "$probe" || ! valid_session_space "$2"; then

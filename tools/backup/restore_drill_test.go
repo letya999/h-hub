@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/letya999/h-hub/internal/descriptor"
+	"github.com/letya999/h-hub/shared/secretscan"
 )
 
 // The restored runtime needs every service named by its rendered config.
@@ -28,11 +29,6 @@ func TestRestoreDrillRunsToolHub(t *testing.T) {
 	}
 }
 
-// The backup's most valuable payload is the sealed secrets base, so
-// the drill must open it: credential-broker boots on the restored
-// snapshot with the backed-up key (a boot means cipher_version matched
-// and the base opened), then its connection listing is diffed against
-// the listing the backup recorded. Secret values are never read.
 func TestRestoreDrillRunsCredentialBroker(t *testing.T) {
 	t.Parallel()
 	script := readBackupScript(t, "restore-drill.sh")
@@ -54,8 +50,6 @@ func TestRestoreDrillRunsCredentialBroker(t *testing.T) {
 	}
 }
 
-// The drill can diff restored connections only if backup.sh records
-// the listing next to the snapshot.
 func TestBackupRecordsConnectionListing(t *testing.T) {
 	t.Parallel()
 	script := readBackupScript(t, "backup.sh")
@@ -94,7 +88,13 @@ func TestRestoreDrillKeepsWorkspaceAndProjectionsWithTheirOwners(t *testing.T) {
 func TestBackupChecksumsUserAndRevisionArchives(t *testing.T) {
 	t.Parallel()
 	backup := readBackupScript(t, "backup.sh")
+	for _, marker := range []string{"one", "two"} {
+		if secretscan.Contains("remember marker " + marker + "-backup-20261207T204136Z") {
+			t.Fatalf("the channel rejected the synthetic %s marker", marker)
+		}
+	}
 	for _, want := range []string{
+		`probe="backup-$stamp"`,
 		`workspace_archive user-capture "$workspace_volume" > "$dest/workspace.tar.gz"`,
 		`capture_skill_files "$dest" "$projection_volume"`,
 		"workspace-format workspace.tar.gz skill-revisions.tar.gz",
