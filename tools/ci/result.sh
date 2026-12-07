@@ -59,7 +59,7 @@ if [[ -f out/reports/images/timing.tsv ]]; then
 fi
 for report in out/reports/tests-*/tests.json; do
     [[ -f "$report" ]] || continue
-    jq -r 'select(.Action=="output" and (.Output | contains("CI_HERMES_WARMUP_TO_FIRST_RESPONSE_SECONDS="))) | .Output' "$report" |
+    jq -r 'select(.Action=="output" and (.Output | contains("CI_HERMES_WARMUP_TO_FIRST_RESPONSE_SECONDS="))) | .Output | sub("\\n$"; "")' "$report" |
         tail -n 1 | sed 's/^/Hermes cold first response: /' >> "$GITHUB_STEP_SUMMARY"
 done
 exit "$status"
