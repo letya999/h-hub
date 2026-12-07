@@ -77,6 +77,10 @@ func TestRestoreDrillKeepsWorkspaceAndProjectionsWithTheirOwners(t *testing.T) {
 	const projectionMount = `-v "$projections:$projection_path"`
 	spawn := drillRunBlock(lines, "spawn-controller")
 	toolHub := drillRunBlock(lines, "tool-hub")
+	if !strings.Contains(spawn, `"$worker_sockets:/run/hhub-worker-slots"`) ||
+		!strings.Contains(drillRunBlock(lines, "egress-gateway"), "--network-alias egress-control") {
+		t.Fatal("restore drill must give spawn-controller its worker sockets and egress its listen address")
+	}
 	if strings.Contains(spawn, projectionMount) || strings.Contains(spawn, workspaceMount) {
 		t.Fatalf("spawn-controller restore mounts: %q", spawn)
 	}
@@ -138,12 +142,8 @@ func TestRestoreDrillVerifiesDatabaseAndSkillRevisionsBeforeBoot(t *testing.T) {
 	}
 }
 
-// A drilled service boots a current image whose config refuses
-// startup when a required env is missing; because the drill runs
-// containers with -d --rm the dead container erases itself and the
-// readiness loop fails with "No such container", far from the cause.
-// Every env key the descriptor declares for a drilled service must
-// reach its docker run block.
+// Check the descriptor's environment contract before a service's
+// startup failure can be mistaken for a restore timeout.
 func TestRestoreDrillCarriesDeclaredEnv(t *testing.T) {
 	t.Parallel()
 	script := readBackupScript(t, "restore-drill.sh")

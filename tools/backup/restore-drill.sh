@@ -224,7 +224,7 @@ docker run -d --rm --name "$gateway" --network "$net" --network-alias "$(endpoin
   -e HHUB_KEYS=/etc/hhub -e "HHUB_ENDPOINTS=$endpoint_table" \
   -v "hhub-restore-keys-model-gateway-$id:/etc/hhub:ro" "$(restore_image model-gateway)" >/dev/null
 # The backend confines Docker inspect, remove and orphan scans to this network.
-docker run -d --rm --name "$spawn" --network "$net" --network-alias "$(endpoint_host spawn-controller)" \
+docker run -d --name "$spawn" --network "$net" --network-alias "$(endpoint_host spawn-controller)" \
   -e HHUB_SUB=spawn-controller -e 'HHUB_DSN=postgres://spawn_controller@postgres:5432/spawn_controller?sslmode=disable' \
   -e HHUB_KEYS=/etc/hhub -e "HHUB_RUNTIME_IMAGE=$(restore_image harness-runtime)" \
   -e HHUB_DOCKER_SOCK=/var/run/docker.sock -e "HHUB_ENDPOINTS=$endpoint_table" \
@@ -232,7 +232,7 @@ docker run -d --rm --name "$spawn" --network "$net" --network-alias "$(endpoint_
   -e "HHUB_STORAGE=$render:$render_path $workspace:$workspace_path" -e "HHUB_NETWORK=$net" \
   -e "HHUB_SKILL_PROJECTIONS=$projections:$projection_path" \
   -v "hhub-restore-keys-spawn-controller-$id:/etc/hhub:ro" \
-  -v "$render:$render_path" \
+  -v "$render:$render_path" -v "$worker_sockets:/run/hhub-worker-slots" \
   -v /var/run/docker.sock:/var/run/docker.sock \
   "$(restore_image spawn-controller)" >/dev/null
 docker run -d --rm --name "$toolhub" --network "$net" --network-alias "$(endpoint_host tool-hub)" \
@@ -247,7 +247,7 @@ docker run -d --rm --name "$memoryhub" --network "$net" --network-alias "$(endpo
   -e HHUB_SUB=memory-hub -e 'HHUB_DSN=postgres://memory_hub@postgres:5432/memory_hub?sslmode=disable' \
   -e HHUB_KEYS=/etc/hhub -e "HHUB_MEMORY_VAULT=$memory_path" -e "HHUB_ENDPOINTS=$endpoint_table" \
   -v "hhub-restore-keys-memory-hub-$id:/etc/hhub:ro" -v "$vault:$memory_path" "$(restore_image memory-hub)" >/dev/null
-docker run -d --rm --name "$egress" --network "$net" --network-alias "$(endpoint_host egress-gateway)" \
+docker run -d --name "$egress" --network "$net" --network-alias "$(endpoint_host egress-gateway)" --network-alias egress-control \
   -e HHUB_SUB=egress-gateway -e HHUB_KEYS=/etc/hhub -e "HHUB_ENDPOINTS=$endpoint_table" -e "HHUB_CATALOG_SOURCES=$catalog_sources" \
   -e "HHUB_EGRESS_WEB_SEARCH=$web_search" \
   -v "hhub-restore-keys-egress-gateway-$id:/etc/hhub:ro" "$(restore_image egress-gateway)" >/dev/null
