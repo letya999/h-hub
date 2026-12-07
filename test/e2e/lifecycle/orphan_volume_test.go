@@ -19,10 +19,11 @@ func volumePresent(t *testing.T, name string) bool {
 
 func TestOrphanVolumeRemoved(t *testing.T) {
 	t.Parallel()
-	orphan := "hhub-orphan-vol-" + Nonce
-	keeper := "hhub-keeper-vol-" + Nonce
+	space := "ghost-" + Nonce
+	orphan := StackName() + "-space-session-" + space + "-main"
+	keeper := StackName() + "-space-session-keeper-" + Nonce + "-main"
 	DockerOutput(t, "volume", "create", "--label", "hhub.managed=true",
-		"--label", "hhub.space=ghost-"+Nonce, orphan)
+		"--label", "hhub.space="+space, orphan)
 	DockerOutput(t, "volume", "create", "--label", "hhub.managed=true", keeper)
 	t.Cleanup(func() {
 		for _, name := range []string{orphan, keeper} {
@@ -34,8 +35,6 @@ func TestOrphanVolumeRemoved(t *testing.T) {
 	testkit.Poll(t, 15*time.Second, 500*time.Millisecond, func() bool {
 		return !volumePresent(t, orphan)
 	})
-	// The janitor only reaps what it can blame on a concrete space: a
-	// managed volume without space attribution survives the same pass.
 	if !volumePresent(t, keeper) {
 		t.Fatal("unattributed managed volume was reaped")
 	}
