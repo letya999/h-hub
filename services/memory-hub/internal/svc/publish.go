@@ -228,13 +228,18 @@ func (s *Server) installEvent(ctx context.Context, tx *sql.Tx, p proposal, head 
 			return "", "stale", nil
 		}
 	}
-	if p.Kind == mv1.Compact {
-		return compactEvent(s, p)
-	}
 	return s.commitMemoryFiles(ctx, tx, p)
 }
 
 func (s *Server) commitMemoryFiles(ctx context.Context, tx *sql.Tx, p proposal) (string, string, error) {
+	if p.Kind == mv1.Compact {
+		current, err := s.vault.currentVaultHead(p.Scope)
+		if err != nil {
+			return "", "", err
+		}
+		compacted, err := s.vault.eraseHistory(p, current, s.clock.Now())
+		return compacted.Commit, "apply", err
+	}
 	at := p.ApplyBy.Time.Add(-mv1.PublicationWindow)
 	if p.Kind == mv1.Purge {
 		commit, err := applySourcePurge(&s.vault, p, at)
@@ -256,15 +261,6 @@ func (s *Server) commitMemoryFiles(ctx context.Context, tx *sql.Tx, p proposal) 
 
 func requiresVaultSwap(kind string) bool {
 	return kind == mv1.Forget || kind == mv1.Compact || kind == mv1.Purge
-}
-
-func compactEvent(s *Server, p proposal) (string, string, error) {
-	current, err := s.vault.currentVaultHead(p.Scope)
-	if err != nil {
-		return "", "", err
-	}
-	compacted, err := s.vault.eraseHistory(p, current, s.clock.Now())
-	return compacted.Commit, "apply", err
 }
 
 func previousFact(ctx context.Context, tx *sql.Tx, p proposal) (string, error) {

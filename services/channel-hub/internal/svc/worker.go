@@ -113,7 +113,7 @@ func (s *Server) createIntakeJob(ctx context.Context, r inputRow, req tv1.Create
 	if err != nil {
 		return err
 	}
-	conv, err := channelConversation(s, ctx, conversationAddress(r))
+	conv, err := channelConversation(ctx, s.sub, s.deps, conversationAddress(r))
 	if err != nil {
 		return err
 	}

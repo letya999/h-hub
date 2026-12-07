@@ -40,14 +40,6 @@ func serviceToken(ctx context.Context, s *Server, audience string) (string, erro
 	return token.Token, nil
 }
 
-func spawnClient(s *Server, ctx context.Context) (*sv1.Client, error) {
-	token, err := serviceToken(ctx, s, "spawn-controller")
-	if err != nil {
-		return nil, err
-	}
-	return &sv1.Client{T: sv1.HTTP{C: httpapi.NewClient(s.deps.SpawnURL, token)}}, nil
-}
-
 func (s *Server) taskClient(ctx context.Context, channel, external string) (*tv1.Client, idv1.ResolveResp, error) {
 	id, err := s.identityClient(ctx)
 	if err != nil {

@@ -212,7 +212,7 @@ func (s *Server) preview(ctx context.Context, p proposal) (mv1.Proposal, error) 
 	out := mv1.Proposal{ID: p.ID, Hash: p.Hash, After: p.Text, Deadline: p.Deadline.Unix(),
 		Path: p.Path, To: p.To, Summary: p.Summary, BaseRevision: p.Before}
 	if p.Kind == mv1.Purge {
-		return previewPurge(s, p, out)
+		return previewPurge(p, out, s.vault.readVaultRevision)
 	}
 	if p.Before == "" {
 		return out, nil

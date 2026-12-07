@@ -161,7 +161,7 @@ func (o *requestOps) requestTarget(ctx context.Context, r cv1.DeliverRequestReq)
 // convTarget maps a conversation id to its channel address; not
 // found is ok=false so explicit addressing still applies.
 func (o *requestOps) convTarget(ctx context.Context, conv string) (reqTarget, bool, error) {
-	res, err := channelConversation(o.Server, ctx, tv1.ChannelConversationReq{Conversation: conv})
+	res, err := channelConversation(ctx, o.sub, o.deps, tv1.ChannelConversationReq{Conversation: conv})
 	if herrors.CodeOf(err) == herrors.CodeNotFound {
 		return reqTarget{}, false, nil
 	}

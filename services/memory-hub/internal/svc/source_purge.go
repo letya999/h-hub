@@ -84,7 +84,7 @@ func purgePlan(p proposal) ([]purgeFact, error) {
 	return facts, nil
 }
 
-func previewPurge(s *Server, p proposal, out mv1.Proposal) (mv1.Proposal, error) {
+func previewPurge(p proposal, out mv1.Proposal, readRevision func(revisionFile) (string, error)) (mv1.Proposal, error) {
 	out.After, out.Path = "", p.Source
 	facts, err := purgePlan(p)
 	if err != nil {
@@ -93,7 +93,7 @@ func previewPurge(s *Server, p proposal, out mv1.Proposal) (mv1.Proposal, error)
 	var body strings.Builder
 	for i, f := range facts {
 		r := revisionFile{Scope: p.Scope, id: f.ID, entry: f.Entry, path: f.Path, hash: f.Hash, commit: f.Commit}
-		line, err := s.vault.readVaultRevision(r)
+		line, err := readRevision(r)
 		if err != nil {
 			return out, err
 		}
