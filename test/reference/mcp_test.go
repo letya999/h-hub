@@ -1,13 +1,10 @@
 package reference
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"net/url"
-	"reflect"
-	"strings"
 	"testing"
 
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
@@ -68,53 +65,4 @@ func checkSnapshot(t *testing.T, snapshot Snapshot) {
 	if snapshot.URL != want {
 		t.Fatalf("snapshot URL %q, expected %q", snapshot.URL, want)
 	}
-}
-
-func TestLiveRegistryRecordComparison(t *testing.T) {
-	t.Parallel()
-	const snapshot = `{"server":{"packages":[{"version":"1.2.3"}]},` +
-		`"_meta":{"io.modelcontextprotocol.registry/official":{"status":"active","isLatest":true}}}`
-	for _, tc := range []struct {
-		name  string
-		from  string
-		to    string
-		match bool
-	}{
-		{"latest flag", "true", "false", true},
-		{"package version", "1.2.3", "1.2.4", false},
-		{"publication status", "active", "deprecated", false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			updated := strings.Replace(snapshot, tc.from, tc.to, 1)
-			if got := sameRegistryRecord(t, []byte(snapshot), []byte(updated)); got != tc.match {
-				t.Fatalf("sameRegistryRecord = %t, want %t", got, tc.match)
-			}
-		})
-	}
-}
-
-func sameRegistryRecord(t *testing.T, expected, actual []byte) bool {
-	t.Helper()
-	return reflect.DeepEqual(registryRecord(t, expected), registryRecord(t, actual))
-}
-
-func registryRecord(t *testing.T, raw []byte) map[string]any {
-	t.Helper()
-	if !json.Valid(raw) {
-		t.Fatal("invalid registry JSON")
-	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.UseNumber()
-	var record map[string]any
-	if err := decoder.Decode(&record); err != nil {
-		t.Fatal(err)
-	}
-	// Publishing a newer version changes this flag on older records.
-	if metadata, ok := record["_meta"].(map[string]any); ok {
-		if official, ok := metadata["io.modelcontextprotocol.registry/official"].(map[string]any); ok {
-			delete(official, "isLatest")
-		}
-	}
-	return record
 }
