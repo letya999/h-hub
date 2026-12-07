@@ -2,14 +2,14 @@
 
 ## Context
 
-Package growth can evade function and file limits. Markdown line counts reward long paragraphs.
+Growth evades limits; line counts bloat Markdown.
 
 ## Decision
 
-Charge each Go file to one path budget and aggregate nested budgets by service.
+Charge Go files to path budgets; aggregate by service.
 Count methods and same-package functions that first take a pointer to the type.
 Include fields reached through embedding. Consolidate behavior to meet ceilings.
-Report fact and delta with just budget. The just budget-tighten command lowers ceilings to fact.
+Report deltas with just budget; just budget-tighten lowers ceilings.
 Measure documentation in words and cap ADR count and line width outside tables.
 
 ## Owner decisions
@@ -28,6 +28,8 @@ Allow measured archtest growth for embedded types, operation counting and budget
 
 On 2026-12-07, centralize cleanup exceptions and typed errors. Freeze suppressions
 per file and linter. Apply mnd to added lines while removing existing findings.
+
+On 2026-12-07 the owner approved four e2e test lines for CI Hermes timing.
 
 ## Invariants
 
