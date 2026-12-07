@@ -34,6 +34,24 @@ for report in out/reports/*/tests.json; do
             'select(.Action=="output" and .Package==$package and .Test==$test) | .Output' "$report" |
             tail -n 12 | jq -Rr '"    " + .[:400]' >> "$GITHUB_STEP_SUMMARY"
     done < <(jq -r 'select(.Action=="fail" and .Test) | [.Package,.Test] | @tsv' "$report" | sort -u)
+    while IFS= read -r package; do
+        pending=$(jq -s -r --arg package "$package" 'map(select(.Package==$package)) |
+            ([.[] | select(.Action=="run" and .Test) | .Test] -
+            [.[] | select((.Action=="pass" or .Action=="fail" or .Action=="skip") and .Test) | .Test]) |
+            unique | join(", ")' "$report")
+        if [[ -z "$pending" ]] && jq -e --arg package "$package" \
+            'select(.Action=="fail" and .Package==$package and .Test)' "$report" >/dev/null; then
+            continue
+        fi
+        printf '\n**%s: %s failed**\n\n' "$name" "$package" >> "$GITHUB_STEP_SUMMARY"
+        if [[ -n "$pending" ]]; then
+            printf 'Unfinished tests: %s\n\n' "$pending" >> "$GITHUB_STEP_SUMMARY"
+        fi
+        jq -r --arg package "$package" 'select(.Action=="output" and .Package==$package) | .Output' "$report" |
+            awk '/panic: test timed out/{print; found=1} { lines[NR%8]=$0 } END {
+                if (!found) for (i=(NR>8 ? NR-7 : 1); i<=NR; i++) print lines[i%8]
+            }' | jq -Rr '"    " + .[:400]' >> "$GITHUB_STEP_SUMMARY"
+    done < <(jq -r 'select(.Action=="fail" and (.Test==null)) | .Package' "$report" | sort -u)
 done
 
 printf '\n| Group | Last reached stage | Image pull | Stand startup | Test execution |\n|---|---|---:|---:|---:|\n' >> "$GITHUB_STEP_SUMMARY"
@@ -52,6 +70,15 @@ for dir in out/reports/tests-*; do
         done < "$dir/timing.tsv"
     fi
     printf '| %s | %s | %s | %s | %s |\n' "$name" "$stage" "$pull" "$stand" "$tests" >> "$GITHUB_STEP_SUMMARY"
+done
+for dir in out/reports/tests-*; do
+    [[ -f "$dir/last-stage.txt" ]] || continue
+    name=${dir##*/tests-}
+    stage=$(cat "$dir/last-stage.txt")
+    if [[ ! -s "$dir/tests.json" && -f "$dir/$stage.log" ]]; then
+        printf '\n**%s: %s log**\n\n' "$name" "$stage" >> "$GITHUB_STEP_SUMMARY"
+        tail -n 8 "$dir/$stage.log" | jq -Rr '"    " + .[:400]' >> "$GITHUB_STEP_SUMMARY"
+    fi
 done
 if [[ -f out/reports/images/timing.tsv ]]; then
     awk -F '\t' '$1=="image-build" {printf "\nImage build: %ss (exit %s)\n", $2, $3}' \

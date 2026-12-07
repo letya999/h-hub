@@ -63,7 +63,7 @@ start_fixture() {
 
 prepare_terminal() {
     start_fixture /run/test-docker --privileged --memory 512m --cpus 1 --pids-limit 512 \
-        -v /var/lib/docker "docker:29-dind@$(cat deploy/test-docker-image.ref)" \
+        -v /var/lib/docker "ghcr.io/letya999/h-hub/dev@$(cat deploy/test-docker-image.ref)" \
         dockerd -H unix:///run/test-docker/docker.sock >/dev/null
     timeout 30 sh -ec 'until docker -H unix:///run/test-docker/docker.sock info >/dev/null 2>&1; do sleep 0.2; done'
     sh tools/testdocker/load-image.sh

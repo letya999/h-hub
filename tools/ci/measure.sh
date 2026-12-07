@@ -8,7 +8,7 @@ mkdir -p "$report"
 printf '%s\n' "$phase" > "$report/last-stage.txt"
 started=$(date +%s)
 status=0
-"$@" || status=$?
+"$@" 2>&1 | tee "$report/$phase.log" || status=$?
 elapsed=$(( $(date +%s) - started ))
 printf '%s\t%s\t%s\n' "$phase" "$elapsed" "$status" >> "$report/timing.tsv"
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then

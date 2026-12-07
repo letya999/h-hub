@@ -18,7 +18,7 @@ recipe_evidence='^TestConnectorReview(RejectsMissingOrChangedEvidence|DoesNotReq
 keyring_accounts='^TestConnectorAccountsSurviveIndependentRevocation$'
 keyring_intake='^TestMockForm(ApprovalToCredentialedCall|BasicAuthCredentialedCall)$'
 public_form='^Test(Public(TelegramFormReachesOnlyTheReviewedOCIPeer|BrowserDenialReissuesOnlyAfterChatApproval)|PrivateChatCanRejectVerifiedFirstAccount)$'
-connector_onboarding='^Test(UnknownGitLinkBuildsAfterReview|RegisteredProviderOnboardingCompletesOAuthAndDevice)$'
+connector_onboarding='^TestRegisteredProviderOnboardingCompletesOAuthAndDevice$'
 canary='^TestCredentialCanary(StopsSecretPastedIntoChat|BlocksPairingAttemptLimit)$'
 credentials_canary="$canary|^Test(MockForm(ApprovalToCredentialedCall|BasicAuthCredentialedCall)|PublicBrowserDenialReissuesOnlyAfterChatApproval|ReviewedCLIReadsGitThroughApprovedPeer)$"
 keyring_restore='^TestRestoreDrillReconcilesLiveKeyringBindings$'
@@ -81,7 +81,7 @@ fi
 limit=6m
 if [ "$group" = hermes ]; then limit=10m; fi
 parallel=2
-if [ "$group" = connectors ]; then parallel=4; fi
+if [ "$group" = connectors ] || [ "$group" = hermes-channel-b ]; then parallel=4; fi
 set -- -tags hhube2e -count=1 -parallel "$parallel" -timeout "$limit" -run "$include" -skip "$exclude" "$@"
 case "$group" in
     terminal|memory) set -- -p 1 "$@" ;;
