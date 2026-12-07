@@ -7,10 +7,12 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 
+	hv1 "github.com/letya999/h-hub/contracts/harness/v1"
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	"github.com/letya999/h-hub/services/spawn-controller/internal/backend"
@@ -107,8 +109,7 @@ func TestCatalogRefreshIsQueuedOnceAndPreservesQuarantine(t *testing.T) {
 			t.Fatalf("catalog refresh with superseded digest: %+v %v", res, err)
 		}
 	}
-	req.CatalogChanged = false
-	if _, err := acceptRestart(s.db, ctx, req); herrors.CodeOf(err) != herrors.CodeNotFound {
+	if _, err := acceptRestart(s.db, ctx, sv1.RestartReq{Space: space, Digest: req.Digest, Key: req.Key}); herrors.CodeOf(err) != herrors.CodeNotFound {
 		t.Fatalf("normal restart accepted retired digest: %v", err)
 	}
 	var effects int
@@ -121,6 +122,40 @@ func TestCatalogRefreshIsQueuedOnceAndPreservesQuarantine(t *testing.T) {
 	state, err := s.runM.State(ctx, db, runtime)
 	if err != nil || state != "quarantined" {
 		t.Fatalf("catalog refresh released runtime quarantine: %s, %v", state, err)
+	}
+}
+
+func TestCatalogRefreshRestartsRuntimeWithOldPassport(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	fixture, db, key := ensureSvc(t, ctx)
+	s := fixture.s
+	s.deps.SelfKey = key
+	s.deps.Storage.Render.Path = t.TempDir()
+	mux := http.NewServeMux()
+	const token = "restart-fixture"
+	mux.HandleFunc("POST /v1/IssueServiceToken", func(w http.ResponseWriter, _ *http.Request) {
+		httpapi.WriteJSON(w, idv1.IssueServiceTokenResp{Token: token})
+	})
+	harness := hv1.Handlers{PrepareRestart: func(_ context.Context, req hv1.PrepareRestartReq) (hv1.PrepareRestartResp, error) {
+		return hv1.PrepareRestartResp{Idle: !req.CatalogOnly, LiveCatalog: req.CatalogOnly}, nil
+	}}
+	mux.HandleFunc("/v1/PrepareRestart", httpapi.Handle(token, hv1.Ops(harness)["PrepareRestart"]))
+	peer := httptest.NewServer(mux)
+	defer peer.Close()
+	s.deps.Identity = peer.URL
+	space, runtime := newID("space"), newID("rt")
+	seedRuntimeState(t, ctx, s, space, runtime, "warm")
+	const oldDigest = "old-passport"
+	if _, err := db.ExecContext(ctx, "UPDATE runtimes SET digest=$2, endpoint=$3 WHERE id=$1", runtime, oldDigest, peer.URL); err != nil {
+		t.Fatal(err)
+	}
+	req := sv1.RestartReq{Space: space, Digest: oldDigest, Key: "catalog", CatalogChanged: true}
+	if err := restartWhenIdle(s, ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	if state, err := s.runM.State(ctx, db, runtime); err != nil || state != "draining" {
+		t.Fatalf("old runtime state = %q, want draining, error = %v", state, err)
 	}
 }
 

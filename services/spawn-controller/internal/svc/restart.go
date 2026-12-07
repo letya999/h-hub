@@ -155,6 +155,7 @@ func restartWhenIdle(s *Server, ctx context.Context, r sv1.RestartReq) error {
 	if err != nil || !ok || !r.CatalogChanged && (rt.digest == r.Digest || rt.digest == active.digest) {
 		return err
 	}
+	r.Digest = active.digest
 	if err := parkForRestart(s, ctx, tx, r, rt); err != nil {
 		return err
 	}
@@ -201,7 +202,7 @@ func prepareRuntimeRestart(ctx context.Context, s *Server, r sv1.RestartReq, rt 
 		return false, false, err
 	}
 	harness := hv1.Client{T: hv1.HTTP{C: client}}
-	probe := hv1.PrepareRestartReq{Space: r.Space, Key: r.Key, CatalogOnly: r.CatalogChanged}
+	probe := hv1.PrepareRestartReq{Space: r.Space, Key: r.Key, CatalogOnly: r.CatalogChanged && rt.digest == r.Digest}
 	ack, err := harness.PrepareRestart(call, probe)
 	if probe.CatalogOnly && herrors.CodeOf(err) == herrors.CodeInvalid {
 		// Runtimes from before live publication reject the added request field.
