@@ -17,3 +17,21 @@ valid_session_space() {
     *) return 1 ;;
   esac
 }
+
+# The chat client returns after a quiet period. A rehearsal needs its expected answer.
+expect_session_reply() (
+  hubctl=$1
+  external=$2
+  expected=$3
+  deadline=$(($(date +%s) + 150))
+  answer=$("$hubctl" chat "$external" "$4") || exit "$?"
+  while :; do
+    case "$answer" in *"$expected"*) exit 0 ;; esac
+    if test "$(date +%s)" -ge "$deadline"; then
+      printf 'session probe %s did not return %s\n' "$external" "$expected" >&2
+      exit 1
+    fi
+    sleep 1
+    answer=$("$hubctl" chat read "$external") || exit "$?"
+  done
+)

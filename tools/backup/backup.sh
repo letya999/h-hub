@@ -50,11 +50,9 @@ seed_session_probe() {
     echo 'invalid backup probe registration' >&2
     exit 1
   fi
-  answer=$(source_hubctl chat "$probe" "/start $3")
-  case "$answer" in *"Account linked"*) ;; *) echo 'backup probe could not link' >&2; exit 1 ;; esac
+  expect_session_reply source_hubctl "$probe" 'Account linked' "/start $3"
   for marker in "one-$probe" "two-$probe"; do
-    answer=$(source_hubctl chat "$probe" "remember marker $marker")
-    case "$answer" in *"answer: remember marker $marker"*) ;; *) echo 'backup probe turn failed' >&2; exit 1 ;; esac
+    expect_session_reply source_hubctl "$probe" "answer: remember marker $marker" "remember marker $marker"
   done
   runtime=$(workspace_probe_container "$project-space" "$2")
   docker exec "$runtime" sh -ec 'test ! -e "$1"; test ! -L "$1"; printf "%s" "$2" > "$1"' \

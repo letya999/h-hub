@@ -294,12 +294,8 @@ fi
 if test -s "$dir/session-probe"; then
   read -r probe space < "$dir/session-probe"
   grep -Fxq "$space" "$dir/session-volumes"
-  answer=$(docker run --rm --network "$net" -v "$operator_conf:/etc/hhub:ro" \
-    hhub-hubctl:local chat "$probe" 'recall my markers')
-  case "$answer" in
-    *"answer: markers one-$probe/two-$probe"*) echo 'restore drill: conversation resumed with both saved markers' ;;
-    *) echo 'restore drill: restored Hermes did not recall both markers' >&2; exit 1 ;;
-  esac
+  expect_session_reply restore_hubctl "$probe" "answer: markers one-$probe/two-$probe" 'recall my markers'
+  echo 'restore drill: conversation resumed with both saved markers'
   runtime=$(workspace_probe_container "$net" "$space")
   contents=$(docker exec "$runtime" sh -ec 'test ! -L "$1"; cat "$1"' sh "$workspace_probe_file")
   if test "$contents" != "$probe"; then
@@ -317,12 +313,8 @@ registration=$(docker run --rm --network "$net" -v "$operator_conf:/etc/hhub:ro"
 set -- $registration
 test "$#" -eq 3 && test "$1" = "$probe"
 restore_probe_space=$2
-linked=$(docker run --rm --network "$net" -v "$operator_conf:/etc/hhub:ro" \
-  hhub-hubctl:local chat "$probe" "/start $3")
-case "$linked" in *"Account linked"*) ;; *) echo 'restore link produced no answer' >&2; exit 1 ;; esac
-answer=$(docker run --rm --network "$net" -v "$operator_conf:/etc/hhub:ro" \
-  hhub-hubctl:local chat "$probe" 'restore probe')
-case "$answer" in *"answer: restore probe"*) ;; *) echo 'restore message produced no answer' >&2; exit 1 ;; esac
+expect_session_reply restore_hubctl "$probe" 'Account linked' "/start $3"
+expect_session_reply restore_hubctl "$probe" 'answer: restore probe' 'restore probe'
 printf 'restore drill: %s databases restored; backed-up KEK decrypted; broker snapshot opened (%s connections); message answered\n' \
   "$(wc -l < "$dir/databases")" "$(printf '%s' "$conns" | grep -c .)"
 point=$(cat "$dir/restore-point")
