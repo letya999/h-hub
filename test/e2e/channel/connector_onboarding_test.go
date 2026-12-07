@@ -104,7 +104,7 @@ func TestRegisteredProviderOnboardingCompletesOAuthAndDevice(t *testing.T) {
 			f, digest := onboardingOwner(t, "new-oauth-"+flow+"-"+Nonce, `["sign-in"]`)
 			var known bool
 			if err := AdminDB(t, "tool_hub").QueryRowContext(t.Context(), `SELECT EXISTS(SELECT 1 FROM recipe_catalog
-				WHERE registry='remote' AND recipe#>>'{packaging,endpoint}'=$1)`, peer.issuer+"/mcp").Scan(&known); err != nil {
+				WHERE registry='remote' AND recipe#>>'{source,endpoint}'=$1)`, peer.issuer+"/mcp").Scan(&known); err != nil {
 				t.Fatal(err)
 			}
 			startOnboarding(f, peer.issuer+"/mcp", "sign-in")

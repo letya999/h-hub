@@ -20,10 +20,10 @@ import (
 func TestConnectorProjectionGuidesWithInstalledLocalRecipeReferences(t *testing.T) {
 	t.Parallel()
 	ctx, db := toolDB(t)
-	local := thv1.Recipe{Registry: "reviewed", Name: "local-clock", Version: "1", Transport: "stdio",
-		Packaging: thv1.RecipePackaging{Kind: "oci", Image: "clock@reviewed"}, Launch: thv1.RecipeLaunch{Argv: []string{"/clock"}}}
+	local := thv1.Recipe{Registry: "reviewed", Name: "local-clock", Version: "1",
+		Source: thv1.RecipeSource{Kind: "oci", Image: "clock@reviewed"}, Launch: thv1.RecipeLaunch{Transport: "stdio", Argv: []string{"/clock"}}}
 	remote := local
-	remote.Name, remote.Launch.Hosts = "remote-clock", []string{"example.com"}
+	remote.Name, remote.Network.Hosts = "remote-clock", []string{"example.com"}
 	for _, recipe := range []thv1.Recipe{remote, local} {
 		publishCatalogFixture(t, db, recipe)
 	}

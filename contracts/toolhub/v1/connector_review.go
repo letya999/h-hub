@@ -77,7 +77,7 @@ func (r ConnectorReview) ReviewInventory(action, run, key string) (ConnectorRevi
 }
 
 func (r ConnectorReview) DiscoversOAuth() bool {
-	return !r.Installed && r.Recipe.Packaging.Endpoint != "" && r.Recipe.OAuth() == nil
+	return !r.Installed && r.Recipe.Source.Endpoint != "" && r.Recipe.OAuth() == nil
 }
 
 func (r ConnectorReview) MatchesOAuthDraft(raw []byte) bool {
@@ -171,9 +171,9 @@ func (r ConnectorReview) previewConnection(lang locale.Lang) (string, error) {
 	effects := inventoryEffects(lang, inventory, r.Recipe.Inventory.ReadOnly)
 	if r.Installed {
 		rights := strings.Join(slices.Compact(slices.Sorted(maps.Values(inventory))), ", ")
-		peer := r.Recipe.Packaging.Endpoint
+		peer := r.Recipe.Source.Endpoint
 		if access := r.Recipe.Access(); access != nil {
-			peer = cmp.Or(peer, access.Origin)
+			peer = cmp.Or(peer, access.Destination.Origin)
 		}
 		prompt := locale.T(lang, "tool.connector-approval", "target", r.Target, "recipe", r.Recipe.Ref(), "tools", tools,
 			"rights", rights, "peer", peer, "fields", strings.Join(r.Recipe.CredentialFieldIDs(), ", "))
@@ -181,10 +181,10 @@ func (r ConnectorReview) previewConnection(lang locale.Lang) (string, error) {
 		return prompt + effects + details + r.previewDescriptions(lang), err
 	}
 	message := r.launchReviewMessage()
-	peer, issuer, scopes := r.Recipe.Packaging.Endpoint, "", ""
+	peer, issuer, scopes := r.Recipe.Source.Endpoint, "", ""
 	if access := r.Recipe.Access(); access != nil && r.Prior == "" {
 		message, peer = credentialReviewPrompt(access)
-		peer = cmp.Or(peer, r.Recipe.OriginField)
+		peer = cmp.Or(peer, r.Recipe.Network.Origin.Field)
 	}
 	command, probe := "", ""
 	if ssh := r.Recipe.Launch.SSH; ssh != nil {
@@ -199,7 +199,7 @@ func (r ConnectorReview) previewConnection(lang locale.Lang) (string, error) {
 		message, issuer = "tool.connector-oauth-review", oauth.Issuer
 		scopes = cmp.Or(strings.Join(oauth.Scopes, ", "), locale.T(lang, "tool.connector-oauth-default-scope"))
 	}
-	prompt := locale.T(lang, message, "target", r.Target, "recipe", r.Recipe.Ref(), "image", r.Recipe.Packaging.Image,
+	prompt := locale.T(lang, message, "target", r.Target, "recipe", r.Recipe.Ref(), "image", r.Recipe.Source.Image,
 		"peer", peer, "tools", cmp.Or(tools, locale.T(lang, "tool.connector-probe-only")),
 		"fields", strings.Join(r.Recipe.CredentialFieldIDs(), ", "), "source", r.Source, "issuer", issuer, "scopes", scopes, "command", command, "probe", probe)
 	details, err := reviewedCredentialDetails(lang, r.Recipe)
@@ -230,11 +230,11 @@ func (r ConnectorReview) previewFacts(lang locale.Lang) string {
 	}
 	var text strings.Builder
 	source := r.Source
-	if r.Recipe.Packaging.Commit != "" {
-		source += " @ " + r.Recipe.Packaging.Commit
+	if r.Recipe.Source.Commit != "" {
+		source += " @ " + r.Recipe.Source.Commit
 	}
 	text.WriteString("\n" + locale.T(lang, "tool.connector-launch-facts",
-		"args", fmt.Sprintf("%q", r.Recipe.Launch.Argv), "hosts", cmp.Or(strings.Join(r.Recipe.Launch.Hosts, ", "), r.Recipe.OriginSuffix), "source", source))
+		"args", fmt.Sprintf("%q", r.Recipe.Launch.Argv), "hosts", cmp.Or(strings.Join(r.Recipe.Network.Hosts, ", "), r.Recipe.Network.Origin.Suffix), "source", source))
 	for _, fact := range r.Facts {
 		kind := "fact"
 		if fact.Proposed {
@@ -245,7 +245,7 @@ func (r ConnectorReview) previewFacts(lang locale.Lang) string {
 	}
 	if access := r.Recipe.Access(); access != nil && access.Verification != nil {
 		text.WriteString("\n" + locale.T(lang, "tool.connector-proposed-check",
-			"peer", cmp.Or(access.Origin, r.Recipe.OriginField), "path", access.Verification.Path))
+			"peer", cmp.Or(access.Destination.Origin, r.Recipe.Network.Origin.Field), "path", access.Verification.Path))
 	}
 	if r.ProposedTools {
 		text.WriteString("\n" + locale.T(lang, "tool.connector-proposed-tools"))
@@ -274,8 +274,8 @@ func (r ConnectorReview) previewDescriptions(lang locale.Lang) string {
 
 func reviewedCredentialDetails(lang locale.Lang, recipe Recipe) (string, error) {
 	text := reviewedFormText(recipe)
-	if access := recipe.Access(); access != nil && access.RemoteEndpoint != "" {
-		authority := cv1.RecipientAuthority(access.RemoteEndpoint)
+	if access := recipe.Access(); access != nil && access.Destination.RemoteEndpoint != "" {
+		authority := cv1.RecipientAuthority(access.Destination.RemoteEndpoint)
 		if authority == "" {
 			return "", herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 		}
@@ -288,7 +288,7 @@ func (r ConnectorReview) launchReviewMessage() string {
 	switch {
 	case r.Prior != "":
 		return "tool.connector-inventory-review"
-	case r.Recipe.Packaging.Endpoint != "":
+	case r.Recipe.Source.Endpoint != "":
 		return "tool.connector-peer-review"
 	case r.Source == "":
 		return "tool.connector-local-recipe-review"
@@ -299,14 +299,15 @@ func (r ConnectorReview) launchReviewMessage() string {
 
 func reviewedFormText(recipe Recipe) string {
 	var text strings.Builder
-	for _, requirement := range recipe.Requirements {
-		for _, field := range requirement.Fields {
-			if field.Label == cv1.CredentialFieldLabel(field.ID) && field.Help == (cv1.FormText{}) {
-				continue
-			}
-			fmt.Fprintf(&text, "\n%s [EN] %s", field.ID, strings.TrimSpace(field.Label.EN+" "+field.Help.EN))
-			fmt.Fprintf(&text, "\n%s [RU] %s", field.ID, strings.TrimSpace(field.Label.RU+" "+field.Help.RU))
+	if recipe.Account == nil {
+		return ""
+	}
+	for _, field := range recipe.Account.Fields {
+		if field.Label == cv1.CredentialFieldLabel(field.ID) && field.Help == (cv1.FormText{}) {
+			continue
 		}
+		fmt.Fprintf(&text, "\n%s [EN] %s", field.ID, strings.TrimSpace(field.Label.EN+" "+field.Help.EN))
+		fmt.Fprintf(&text, "\n%s [RU] %s", field.ID, strings.TrimSpace(field.Label.RU+" "+field.Help.RU))
 	}
 	return text.String()
 }
@@ -320,13 +321,13 @@ func (r ConnectorReview) approval() ConnectorReview {
 }
 
 func credentialReviewPrompt(access *ev1.ConnectorAccess) (string, string) {
-	if access.RemoteEndpoint == "" {
-		return "tool.credential-connector-review", access.Origin
+	if access.Destination.RemoteEndpoint == "" {
+		return "tool.credential-connector-review", access.Destination.Origin
 	}
-	if access.Basic != nil {
-		return "tool.remote-basic-review", access.RemoteEndpoint
+	if access.Application.Basic != nil {
+		return "tool.remote-basic-review", access.Destination.RemoteEndpoint
 	}
-	return "tool.remote-credential-review", access.RemoteEndpoint
+	return "tool.remote-credential-review", access.Destination.RemoteEndpoint
 }
 
 func DecodeConnectorReview(raw string) (ConnectorReview, error) {

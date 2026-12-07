@@ -11,7 +11,7 @@ import (
 
 func leaseTestRecipe(hosts []string) thv1.Recipe {
 	var recipe thv1.Recipe
-	recipe.Launch.Hosts = hosts
+	recipe.Network.Hosts = hosts
 	return recipe
 }
 

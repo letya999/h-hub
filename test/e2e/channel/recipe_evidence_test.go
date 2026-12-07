@@ -75,9 +75,9 @@ func refuseUnsupportedRecipeEvidence(t *testing.T, f *workspaceProof, digest str
 			t.Fatal(err)
 		}
 		if name == "unknownadapter" {
-			recipe.Transport = "adapter:missing-fixture"
+			recipe.Launch.Transport = "adapter:missing-fixture"
 		} else {
-			recipe.Access().Origin = ""
+			recipe.Access().Destination.Origin = ""
 		}
 		recipe.Digest = "fixture-" + name
 		raw, err := json.Marshal(recipe)

@@ -38,12 +38,12 @@ func useConnectorPeer(ctx context.Context, s *Server, conn connectorRow, in conn
 
 func workerFields(recipe thv1.Recipe) []string {
 	access := recipe.Access()
-	if access == nil || len(access.Environment) < 2 {
+	if access == nil || len(access.Application.Environment) < 2 {
 		return nil
 	}
-	fields := make([]string, 0, len(access.Environment))
-	for _, name := range slices.Sorted(maps.Keys(access.Environment)) {
-		fields = append(fields, access.Environment[name])
+	fields := make([]string, 0, len(access.Application.Environment))
+	for _, name := range slices.Sorted(maps.Keys(access.Application.Environment)) {
+		fields = append(fields, access.Application.Environment[name])
 	}
 	return fields
 }

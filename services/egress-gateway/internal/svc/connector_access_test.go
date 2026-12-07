@@ -58,8 +58,8 @@ func TestConnectorReadTokenStaysAtPeer(t *testing.T) {
 	t.Parallel()
 	testkit.Req(t, "adr.oci-credential-egress.token-at-peer")
 	const token, clientID = "fixture-token-value", "fixture-client-id-value"
-	access := ev1.ConnectorAccess{ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationHTTPRead, Origin: "https://api.example.com", Prefix: "/api", Paths: []string{"/records/*"}, QueryKeys: []string{"limit"}},
-		ConnectorApplication: ev1.ConnectorApplication{Headers: map[string]string{"X-Api-Key": "key", "X-Client-Id": "client_id"}}}
+	access := ev1.ConnectorAccess{Destination: ev1.ConnectorDestination{Kind: ev1.DestinationHTTPRead, Origin: "https://api.example.com", Prefix: "/api", Paths: []string{"/records/*"}, QueryKeys: []string{"limit"}},
+		Application: ev1.ConnectorApplication{Headers: map[string]string{"X-Api-Key": "key", "X-Client-Id": "client_id"}}}
 	route, ok := access.Route("/api/records/7", false)
 	if !access.Valid() || !ok {
 		t.Fatal("declared read access was refused")
@@ -85,8 +85,8 @@ func TestConnectorReadTokenStaysAtPeer(t *testing.T) {
 func TestConnectorReadRefusesAChangedPeerBeforeLeasing(t *testing.T) {
 	t.Parallel()
 	testkit.Req(t, "adr.oci-credential-egress.token-at-peer")
-	access := ev1.ConnectorAccess{ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationHTTPRead, Origin: "https://api.example.com", Prefix: "/api", Paths: []string{"/records/*"}, QueryKeys: []string{"limit"}},
-		ConnectorApplication: ev1.ConnectorApplication{Headers: map[string]string{"Authorization": "api_key"}}}
+	access := ev1.ConnectorAccess{Destination: ev1.ConnectorDestination{Kind: ev1.DestinationHTTPRead, Origin: "https://api.example.com", Prefix: "/api", Paths: []string{"/records/*"}, QueryKeys: []string{"limit"}},
+		Application: ev1.ConnectorApplication{Headers: map[string]string{"Authorization": "api_key"}}}
 	binding := cv1.ConnectorBinding{Request: "req-reviewed-access", Owner: "owner", Space: "space",
 		Recipe: "operator:records@1", Scope: access.Scope(), Fields: access.Fields()}
 	base := ev1.ConnectorReadReq{Access: access, Binding: binding, Route: "/api/records/7", Query: "limit=2"}
@@ -94,7 +94,7 @@ func TestConnectorReadRefusesAChangedPeerBeforeLeasing(t *testing.T) {
 		t.Fatal("the approved peer was refused")
 	}
 	otherPeer, otherRoute, otherQuery := base, base, base
-	otherPeer.Access.Origin = "https://other.example.com"
+	otherPeer.Access.Destination.Origin = "https://other.example.com"
 	otherRoute.Route = "/api/accounts/7"
 	otherQuery.Query = "secret=1"
 	for _, req := range []ev1.ConnectorReadReq{otherPeer, otherRoute, otherQuery} {
@@ -108,23 +108,25 @@ func TestConnectorReadRefusesIncompatibleAccessBeforeLeasing(t *testing.T) {
 	const invariant = "adr.credential-application.typed-access"
 	testkit.Req(t, invariant)
 	base := ev1.ConnectorAccess{
-		ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationHTTPRead, Origin: "https://fixture.example", Paths: []string{"/data"}},
-		ConnectorApplication: ev1.ConnectorApplication{Headers: map[string]string{"Authorization": "token"}},
-		Verification:         &ev1.ConnectorVerification{Path: "/permission", AccountKey: "account", PermissionKey: "permission", Permission: "tools.read"},
+		Destination:  ev1.ConnectorDestination{Kind: ev1.DestinationHTTPRead, Origin: "https://fixture.example", Paths: []string{"/data"}},
+		Application:  ev1.ConnectorApplication{Headers: map[string]string{"Authorization": "token"}},
+		Verification: &ev1.ConnectorVerification{Path: "/permission", AccountKey: "account", PermissionKey: "permission", Permission: "tools.read"},
 	}
 	if !base.CanVerify() {
 		t.Fatal("the protected read must be admissible")
 	}
 	for _, mutate := range []func(*ev1.ConnectorAccess){
-		func(a *ev1.ConnectorAccess) { a.Kind = ev1.DestinationRemoteMCP },
-		func(a *ev1.ConnectorAccess) { a.FileFields = "token" },
-		func(a *ev1.ConnectorAccess) { a.CLI = &ev1.FileCommand{} },
-		func(a *ev1.ConnectorAccess) { a.Basic = &ev1.ConnectorBasic{Username: "user", Password: "password"} },
+		func(a *ev1.ConnectorAccess) { a.Destination.Kind = ev1.DestinationRemoteMCP },
+		func(a *ev1.ConnectorAccess) { a.Application.FileFields = "token" },
+		func(a *ev1.ConnectorAccess) { a.Destination.CLI = &ev1.FileCommand{} },
+		func(a *ev1.ConnectorAccess) {
+			a.Application.Basic = &ev1.ConnectorBasic{Username: "user", Password: "password"}
+		},
 		func(a *ev1.ConnectorAccess) { a.Verification = nil },
 		func(a *ev1.ConnectorAccess) { a.Verification = &ev1.ConnectorVerification{ExitZero: true} },
 		func(a *ev1.ConnectorAccess) {
-			a.Signature = &ev1.ConnectorSignature{Key: "signing_key", KeyID: "fixture"}
-			a.Headers = map[string]string{"Signature": "token"}
+			a.Application.Signature = &ev1.ConnectorSignature{Key: "signing_key", KeyID: "fixture"}
+			a.Application.Headers = map[string]string{"Signature": "token"}
 		},
 	} {
 		access := base

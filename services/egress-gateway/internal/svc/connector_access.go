@@ -19,11 +19,11 @@ func (c Credentials) connectorRead(ctx context.Context, r ev1.ConnectorReadReq) 
 	if !ok {
 		return out, herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
-	client := c.connectorPeerClient(r.Access.Origin, r.Access.AccountOrigin)
+	client := c.connectorPeerClient(r.Access.Destination.Origin, r.Access.Destination.AccountOrigin)
 	if client == nil {
 		return out, herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
-	lease := cv1.AcquireConnectorReq{Binding: r.Binding, Verify: r.Verify, Destination: r.Access.Origin, Operation: "GET", Route: route}
+	lease := cv1.AcquireConnectorReq{Binding: r.Binding, Verify: r.Verify, Destination: r.Access.Destination.Origin, Operation: "GET", Route: route}
 	return withConnectorLease(ctx, c, lease, func(fields map[string]string) (ev1.ConnectorReadResp, error) {
 		if r.Verify {
 			return verifyReviewedAccess(ctx, client, r.Access, fields)
@@ -62,7 +62,7 @@ func readReviewedAccess(ctx context.Context, client *http.Client, access ev1.Con
 	if err != nil {
 		return ev1.ConnectorReadResp{}, err
 	}
-	call.origin, call.headers, call.projection = access.Origin, headers, access.Projection()
+	call.origin, call.headers, call.projection = access.Destination.Origin, headers, access.Destination.Projection()
 	headers.Set("Accept", "application/json")
 	if call.projection == ev1.GitRefsResponse {
 		headers.Set("Accept", "text/plain")
@@ -71,10 +71,10 @@ func readReviewedAccess(ctx context.Context, client *http.Client, access ev1.Con
 }
 
 func connectorCredentialHeaders(access ev1.ConnectorAccess, fields map[string]string) (http.Header, []string, error) {
-	headers := make(http.Header, len(access.Headers)+len(access.FixedHeaders)+1)
-	access.SetPeerHeaders(headers)
+	headers := make(http.Header, len(access.Application.Headers)+len(access.Application.FixedHeaders)+1)
+	access.Application.SetPeerHeaders(headers)
 	values := connectorResponseSecrets(access, fields)
-	for header, name := range access.Headers {
+	for header, name := range access.Application.Headers {
 		value := fields[name]
 		if value == "" && access.Verification.MayOmit(name) {
 			continue
@@ -88,7 +88,7 @@ func connectorCredentialHeaders(access ev1.ConnectorAccess, fields map[string]st
 		}
 		headers.Set(header, value)
 	}
-	if basic := access.Basic; basic != nil {
+	if basic := access.Application.Basic; basic != nil {
 		username, password := fields[basic.Username], fields[basic.Password]
 		if !validConnectorCredential(username) || !validConnectorCredential(password) || strings.ContainsRune(username, ':') {
 			return nil, nil, herrors.New(herrors.CodeForbidden, "err.tool-denied")
@@ -97,7 +97,7 @@ func connectorCredentialHeaders(access ev1.ConnectorAccess, fields map[string]st
 		headers.Set("Authorization", "Basic "+encoded)
 		values = append(values, username, password, encoded)
 	}
-	for header, value := range access.FixedHeaders {
+	for header, value := range access.Application.FixedHeaders {
 		headers.Set(header, strconv.FormatBool(value))
 	}
 	return headers, values, nil
@@ -109,7 +109,7 @@ func validConnectorCredential(value string) bool {
 
 func connectorResponseSecrets(access ev1.ConnectorAccess, fields map[string]string) []string {
 	var secrets []string
-	if p := access.MTLS; p != nil {
+	if p := access.Application.MTLS; p != nil {
 		for _, name := range p.BinaryFields() {
 			secrets = append(secrets, binarySecretForms(fields[name])...)
 		}
@@ -117,7 +117,7 @@ func connectorResponseSecrets(access ev1.ConnectorAccess, fields map[string]stri
 			secrets = append(secrets, fields[p.Password])
 		}
 	}
-	if p := access.Signature; p != nil {
+	if p := access.Application.Signature; p != nil {
 		secrets = append(secrets, fields[p.Key])
 	}
 	return secrets

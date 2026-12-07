@@ -31,9 +31,9 @@ func TestCatalogLaunchReviewUsesFactsAndProposedVerification(t *testing.T) {
 		t.Fatal("catalog secret fields passed without a verification operation")
 	}
 	record.Access = &ev1.ConnectorAccess{
-		ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationHTTPRead, Origin: "https://storage.example", Paths: []string{"/account"}},
-		ConnectorApplication: ev1.ConnectorApplication{Headers: map[string]string{"X-Api-Key": "STORE_KEY"}},
-		Verification:         &ev1.ConnectorVerification{Path: "/account", AccountKey: "account", PermissionKey: "right", Permission: "read"},
+		Destination:  ev1.ConnectorDestination{Kind: ev1.DestinationHTTPRead, Origin: "https://storage.example", Paths: []string{"/account"}},
+		Application:  ev1.ConnectorApplication{Headers: map[string]string{"X-Api-Key": "STORE_KEY"}},
+		Verification: &ev1.ConnectorVerification{Path: "/account", AccountKey: "account", PermissionKey: "right", Permission: "read"},
 	}
 	recipe, err := DraftCatalogRecipe(record, image)
 	if err != nil || !recipe.Compatible() {
@@ -49,7 +49,7 @@ func TestCatalogLaunchReviewUsesFactsAndProposedVerification(t *testing.T) {
 		t.Fatalf("form field count: %+v", form.Fields)
 	}
 	assertCatalogFormRoles(t, form)
-	record.Access.Origin = "https://other.example"
+	record.Access.Destination.Origin = "https://other.example"
 	if _, err := DraftCatalogRecipe(record, image); err == nil {
 		t.Fatal("model proposal widened the catalog's allowed hosts")
 	}
@@ -116,9 +116,9 @@ func TestOneReviewedRecipeBindsDistinctAccountOrigins(t *testing.T) {
 			{Name: "STORE_KEY", Source: source, Property: "secrets", Role: "secret", Required: true},
 		},
 		Access: &ev1.ConnectorAccess{
-			ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationHTTPRead, Paths: []string{"/account"}},
-			ConnectorApplication: ev1.ConnectorApplication{Headers: map[string]string{"X-Api-Key": "STORE_KEY"}},
-			Verification:         &ev1.ConnectorVerification{Path: "/account", AccountKey: "account", PermissionKey: "right", Permission: "read"},
+			Destination:  ev1.ConnectorDestination{Kind: ev1.DestinationHTTPRead, Paths: []string{"/account"}},
+			Application:  ev1.ConnectorApplication{Headers: map[string]string{"X-Api-Key": "STORE_KEY"}},
+			Verification: &ev1.ConnectorVerification{Path: "/account", AccountKey: "account", PermissionKey: "right", Permission: "read"},
 		}}
 	image := ev1.Image{Reference: "ghcr.io/example/storage@sha256:" + strings.Repeat("a", 64), Argv: []string{"/server"}}
 	template, err := draftCatalogRecipe(record, image, &CatalogVerificationProposal{OriginField: "STORE_URL", OriginSuffix: ".example.com"})
@@ -127,7 +127,7 @@ func TestOneReviewedRecipeBindsDistinctAccountOrigins(t *testing.T) {
 	}
 	first := assertOriginPlan(t, template, "https://first.example.com", "connector-1")
 	second := assertOriginPlan(t, template, "https://second.example.com", "connector-2")
-	if first.WorkerPin == second.WorkerPin || first.Digest == second.Digest || template.Access().Origin != "" {
+	if first.WorkerPin == second.WorkerPin || first.Digest == second.Digest || template.Access().Destination.Origin != "" {
 		t.Fatal("binding an account changed the shared recipe or reused another account's lease")
 	}
 	assertOriginFollowup(t, template)
@@ -150,7 +150,7 @@ func assertOriginFollowup(t *testing.T, template Recipe) {
 	}
 	approved, err := DecodeConnectorReview(key)
 	if err != nil || strings.Contains(key, "first.example.com") || approved.Prior != "approved-first" ||
-		approved.Recipe.OriginSetup != "required" || approved.Recipe.Inventory.Digest != "inventory" ||
+		!OriginPending(approved.Recipe) || approved.Recipe.Inventory.Digest != "inventory" ||
 		!slices.Equal(approved.Recipe.Inventory.ReadOnly, []string{"read"}) || !strings.Contains(prompt, "Read: read\nWrite: write") {
 		t.Fatalf("second approval disclosed or lost scoped launch information: %v", err)
 	}
@@ -159,7 +159,7 @@ func assertOriginFollowup(t *testing.T, template Recipe) {
 func assertOriginPlan(t *testing.T, template Recipe, origin, connector string) cv1.ConnectorBindingPlan {
 	t.Helper()
 	r, err := BindRecipeOrigin(template, origin)
-	if err != nil || r.Ref() != template.Ref() || !r.Access().AccountOrigin {
+	if err != nil || r.Ref() != template.Ref() || !r.Access().Destination.AccountOrigin {
 		t.Fatalf("bind reviewed origin: %+v, %v", r, err)
 	}
 	definition := CredentialFormDefinition(r, nil)
@@ -173,8 +173,8 @@ func TestInstalledRecipeApprovalNamesTheExactRevision(t *testing.T) {
 	t.Parallel()
 	const digest = "approved-digest"
 	argv := strings.Repeat("program-data", 300)
-	recipe := Recipe{Registry: "command", Name: "fixture", Version: "1", Digest: digest, Transport: "adapter:cli",
-		Packaging: RecipePackaging{Kind: "oci", Image: "pinned-image"}, Launch: RecipeLaunch{Argv: []string{"/bin/echo", argv}},
+	recipe := Recipe{Registry: "command", Name: "fixture", Version: "1", Digest: digest,
+		Source: RecipeSource{Kind: "oci", Image: "pinned-image"}, Launch: RecipeLaunch{Transport: "adapter:cli", Argv: []string{"/bin/echo", argv}},
 		Inventory: RecipeInventory{Tools: map[string]string{"read": "workspace.read", "write": "workspace.write"}}}
 	review := ConnectorReview{Target: "fixture", Passport: "live-passport", Installed: true, Recipe: recipe}
 	review.SelectConnectionTools([]string{"workspace.read"}, true)
@@ -201,11 +201,11 @@ func TestReviewCarriesTheApprovedFieldTextInBothLanguages(t *testing.T) {
 	testkit.Req(t, invariant)
 	text := ev1.ConnectorFieldText{Label: cv1.FormText{EN: "Workspace key", RU: "Ключ пространства"},
 		Help: cv1.FormText{EN: "Use a key scoped to this workspace", RU: "Укажите ключ этого пространства"}}
-	access := &ev1.ConnectorAccess{ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationRemoteMCP, RemoteEndpoint: "https://fixture.example/mcp"},
-		ConnectorApplication: ev1.ConnectorApplication{Headers: map[string]string{"Authorization": "key"}},
-		FieldText:            map[string]ev1.ConnectorFieldText{"key": text}}
-	recipe := Recipe{Registry: "remote", Name: "fixture", Version: "1", Digest: "reviewed-digest", Transport: "streamable-http",
-		Packaging: RecipePackaging{Kind: "remote", Endpoint: access.RemoteEndpoint}, Requirements: []RecipeRequirement{HTTPRequirement(access, "")}}
+	access := &ev1.ConnectorAccess{Destination: ev1.ConnectorDestination{Kind: ev1.DestinationRemoteMCP, RemoteEndpoint: "https://fixture.example/mcp"},
+		Application: ev1.ConnectorApplication{Headers: map[string]string{"Authorization": "key"}},
+		FieldText:   map[string]ev1.ConnectorFieldText{"key": text}}
+	recipe := Recipe{Registry: "remote", Name: "fixture", Version: "1", Digest: "reviewed-digest", Launch: RecipeLaunch{Transport: "streamable-http"},
+		Source: RecipeSource{Kind: "remote", Endpoint: access.Destination.RemoteEndpoint}, Account: SecretAccount(access, "")}
 	if !recipe.Compatible() {
 		t.Fatal("reviewed text made the existing authentication scheme ineligible")
 	}
@@ -230,18 +230,18 @@ func TestRemoteReviewShowsTheExactCredentialAuthority(t *testing.T) {
 	t.Parallel()
 	const invariant = "adr.connector-recipient-approval.exact-address"
 	testkit.Req(t, invariant)
-	access := &ev1.ConnectorAccess{ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationRemoteMCP, RemoteEndpoint: "https://bücher.example:8443/mcp"}}
+	access := &ev1.ConnectorAccess{Destination: ev1.ConnectorDestination{Kind: ev1.DestinationRemoteMCP, RemoteEndpoint: "https://bücher.example:8443/mcp"}}
 	review := ConnectorReview{Target: "fixture", Recipe: Recipe{Registry: "remote", Name: "fixture", Version: "1", Digest: "reviewed-digest",
-		Requirements: []RecipeRequirement{{Access: access}}}}
+		Account: &RecipeAccount{Access: access}}}
 	raw, prompt, err := review.Preview(locale.EN)
 	if err != nil || !strings.Contains(prompt, "\nConfirm credential recipient https://xn--bcher-kva.example:8443") {
 		t.Fatalf("review did not identify the canonical credential recipient: %v", err)
 	}
 	approved, err := DecodeConnectorReview(raw)
-	if err != nil || approved.Recipe.Digest != review.Recipe.Digest || approved.Recipe.Access() == nil || approved.Recipe.Access().RemoteEndpoint != access.RemoteEndpoint {
+	if err != nil || approved.Recipe.Digest != review.Recipe.Digest || approved.Recipe.Access() == nil || approved.Recipe.Access().Destination.RemoteEndpoint != access.Destination.RemoteEndpoint {
 		t.Fatalf("the displayed approval lost its recipient or digest: %v", err)
 	}
-	access.RemoteEndpoint = "https://fixture-user@bücher.example:8443/mcp"
+	access.Destination.RemoteEndpoint = "https://fixture-user@bücher.example:8443/mcp"
 	_, _, err = review.Preview(locale.EN)
 	testkit.Deny(t, invariant, err != nil)
 }

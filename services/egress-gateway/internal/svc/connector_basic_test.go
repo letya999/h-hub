@@ -16,15 +16,15 @@ import (
 func TestBasicCredentialsStayAtTheReviewedPeer(t *testing.T) {
 	t.Parallel()
 	const user, password = "fixture-identity", "fixture:password"
-	access := ev1.ConnectorAccess{ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationHTTPRead, Origin: "https://analytics.example", Paths: []string{"/sources"}},
-		ConnectorApplication: ev1.ConnectorApplication{Basic: &ev1.ConnectorBasic{Username: "login", Password: "password"}}}
+	access := ev1.ConnectorAccess{Destination: ev1.ConnectorDestination{Kind: ev1.DestinationHTTPRead, Origin: "https://analytics.example", Paths: []string{"/sources"}},
+		Application: ev1.ConnectorApplication{Basic: &ev1.ConnectorBasic{Username: "login", Password: "password"}}}
 	binding := cv1.ConnectorBinding{Request: "req-basic-fixture", Owner: "alice", Space: "fixture", Recipe: "remote:analytics@1",
 		Scope: access.Scope(), Fields: "login,password"}
 	if !access.Binds(binding) {
 		t.Fatal("Basic credentials did not bind to the declared endpoint")
 	}
 	conflict := access
-	conflict.Headers = map[string]string{"Authorization": "token"}
+	conflict.Application.Headers = map[string]string{"Authorization": "token"}
 	if conflict.Valid() {
 		t.Fatal("Basic could overwrite a declared Authorization header")
 	}

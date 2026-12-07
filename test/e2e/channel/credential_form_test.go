@@ -153,7 +153,7 @@ func reviewedFormRecipe(t *testing.T, endpoint string, branded bool) bool {
 		SELECT 1 FROM recipe_catalog r JOIN fsm.machines m
 		ON m.kind='connector-recipe' AND m.id=r.recipe_ref AND m.state='published'
 		WHERE r.registry='remote'
-		AND COALESCE(r.recipe#>>'{packaging,endpoint}', r.recipe->>'remote_url')=$1
+		AND COALESCE(r.recipe#>>'{source,endpoint}', r.recipe->>'remote_url')=$1
 		AND r.recipe#>'{requirements,0,auth,0,http,destination}' IS NOT NULL
 		AND (NOT $2 OR r.recipe#>>'{requirements,0,auth,0,http,provider,name}'='GitHub'))`, endpoint, branded).Scan(&reviewed); err != nil {
 		t.Fatal(err)

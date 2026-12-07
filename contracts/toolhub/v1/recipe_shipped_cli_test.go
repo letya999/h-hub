@@ -13,13 +13,13 @@ import (
 func TestShippedCLIRecipeKeepsItsBuiltinCredential(t *testing.T) {
 	t.Parallel()
 	recipe := Recipe{Registry: "operator", Name: "cli-proof", Version: "1",
-		Packaging: RecipePackaging{Kind: "oci", Image: "registry.example/cli@sha256:" + strings.Repeat("a", 64)},
-		Transport: "adapter:cli",
-		Launch:    RecipeLaunch{Argv: []string{"/usr/bin/tool", "check"}},
+		Source: RecipeSource{Kind: "oci", Image: "registry.example/cli@sha256:" + strings.Repeat("a", 64)},
+
+		Launch:    RecipeLaunch{Transport: "adapter:cli", Argv: []string{"/usr/bin/tool", "check"}},
 		Inventory: RecipeInventory{Tools: map[string]string{"tool_check": "tools.use"}},
-		Requirements: []RecipeRequirement{{ID: "builtin-cli",
+		Account: &RecipeAccount{ID: "builtin-cli",
 			Fields:  []cv1.FormField{{ID: "TOOL_TOKEN", Kind: "text", Required: true, Sensitive: true, Max: 2048, Label: cv1.CredentialFieldLabel("TOOL_TOKEN")}},
-			Builtin: "cred://builtin/platform/cli-proof"}}}
+			Builtin: "cred://builtin/platform/cli-proof"}}
 	if !recipe.Compatible() {
 		t.Fatal("an operator CLI recipe was refused before shipping")
 	}

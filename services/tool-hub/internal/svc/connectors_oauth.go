@@ -25,7 +25,7 @@ func stageConnectorOAuth(ctx context.Context, s *Server, a ownerreq.ApprovedActi
 	if err != nil {
 		return "", err
 	}
-	if conn.request != a.Request || p.Resource != review.Recipe.Packaging.Endpoint {
+	if conn.request != a.Request || p.Resource != review.Recipe.Source.Endpoint {
 		return "", herrors.ErrStale
 	}
 	draft := review.Recipe
@@ -51,7 +51,7 @@ func followConnectorOAuth(ctx context.Context, s *Server, a ownerreq.ApprovedAct
 
 func authorizeConnectorOAuth(ctx context.Context, s *Server, conn connectorRow, review thv1.ConnectorReview) (connectorRow, error) {
 	scope := review.Scope()
-	if conn.credentialScope == scope || (review.Recipe.Packaging.Endpoint != "" && scope == "" && !review.Installed) {
+	if conn.credentialScope == scope || (review.Recipe.Source.Endpoint != "" && scope == "" && !review.Installed) {
 		return conn, nil
 	}
 	if !review.MatchesOAuthDraft(conn.draft) || conn.state != "pending" || conn.credentialScope != "" {

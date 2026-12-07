@@ -29,7 +29,7 @@ func importPackageRecipe(ctx context.Context, s *Server, ref thv1.RecipeRef, p t
 		}
 		current, err := loadRecipe(ctx, s.db, key)
 		if err == nil {
-			draft.Packaging.Image = current.Packaging.Image
+			draft.Source.Image = current.Source.Image
 			if current.ContentDigest() != draft.ContentDigest() {
 				return thv1.RecipeImportResp{}, herrors.ErrStale
 			}
@@ -42,7 +42,7 @@ func importPackageRecipe(ctx context.Context, s *Server, ref thv1.RecipeRef, p t
 		if err != nil {
 			return thv1.RecipeImportResp{}, fmt.Errorf("build recipe package: %w", err)
 		}
-		draft.Packaging.Image = image
+		draft.Source.Image = image
 		draft.Digest = draft.ContentDigest()
 		r, err := recordRecipeDraft(ctx, tx, recipeDraftInput{recipe: draft, now: s.deps.Now()})
 		return thv1.RecipeImportResp{Recipe: r.recipe}, err
@@ -105,10 +105,10 @@ func resolveAttemptBuild(ctx context.Context, s *Server, conn *connectorRow, rec
 
 func builtConnectorDraft(conn *connectorRow, recipe *thv1.Recipe) fsm.Hook {
 	return func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
-		err := tx.QueryRowContext(ctx, `UPDATE connectors SET draft=jsonb_set(jsonb_set(draft,'{packaging,image}',to_jsonb($1::text)),
+		err := tx.QueryRowContext(ctx, `UPDATE connectors SET draft=jsonb_set(jsonb_set(draft,'{source,image}',to_jsonb($1::text)),
 			'{digest}',to_jsonb($2::text)) WHERE id=$3 AND request_id=$4 AND draft=$5
 			AND EXISTS (SELECT 1 FROM connector_slots WHERE connector=$3) RETURNING draft`,
-			recipe.Packaging.Image, recipe.Digest, conn.id, conn.request, conn.draft).Scan(&conn.draft)
+			recipe.Source.Image, recipe.Digest, conn.id, conn.request, conn.draft).Scan(&conn.draft)
 		if errors.Is(err, sql.ErrNoRows) {
 			return herrors.ErrStale
 		}

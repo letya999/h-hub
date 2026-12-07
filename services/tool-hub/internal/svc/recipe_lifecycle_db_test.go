@@ -20,9 +20,9 @@ import (
 )
 
 func recipeLifecycleFixture() thv1.Recipe {
-	r := thv1.Recipe{Registry: "fixture", Name: "clock", Version: "1", Transport: "stdio",
-		Packaging: thv1.RecipePackaging{Kind: "oci", Image: "docker.io/library/alpine@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab"},
-		Launch:    thv1.RecipeLaunch{Argv: []string{"/clock"}}, Inventory: thv1.RecipeInventory{Tools: map[string]string{"read": "connectors.manage"}}}
+	r := thv1.Recipe{Registry: "fixture", Name: "clock", Version: "1",
+		Source: thv1.RecipeSource{Kind: "oci", Image: "docker.io/library/alpine@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab"},
+		Launch: thv1.RecipeLaunch{Transport: "stdio", Argv: []string{"/clock"}}, Inventory: thv1.RecipeInventory{Tools: map[string]string{"read": "connectors.manage"}}}
 	r.Digest = r.ContentDigest()
 	return r
 }
@@ -79,10 +79,10 @@ func TestImportedGitLinkSelectsAnUnpublishedDraft(t *testing.T) {
 	ctx, db := toolDB(t)
 	recipe := recipeLifecycleFixture()
 	commit := strings.Repeat("a", 40)
-	recipe.Source = "https://codeload.github.com/example/fixture/tar.gz/" + commit
-	lock := wv1.PackageLock{URL: recipe.Source, SHA256: strings.Repeat("b", 64), Base: recipe.Packaging.Image,
+	recipe.Source.URL = "https://codeload.github.com/example/fixture/tar.gz/" + commit
+	lock := wv1.PackageLock{URL: recipe.Source.URL, SHA256: strings.Repeat("b", 64), Base: recipe.Source.Image,
 		Git: &wv1.GitBuildInput{Commit: commit}}
-	recipe.Packaging = thv1.RecipePackaging{Kind: "git", Lock: lock.Key(), Commit: commit, Build: &lock}
+	recipe.Source = thv1.RecipeSource{URL: recipe.Source.URL, Kind: "git", Lock: lock.Key(), Commit: commit, Build: &lock}
 	staged := stageRecipeForTest(t, db, recipe)
 	draft, err := gitRecipeDraft(ctx, db, "example/fixture", commit)
 	review := reviewForRevision(thv1.ConnectorReview{}, draft)

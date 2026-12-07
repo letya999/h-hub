@@ -9,10 +9,10 @@ import (
 
 func TestCredentialRecipeDoesNotRequireAPublishedProbe(t *testing.T) {
 	t.Parallel()
-	access := &ev1.ConnectorAccess{ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationRemoteMCP, RemoteEndpoint: "https://peer.example/mcp"},
-		ConnectorApplication: ev1.ConnectorApplication{Headers: map[string]string{"Authorization": "api_key"}}}
-	r := Recipe{Packaging: RecipePackaging{Kind: "remote", Endpoint: "https://peer.example/mcp"},
-		Requirements: []RecipeRequirement{HTTPRequirement(access, "")}}
+	access := &ev1.ConnectorAccess{Destination: ev1.ConnectorDestination{Kind: ev1.DestinationRemoteMCP, RemoteEndpoint: "https://peer.example/mcp"},
+		Application: ev1.ConnectorApplication{Headers: map[string]string{"Authorization": "api_key"}}}
+	r := Recipe{Source: RecipeSource{Kind: "remote", Endpoint: "https://peer.example/mcp"},
+		Account: SecretAccount(access, "")}
 	binding := cv1.ConnectorBinding{Request: "request-remote-auth", Owner: "owner", Space: "space", Recipe: r.Ref(), Scope: access.Scope(), Fields: access.Fields()}
 	if got := r.RemoteAuthorization(binding, true); got == nil || !got.Verify || got.Access == nil {
 		t.Fatalf("the credential form waited for a provider-specific proof: %+v", got)

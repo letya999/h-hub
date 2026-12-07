@@ -25,8 +25,8 @@ func CredentialFormDefinition(r Recipe, groups [][]string) cv1.FormDefinition {
 			out.Methods = append(out.Methods, "device")
 		}
 	}
-	for _, requirement := range r.Requirements {
-		out.Fields = append(out.Fields, requirement.Fields...)
+	if r.Account != nil {
+		out.Fields = slices.Clone(r.Account.Fields)
 	}
 	if !out.ValidGroups() {
 		out.Groups = nil
@@ -38,16 +38,16 @@ func credentialFormRecipient(access *ev1.ConnectorAccess) cv1.FormRecipient {
 	if access == nil {
 		return cv1.FormRecipient{}
 	}
-	if access.AccountOrigin {
-		return cv1.FormRecipient{Authority: cv1.RecipientAuthority(access.Origin), Confirm: true}
+	if access.Destination.AccountOrigin {
+		return cv1.FormRecipient{Authority: cv1.RecipientAuthority(access.Destination.Origin), Confirm: true}
 	}
-	if access.RemoteEndpoint == "" {
+	if access.Destination.RemoteEndpoint == "" {
 		return cv1.FormRecipient{}
 	}
-	out := cv1.FormRecipient{Authority: cv1.RecipientAuthority(access.RemoteEndpoint), Confirm: true}
+	out := cv1.FormRecipient{Authority: cv1.RecipientAuthority(access.Destination.RemoteEndpoint), Confirm: true}
 	if provider := access.Provider; provider != nil {
 		out.Provider = provider.Name
-		u, err := url.Parse(access.RemoteEndpoint)
+		u, err := url.Parse(access.Destination.RemoteEndpoint)
 		out.Confirm = err != nil || !slices.Contains(provider.Hosts, cv1.FormHostname(u))
 	}
 	return out
@@ -92,10 +92,10 @@ func FirstAccountDelivery(b cv1.ConnectorBinding, review *cv1.FirstAccountReview
 
 // CredentialPlan binds the form to the approved use. Compatibility excludes launch and transport.
 func CredentialPlan(r Recipe, connector, target string) cv1.ConnectorBindingPlan {
-	if len(r.Requirements) != 1 {
+	if r.Account == nil {
 		return cv1.ConnectorBindingPlan{}
 	}
-	req := requirement(r)
+	req := r.Account
 	fields := slices.Clone(req.Fields)
 	for i := range fields {
 		fields[i].Label, fields[i].Help = cv1.FormText{}, cv1.FormText{}
@@ -149,10 +149,10 @@ func credentialProvider(r Recipe) string {
 		return oauth.Issuer
 	}
 	if access := r.Access(); access != nil {
-		if u, err := url.Parse(access.RemoteEndpoint); err == nil && u.Host != "" {
+		if u, err := url.Parse(access.Destination.RemoteEndpoint); err == nil && u.Host != "" {
 			return u.Scheme + "://" + u.Host
 		}
-		return access.Origin
+		return access.Destination.Origin
 	}
 	return ""
 }

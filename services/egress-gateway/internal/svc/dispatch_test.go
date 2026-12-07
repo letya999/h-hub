@@ -70,13 +70,15 @@ func TestReviewedDispatchRejectsChangedDestinationAndCall(t *testing.T) {
 		verified++
 		return ev1.ConnectorReadResp{Status: http.StatusOK}, nil
 	})
-	request := ev1.ConnectorReadReq{Access: ev1.ConnectorAccess{ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationHTTPRead, Origin: "https://example.com"}}, Route: "/reviewed"}
+	request := ev1.ConnectorReadReq{Access: ev1.ConnectorAccess{Destination: ev1.ConnectorDestination{Kind: ev1.DestinationHTTPRead, Origin: "https://example.com"}}, Route: "/reviewed"}
 	opts := ev1.DispatchSigner{Key: signer, Now: time.Now}
 	if _, err := dispatchPeer(opts, boundary, nil).ConnectorRead(t.Context(), request, "approved-call"); err != nil {
 		t.Fatal(err)
 	}
 	for _, mutate := range []func(*http.Request, *ev1.ConnectorReadReq){
-		func(_ *http.Request, r *ev1.ConnectorReadReq) { r.Access.Origin = "https://other.example.com" },
+		func(_ *http.Request, r *ev1.ConnectorReadReq) {
+			r.Access.Destination.Origin = "https://other.example.com"
+		},
 		func(_ *http.Request, r *ev1.ConnectorReadReq) { r.Route = "/undeclared" },
 		func(req *http.Request, _ *ev1.ConnectorReadReq) { req.Header.Set("Idempotency-Key", "other-call") },
 		func(_ *http.Request, r *ev1.ConnectorReadReq) { r.DispatchProof = "" },

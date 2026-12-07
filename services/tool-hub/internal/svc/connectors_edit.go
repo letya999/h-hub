@@ -152,7 +152,7 @@ func resumeReissuedForm(ctx context.Context, s *Server, a ownerreq.ApprovedActio
 	}
 	if r.state == recipeDraft {
 		review.DraftDigest, review.Changes = r.recipe.Digest, r.differences
-		if review.Recipe.OriginSetup == "bound" && r.recipe.OriginSetup == "required" {
+		if thv1.OriginBound(review.Recipe) && thv1.OriginPending(r.recipe) {
 			review.OriginTemplate = &r.recipe
 		}
 	} else {
@@ -195,14 +195,14 @@ func editRecipe(ctx context.Context, db *sql.DB, conn connectorRow) (thv1.Recipe
 
 func liveConnectorRecipe(ctx context.Context, db *sql.DB, conn connectorRow) (thv1.Recipe, error) {
 	template, err := loadRecipe(ctx, db, conn.key)
-	if err != nil || template.OriginSetup != "required" {
+	if err != nil || !thv1.OriginPending(template) {
 		return template, err
 	}
 	bound, err := thv1.DecodeRecipe(conn.draft)
-	if err != nil || bound.OriginSetup != "bound" || bound.Access() == nil {
+	if err != nil || !thv1.OriginBound(bound) || bound.Access() == nil {
 		return thv1.Recipe{}, herrors.ErrStale
 	}
-	effective, err := thv1.BindRecipeOrigin(template, bound.Access().Origin)
+	effective, err := thv1.BindRecipeOrigin(template, bound.Access().Destination.Origin)
 	if err != nil {
 		return thv1.Recipe{}, fmt.Errorf("load configured connector origin: %w", err)
 	}

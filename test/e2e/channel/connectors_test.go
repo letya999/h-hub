@@ -44,7 +44,7 @@ func TestConnectorLifecycle(t *testing.T) {
 	}
 	timeRecipe := imported.Ref()
 	gitlab := importReferenceRecipe(t, "local-gitlab")
-	if !slices.Contains(gitlab.CredentialFieldIDs(), "GITLAB_TOKEN") || len(gitlab.Launch.Hosts) != 0 {
+	if !slices.Contains(gitlab.CredentialFieldIDs(), "GITLAB_TOKEN") || len(gitlab.Network.Hosts) != 0 {
 		t.Fatalf("credential-check recipe carries network hosts or misses its field: %+v", gitlab)
 	}
 	proveConnectorSearchAndSkill(f)

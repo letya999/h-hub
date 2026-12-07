@@ -17,10 +17,10 @@ func RecipeDifferences(before, after Recipe) []string {
 		changed = append(changed, "hosts")
 	}
 	if !slices.Equal(before.Launch.Environment, after.Launch.Environment) || !maps.Equal(recipeEnvironment(before), recipeEnvironment(after)) ||
-		requirement(before).Builtin != requirement(after).Builtin {
+		builtinCredential(before) != builtinCredential(after) {
 		changed = append(changed, "environment")
 	}
-	if before.Transport != after.Transport || !reflect.DeepEqual(before.Packaging, after.Packaging) ||
+	if !reflect.DeepEqual(before.Source, after.Source) ||
 		!reflect.DeepEqual(recipeLaunchWithoutAccess(before), recipeLaunchWithoutAccess(after)) {
 		changed = append(changed, "launch")
 	}
@@ -28,7 +28,7 @@ func RecipeDifferences(before, after Recipe) []string {
 		after.Inventory.Digest != "" && before.Inventory.Digest != after.Inventory.Digest {
 		changed = append(changed, "inventory")
 	}
-	if !reflect.DeepEqual(before.Requirements, after.Requirements) {
+	if !reflect.DeepEqual(before.Account, after.Account) {
 		changed = append(changed, "verification")
 	}
 	return changed
@@ -37,16 +37,16 @@ func RecipeDifferences(before, after Recipe) []string {
 func recipeHostsChanged(before, after Recipe) bool {
 	a, ao, ap := credentialRecipient(before)
 	b, bo, bp := credentialRecipient(after)
-	return !slices.Equal(before.Launch.Hosts, after.Launch.Hosts) || before.Packaging.Endpoint != after.Packaging.Endpoint ||
+	return !slices.Equal(before.Network.Hosts, after.Network.Hosts) || before.Source.Endpoint != after.Source.Endpoint ||
 		a != b || ao != bo || !slices.Equal(ap, bp)
 }
 
 func recipeChangeSummary(r Recipe, part string) string {
 	switch part {
 	case "hosts":
-		hosts := slices.Clone(r.Launch.Hosts)
-		if r.Packaging.Endpoint != "" {
-			hosts = append(hosts, r.Packaging.Endpoint)
+		hosts := slices.Clone(r.Network.Hosts)
+		if r.Source.Endpoint != "" {
+			hosts = append(hosts, r.Source.Endpoint)
 		}
 		if recipient, _, _ := credentialRecipient(r); recipient != "" {
 			hosts = append(hosts, recipient)
@@ -56,7 +56,7 @@ func recipeChangeSummary(r Recipe, part string) string {
 	case "environment":
 		return recipeEnvironmentSummary(r)
 	case "launch":
-		parts := []string{r.Transport, r.Packaging.Image, r.Packaging.Commit, r.Launch.WorkDir}
+		parts := []string{r.Launch.Transport, r.Source.Image, r.Source.Commit, r.Launch.WorkDir}
 		if len(r.Launch.Argv) != 0 {
 			parts = append(parts, r.Launch.Argv[0])
 		}
@@ -96,7 +96,7 @@ func limitChangeSummary(s string) string {
 
 func recipeLaunchWithoutAccess(r Recipe) RecipeLaunch {
 	launch := r.Launch
-	launch.Hosts, launch.Environment = nil, nil
+	launch.Environment = nil
 	return launch
 }
 
@@ -112,17 +112,17 @@ func credentialRecipient(r Recipe) (destination, operation string, routes []stri
 	}
 	if access := r.Access(); access != nil {
 		operation = "GET"
-		if access.RemoteEndpoint != "" {
+		if access.Destination.RemoteEndpoint != "" {
 			operation = "mcp"
 		}
-		return cmp.Or(access.RemoteEndpoint, access.Origin), operation, access.Paths
+		return cmp.Or(access.Destination.RemoteEndpoint, access.Destination.Origin), operation, access.Destination.Paths
 	}
 	return "", "", nil
 }
 
 func recipeEnvironment(r Recipe) map[string]string {
 	if access := r.Access(); access != nil {
-		return access.Environment
+		return access.Application.Environment
 	}
 	return nil
 }

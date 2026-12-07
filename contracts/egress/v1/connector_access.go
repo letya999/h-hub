@@ -17,13 +17,12 @@ import (
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 )
 
-// ConnectorAccess pins where credentials go, how Egress applies them, and how access is established.
 type ConnectorAccess struct {
-	ConnectorDestination `json:"destination" yaml:"destination"`
-	ConnectorApplication `json:"application" yaml:"application"`
-	Verification         *ConnectorVerification        `json:"verification,omitempty" yaml:"verification,omitempty"`
-	Provider             *ConnectorProvider            `json:"provider,omitempty" yaml:"provider,omitempty"`
-	FieldText            map[string]ConnectorFieldText `json:"field_text,omitempty" yaml:"field_text,omitempty"`
+	Destination  ConnectorDestination          `json:"destination" yaml:"destination"`
+	Application  ConnectorApplication          `json:"application" yaml:"application"`
+	Verification *ConnectorVerification        `json:"verification,omitempty" yaml:"verification,omitempty"`
+	Provider     *ConnectorProvider            `json:"provider,omitempty" yaml:"provider,omitempty"`
+	FieldText    map[string]ConnectorFieldText `json:"field_text,omitempty" yaml:"field_text,omitempty"`
 }
 
 type ConnectorDestination struct {
@@ -100,8 +99,8 @@ func (a ConnectorAccess) validVerification() bool {
 	if v == nil {
 		return true
 	}
-	return v.validProtectedRead() && cv1.ValidOptionalHeaderFields(a.Headers, slices.Concat(v.Skippable, v.Optional),
-		a.Basic != nil || a.MTLS != nil || a.Signature != nil) && a.validSourceRules()
+	return v.validProtectedRead() && cv1.ValidOptionalHeaderFields(a.Application.Headers, slices.Concat(v.Skippable, v.Optional),
+		a.Application.Basic != nil || a.Application.MTLS != nil || a.Application.Signature != nil) && a.validSourceRules()
 }
 
 func (v ConnectorVerification) validProtectedRead() bool {
@@ -136,6 +135,7 @@ var connectorQueryKey = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]{0,63}$`)
 
 const MaxConnectorQuery = 2048
 const GitRefsResponse = "git-refs"
+const maxConnectorFixedHeaders = 8
 
 func (d ConnectorDestination) Projection() string {
 	if d.Kind == DestinationGit {
@@ -145,14 +145,14 @@ func (d ConnectorDestination) Projection() string {
 }
 
 func (a ConnectorAccess) Valid() bool {
-	if !a.validDestination() {
+	if !a.Destination.validDestination() {
 		return false
 	}
-	switch a.Kind {
+	switch a.Destination.Kind {
 	case DestinationSSH:
 		return a.validCommandAccess(SSHPrivateKeyField, "")
 	case DestinationCLI:
-		return a.validCommandAccess("", a.CLI.Fields)
+		return a.validCommandAccess("", a.Destination.CLI.Fields)
 	default:
 		return a.validHTTPAccess()
 	}
@@ -160,14 +160,14 @@ func (a ConnectorAccess) Valid() bool {
 
 func (a ConnectorAccess) validHTTPAccess() bool {
 	fields := a.Fields()
-	if len(a.SSHKey)+len(a.FileFields) != 0 || fields == "" || cv1.ConnectorFields(fields) == nil ||
+	if len(a.Application.SSHKey)+len(a.Application.FileFields) != 0 || fields == "" || cv1.ConnectorFields(fields) == nil ||
 		!a.validVerification() || !validConnectorFieldText(a) {
 		return false
 	}
-	if a.Kind == DestinationRemoteMCP {
-		return len(a.Environment) == 0 && a.Provider.valid() && a.validFixedHeaders() && len(a.PeerHeaders) == 0
+	if a.Destination.Kind == DestinationRemoteMCP {
+		return len(a.Application.Environment) == 0 && a.Provider.valid() && a.validFixedHeaders() && len(a.Application.PeerHeaders) == 0
 	}
-	return a.Provider == nil && len(a.FixedHeaders) == 0 && validPeerHeaders(a.PeerHeaders, a.Headers)
+	return a.Provider == nil && len(a.Application.FixedHeaders) == 0 && validPeerHeaders(a.Application.PeerHeaders, a.Application.Headers)
 }
 
 var connectorPublicHeader = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}$`)
@@ -198,7 +198,7 @@ func validConnectorFieldText(a ConnectorAccess) bool {
 }
 
 func (a ConnectorAccess) validCommandAccess(sshKey, fileFields string) bool {
-	app := a.ConnectorApplication
+	app := a.Application
 	return len(app.Environment) == 0 && app.SSHKey == sshKey && app.FileFields == fileFields && len(app.Headers)+len(app.FixedHeaders) == 0 &&
 		app.Basic == nil && app.MTLS == nil && app.Signature == nil && a.Provider == nil && len(a.FieldText) == 0 &&
 		a.Verification != nil && a.Verification.validExit()
@@ -257,8 +257,8 @@ func (d ConnectorDestination) VerificationOrigin() string {
 // OAuthConnectorAccess applies a profile's access token through the reviewed HTTP plan.
 func OAuthConnectorAccess(p RemoteOAuth) ConnectorAccess {
 	a := ConnectorAccess{
-		ConnectorDestination: ConnectorDestination{Kind: DestinationRemoteMCP, RemoteEndpoint: p.Resource},
-		ConnectorApplication: ConnectorApplication{Headers: map[string]string{"Authorization": "value"}},
+		Destination: ConnectorDestination{Kind: DestinationRemoteMCP, RemoteEndpoint: p.Resource},
+		Application: ConnectorApplication{Headers: map[string]string{"Authorization": "value"}},
 	}
 	if p.VerifyPath != "" || p.VerifyPermission != "" {
 		a.Verification = &ConnectorVerification{Path: p.VerifyPath, AccountKey: "account", PermissionKey: "permission", Permission: p.VerifyPermission}
@@ -283,11 +283,11 @@ func (d ConnectorDestination) validGitRoutes() bool {
 }
 
 func (a ConnectorAccess) validFixedHeaders() bool {
-	if len(a.FixedHeaders) > 8 {
+	if len(a.Application.FixedHeaders) > maxConnectorFixedHeaders {
 		return false
 	}
-	for name := range a.FixedHeaders {
-		if name == "Authorization" || name == "Cookie" || !validConnectorHeader(name) || a.Headers[name] != "" {
+	for name := range a.Application.FixedHeaders {
+		if name == "Authorization" || name == "Cookie" || !validConnectorHeader(name) || a.Application.Headers[name] != "" {
 			return false
 		}
 	}
@@ -295,11 +295,11 @@ func (a ConnectorAccess) validFixedHeaders() bool {
 }
 
 func WorkerEnvironment(a *ConnectorAccess) string {
-	if a == nil || len(a.Environment) == 0 {
+	if a == nil || len(a.Application.Environment) == 0 {
 		return ""
 	}
-	names := strings.Join(slices.Sorted(maps.Keys(a.Environment)), ",")
-	if !wv1.ValidCredentialEnvironment(names) || strings.Join(slices.Compact(slices.Sorted(maps.Values(a.Environment))), ",") != a.Fields() {
+	names := strings.Join(slices.Sorted(maps.Keys(a.Application.Environment)), ",")
+	if !wv1.ValidCredentialEnvironment(names) || strings.Join(slices.Compact(slices.Sorted(maps.Values(a.Application.Environment))), ",") != a.Fields() {
 		return ""
 	}
 	return names
@@ -307,13 +307,13 @@ func WorkerEnvironment(a *ConnectorAccess) string {
 
 func (a ConnectorAccess) AuthKind() string {
 	switch {
-	case a.MTLS != nil:
+	case a.Application.MTLS != nil:
 		return "mtls"
-	case a.Signature != nil:
+	case a.Application.Signature != nil:
 		return "signature"
-	case a.Basic != nil:
+	case a.Application.Basic != nil:
 		return "basic"
-	case a.Headers["Authorization"] != "":
+	case a.Application.Headers["Authorization"] != "":
 		return "bearer"
 	default:
 		return "static-header"
@@ -390,13 +390,13 @@ func (a ConnectorApplication) httpFields(worker bool) string {
 }
 
 func (a ConnectorAccess) Fields() string {
-	switch a.Kind {
+	switch a.Destination.Kind {
 	case DestinationSSH:
-		return a.SSHKey
+		return a.Application.SSHKey
 	case DestinationCLI:
-		return a.FileFields
+		return a.Application.FileFields
 	default:
-		return a.httpFields(a.Kind == DestinationHTTPRead)
+		return a.Application.httpFields(a.Destination.Kind == DestinationHTTPRead)
 	}
 }
 
@@ -415,11 +415,11 @@ func (a *ConnectorAccess) Scope() string {
 	if a == nil {
 		return ""
 	}
-	if a.Kind == DestinationSSH && a.SSH != nil {
-		return a.SSH.Scope()
+	if a.Destination.Kind == DestinationSSH && a.Destination.SSH != nil {
+		return a.Destination.SSH.Scope()
 	}
-	if a.Kind == DestinationCLI && a.CLI != nil {
-		return a.CLI.Scope()
+	if a.Destination.Kind == DestinationCLI && a.Destination.CLI != nil {
+		return a.Destination.CLI.Scope()
 	}
 	raw, err := json.Marshal(a)
 	if err != nil {
@@ -433,7 +433,7 @@ func (a ConnectorAccess) Binds(b cv1.ConnectorBinding) bool {
 }
 
 func (a ConnectorAccess) Route(raw string, verify bool) (string, bool) {
-	if a.Kind != DestinationHTTPRead && a.Kind != DestinationGit {
+	if a.Destination.Kind != DestinationHTTPRead && a.Destination.Kind != DestinationGit {
 		return "", false
 	}
 	if verify {
@@ -445,11 +445,11 @@ func (a ConnectorAccess) Route(raw string, verify bool) (string, bool) {
 	if !ConnectorRoute(raw) {
 		return "", false
 	}
-	route, ok := strings.CutPrefix(raw, a.Prefix)
+	route, ok := strings.CutPrefix(raw, a.Destination.Prefix)
 	if !ok || !strings.HasPrefix(route, "/") {
 		return "", false
 	}
-	for _, allowed := range a.Paths {
+	for _, allowed := range a.Destination.Paths {
 		if match, err := path.Match(allowed, route); err == nil && match {
 			return route, true
 		}
@@ -471,7 +471,7 @@ func (r ConnectorReadReq) ReviewedRead() (route, query string, ok bool) {
 	if !ok || !r.Access.Binds(r.Binding) || r.Verify && r.Query != "" {
 		return "", "", false
 	}
-	query, ok = r.Access.NormalizeQuery(r.Query)
+	query, ok = r.Access.Destination.NormalizeQuery(r.Query)
 	return route, query, ok
 }
 

@@ -19,11 +19,11 @@ import (
 
 func TestRemoteCredentialCheckUsesReviewedAccountAndPermissionOperation(t *testing.T) {
 	t.Parallel()
-	access := &ev1.ConnectorAccess{ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationRemoteMCP, RemoteEndpoint: "https://peer.example/mcp"},
-		ConnectorApplication: ev1.ConnectorApplication{Headers: map[string]string{"Authorization": "api_key"}}}
+	access := &ev1.ConnectorAccess{Destination: ev1.ConnectorDestination{Kind: ev1.DestinationRemoteMCP, RemoteEndpoint: "https://peer.example/mcp"},
+		Application: ev1.ConnectorApplication{Headers: map[string]string{"Authorization": "api_key"}}}
 	binding := cv1.ConnectorBinding{Request: "req-proof-op", Owner: "owner", Space: "space",
 		Recipe: "remote:proof@1", Scope: access.Scope(), Fields: access.Fields()}
-	r := ev1.RemoteReq{URL: access.RemoteEndpoint, Authorization: &ev1.RemoteAuthorization{Access: access, Binding: binding, Verify: true}}
+	r := ev1.RemoteReq{URL: access.Destination.RemoteEndpoint, Authorization: &ev1.RemoteAuthorization{Access: access, Binding: binding, Verify: true}}
 	if _, ok := reviewedRemoteAccess(r); !ok {
 		t.Fatal("the transport waited for a provider-specific verification declaration")
 	}
@@ -70,8 +70,8 @@ func TestLocalCatalogDerivesBearerAccessWithoutADeclaration(t *testing.T) {
 	const endpoint = "https://fixture.mcp.hhub.invalid/mcp"
 	got, err := readLocalCatalog(ev1.CatalogReq{URL: endpoint, Auth: "bearer"}, LocalMCP{endpoint: "/fixture.sock"})
 	want := &ev1.ConnectorAccess{
-		ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationRemoteMCP, RemoteEndpoint: endpoint},
-		ConnectorApplication: ev1.ConnectorApplication{Headers: map[string]string{"Authorization": "api_key"}},
+		Destination: ev1.ConnectorDestination{Kind: ev1.DestinationRemoteMCP, RemoteEndpoint: endpoint},
+		Application: ev1.ConnectorApplication{Headers: map[string]string{"Authorization": "api_key"}},
 	}
 	if err != nil || !reflect.DeepEqual(got.Access, want) {
 		t.Fatalf("local catalog did not derive bearer access: %+v, %v", got, err)
@@ -108,11 +108,11 @@ func TestRemoteMCPThatAnswersAnonymouslyNeedsReview(t *testing.T) {
 func bearerRemoteFixture(t *testing.T) (ev1.RemoteReq, ev1.ConnectorAccess) {
 	t.Helper()
 	access := &ev1.ConnectorAccess{
-		ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationRemoteMCP, RemoteEndpoint: "https://api.githubcopilot.com/mcp"},
-		ConnectorApplication: ev1.ConnectorApplication{Headers: map[string]string{"Authorization": "api_key"}}}
+		Destination: ev1.ConnectorDestination{Kind: ev1.DestinationRemoteMCP, RemoteEndpoint: "https://api.githubcopilot.com/mcp"},
+		Application: ev1.ConnectorApplication{Headers: map[string]string{"Authorization": "api_key"}}}
 	binding := cv1.ConnectorBinding{Request: "req-rung-proof", Owner: "owner", Space: "space",
 		Recipe: "remote:provider@1", Scope: access.Scope(), Fields: access.Fields()}
-	r := ev1.RemoteReq{URL: access.RemoteEndpoint,
+	r := ev1.RemoteReq{URL: access.Destination.RemoteEndpoint,
 		Authorization: &ev1.RemoteAuthorization{Access: access, Binding: binding, Verify: true}}
 	plan, ok := reviewedRemoteAccess(r)
 	if !ok {

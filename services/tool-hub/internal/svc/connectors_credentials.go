@@ -28,7 +28,7 @@ func beginReviewedConnector(ctx context.Context, s *Server, c toolCall, review t
 	current, err := connectorSlot(ctx, s.db, c.claims.Owner, c.claims.Space, review.Target)
 	if err == nil {
 		if current.key == review.Recipe.Ref() && current.state == "live" &&
-			(current.credentialScope == review.Scope() || review.Recipe.OriginSetup == "required") {
+			(current.credentialScope == review.Scope() || thv1.OriginPending(review.Recipe)) {
 			return thv1.BeginConnectorResult{ID: current.id, State: "live", Inventory: current.inventory}, nil
 		}
 		return out, herrors.New(herrors.CodeConflict, "err.machine-state")
@@ -43,10 +43,10 @@ func awaitConnectorOrigin(ctx context.Context, s *Server, a ownerreq.ApprovedAct
 	conn, err := connectorSlot(ctx, s.db, a.Owner, a.Space, review.Target)
 	if err == nil {
 		draft, err := thv1.DecodeRecipe(conn.draft)
-		if err != nil || conn.request != cmp.Or(review.Prior, a.Request) || draft.OriginSetup != "bound" || draft.Access() == nil {
+		if err != nil || conn.request != cmp.Or(review.Prior, a.Request) || !thv1.OriginBound(draft) || draft.Access() == nil {
 			return "", herrors.ErrStale
 		}
-		return draft.Access().Origin, nil
+		return draft.Access().Destination.Origin, nil
 	}
 	if herrors.CodeOf(err) != herrors.CodeNotFound {
 		return "", err
@@ -65,7 +65,7 @@ func awaitConnectorOrigin(ctx context.Context, s *Server, a ownerreq.ApprovedAct
 	case "expired", "rejected":
 		return "", errCredentialRefused
 	default:
-		return "", deliverCredentialForm(ctx, s, connectorOriginForm(a, b, s.deps.Now(), review.Recipe.OriginSuffix))
+		return "", deliverCredentialForm(ctx, s, connectorOriginForm(a, b, s.deps.Now(), review.Recipe.Network.Origin.Suffix))
 	}
 }
 

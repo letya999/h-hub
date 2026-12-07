@@ -23,7 +23,7 @@ func catalogCredential(record ev1.CatalogRecord, auth string) (ev1.CatalogRecord
 		return ev1.CatalogRecord{}, connectorUnsupportedProtocol(auth)
 	}
 	if access := record.Access; access != nil {
-		if auth == "bearer" && access.Headers["Authorization"] != "" || auth == "basic" && access.Basic != nil {
+		if auth == "bearer" && access.Application.Headers["Authorization"] != "" || auth == "basic" && access.Application.Basic != nil {
 			return record, nil
 		}
 		return ev1.CatalogRecord{}, connectorNeedsReview(auth)
@@ -37,15 +37,15 @@ func remoteCatalogAccess(endpoint string, headers []catalogHeader) (*ev1.Connect
 	if len(headers) == 0 {
 		return nil, nil
 	}
-	access := &ev1.ConnectorAccess{ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationRemoteMCP, RemoteEndpoint: endpoint},
-		ConnectorApplication: ev1.ConnectorApplication{Headers: make(map[string]string)}}
+	access := &ev1.ConnectorAccess{Destination: ev1.ConnectorDestination{Kind: ev1.DestinationRemoteMCP, RemoteEndpoint: endpoint},
+		Application: ev1.ConnectorApplication{Headers: make(map[string]string)}}
 	for _, h := range headers {
 		name := http.CanonicalHeaderKey(h.Name)
 		field, ok := h.credentialField(name)
-		if !ok || access.Headers[name] != "" {
+		if !ok || access.Application.Headers[name] != "" {
 			return nil, connectorNeedsReview("header " + name)
 		}
-		access.Headers[name] = field
+		access.Application.Headers[name] = field
 	}
 	if !access.Valid() || len(headers) > 8 {
 		return nil, connectorNeedsReview("headers")

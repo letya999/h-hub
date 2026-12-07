@@ -18,7 +18,7 @@ func TestCatalogRemoteCredentialHeadersAreBoundToPublishedEndpoint(t *testing.T)
 		{"name":"Api-Key","isSecret":true,"isRequired":true}
 	]`
 	entry, err := parseCatalogRemoteCredentials(published)
-	if err != nil || entry.Access == nil || entry.Access.RemoteEndpoint != entry.RemoteURL ||
+	if err != nil || entry.Access == nil || entry.Access.Destination.RemoteEndpoint != entry.RemoteURL ||
 		entry.Access.Fields() != "Api-Key,access_token" {
 		t.Fatalf("catalog secret fields were not retained at the reviewed endpoint: %v", err)
 	}
@@ -103,11 +103,11 @@ func TestCatalogCannotSelectAnInstallationSocket(t *testing.T) {
 
 func TestRemoteMCPUsesOnlyTheReviewedAPIKeyHeaders(t *testing.T) {
 	t.Parallel()
-	access := &ev1.ConnectorAccess{ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationRemoteMCP, RemoteEndpoint: "https://fixture.example/mcp"},
-		ConnectorApplication: ev1.ConnectorApplication{Headers: map[string]string{"Api-Key": "api_key", "Client-Id": "client"}}}
+	access := &ev1.ConnectorAccess{Destination: ev1.ConnectorDestination{Kind: ev1.DestinationRemoteMCP, RemoteEndpoint: "https://fixture.example/mcp"},
+		Application: ev1.ConnectorApplication{Headers: map[string]string{"Api-Key": "api_key", "Client-Id": "client"}}}
 	b := cv1.ConnectorBinding{Request: "req-approved-mcp-key", Owner: "owner", Space: "space",
 		Recipe: "remote:fixture@1", Scope: access.Scope(), Fields: access.Fields()}
-	req := ev1.RemoteReq{URL: access.RemoteEndpoint, Authorization: &ev1.RemoteAuthorization{Access: access, Binding: b}}
+	req := ev1.RemoteReq{URL: access.Destination.RemoteEndpoint, Authorization: &ev1.RemoteAuthorization{Access: access, Binding: b}}
 	plan, ok := reviewedRemoteAccess(req)
 	if !ok {
 		t.Fatal("approved API key binding was refused")

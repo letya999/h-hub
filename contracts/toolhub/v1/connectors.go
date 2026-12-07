@@ -15,20 +15,16 @@ import (
 // Recipe is the operator-approved, deterministic launch record. It carries
 // references and metadata only — never a secret value.
 type Recipe struct {
-	Registry     string              `json:"registry"`
-	Name         string              `json:"name"`
-	Version      string              `json:"version"`
-	Description  string              `json:"description,omitempty"`
-	Source       string              `json:"source,omitempty"`
-	Packaging    RecipePackaging     `json:"packaging"`
-	Transport    string              `json:"transport"`
-	Launch       RecipeLaunch        `json:"launch,omitzero"`
-	Inventory    RecipeInventory     `json:"inventory,omitzero"`
-	Requirements []RecipeRequirement `json:"requirements,omitempty"`
-	OriginSetup  string              `json:"origin_setup,omitempty"`
-	OriginField  string              `json:"origin_field,omitempty"`
-	OriginSuffix string              `json:"origin_suffix,omitempty"`
-	Digest       string              `json:"digest,omitempty"`
+	Registry    string          `json:"registry"`
+	Name        string          `json:"name"`
+	Version     string          `json:"version"`
+	Description string          `json:"description,omitempty"`
+	Source      RecipeSource    `json:"source"`
+	Network     RecipeNetwork   `json:"network,omitzero"`
+	Launch      RecipeLaunch    `json:"launch,omitzero"`
+	Inventory   RecipeInventory `json:"inventory,omitzero"`
+	Account     *RecipeAccount  `json:"account,omitempty"`
+	Digest      string          `json:"digest,omitempty"`
 }
 
 // RecipeImportReq names one pinned registry record: <registry>:<name>@<version>.
@@ -65,15 +61,16 @@ type CLIRecipe struct {
 }
 
 func (c CLIRecipe) Draft(name, version string) (Recipe, error) {
-	r := Recipe{Registry: "command", Name: name, Version: version, Transport: "adapter:cli",
-		Packaging: RecipePackaging{Kind: "oci", Image: c.Image},
-		Launch:    RecipeLaunch{CLI: &c.Launch, WorkDir: c.WorkDir, Hosts: slices.Clone(c.Hosts)},
+	r := Recipe{Registry: "command", Name: name, Version: version,
+		Source:    RecipeSource{Kind: "oci", Image: c.Image},
+		Launch:    RecipeLaunch{Transport: "adapter:cli", CLI: &c.Launch, WorkDir: c.WorkDir},
+		Network:   RecipeNetwork{Hosts: slices.Clone(c.Hosts)},
 		Inventory: RecipeInventory{Tools: map[string]string{c.Tool: ConnectorUse}}}
 	if c.ReadOnly {
 		r.Inventory.ReadOnly = []string{c.Tool}
 	}
 	if c.Access != nil {
-		r.Requirements = []RecipeRequirement{HTTPRequirement(c.Access, c.Environment)}
+		r.Account = SecretAccount(c.Access, c.Environment)
 	}
 	if (c.Access == nil && c.Environment != "") || !r.Compatible() {
 		return Recipe{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
@@ -85,10 +82,10 @@ func SSHRecipe(name, version string, command ev1.SSHCommand) (Recipe, error) {
 	if !command.Valid() || !ValidToolName(command.Tool) {
 		return Recipe{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
-	recipe := Recipe{Registry: "command", Name: name, Version: version, Transport: "adapter:ssh",
-		Packaging: RecipePackaging{Kind: "remote", Endpoint: "ssh://" + command.Address()},
-		Launch:    RecipeLaunch{SSH: &command}, Inventory: RecipeInventory{Tools: map[string]string{command.Tool: "ssh.exec"}},
-		Requirements: []RecipeRequirement{sshRequirement()}}
+	recipe := Recipe{Registry: "command", Name: name, Version: version,
+		Source: RecipeSource{Kind: "remote", Endpoint: "ssh://" + command.Address()},
+		Launch: RecipeLaunch{Transport: "adapter:ssh", SSH: &command}, Inventory: RecipeInventory{Tools: map[string]string{command.Tool: "ssh.exec"}},
+		Account: sshAccount()}
 	return recipe, nil
 }
 
@@ -111,9 +108,9 @@ func (p PackageRecipe) Draft(name, version string) (Recipe, error) {
 	if err != nil {
 		return out, err
 	}
-	out = Recipe{Registry: "package", Name: name, Version: version, Transport: "stdio",
-		Packaging: RecipePackaging{Kind: "package", Lock: p.Lock.Key()},
-		Launch:    RecipeLaunch{Argv: []string{"/usr/bin/env", "PYTHONPATH=/hhub-package", "python3", "-m", p.Module}},
+	out = Recipe{Registry: "package", Name: name, Version: version,
+		Source:    RecipeSource{Kind: "package", Lock: p.Lock.Key()},
+		Launch:    RecipeLaunch{Transport: "stdio", Argv: []string{"/usr/bin/env", "PYTHONPATH=/hhub-package", "python3", "-m", p.Module}},
 		Inventory: RecipeInventory{Tools: tools}}
 	if p.Lock.MCPB != nil {
 		return draftBundleLaunch(out, p)
@@ -148,8 +145,8 @@ func draftBundleLaunch(r Recipe, p PackageRecipe) (Recipe, error) {
 	if p.Module != "" || len(p.Argv) != 0 {
 		return Recipe{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
-	r.Source, r.Packaging.Kind = p.Lock.URL, "mcpb"
-	r.Launch = RecipeLaunch{Argv: p.Lock.MCPB.Program(), WorkDir: wv1.BundleDir}
+	r.Source.URL, r.Source.Kind = p.Lock.URL, "mcpb"
+	r.Launch = RecipeLaunch{Transport: "stdio", Argv: p.Lock.MCPB.Program(), WorkDir: wv1.BundleDir}
 	if p.Lock.MCPB.PythonLib {
 		r.Launch.Argv = append([]string{"/usr/bin/env", "PYTHONPATH=" + wv1.BundleDir + "/server/lib"}, r.Launch.Argv...)
 	}
@@ -157,12 +154,12 @@ func draftBundleLaunch(r Recipe, p PackageRecipe) (Recipe, error) {
 		return Recipe{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	if p.Access != nil {
-		if !p.Access.Valid() || p.Access.RemoteEndpoint != "" {
+		if !p.Access.Valid() || p.Access.Destination.RemoteEndpoint != "" {
 			return Recipe{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 		}
-		r.Requirements = []RecipeRequirement{HTTPRequirement(p.Access, "")}
+		r.Account = SecretAccount(p.Access, "")
 		if len(p.Lock.MCPB.SecretEnv) != 0 {
-			r.Access().Environment = maps.Clone(p.Lock.MCPB.SecretEnv)
+			r.Access().Application.Environment = maps.Clone(p.Lock.MCPB.SecretEnv)
 		}
 		if !r.compatibleAccess("mcp", r.Access()) {
 			return Recipe{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
@@ -176,7 +173,7 @@ func bundleAccessMatches(p PackageRecipe) bool {
 	if len(mapping) == 0 {
 		return true
 	}
-	if p.Access == nil || len(p.Access.Environment) > 0 && !maps.Equal(p.Access.Environment, mapping) {
+	if p.Access == nil || len(p.Access.Application.Environment) > 0 && !maps.Equal(p.Access.Application.Environment, mapping) {
 		return false
 	}
 	required := slices.Compact(slices.Sorted(maps.Values(mapping)))
@@ -187,9 +184,9 @@ func draftGitLaunch(r Recipe, p PackageRecipe) (Recipe, error) {
 	if p.Module != "" || !wv1.ValidGitProgram(p.Argv) {
 		return Recipe{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
-	r.Source = p.Lock.URL
-	r.Packaging.Kind, r.Packaging.Commit = "git", p.Lock.Git.Commit
-	r.Launch = RecipeLaunch{Argv: p.Argv, WorkDir: wv1.GitSourceDir}
+	r.Source.URL = p.Lock.URL
+	r.Source.Kind, r.Source.Commit = "git", p.Lock.Git.Commit
+	r.Launch = RecipeLaunch{Transport: "stdio", Argv: p.Argv, WorkDir: wv1.GitSourceDir}
 	return r, nil
 }
 

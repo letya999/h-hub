@@ -61,8 +61,8 @@ func validCredentialFileTarget(c FileCommand) bool {
 func (c FileCommand) Recipient() string { return "file-cli:" + c.Executor }
 
 func (c FileCommand) CredentialAccess() ConnectorAccess {
-	return ConnectorAccess{ConnectorDestination: ConnectorDestination{Kind: DestinationCLI, CLI: &c},
-		ConnectorApplication: ConnectorApplication{FileFields: c.Fields}, Verification: &ConnectorVerification{ExitZero: true}}
+	return ConnectorAccess{Destination: ConnectorDestination{Kind: DestinationCLI, CLI: &c},
+		Application: ConnectorApplication{FileFields: c.Fields}, Verification: &ConnectorVerification{ExitZero: true}}
 }
 
 func (c FileCommand) Scope() string {

@@ -30,11 +30,11 @@ func TestPackageBuildRequiresReviewedLock(t *testing.T) {
 		}, Module: "sample", Tools: []string{"test_tool"},
 	}}
 	first, err := client.RecipeImport(t.Context(), req)
-	if err != nil || !wv1.BuiltPackage(first.Recipe.Packaging.Image) || first.Recipe.Packaging.Lock != req.Package.Lock.Key() {
+	if err != nil || !wv1.BuiltPackage(first.Recipe.Source.Image) || first.Recipe.Source.Lock != req.Package.Lock.Key() {
 		t.Fatalf("approved build returned %+v: %v", first.Recipe, err)
 	}
 	replayed, err := client.RecipeImport(t.Context(), req)
-	if err != nil || replayed.Recipe.Digest != first.Recipe.Digest || replayed.Recipe.Packaging.Image != first.Recipe.Packaging.Image {
+	if err != nil || replayed.Recipe.Digest != first.Recipe.Digest || replayed.Recipe.Source.Image != first.Recipe.Source.Image {
 		t.Fatalf("replayed build returned %+v: %v", replayed.Recipe, err)
 	}
 	req.Package.Lock.SHA256 = strings.Repeat("0", 64)
@@ -42,7 +42,7 @@ func TestPackageBuildRequiresReviewedLock(t *testing.T) {
 		t.Fatalf("reviewed version accepted a changed lock: %v", err)
 	}
 	req.Ref = "package:bad-sampleproject-" + Nonce + "@4.0.0"
-	if got, err := client.RecipeImport(t.Context(), req); herrors.CodeOf(err) != herrors.CodeConflict || got.Recipe.Packaging.Image != "" {
+	if got, err := client.RecipeImport(t.Context(), req); herrors.CodeOf(err) != herrors.CodeConflict || got.Recipe.Source.Image != "" {
 		t.Fatalf("invalid wheel produced %+v: %v", got.Recipe, err)
 	}
 	testkit.Deny(t, "sys.package-build", true)
@@ -64,12 +64,12 @@ func TestGitPackageBuildsAndRunsThePinnedSource(t *testing.T) {
 	}}
 	client := operatorPackageClient(t)
 	first, err := client.RecipeImport(t.Context(), req)
-	if err != nil || first.Recipe.Packaging.Kind != "git" || first.Recipe.Packaging.Commit != commit || !wv1.BuiltPackage(first.Recipe.Packaging.Image) {
-		t.Fatalf("Git build has no pinned recipe: %+v, %v", first.Recipe.Packaging, err)
+	if err != nil || first.Recipe.Source.Kind != "git" || first.Recipe.Source.Commit != commit || !wv1.BuiltPackage(first.Recipe.Source.Image) {
+		t.Fatalf("Git build has no pinned recipe: %+v, %v", first.Recipe.Source, err)
 	}
 	repeat, err := client.RecipeImport(t.Context(), req)
-	if err != nil || repeat.Recipe.Packaging.Image != first.Recipe.Packaging.Image || repeat.Recipe.Digest != first.Recipe.Digest {
-		t.Fatalf("replayed Git lock tried to change the image: %+v, %v", repeat.Recipe.Packaging, err)
+	if err != nil || repeat.Recipe.Source.Image != first.Recipe.Source.Image || repeat.Recipe.Digest != first.Recipe.Digest {
+		t.Fatalf("replayed Git lock tried to change the image: %+v, %v", repeat.Recipe.Source, err)
 	}
 	req.Ref = "package:bad-git-source-" + Nonce + "@1.0.0"
 	req.Package.Lock.SHA256 = strings.Repeat("0", 64)

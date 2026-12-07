@@ -44,20 +44,20 @@ func ConnectorToolName(target, tool string) string {
 }
 
 func (r Recipe) Compatible() bool {
-	if r.OriginSetup == "required" {
-		_, err := BindRecipeOrigin(r, "https://connector"+cmp.Or(r.OriginSuffix, ".invalid"))
+	if OriginPending(r) {
+		_, err := BindRecipeOrigin(r, "https://connector"+cmp.Or(r.Network.Origin.Suffix, ".invalid"))
 		return err == nil
 	}
 	executor := r.Executor()
-	if !r.validLaunch(executor) || !r.supportedRequirement() || !validLaunchEnvironment(r, executor) || !validDescriptions(r) ||
-		!validLaunchHosts(r.Launch.Hosts) {
+	if !r.validLaunch(executor) || !r.supportedAccount() || !validLaunchEnvironment(r, executor) || !validDescriptions(r) ||
+		!validLaunchHosts(r.Network.Hosts) {
 		return false
 	}
 	if access := r.Access(); access != nil {
 		return access.Valid() && r.compatibleAccess(executor, access)
 	}
 	if oauth := r.OAuth(); oauth != nil {
-		return executor == "remote-mcp" && r.Packaging.Endpoint == oauth.Resource && ev1.OAuthConnectorAccess(*oauth).Valid()
+		return executor == "remote-mcp" && r.Source.Endpoint == oauth.Resource && ev1.OAuthConnectorAccess(*oauth).Valid()
 	}
 	return true
 }
@@ -76,7 +76,7 @@ func validLaunchEnvironment(r Recipe, executor string) bool {
 }
 
 func (r Recipe) validLaunch(executor string) bool {
-	if r.Transport == "sse" {
+	if r.Launch.Transport == "sse" {
 		return validSSELaunch(r, executor)
 	}
 	if r.Launch.SSE != nil {
@@ -92,13 +92,13 @@ func (r Recipe) validLaunch(executor string) bool {
 		return false
 	}
 	if r.Launch.CLI != nil {
-		return executor == "cli" && r.Packaging.Endpoint == "" && r.WorkerProfile().Validate() == nil
+		return executor == "cli" && r.Source.Endpoint == "" && r.WorkerProfile().Validate() == nil
 	}
 	switch executor {
 	case "mcp", "cli":
 		return validImageLaunch(r)
 	case "remote-mcp":
-		return r.Packaging.Endpoint != ""
+		return r.Source.Endpoint != ""
 	default:
 		return false
 	}
@@ -106,33 +106,33 @@ func (r Recipe) validLaunch(executor string) bool {
 
 func validSSELaunch(r Recipe, executor string) bool {
 	return r.Launch.CLI == nil && r.Launch.SSH == nil && r.Launch.File == nil &&
-		r.Launch.SSE != nil && r.Launch.SSE.Valid(r.Packaging.Endpoint) && executor == "remote-mcp"
+		r.Launch.SSE != nil && r.Launch.SSE.Valid(r.Source.Endpoint) && executor == "remote-mcp"
 }
 
 func validTrustedFileLaunch(r Recipe, command *ev1.FileCommand, executor string) bool {
-	return executor == "command" && r.Transport == "adapter:trusted-cli" && command.Valid() &&
-		r.Launch.SSH == nil && r.Launch.CLI == nil && r.Packaging.Lock == command.Digest &&
+	return executor == "command" && r.Launch.Transport == "adapter:trusted-cli" && command.Valid() &&
+		r.Launch.SSH == nil && r.Launch.CLI == nil && r.Source.Lock == command.Digest &&
 		len(r.Inventory.Tools) == 1 && r.Inventory.Tools[command.Tool] == "connectors.manage"
 }
 
 func validSSH(r Recipe) bool {
 	ssh := r.Launch.SSH
-	return r.Launch.CLI == nil && ssh != nil && ssh.Valid() && r.Packaging.Endpoint == "ssh://"+ssh.Address() &&
+	return r.Launch.CLI == nil && ssh != nil && ssh.Valid() && r.Source.Endpoint == "ssh://"+ssh.Address() &&
 		len(r.Inventory.Tools) == 1 && r.Inventory.Tools[ssh.Tool] == "ssh.exec"
 }
 
 func validImageLaunch(r Recipe) bool {
-	if r.Packaging.Kind == "git" {
+	if r.Source.Kind == "git" {
 		return validGitLaunch(r)
 	}
-	if r.Packaging.Kind == "mcpb" {
-		return wv1.BuiltPackage(r.Packaging.Image) && r.Packaging.Lock != "" && len(r.Launch.Argv) != 0 && r.Launch.WorkDir == wv1.BundleDir
+	if r.Source.Kind == "mcpb" {
+		return wv1.BuiltPackage(r.Source.Image) && r.Source.Lock != "" && len(r.Launch.Argv) != 0 && r.Launch.WorkDir == wv1.BundleDir
 	}
-	return r.Packaging.Image != "" && len(r.Launch.Argv) != 0 && (r.Packaging.Kind != "package" || r.Packaging.Lock != "")
+	return r.Source.Image != "" && len(r.Launch.Argv) != 0 && (r.Source.Kind != "package" || r.Source.Lock != "")
 }
 
 func validGitLaunch(r Recipe) bool {
-	p := r.Packaging
+	p := r.Source
 	if p.Lock == "" || !wv1.ValidGitCommit(p.Commit) || !wv1.ValidGitProgram(r.Launch.Argv) {
 		return false
 	}
@@ -140,19 +140,22 @@ func validGitLaunch(r Recipe) bool {
 		return wv1.BuiltPackage(p.Image)
 	}
 	return p.Build.Git != nil && p.Build.MCPB == nil && p.Build.Validate() == nil &&
-		p.Build.URL == r.Source && p.Build.Git.Commit == p.Commit && p.Build.Key() == p.Lock &&
+		p.Build.URL == r.Source.URL && p.Build.Git.Commit == p.Commit && p.Build.Key() == p.Lock &&
 		(p.Image == "" || wv1.BuiltPackage(p.Image))
 }
 
 func (r Recipe) compatibleAccess(executor string, access *ev1.ConnectorAccess) bool {
-	if access.Kind == ev1.DestinationGit && r.Launch.CLI == nil {
+	if access.Destination.AccountOrigin && !OriginBound(r) {
+		return false
+	}
+	if access.Destination.Kind == ev1.DestinationGit && r.Launch.CLI == nil {
 		return false
 	}
 	env := ev1.WorkerEnvironment(access)
-	if access.RemoteEndpoint == "" {
-		return (executor == "mcp" || r.Launch.CLI != nil) && r.Packaging.Endpoint == "" && env != ""
+	if access.Destination.RemoteEndpoint == "" {
+		return (executor == "mcp" || r.Launch.CLI != nil) && r.Source.Endpoint == "" && env != ""
 	}
-	return executor == "remote-mcp" && r.Packaging.Endpoint == access.RemoteEndpoint && env == ""
+	return executor == "remote-mcp" && r.Source.Endpoint == access.Destination.RemoteEndpoint && env == ""
 }
 
 func (r Recipe) CompatibilityReason() string {

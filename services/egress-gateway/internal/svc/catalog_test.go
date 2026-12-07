@@ -46,7 +46,7 @@ func TestCatalogRemovesSecretValuesAndReportsTheRemoval(t *testing.T) {
 	const row = `{"name":"io.example/fixture","version":"1","remotes":[{"type":"streamable-http","url":"https://example.org/mcp",
 		"headers":[{"name":"Authorization","isSecret":true,"isRequired":true,"default":"fixture-secret","value":"fixture-secret"}]}]}`
 	record, err := parseCatalog("toolhive", toolhiveRaw+"fixture/server.json", []byte(row), "")
-	if err != nil || !record.SecretRemoved || record.Access == nil || record.Access.Headers["Authorization"] != "api_key" {
+	if err != nil || !record.SecretRemoved || record.Access == nil || record.Access.Application.Headers["Authorization"] != "api_key" {
 		t.Fatalf("expected the credential field without its stored value: %v", err)
 	}
 }

@@ -25,6 +25,8 @@ import (
 	"github.com/letya999/h-hub/shared/store"
 )
 
+const connectorProxyLeaseLifetime = 2 * time.Hour
+
 func invokeConnectorTool(ctx context.Context, s *Server, c toolCall) (json.RawMessage, error) {
 	var a struct {
 		thv1.ConnectorArgs
@@ -392,11 +394,11 @@ type connectorWorkerCall struct {
 // age, so the lease never outlives its container. A recipe without approved
 // hosts leaves the worker fully isolated: no lease, no route.
 func leaseConnectorProxy(s *Server, recipe thv1.Recipe, profile *wv1.Profile) error {
-	if len(recipe.Launch.Hosts) == 0 {
+	if len(recipe.Network.Hosts) == 0 {
 		return nil
 	}
 	token, err := ev1.MintProxyLease(s.deps.SelfKey, ev1.ProxyLease{Recipe: recipe.ContentDigest(),
-		Hosts: recipe.Launch.Hosts, Expires: s.deps.Now().Add(2 * time.Hour).Unix(), PublicOnly: recipe.OriginSetup == "bound"})
+		Hosts: recipe.Network.Hosts, Expires: s.deps.Now().Add(connectorProxyLeaseLifetime).Unix(), PublicOnly: thv1.OriginBound(recipe)})
 	if err != nil {
 		return fmt.Errorf("connector egress lease: %w", err)
 	}

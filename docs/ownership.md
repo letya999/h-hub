@@ -95,9 +95,8 @@ Agent zone · Postgres. Admit calls and own their durable tool state.
   removal set in its owner request. Effects include execute-terminal-once, connector-finalize,
   connector-refresh-catalog, connector-removal-status and owner-request delivery and retraction.
 - Boundary. Spawn-controller mounts content and manages worker lifecycle. Credential-broker holds secret values. Memory-hub is the vault owner.
-- Owns conversion of published configuration facts into immutable recipes, protected form fields and
-  review cards. Per-tool capabilities and removal of transfer state and duplicate rights checks remain
-  S4 targets.
+- Owns immutable recipe source, launch, account, network and inventory declarations, plus protected
+  form fields and review cards. S4 targets include removing transfer state and duplicate rights checks.
 
 | Status | Kind | Items |
 |---|---|---|

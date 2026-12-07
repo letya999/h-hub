@@ -28,8 +28,8 @@ func TestConnectorOAuthScopeRequiresExactApproval(t *testing.T) {
 	s := &Server{db: db, deps: Deps{Now: time.Now}}
 	profile := ev1.RemoteOAuth{Resource: "https://fixture.example/mcp", Issuer: "https://fixture.example",
 		Scopes: []string{"read"}}
-	recipe := thv1.Recipe{Registry: "remote", Name: "proof", Version: "1", Transport: "streamable-http",
-		Packaging: thv1.RecipePackaging{Kind: "remote", Endpoint: profile.Resource}}
+	recipe := thv1.Recipe{Registry: "remote", Name: "proof", Version: "1", Launch: thv1.RecipeLaunch{Transport: "streamable-http"},
+		Source: thv1.RecipeSource{Kind: "remote", Endpoint: profile.Resource}}
 	raw, err := json.Marshal(recipe)
 	if err != nil {
 		t.Fatal(err)
@@ -174,15 +174,15 @@ func TestConnectorApprovalBindsRecipeAndInventory(t *testing.T) {
 	claims := idv1.RunClaims{Owner: "owner", Space: rand.Text(), Job: "job", Run: "run"}
 	requests := connectorReviewRequests(db, claims.Owner)
 	review := thv1.ConnectorReview{Target: "clock", Passport: "current",
-		Recipe: thv1.Recipe{Registry: "toolhive", Name: "clock", Version: "1", Transport: "stdio",
-			Packaging: thv1.RecipePackaging{Kind: "oci", Image: "image@first"}, Inventory: thv1.RecipeInventory{Digest: "tools-first"}}}
+		Recipe: thv1.Recipe{Registry: "toolhive", Name: "clock", Version: "1", Launch: thv1.RecipeLaunch{Transport: "stdio"},
+			Source: thv1.RecipeSource{Kind: "oci", Image: "image@first"}, Inventory: thv1.RecipeInventory{Digest: "tools-first"}}}
 	first := stageConnectorReview(t, requests, claims, review)
 	if again := stageConnectorReview(t, requests, claims, review); again != first {
 		t.Fatalf("same review created a different request: %q, want %q", again, first)
 	}
 	review.Recipe.Inventory.Digest = "tools-changed"
 	assertCompetingConnectorReview(t, requests, claims, review)
-	review.Recipe.Packaging.Image = "image@changed"
+	review.Recipe.Source.Image = "image@changed"
 	answer, err := requests.Handlers().AnswerRequest(ctx, orv1.AnswerReq{
 		Request: first, Channel: "mock", External: "owner", Answer: "yes",
 	})

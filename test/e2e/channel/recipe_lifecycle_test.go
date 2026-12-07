@@ -61,13 +61,13 @@ func recipeLifecycleOwner(t *testing.T, owner, target string, review bool) (*wor
 
 func lifecycleRemoteRecipe(t *testing.T, endpoint string) thv1.Recipe {
 	t.Helper()
-	access := ev1.ConnectorAccess{ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationRemoteMCP, RemoteEndpoint: endpoint},
-		ConnectorApplication: ev1.ConnectorApplication{Headers: map[string]string{"Authorization": "api_key"}},
-		Verification:         &ev1.ConnectorVerification{Path: "/permission", AccountKey: "account", PermissionKey: "permission", Permission: "fixture.read"}}
-	r := thv1.Recipe{Registry: "remote", Name: "review-once-" + Nonce, Version: "1", Source: endpoint,
-		Transport: "streamable-http", Packaging: thv1.RecipePackaging{Kind: "remote", Endpoint: endpoint},
-		Inventory:    thv1.RecipeInventory{Tools: map[string]string{"verified_value": "connectors.manage"}, ReadOnly: []string{"verified_value"}},
-		Requirements: []thv1.RecipeRequirement{thv1.HTTPRequirement(&access, "")}}
+	access := ev1.ConnectorAccess{Destination: ev1.ConnectorDestination{Kind: ev1.DestinationRemoteMCP, RemoteEndpoint: endpoint},
+		Application:  ev1.ConnectorApplication{Headers: map[string]string{"Authorization": "api_key"}},
+		Verification: &ev1.ConnectorVerification{Path: "/permission", AccountKey: "account", PermissionKey: "permission", Permission: "fixture.read"}}
+	r := thv1.Recipe{Registry: "remote", Name: "review-once-" + Nonce, Version: "1",
+		Launch: thv1.RecipeLaunch{Transport: "streamable-http"}, Source: thv1.RecipeSource{URL: endpoint, Kind: "remote", Endpoint: endpoint},
+		Inventory: thv1.RecipeInventory{Tools: map[string]string{"verified_value": "connectors.manage"}, ReadOnly: []string{"verified_value"}},
+		Account:   thv1.SecretAccount(&access, "")}
 	return importLifecycleRecipe(t, r)
 }
 
@@ -109,7 +109,7 @@ func assertPendingRecipeRevision(t *testing.T, f *workspaceProof, published thv1
 	verification := *access.Verification
 	verification.Path = "/permission-v2"
 	access.Verification = &verification
-	next.Requirements = []thv1.RecipeRequirement{thv1.HTTPRequirement(&access, "")}
+	next.Account = thv1.SecretAccount(&access, "")
 	draft := importLifecycleRecipe(t, next)
 	if draft.Ref() == published.Ref() {
 		t.Fatal("changed source reused the published reference")

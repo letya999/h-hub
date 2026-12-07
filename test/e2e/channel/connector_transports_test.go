@@ -39,7 +39,7 @@ func TestLegacySSEConnectorUsesReviewedTransport(t *testing.T) {
 	}}
 	client := operatorPackageClient(t)
 	imported, err := client.RecipeImport(t.Context(), req)
-	if err != nil || imported.Recipe.Transport != "sse" {
+	if err != nil || imported.Recipe.Launch.Transport != "sse" {
 		t.Fatalf("import HTTP+SSE recipe: %v", err)
 	}
 	req.SSE.Messages.Path = "/changed"
@@ -70,7 +70,7 @@ func TestMCPBBuildsAndRunsReviewedBundle(t *testing.T) {
 		MCPB: &wv1.MCPBInput{Runtime: "binary", Entry: "server/main"},
 	}}}
 	imported, err := client.RecipeImport(t.Context(), req)
-	if err != nil || imported.Recipe.Packaging.Kind != "mcpb" || !wv1.BuiltPackage(imported.Recipe.Packaging.Image) {
+	if err != nil || imported.Recipe.Source.Kind != "mcpb" || !wv1.BuiltPackage(imported.Recipe.Source.Image) {
 		t.Fatalf("import reviewed bundle: %v", err)
 	}
 	req.Ref = "package:changed-mcpb-" + Nonce + "@1"

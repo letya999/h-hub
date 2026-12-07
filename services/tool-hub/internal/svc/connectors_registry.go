@@ -64,12 +64,9 @@ func loadRecipe(ctx context.Context, db recipeWriter, key string) (thv1.Recipe, 
 	return thv1.DecodeRecipe(raw) //nolint:wrapcheck // the recipe codec supplies context
 }
 
-const currentCatalogShape = `NOT (r.recipe ?| ARRAY['access','oauth','argv','executor','image','peer_env','peer_url_env','remote_url'])
-		AND NOT jsonb_path_exists(r.recipe, '$.requirements[*] ? (exists(@.auth) || exists(@.delivery) || exists(@.recipient) || exists(@.scope))')`
-
 func catalogRecipes(ctx context.Context, db *sql.DB, state string) ([]thv1.Recipe, error) {
 	rows, err := db.QueryContext(ctx, `SELECT recipe `+recipeCatalogJoin+`
-		WHERE m.state=$1 AND `+currentCatalogShape, state)
+		WHERE m.state=$1`, state)
 	if err != nil {
 		return nil, fmt.Errorf("list installed recipes: %w", err)
 	}
@@ -127,7 +124,7 @@ func recipeRevisionByRef(ctx context.Context, db recipeWriter, key string) (reci
 }
 
 func publishedRecipe(ctx context.Context, db recipeWriter, source string) (recipeRevision, error) {
-	r, err := readRecipeRevision(db.QueryRowContext(ctx, recipeRevisionSelect+"WHERE r.source_key=$1 AND m.state='published' AND "+currentCatalogShape+" ORDER BY r.reviewed_at DESC, r.version DESC LIMIT 1", source))
+	r, err := readRecipeRevision(db.QueryRowContext(ctx, recipeRevisionSelect+"WHERE r.source_key=$1 AND m.state='published' ORDER BY r.reviewed_at DESC, r.version DESC LIMIT 1", source))
 	return r, err
 }
 
@@ -236,7 +233,7 @@ func insertRecipeDraft(ctx context.Context, tx *sql.Tx, draft *recipeRevision, n
 	if err != nil {
 		return fmt.Errorf("encode recipe differences: %w", err)
 	}
-	provenance := r.Source
+	provenance := r.Source.URL
 	if provenance == "" {
 		provenance = r.Ref()
 	}
@@ -385,8 +382,8 @@ func recordShippedRecipe(ctx context.Context, tx *sql.Tx, recipe thv1.Recipe, no
 	if recipe.Registry != "platform" {
 		source = recipe.Registry + ":" + recipe.Name
 	}
-	if recipe.Source == "" {
-		recipe.Source = recipe.Ref()
+	if recipe.Source.URL == "" {
+		recipe.Source.URL = recipe.Ref()
 	}
 	recipe.Registry = "platform"
 	if !recipe.Compatible() {

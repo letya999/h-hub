@@ -27,11 +27,11 @@ func TestConnectorLaunchRetryRetainsTheVerifiedBinding(t *testing.T) {
 	testkit.Req(t, "adr.connector-attempt.resumable")
 	ctx, db := toolDB(t)
 	s := &Server{db: db, deps: Deps{Now: time.Now}}
-	access := &ev1.ConnectorAccess{ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationRemoteMCP, RemoteEndpoint: "https://fixture.example/mcp"},
-		ConnectorApplication: ev1.ConnectorApplication{Headers: map[string]string{"Authorization": "key"}}}
-	recipe := thv1.Recipe{Registry: "remote", Name: "fixture", Version: "1", Transport: "streamable-http",
-		Packaging:    thv1.RecipePackaging{Kind: "remote", Endpoint: access.RemoteEndpoint},
-		Requirements: []thv1.RecipeRequirement{thv1.HTTPRequirement(access, "")}}
+	access := &ev1.ConnectorAccess{Destination: ev1.ConnectorDestination{Kind: ev1.DestinationRemoteMCP, RemoteEndpoint: "https://fixture.example/mcp"},
+		Application: ev1.ConnectorApplication{Headers: map[string]string{"Authorization": "key"}}}
+	recipe := thv1.Recipe{Registry: "remote", Name: "fixture", Version: "1", Launch: thv1.RecipeLaunch{Transport: "streamable-http"},
+		Source:  thv1.RecipeSource{Kind: "remote", Endpoint: access.Destination.RemoteEndpoint},
+		Account: thv1.SecretAccount(access, "")}
 	draft, err := json.Marshal(recipe)
 	if err != nil {
 		t.Fatal(err)

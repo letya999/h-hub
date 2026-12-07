@@ -18,9 +18,9 @@ func ReviewedGitRecipe(installed []Recipe, repository, revision string) (Recipe,
 	}
 	prefix := "https://codeload.github.com/" + repository + "/tar.gz/"
 	for _, candidate := range installed {
-		commit := candidate.Packaging.Commit
-		if candidate.Packaging.Kind != "git" || !wv1.ValidGitCommit(commit) ||
-			!strings.EqualFold(candidate.Source, prefix+commit) || (revision != "" && revision != commit) {
+		commit := candidate.Source.Commit
+		if candidate.Source.Kind != "git" || !wv1.ValidGitCommit(commit) ||
+			!strings.EqualFold(candidate.Source.URL, prefix+commit) || (revision != "" && revision != commit) {
 			continue
 		}
 		if selected.Digest != "" && selected.Digest != candidate.Digest {

@@ -66,7 +66,7 @@ func beginExternalConnector(ctx context.Context, s *Server, c toolCall, args thv
 		var reason *herrors.Error
 		if errors.As(err, &reason) && reason.Key == "err.connector-catalog-config" {
 			return thv1.BeginConnectorResult{State: "needs_configuration", Source: review.Source, Facts: review.Facts,
-				Hosts: review.Recipe.Launch.Hosts, Reason: reason.Key, Error: httpapi.ErrorMessage(locale.FromCode(c.language), reason)}, nil
+				Hosts: review.Recipe.Network.Hosts, Reason: reason.Key, Error: httpapi.ErrorMessage(locale.FromCode(c.language), reason)}, nil
 		}
 		return thv1.BeginConnectorResult{}, fmt.Errorf("prepare catalog draft: %w", err)
 	}
@@ -201,7 +201,7 @@ func checkReviewRecipe(ctx context.Context, db *sql.DB, review *thv1.ConnectorRe
 	if !review.Installed || !reviewAllowsRevision(review, current.state) {
 		return herrors.ErrStale
 	}
-	if review.Recipe.OriginSetup == "bound" {
+	if thv1.OriginBound(review.Recipe) {
 		return checkConfiguredReview(review, current.recipe)
 	}
 	if current.recipe.Digest != review.Recipe.Digest {
@@ -219,7 +219,7 @@ func checkConfiguredReview(review *thv1.ConnectorReview, template thv1.Recipe) e
 	if review.Recipe.Access() == nil {
 		return herrors.ErrStale
 	}
-	bound, err := thv1.BindRecipeOrigin(template, review.Recipe.Access().Origin)
+	bound, err := thv1.BindRecipeOrigin(template, review.Recipe.Access().Destination.Origin)
 	if err != nil || bound.ContentDigest() != review.Recipe.ContentDigest() {
 		return herrors.ErrStale
 	}
@@ -280,7 +280,7 @@ func connectReviewedImage(ctx context.Context, s *Server, a ownerreq.ApprovedAct
 	if err != nil {
 		return "", err
 	}
-	if review.Recipe.OriginSetup == "required" {
+	if thv1.OriginPending(review.Recipe) {
 		template := review.Recipe
 		origin, err := awaitConnectorOrigin(ctx, s, a, *review)
 		if err != nil {

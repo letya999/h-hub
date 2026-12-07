@@ -88,7 +88,7 @@ func ReadRecipeArtifact(in io.Reader) (RecipeArtifact, error) {
 	if err := json.Unmarshal(raw, &a); err != nil {
 		return a, fmt.Errorf("decode recipe artifact: %w", err)
 	}
-	// The decoder accepts earlier recipe shapes. Release files must round-trip in the current form.
+	// Release files must round-trip in the current form.
 	canonical, err := json.Marshal(a)
 	if err != nil {
 		return a, fmt.Errorf("encode recipe artifact: %w", err)

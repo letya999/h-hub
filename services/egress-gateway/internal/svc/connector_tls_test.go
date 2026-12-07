@@ -162,9 +162,9 @@ func TestConnectorMTLSVerificationRequiresProtectedAccess(t *testing.T) {
 	testkit.Req(t, invariant)
 	pki := newConnectorTestPKI(t)
 	access := ev1.ConnectorAccess{
-		ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationHTTPRead, Origin: "https://127.0.0.1", Paths: []string{"/data"}},
-		ConnectorApplication: ev1.ConnectorApplication{MTLS: &ev1.ConnectorTLS{Certificate: "cert", PrivateKey: "key", ServerCA: pki.anchor}},
-		Verification:         &ev1.ConnectorVerification{Path: "/permission", AccountKey: "account", PermissionKey: "permission", Permission: "read"},
+		Destination:  ev1.ConnectorDestination{Kind: ev1.DestinationHTTPRead, Origin: "https://127.0.0.1", Paths: []string{"/data"}},
+		Application:  ev1.ConnectorApplication{MTLS: &ev1.ConnectorTLS{Certificate: "cert", PrivateKey: "key", ServerCA: pki.anchor}},
+		Verification: &ev1.ConnectorVerification{Path: "/permission", AccountKey: "account", PermissionKey: "permission", Permission: "read"},
 	}
 	for _, mode := range []tls.ClientAuthType{tls.NoClientCert, tls.RequireAndVerifyClientCert} {
 		client := connectorPermissionTLSPeer(t, pki, mode)

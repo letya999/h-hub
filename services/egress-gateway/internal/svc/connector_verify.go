@@ -16,9 +16,9 @@ func verifyReviewedAccess(ctx context.Context, client *http.Client, access ev1.C
 	var out ev1.ConnectorReadResp
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
-	call := connectorRead{origin: access.VerificationOrigin(), route: access.Verification.Path, headers: make(http.Header)}
-	access.SetPeerHeaders(call.headers)
-	if outcome := connectorPermissionChallenge(ctx, client, call, access.MTLS); outcome != "" {
+	call := connectorRead{origin: access.Destination.VerificationOrigin(), route: access.Verification.Path, headers: make(http.Header)}
+	access.Application.SetPeerHeaders(call.headers)
+	if outcome := connectorPermissionChallenge(ctx, client, call, access.Application.MTLS); outcome != "" {
 		out.Verification = outcome
 		return out, nil
 	}

@@ -83,9 +83,9 @@ func gitCLIRecipe(ca []byte) thv1.CLIRecipe {
 	}
 	return thv1.CLIRecipe{Image: gitCLIImage, Tool: "read_refs", ReadOnly: true, Environment: "GIT_AUTH",
 		Hosts: []string{gitPeerHost + ".mcp.hhub.invalid:443"},
-		Access: &ev1.ConnectorAccess{ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationGit, Origin: gitPeerOrigin, Paths: []string{"/reviewed.git/info/refs", "/reviewed.git/HEAD"}},
-			ConnectorApplication: ev1.ConnectorApplication{Headers: map[string]string{"Authorization": "api_key"}},
-			Verification:         &ev1.ConnectorVerification{Path: "/reviewed.git/access", AccountKey: "account", PermissionKey: "permission", Permission: "git.read"}},
+		Access: &ev1.ConnectorAccess{Destination: ev1.ConnectorDestination{Kind: ev1.DestinationGit, Origin: gitPeerOrigin, Paths: []string{"/reviewed.git/info/refs", "/reviewed.git/HEAD"}},
+			Application:  ev1.ConnectorApplication{Headers: map[string]string{"Authorization": "api_key"}},
+			Verification: &ev1.ConnectorVerification{Path: "/reviewed.git/access", AccountKey: "account", PermissionKey: "permission", Permission: "git.read"}},
 		Launch: wv1.CommandTemplate{Argv: argv,
 			TimeoutMillis: 10000, OutputBytes: 2048,
 			Parameters: json.RawMessage(`{"type":"object","additionalProperties":false,"required":["repo"],"properties":{"repo":{"type":"string","enum":["reviewed","outside"]}}}`)}}

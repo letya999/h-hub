@@ -15,8 +15,8 @@ func TestGitSourceRequiresAnUnambiguousReviewedRevision(t *testing.T) {
 	commit, alternate := strings.Repeat("a", 40), strings.Repeat("b", 40)
 	const upstream = "https://github.com/Example/Tool"
 	const archive = "https://codeload.github.com/Example/Tool/tar.gz/"
-	one := Recipe{Digest: "first", Source: archive + commit, Packaging: RecipePackaging{Kind: "git", Commit: commit}}
-	two := Recipe{Digest: "second", Source: archive + alternate, Packaging: RecipePackaging{Kind: "git", Commit: alternate}}
+	one := Recipe{Digest: "first", Source: RecipeSource{URL: archive + commit, Kind: "git", Commit: commit}}
+	two := Recipe{Digest: "second", Source: RecipeSource{URL: archive + alternate, Kind: "git", Commit: alternate}}
 	repository, revision := GitSourceLink(upstream + "/tree/" + commit)
 	got, err := ReviewedGitRecipe([]Recipe{one, two}, repository, revision)
 	if err != nil || got.Digest != one.Digest {

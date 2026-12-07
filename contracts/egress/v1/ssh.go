@@ -93,8 +93,8 @@ func (c SSHCommand) MarshalJSON() ([]byte, error) {
 }
 
 func (c SSHCommand) CredentialAccess() ConnectorAccess {
-	return ConnectorAccess{ConnectorDestination: ConnectorDestination{Kind: DestinationSSH, SSH: &c},
-		ConnectorApplication: ConnectorApplication{SSHKey: SSHPrivateKeyField}, Verification: &ConnectorVerification{ExitZero: true}}
+	return ConnectorAccess{Destination: ConnectorDestination{Kind: DestinationSSH, SSH: &c},
+		Application: ConnectorApplication{SSHKey: SSHPrivateKeyField}, Verification: &ConnectorVerification{ExitZero: true}}
 }
 
 func (c SSHCommand) Scope() string {

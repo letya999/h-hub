@@ -25,7 +25,7 @@ func TestReviewedBuildReservesSlotBeforeSlowBuild(t *testing.T) {
 	s := &Server{db: db, deps: Deps{Now: func() time.Time { return now }}}
 	action := ownerreq.ApprovedAction{Request: "req-slow-build", Owner: "owner", Space: rand.Text(), AcceptedAt: now}
 	review := thv1.ConnectorReview{Target: "slow", Recipe: thv1.Recipe{Registry: "package", Name: "slow", Version: "1",
-		Packaging: thv1.RecipePackaging{Kind: "git", Build: &wv1.PackageLock{URL: "https://fixture.example/source"}}}}
+		Source: thv1.RecipeSource{Kind: "git", Build: &wv1.PackageLock{URL: "https://fixture.example/source"}}}}
 	approved := review
 	var slot string
 	image := "hhub-package:sha256-" + strings.Repeat("7", 64)
@@ -50,7 +50,7 @@ func TestReviewedBuildReservesSlotBeforeSlowBuild(t *testing.T) {
 		return "", nil
 	})
 	if err != nil || replayed.id != slot || replayed.attempt.id != built.attempt.id || replayed.attempt.stage != "built" ||
-		approved.Recipe.Packaging.Image != image || approved.Recipe.Digest != review.Recipe.Digest {
+		approved.Recipe.Source.Image != image || approved.Recipe.Digest != review.Recipe.Digest {
 		t.Fatalf("replayed approval lost its pinned build: %v", err)
 	}
 }

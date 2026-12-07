@@ -102,7 +102,7 @@ func reviewRemoteTools(t *testing.T, f *workspaceProof, digest string, remote re
 	var reviewed bool
 	if err := AdminDB(t, "tool_hub").QueryRowContext(t.Context(), `SELECT EXISTS(SELECT 1 FROM recipe_catalog r
 		JOIN fsm.machines m ON m.kind='connector-recipe' AND m.id=r.recipe_ref
-		WHERE m.state='published' AND r.registry='remote' AND r.recipe#>>'{packaging,endpoint}'=$1)`, remote.endpoint).Scan(&reviewed); err != nil {
+		WHERE m.state='published' AND r.registry='remote' AND r.recipe#>>'{source,endpoint}'=$1)`, remote.endpoint).Scan(&reviewed); err != nil {
 		t.Fatal(err)
 	}
 	call := workspaceCall{"connectors_begin", fmt.Sprintf(`{"recipe":%q,"target":%q}`, remote.link, remote.target)}

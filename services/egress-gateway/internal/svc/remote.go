@@ -42,12 +42,12 @@ func directRemote(raw, auth string) (ev1.CatalogRecord, error) {
 	if auth == "" {
 		return out, nil
 	}
-	access := &ev1.ConnectorAccess{ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationRemoteMCP, RemoteEndpoint: endpoint}}
+	access := &ev1.ConnectorAccess{Destination: ev1.ConnectorDestination{Kind: ev1.DestinationRemoteMCP, RemoteEndpoint: endpoint}}
 	switch auth {
 	case "bearer":
-		access.Headers = map[string]string{"Authorization": "api_key"}
+		access.Application.Headers = map[string]string{"Authorization": "api_key"}
 	case "basic":
-		access.Basic = &ev1.ConnectorBasic{Username: "username", Password: "password"}
+		access.Application.Basic = &ev1.ConnectorBasic{Username: "username", Password: "password"}
 	default:
 		return ev1.CatalogRecord{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}

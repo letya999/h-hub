@@ -19,7 +19,7 @@ func reviewedRemoteAccess(r ev1.RemoteReq) (ev1.ConnectorAccess, bool) {
 		return ev1.ConnectorAccess{}, false
 	}
 	access, ok := boundRemoteAccess(a)
-	return access, ok && access.Kind == ev1.DestinationRemoteMCP && access.RemoteEndpoint == r.URL
+	return access, ok && access.Destination.Kind == ev1.DestinationRemoteMCP && access.Destination.RemoteEndpoint == r.URL
 }
 
 func boundRemoteAccess(a *ev1.RemoteAuthorization) (ev1.ConnectorAccess, bool) {

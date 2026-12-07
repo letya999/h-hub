@@ -24,14 +24,14 @@ type signedConnectorPeer struct {
 }
 
 func connectorSecurityClient(client *http.Client, access ev1.ConnectorAccess, fields map[string]string) (*http.Client, error) {
-	if profile := access.MTLS; profile != nil {
+	if profile := access.Application.MTLS; profile != nil {
 		secure, err := clientWithConnectorTLS(client, *profile, fields)
 		if err != nil {
 			return nil, err
 		}
 		client = secure
 	}
-	if profile := access.Signature; profile != nil {
+	if profile := access.Application.Signature; profile != nil {
 		peer, err := connectorRequestSigner(client.Transport, *profile, fields[profile.Key])
 		if err != nil {
 			return nil, err
