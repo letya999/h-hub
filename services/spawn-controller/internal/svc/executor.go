@@ -9,14 +9,12 @@ import (
 )
 
 func validateExecutors(tools ToolsPassport) error {
-	if tools.Connectors != nil {
-		seen := make(map[string]bool, len(*tools.Connectors))
-		for _, name := range *tools.Connectors {
-			if name == "" || name != thv1.ConnectorTarget(name) || seen[name] {
-				return herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("leaf", "tools.connectors")
-			}
-			seen[name] = true
+	seen := make(map[string]bool, len(tools.Connectors))
+	for _, name := range tools.Connectors {
+		if name == "" || name != thv1.ConnectorTarget(name) || seen[name] {
+			return herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("leaf", "tools.connectors")
 		}
+		seen[name] = true
 	}
 	for _, name := range slices.Sorted(maps.Keys(tools.Executors)) {
 		choice := tools.Executors[name]

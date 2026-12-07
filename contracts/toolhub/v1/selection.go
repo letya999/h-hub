@@ -7,7 +7,7 @@ type Selection struct {
 	Core       []string                `json:"core" yaml:"core"`
 	Extended   []string                `json:"extended" yaml:"extended"`
 	Executors  map[string]ToolExecutor `json:"executors,omitempty" yaml:"executors,omitempty"`
-	Connectors *[]string               `json:"connectors,omitempty" yaml:"connectors"`
+	Connectors []string                `json:"connectors,omitempty" yaml:"connectors"`
 }
 
 // ToolExecutor names the executor and the owner's acceptance of
@@ -20,7 +20,7 @@ type ToolExecutor struct {
 func (s Selection) Names() []string { return slices.Concat(s.Core, s.Extended) }
 
 func (s Selection) SelectsConnector(target string) bool {
-	return s.Connectors == nil || slices.Contains(*s.Connectors, target)
+	return slices.Contains(s.Connectors, target)
 }
 
 func (s Selection) Executor(name string) string {

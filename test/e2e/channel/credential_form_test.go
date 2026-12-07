@@ -63,7 +63,7 @@ func checkMockFormConnector(t *testing.T, peer formPeer) {
 	finish := watchCredentialCanary(f, canaries)
 	f.activate("user", `{"grants":{"allow":["tools.use"]}}`)
 	f.activate("platform", `{"tools":{"core":["probe","ownerreq","connectors","files"]},"grants":{"allow":["tools.use","connectors.manage","connectors.review","workspace.read","workspace.write"]}}`)
-	active := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.review","workspace.read","workspace.write"]},"config":{"approvals":{"mode":"auto"}}}`)
+	active := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.review","workspace.read","workspace.write"]},"config":{"approvals":{"mode":"auto"}},"tools":{"connectors":["proofbridge-bearer","proofbridge-basic"]}}`)
 	target := "proofbridge-" + peer.auth
 	tool := "conn_" + target + "_verified_value"
 	checkReferenceHermesTools(t, f, "before-form", tool, false)

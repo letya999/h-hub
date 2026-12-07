@@ -24,8 +24,8 @@ func TestPublishedRecipeServesTwoOwners(t *testing.T) {
 	const peerName = "recipe-evidence-proof"
 	peer := serveFormMCP(t, formPeer{name: peerName, header: "Bearer " + firstKey})
 	recipe := lifecycleRemoteRecipe(t, "https://"+peerName+".mcp.hhub.invalid/mcp")
-	first, firstDigest := recipeLifecycleOwner(t, "recipe-reviewer-"+Nonce, true)
-	second, secondDigest := recipeLifecycleOwner(t, "recipe-installer-"+Nonce, false)
+	first, firstDigest := recipeLifecycleOwner(t, "recipe-reviewer-"+Nonce, "first", true)
+	second, secondDigest := recipeLifecycleOwner(t, "recipe-installer-"+Nonce, "second", false)
 	client, run := probeClient(t, second, secondDigest)
 	args := fmt.Sprintf(`{"recipe":%q,"target":"second"}`, recipe.Ref())
 	_, err := invokeConnectorTool(t, client, run, secondDigest, "connectors_begin", args)
@@ -42,7 +42,7 @@ func TestPublishedRecipeServesTwoOwners(t *testing.T) {
 	second.script("other-owner-still-live", []workspaceCheck{{"conn_second_verified_value", "{}", "credential-verified-in-mock"}})
 }
 
-func recipeLifecycleOwner(t *testing.T, owner string, review bool) (*workspaceProof, string) {
+func recipeLifecycleOwner(t *testing.T, owner, target string, review bool) (*workspaceProof, string) {
 	t.Helper()
 	f := newWorkspaceProof(t, owner)
 	f.activate("user", `{"grants":{"allow":["tools.use"]}}`)
@@ -55,7 +55,7 @@ func recipeLifecycleOwner(t *testing.T, owner string, review bool) (*workspacePr
 	if err != nil {
 		t.Fatal(err)
 	}
-	active := f.activate("user", fmt.Sprintf(`{"grants":{"allow":%s},"config":{"approvals":{"mode":"ask"}}}`, raw))
+	active := f.activate("user", fmt.Sprintf(`{"grants":{"allow":%s},"config":{"approvals":{"mode":"ask"}},"tools":{"connectors":[%q]}}`, raw, target))
 	return f, active.Digest
 }
 

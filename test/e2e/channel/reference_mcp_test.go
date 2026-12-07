@@ -25,7 +25,7 @@ func TestReferenceMCPConnectors(t *testing.T) {
 	f := newWorkspaceProof(t, "reference_mcp_"+Nonce)
 	f.activate("user", `{"grants":{"allow":["tools.use","workspace.read","workspace.write"]}}`)
 	f.activate("platform", `{"tools":{"core":["connectors","ownerreq","files"]},"grants":{"allow":["tools.use","connectors.manage","connectors.review","workspace.read","workspace.write"]}}`)
-	active := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.review","workspace.read","workspace.write"]},"config":{"approvals":{"mode":"ask"}}}`)
+	active := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.review","workspace.read","workspace.write"]},"config":{"approvals":{"mode":"ask"}},"tools":{"connectors":["reference-clock","reference-files","reference-memory"]}}`)
 	for _, server := range servers {
 		_, ref, _ := strings.Cut(server.Recipe, ":")
 		name, _, _ := strings.Cut(ref, "@")

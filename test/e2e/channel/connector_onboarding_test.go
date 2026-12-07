@@ -40,7 +40,7 @@ func TestUnknownGitLinkBuildsAfterReview(t *testing.T) {
 		reads.Add(1)
 		httpapi.WriteJSON(w, map[string]string{"account": "git-fixture", "permission": "source.read", "value": "credential-verified"})
 	}))
-	f, digest := onboardingOwner(t, "new-git-"+Nonce)
+	f, digest := onboardingOwner(t, "new-git-"+Nonce, `["newgit"]`)
 	const link = "https://github.com/octocat/Hello-World/tree/7fd1a60b01f91b314f59955a4e4d4e80d8edf11d"
 	startOnboarding(f, link, "newgit")
 	checkConnectorProjection(t, f, digest, "conn_newgit_source", false)
@@ -104,7 +104,7 @@ func TestRegisteredProviderOnboardingCompletesOAuthAndDevice(t *testing.T) {
 				peer.issuer = fixtureCodeIssuer
 			}
 			peer.start(t)
-			f, digest := onboardingOwner(t, "new-oauth-"+flow+"-"+Nonce)
+			f, digest := onboardingOwner(t, "new-oauth-"+flow+"-"+Nonce, `["sign-in"]`)
 			var known bool
 			if err := AdminDB(t, "tool_hub").QueryRowContext(t.Context(), `SELECT EXISTS(SELECT 1 FROM recipe_catalog
 				WHERE registry='remote' AND recipe#>>'{packaging,endpoint}'=$1)`, peer.issuer+"/mcp").Scan(&known); err != nil {
@@ -128,12 +128,12 @@ func TestRegisteredProviderOnboardingCompletesOAuthAndDevice(t *testing.T) {
 	}
 }
 
-func onboardingOwner(t *testing.T, name string) (*workspaceProof, string) {
+func onboardingOwner(t *testing.T, name, targets string) (*workspaceProof, string) {
 	t.Helper()
 	f := newWorkspaceProof(t, name)
 	f.activate("user", `{"grants":{"allow":["tools.use"]}}`)
 	f.activate("platform", `{"tools":{"core":["ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage","connectors.review"]}}`)
-	spec := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.review"]},"config":{"approvals":{"mode":"ask"}}}`)
+	spec := f.activate("user", fmt.Sprintf(`{"grants":{"allow":["tools.use","connectors.manage","connectors.review"]},"config":{"approvals":{"mode":"ask"}},"tools":{"connectors":%s}}`, targets))
 	warmConnectorHarness(t, f.scope.Space, spec.Digest)
 	return f, spec.Digest
 }

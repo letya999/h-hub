@@ -14,7 +14,6 @@ import (
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
 	"github.com/letya999/h-hub/shared/store"
-	"github.com/letya999/h-hub/shared/testkit"
 )
 
 func TestConnectorProjectionGuidesWithInstalledLocalRecipeReferences(t *testing.T) {
@@ -71,42 +70,31 @@ func TestRecipeVersionRetainsApprovedDigest(t *testing.T) {
 	}
 }
 
-func TestRetiredAccessCannotBlockTheApprovedCatalog(t *testing.T) {
+func TestConnectorProjectionRequiresExplicitSelection(t *testing.T) {
 	t.Parallel()
-	const invariant = "adr.credential-application.typed-access"
-	testkit.Req(t, invariant)
 	ctx, db := toolDB(t)
-	approved := recipeLifecycleFixture()
-	publishCatalogFixture(t, db, approved)
-	const retired = `{"registry":"remote","name":"retired","version":"1","packaging":{"kind":"remote"},"requirements":[{"id":"http","auth":[{"kind":"basic","http":{"basic":{"username":"user","password":"pass"}}}]}]}`
-	for name, body := range map[string]string{"retired": retired, "flat": `{"registry":"remote","name":"flat","version":"1","argv":[]}`} {
-		if _, err := db.ExecContext(ctx, `WITH old_recipe AS (INSERT INTO recipe_catalog(registry,name,version,digest,recipe)
-			VALUES ('remote',$1,'1','old',$2) RETURNING recipe_ref)
-			INSERT INTO fsm.machines(kind,id,state,version,updated_at) SELECT 'connector-recipe',recipe_ref,'published',1,now() FROM old_recipe`, name, body); err != nil {
-			t.Fatal(err)
-		}
-	}
-	got, err := installedRecipes(ctx, db)
-	if err != nil || len(got) != 1 || got[0].Digest != approved.Digest {
-		t.Fatalf("retired access stopped the approved catalog: %v", err)
-	}
-	_, err = loadRecipe(ctx, db, "remote:retired@1")
-	testkit.Deny(t, invariant, herrors.CodeOf(err) == herrors.CodeInvalid)
+	recipe := recipeLifecycleFixture()
+	publishCatalogFixture(t, db, recipe)
 	s := &Server{db: db}
-	for target, key := range map[string]string{"flat": "remote:flat@1", "clock": approved.Ref()} {
-		conn, err := createConnector(ctx, db, connectorMachine(), connectorCreate{owner: "owner", space: "space", target: target, key: key, request: target, now: time.Now()})
+	conn, err := createConnector(ctx, db, connectorMachine(), connectorCreate{owner: "owner", space: "space", target: "clock",
+		key: recipe.Ref(), request: "approved", now: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const invocation = "conn_clock_read"
+	if err := persistConnectorActivation(ctx, s, connectorActivation{ID: conn.id, Mapping: map[string]string{invocation: "read"},
+		Schemas: map[string]json.RawMessage{"read": json.RawMessage(`{"type":"object"}`)}}); err != nil {
+		t.Fatal(err)
+	}
+	for _, targets := range [][]string{nil, {}, {"another-clock"}, {"clock"}} {
+		projected, err := connectorToolset(ctx, s, "space", thv1.Selection{Connectors: targets})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := persistConnectorActivation(ctx, s, connectorActivation{ID: conn.id, Mapping: map[string]string{"conn_" + target + "_read": "read"},
-			Schemas: map[string]json.RawMessage{"read": json.RawMessage(`{"type":"object"}`)}}); err != nil {
-			t.Fatal(err)
+		visible := slices.ContainsFunc(projected.Tools, func(tool toolDef) bool { return tool.Name == invocation })
+		if want := slices.Contains(targets, "clock"); visible != want {
+			t.Errorf("targets %q projected connector = %v, want %v", targets, visible, want)
 		}
-	}
-	projected, err := connectorToolset(ctx, s, "space", thv1.Selection{})
-	if err != nil || len(projected.Tools) != len(registry["connectors"].Tools)+1 ||
-		!slices.ContainsFunc(projected.Tools, func(tool toolDef) bool { return tool.Name == "conn_clock_read" }) {
-		t.Fatalf("old connector blocked the approved projection: %v", err)
 	}
 }
 

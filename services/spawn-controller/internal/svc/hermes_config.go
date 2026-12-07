@@ -13,10 +13,7 @@ import (
 )
 
 func renderTools(dir string, selection ToolsPassport, targets []string) error {
-	if targets == nil {
-		targets = []string{}
-	}
-	selection.Connectors = &targets
+	selection.Connectors = targets
 	raw, err := yaml.Marshal(selection)
 	if err != nil {
 		return fmt.Errorf("encode effective tools passport: %w", err)

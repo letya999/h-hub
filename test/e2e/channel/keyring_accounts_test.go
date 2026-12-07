@@ -24,7 +24,7 @@ func TestConnectorAccountsSurviveIndependentRevocation(t *testing.T) {
 	f := newWorkspaceProof(t, "credential-account-"+Nonce)
 	f.activate("user", `{"grants":{"allow":["tools.use"]}}`)
 	f.activate("platform", `{"tools":{"core":["probe","ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage","connectors.review"]}}`)
-	p := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.review"]},"config":{"approvals":{"mode":"ask"}}}`)
+	p := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.review"]},"config":{"approvals":{"mode":"ask"}},"tools":{"connectors":["primary","alternate"]}}`)
 	endpoint := "https://" + peerName + ".mcp.hhub.invalid/mcp"
 	first := accountFormOffer(t, f, "primary", endpoint)
 	submitMockForm(t, first.link, "http://"+first.link.Host, map[string]string{"api_key": secret}, http.StatusNoContent)

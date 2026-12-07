@@ -33,7 +33,7 @@ func TestRemoteInventoryChangeWithdrawsTheConnector(t *testing.T) {
 	}
 	add("read")
 	serveConnectorSocket(t, "mcp-inventory-proof", mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, nil))
-	f, digest := onboardingOwner(t, "mcp-inventory-"+Nonce)
+	f, digest := onboardingOwner(t, "mcp-inventory-"+Nonce, `["inventory","inventory2"]`)
 	reviewRemoteTools(t, f, digest, remoteFixture{endpoint, endpoint, target, tool})
 	f.script("inventory-before-change", []workspaceCheck{{tool, "{}", "approved inventory result"}})
 	previous := calls.Load()

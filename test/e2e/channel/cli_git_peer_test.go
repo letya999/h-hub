@@ -101,7 +101,7 @@ func connectGitCLI(t *testing.T, f *workspaceProof, ref string, fields map[strin
 	t.Helper()
 	f.activate("user", `{"grants":{"allow":["tools.use"]}}`)
 	f.activate("platform", `{"tools":{"core":["ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage","connectors.review"]}}`)
-	p := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.review"]}}`)
+	p := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.review"]},"tools":{"connectors":["gitproof"]}}`)
 	input := f.load("connect-git-http", []workspaceStep{
 		{Calls: []workspaceCall{{"connectors_begin", fmt.Sprintf(`{"recipe":%q,"target":"gitproof"}`, ref)}}},
 		{ToolResult: `"state":"pending"`, Respond: "Git HTTP review pending."},

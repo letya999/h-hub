@@ -22,7 +22,7 @@ func TestCatalogLinkConnectsInSameConversation(t *testing.T) {
 	f := newWorkspaceProof(t, "catalog-link-"+Nonce)
 	f.activate("user", `{"grants":{"allow":["tools.use"]}}`)
 	f.activate("platform", `{"tools":{"core":["probe","ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage","connectors.review"]}}`)
-	without := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage"]},"config":{"approvals":{"mode":"auto"}}}`)
+	without := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage"]},"config":{"approvals":{"mode":"auto"}},"tools":{"connectors":["publicclock"]}}`)
 	const projected = "conn_publicclock_get_current_time"
 	checkConnectorProjection(t, f, without.Digest, projected, false)
 	unreviewed := fmt.Sprintf(`{"recipe":"https://example.com/mcp/%s","target":"unreviewed"}`, rand.Text())
@@ -31,7 +31,7 @@ func TestCatalogLinkConnectsInSameConversation(t *testing.T) {
 		t.Fatalf("ordinary binding grant could stage a fresh recipe: %v", err)
 	}
 	testkit.Deny(t, "cap.connectors.review", true)
-	granted := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.review"]},"config":{"approvals":{"mode":"auto"}}}`)
+	granted := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.review"]},"config":{"approvals":{"mode":"auto"}},"tools":{"connectors":["publicclock"]}}`)
 	fresh := f.load("fresh-catalog-entry", []workspaceStep{
 		{Calls: []workspaceCall{{"connectors_begin", unreviewed}}},
 		{ToolResult: `"state":"pending"`, Respond: "review pending"},
@@ -61,7 +61,7 @@ func TestDockerCatalogConnectsInSameConversation(t *testing.T) {
 	f := newWorkspaceProof(t, "docker-catalog-"+Nonce)
 	f.activate("user", `{"grants":{"allow":["tools.use"]}}`)
 	f.activate("platform", `{"tools":{"core":["probe","ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage","connectors.review"]}}`)
-	active := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.review"]},"config":{"approvals":{"mode":"ask"}}}`)
+	active := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.review"]},"config":{"approvals":{"mode":"ask"}},"tools":{"connectors":["dockerthought"]}}`)
 	const projected = "conn_dockerthought_sequentialthinking"
 	input := f.load("docker-catalog-begin", []workspaceStep{{Calls: []workspaceCall{{"connectors_begin", `{"recipe":"https://hub.docker.com/mcp/server/sequentialthinking/overview","target":"dockerthought"}`}}},
 		{ToolResult: `"state":"pending"`, Respond: "review pending"}})

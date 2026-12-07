@@ -17,10 +17,10 @@ func TestRemoteMCPChecksCurrentReview(t *testing.T) {
 	f := newWorkspaceProof(t, "remote-mcp-"+Nonce)
 	f.activate("user", `{"grants":{"allow":["tools.use"]}}`)
 	f.activate("platform", `{"tools":{"core":["probe","ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage","connectors.review"]}}`)
-	active := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.review"]},"config":{"approvals":{"mode":"ask"}}}`)
+	active := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.review"]},"config":{"approvals":{"mode":"ask"}},"tools":{"connectors":["docs"]}}`)
 	reviewRemoteTools(t, f, active.Digest, remoteFixture{"https://mcp.context7.com/mcp", "https://mcp.context7.com/mcp", "docs", "conn_docs_resolve-library-id"})
 	f.script("remote-read", []workspaceCheck{{"conn_docs_resolve-library-id", `{"libraryName":"go","query":"write tests in Go"}`, "Context7"}})
-	revoked := f.activate("user", `{"grants":{"allow":["tools.use","connectors.review"]},"config":{"approvals":{"mode":"ask"}}}`)
+	revoked := f.activate("user", `{"tools":{"connectors":["docs"]},"grants":{"allow":["tools.use","connectors.review"]},"config":{"approvals":{"mode":"ask"}}}`)
 	checkConnectorProjection(t, f, revoked.Digest, "conn_docs_resolve-library-id", false)
 }
 
@@ -45,7 +45,7 @@ func TestRemoteMCPSmitheryConnectsInSameConversation(t *testing.T) {
 	f := newWorkspaceProof(t, "smithery-mcp-"+Nonce)
 	f.activate("user", `{"grants":{"allow":["tools.use"]}}`)
 	f.activate("platform", `{"tools":{"core":["probe","ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage","connectors.review"]}}`)
-	active := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.review"]},"config":{"approvals":{"mode":"ask"}}}`)
+	active := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.review"]},"config":{"approvals":{"mode":"ask"}},"tools":{"connectors":["grep"]}}`)
 	const tool = "conn_grep_searchGitHub"
 	reviewRemoteTools(t, f, active.Digest, remoteFixture{
 		"https://www.smithery.ai/servers/vercel/grep", "https://mcp.grep.app/", "grep", tool,
