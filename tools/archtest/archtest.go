@@ -76,7 +76,7 @@ var budgets = map[string]lineBudget{
 	"shared/store":                        {prod: 621, test: 175},
 	"shared/testkit":                      {prod: 532, test: 66},
 	"shared/workspacefs":                  {prod: 301, test: 0},
-	"test/e2e":                            {prod: 448, test: 10613},
+	"test/e2e":                            {prod: 448, test: 10617},
 	"test/fixtures":                       {prod: 20, test: 0},
 	"test/reference":                      {prod: 258, test: 121},
 	"test/scripted-model":                 {prod: 454, test: 119},
