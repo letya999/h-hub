@@ -106,6 +106,27 @@ linters:
           deny:
             - pkg: github.com/letya999/hermes-hub
               desc: v0 code is never imported or copied (rule 32)
+        oauth-sdk:
+          files:
+            - $all
+            - '!${config-path}/services/credential-broker/**'
+            - '!${config-path}/services/egress-gateway/internal/svc/remote_oauth.go'
+            - '!${config-path}/services/egress-gateway/internal/svc/registry_auth.go'
+            # Stage 7 removes the egress provider grant route.
+            - '!${config-path}/services/egress-gateway/internal/oauthprovider/provider.go'
+            - '!${config-path}/services/egress-gateway/internal/oauthprovider/oidc_token.go'
+          deny:
+            - pkg: golang.org/x/oauth2
+              desc: OAuth grants and refresh belong to credential-broker
+            - pkg: github.com/modelcontextprotocol/go-sdk/oauthex
+              desc: OAuth grants and refresh belong to credential-broker
+            - pkg: github.com/coreos/go-oidc
+              desc: OAuth identity verification belongs to credential-broker
+        oauth-provider:
+          files: ["$all", "!${config-path}/services/egress-gateway/internal/svc/oauth_provider.go"]
+          deny:
+            - pkg: github.com/letya999/h-hub/services/egress-gateway/internal/oauthprovider
+              desc: Only the existing egress grant route may call this transitional provider
         shared:
           files: ["shared/**", "!shared/store/**"]
           allow:
@@ -257,6 +278,9 @@ linters:
       - path: '^tools/archtest/archtest\.go$'
         linters: [mnd]
         source: '^\s*"[^"]+":\s*\{prod: \d+, test: \d+\},\s*$'
+      - path: '^tools/archtest/shape\.go$'
+        linters: [mnd]
+        source: '^\s*"[^"]+":\s*\{(?:methods: \d+(?:, fields: \d+)?|fields: \d+)\},\s*$'
       - path: 'services/.*/internal/config'
         linters: [forbidigo]
         text: 'os\.(Getenv|LookupEnv)'

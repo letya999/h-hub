@@ -177,19 +177,17 @@ type shapeLimit struct{ methods, fields int }
 
 // Transitional ceilings are measured per type. The default stays at 20.
 var shapeLimits = map[string]shapeLimit{
-	"contracts/toolhub/v1/Recipe":                              {methods: 26},
-	"test/e2e/channel/workspaceProof":                          {methods: 53},
-	"contracts/egress/v1/ConnectorAccess":                      {fields: 21},
-	"services/credential-broker/internal/svc/connectorForm":    {methods: 24, fields: 22},
-	"services/credential-broker/internal/svc/connectorFormOps": {methods: 39},
-	"services/harness-runtime/internal/svc/Server":             {methods: 26},
-	"services/memory-hub/internal/svc/proposal":                {fields: 22},
-	"services/memory-hub/internal/svc/vaultStorage":            {methods: 21},
-	"services/spawn-controller/internal/backend/Docker":        {methods: 25},
-	"services/spawn-controller/internal/svc/Server":            {methods: 84},
-	"services/tool-hub/internal/ownerreq/Server":               {methods: 24},
-	"services/tool-hub/internal/svc/Server":                    {methods: 79},
-	"test/e2e/channel/publicBrowserSnapshot":                   {fields: 21},
+	"contracts/toolhub/v1/Recipe":                           {methods: 25},
+	"test/e2e/channel/workspaceProof":                       {methods: 53},
+	"services/credential-broker/internal/svc/connectorForm": {fields: 22},
+	"services/harness-runtime/internal/svc/Server":          {methods: 26},
+	"services/memory-hub/internal/svc/proposal":             {fields: 22},
+	"services/memory-hub/internal/svc/vaultStorage":         {methods: 21},
+	"services/spawn-controller/internal/backend/Docker":     {methods: 25},
+	"services/spawn-controller/internal/svc/Server":         {methods: 84},
+	"services/tool-hub/internal/ownerreq/Server":            {methods: 24},
+	"services/tool-hub/internal/svc/Server":                 {methods: 78},
+	"test/e2e/channel/publicBrowserSnapshot":                {fields: 21},
 }
 
 func (types typesByName) check(name string, methods int, limit shapeLimit) error {
