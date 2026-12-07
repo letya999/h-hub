@@ -148,7 +148,7 @@ func probeRemote(ctx context.Context, transport mcp.Transport) (ev1.RemoteResp, 
 	if err != nil {
 		return ev1.RemoteResp{}, herrors.Wrap(herrors.CodeInvalid, "err.invalid-arg", err)
 	}
-	return ev1.RemoteResp{Inventory: found.Digest, Schemas: schemas, Descriptions: found.DescriptionsFor(schemas)}, nil
+	return ev1.RemoteResp{Inventory: found.Digest, Schemas: schemas, Descriptions: found.DescriptionsFor(schemas), ReadOnly: found.ReadOnlyFor(schemas)}, nil
 }
 
 type mcpPeer struct {

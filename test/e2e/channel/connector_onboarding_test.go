@@ -79,11 +79,8 @@ func reissueOnboardingForm(t *testing.T, f *workspaceProof, target string, old *
 
 func callBuiltGitConnector(t *testing.T, f *workspaceProof, digest string) []byte {
 	t.Helper()
-	client, run := probeClient(t, f, digest)
-	result, err := invokeConnectorTool(t, client, run, digest, "conn_newgit_source", "{}")
-	if err != nil {
-		t.Fatal(err)
-	}
+	result := approveTestConnectorWrite(t, f, digest, "source",
+		workspaceCheck{"conn_newgit_source", "{}", "Hello World! credential-verified"})
 	if !bytes.Contains(result, []byte("Hello World! credential-verified")) {
 		t.Fatal("the built connector did not return the pinned source and the authenticated peer result")
 	}
@@ -315,7 +312,7 @@ type onboardingProvider struct {
 func (p *onboardingProvider) start(t *testing.T) {
 	t.Helper()
 	server := mcp.NewServer(&mcp.Implementation{Name: "fixture-oauth", Version: "1"}, nil)
-	mcp.AddTool(server, &mcp.Tool{Name: "verified_value"}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
+	mcp.AddTool(server, &mcp.Tool{Name: "verified_value", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "provider-permission-checked"}}}, nil, nil
 	})
 	mux := http.NewServeMux()

@@ -86,7 +86,7 @@ func (r ConnectorReview) MatchesOAuthDraft(raw []byte) bool {
 		draft.OAuth().Scope() == r.Recipe.OAuth().Scope()
 }
 
-func (r ConnectorReview) DiscoveredTools(prior, inventory string, schemas map[string]json.RawMessage, descriptions map[string]string) (ConnectorReview, error) {
+func (r ConnectorReview) DiscoveredTools(prior, inventory string, schemas map[string]json.RawMessage, descriptions map[string]string, readonly []string) (ConnectorReview, error) {
 	if r.OriginTemplate != nil {
 		r.Recipe = *r.OriginTemplate
 	}
@@ -96,9 +96,9 @@ func (r ConnectorReview) DiscoveredTools(prior, inventory string, schemas map[st
 		if !ValidToolName(name) {
 			return r, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 		}
-		r.Recipe.Inventory.Tools[name] = "connectors.manage"
+		r.Recipe.Inventory.Tools[name] = ConnectorUse
 	}
-	r.Recipe.Inventory.Descriptions = descriptions
+	r.Recipe.Inventory.Descriptions, r.Recipe.Inventory.ReadOnly = descriptions, readonly
 	return r, nil
 }
 
@@ -168,6 +168,7 @@ func (r ConnectorReview) previewConnection(lang locale.Lang) (string, error) {
 		inventory = r.Recipe.Inventory.Tools
 	}
 	tools := strings.Join(slices.Sorted(maps.Keys(inventory)), ", ")
+	effects := inventoryEffects(lang, inventory, r.Recipe.Inventory.ReadOnly)
 	if r.Installed {
 		rights := strings.Join(slices.Compact(slices.Sorted(maps.Values(inventory))), ", ")
 		peer := r.Recipe.Packaging.Endpoint
@@ -177,7 +178,7 @@ func (r ConnectorReview) previewConnection(lang locale.Lang) (string, error) {
 		prompt := locale.T(lang, "tool.connector-approval", "target", r.Target, "recipe", r.Recipe.Ref(), "tools", tools,
 			"rights", rights, "peer", peer, "fields", strings.Join(r.Recipe.CredentialFieldIDs(), ", "))
 		details, err := reviewedCredentialDetails(lang, r.Recipe)
-		return prompt + details + r.previewDescriptions(lang), err
+		return prompt + effects + details + r.previewDescriptions(lang), err
 	}
 	message := r.launchReviewMessage()
 	peer, issuer, scopes := r.Recipe.Packaging.Endpoint, "", ""
@@ -205,7 +206,22 @@ func (r ConnectorReview) previewConnection(lang locale.Lang) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return prompt + details + r.previewFacts(lang) + r.previewDescriptions(lang), nil
+	return prompt + effects + details + r.previewFacts(lang) + r.previewDescriptions(lang), nil
+}
+
+func inventoryEffects(lang locale.Lang, tools map[string]string, readonly []string) string {
+	if len(tools) == 0 {
+		return ""
+	}
+	var reads, writes []string
+	for _, name := range slices.Sorted(maps.Keys(tools)) {
+		if slices.Contains(readonly, name) {
+			reads = append(reads, name)
+		} else {
+			writes = append(writes, name)
+		}
+	}
+	return "\n" + locale.T(lang, "tool.connector-tool-effects", "read", strings.Join(reads, ", "), "write", strings.Join(writes, ", "))
 }
 
 func (r ConnectorReview) previewFacts(lang locale.Lang) string {

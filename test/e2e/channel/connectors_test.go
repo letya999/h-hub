@@ -109,7 +109,7 @@ func approveConnector(f *workspaceProof, mark, recipe, target string) {
 	f.inject(mark, input, 0)
 	f.wait("Connect local target " + target)
 	f.inject(mark+"-yes", "1", f.cursor)
-	f.wait("Connector connected. Its tools are available")
+	f.wait("Installing " + target + " — connected")
 }
 
 func approveConnectorRestart(f *workspaceProof, target string) {

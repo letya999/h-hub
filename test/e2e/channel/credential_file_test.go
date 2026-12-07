@@ -64,9 +64,10 @@ func installFileProofRecipe(t *testing.T) string {
 		Tool: "read_file", Path: "nested/credential.bin", Format: "bytes", Fields: "token", FileFlag: "--credential-file",
 		Launch: wv1.CommandTemplate{Argv: []string{path}, TimeoutMillis: 2000, OutputBytes: 2048,
 			Parameters: json.RawMessage(`{"type":"object","additionalProperties":false}`)}, Probe: json.RawMessage(`{}`)}
-	ref := "command:credential-file-" + Nonce + "@1"
-	if _, err := operatorPackageClient(t).RecipeImport(t.Context(), thv1.RecipeImportReq{Ref: ref, File: &command}); err != nil {
+	recipe, err := thv1.TrustedFileRecipe("credential-file-"+Nonce, "1", command)
+	if err != nil {
 		t.Fatal(err)
 	}
-	return ref
+	importReadOnlyCommand(t, recipe, command.Tool)
+	return recipe.Ref()
 }

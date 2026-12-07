@@ -56,6 +56,7 @@ func (r RecipeImportReq) PackageOnly() bool {
 type CLIRecipe struct {
 	Image       string               `json:"image"`
 	Tool        string               `json:"tool"`
+	ReadOnly    bool                 `json:"read_only,omitempty"`
 	WorkDir     string               `json:"workdir,omitempty"`
 	Launch      wv1.CommandTemplate  `json:"launch"`
 	Access      *ev1.ConnectorAccess `json:"access,omitempty"`
@@ -67,7 +68,10 @@ func (c CLIRecipe) Draft(name, version string) (Recipe, error) {
 	r := Recipe{Registry: "command", Name: name, Version: version, Transport: "adapter:cli",
 		Packaging: RecipePackaging{Kind: "oci", Image: c.Image},
 		Launch:    RecipeLaunch{CLI: &c.Launch, WorkDir: c.WorkDir, Hosts: slices.Clone(c.Hosts)},
-		Inventory: RecipeInventory{Tools: map[string]string{c.Tool: "connectors.manage"}}}
+		Inventory: RecipeInventory{Tools: map[string]string{c.Tool: ConnectorUse}}}
+	if c.ReadOnly {
+		r.Inventory.ReadOnly = []string{c.Tool}
+	}
 	if c.Access != nil {
 		r.Requirements = []RecipeRequirement{HTTPRequirement(c.Access, c.Environment)}
 	}

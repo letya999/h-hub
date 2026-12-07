@@ -19,9 +19,9 @@ const durablePrefix = "durable/"
 var ErrAwaitingExternalInput = fsm.ErrEffectWaiting
 
 type ApprovedAction struct {
-	Request, Owner, Space, Job, Key, Conversation, Language string
-	AcceptedAt, Deadline                                    time.Time
-	LastClaim                                               bool
+	Request, Owner, Space, Job, Run, Key, Conversation, Language string
+	AcceptedAt, Deadline                                         time.Time
+	LastClaim                                                    bool
 }
 
 func DurableActionKey(stored string) (string, bool) { return strings.CutPrefix(stored, durablePrefix) }
@@ -53,7 +53,7 @@ func (s *Server) applyApprovedAction(ctx context.Context, id string, last bool) 
 		return "", fmt.Errorf("invalid approved action binding")
 	}
 	ctx = log.Correlate(ctx, cmp.Or(r.run, r.id))
-	return s.deps.ApprovedAction(ctx, ApprovedAction{Request: id, Owner: r.owner, Space: r.space, Job: r.job, Key: key, Conversation: r.conv,
+	return s.deps.ApprovedAction(ctx, ApprovedAction{Request: id, Owner: r.owner, Space: r.space, Job: r.job, Run: r.run, Key: key, Conversation: r.conv,
 		AcceptedAt: r.usedAt.Time, Deadline: r.deadline, LastClaim: last, Language: string(locale.FromText(r.prompt, locale.EN))})
 }
 

@@ -123,11 +123,22 @@ func (s *Server) invoke(ctx context.Context, r thv1.InvokeReq) (thv1.InvokeResp,
 	if replay, found, err := projectedConnectorReplay(ctx, s, c); found || err != nil {
 		return replay, err
 	}
-	external := d.ts.Executor != "" || strings.HasPrefix(r.Tool, "conn_")
-	if external && !strings.HasSuffix(projectedConnectorDef(c).Capability, ".read") || slices.Contains(reviewedEffects, r.Tool) {
+	return executeAdmittedTool(ctx, s, c)
+}
+
+func executeAdmittedTool(ctx context.Context, s *Server, c toolCall) (thv1.InvokeResp, error) {
+	def := projectedConnectorDef(c)
+	if def.ConnectorID != "" {
+		if def.ReadOnly {
+			return runTool(ctx, s, c, true)
+		}
+		return requestConnectorWrite(ctx, s, c)
+	}
+	external := c.ts.Executor != ""
+	if external && !strings.HasSuffix(def.Capability, ".read") || slices.Contains(reviewedEffects, c.name) {
 		pending, err := approveToolEffect(ctx, s, c, ownerreq.ActionProposal{})
 		if pending != nil || err != nil {
-			return thv1.InvokeResp{Result: pending, Receipt: d.receipt, OwnerApproval: pending != nil}, err
+			return thv1.InvokeResp{Result: pending, Receipt: c.receipt, OwnerApproval: pending != nil}, err
 		}
 	}
 	return runTool(ctx, s, c, external)

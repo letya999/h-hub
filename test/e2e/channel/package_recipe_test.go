@@ -98,8 +98,8 @@ func checkGitLaunch(t *testing.T, ref, commit string) {
 	})
 	f.chat("connect-git", input, ref)
 	f.inject("approve-git", "1", f.cursor)
-	f.wait("Connector connected.")
-	f.script("read-reviewed-git", []workspaceCheck{{"conn_gitsource_read_source", `{}`, "Hello World"}})
+	f.wait("Installing gitsource — connected")
+	approveTestConnectorWrite(t, f, active.Digest, "read_source", workspaceCheck{"conn_gitsource_read_source", `{}`, "Hello World"})
 	f.script("repo-without-launch", []workspaceCheck{{"connectors_begin",
 		`{"recipe":"https://github.com/octocat/Spoon-Knife","target":"unreviewed"}`,
 		`"reason":"err.git-launch"`}})

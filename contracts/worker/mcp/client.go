@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sync/atomic"
 
 	herrors "github.com/letya999/h-hub/shared/errors"
@@ -76,6 +77,20 @@ func (i Inventory) DescriptionsFor(schemas map[string]json.RawMessage) map[strin
 		out[name] = tool.Description
 	}
 	return out
+}
+
+// ReadOnlyFor returns the reviewed names whose peers explicitly declare reads.
+func (i Inventory) ReadOnlyFor(schemas map[string]json.RawMessage) []string {
+	var readonly []string
+	for name := range schemas {
+		tool := i.Tools[name]
+		if tool != nil && tool.Annotations != nil && tool.Annotations.ReadOnlyHint &&
+			(tool.Annotations.DestructiveHint == nil || !*tool.Annotations.DestructiveHint) {
+			readonly = append(readonly, name)
+		}
+	}
+	slices.Sort(readonly)
+	return readonly
 }
 
 // Probe initializes a fresh MCP session and reads every tools/list page.

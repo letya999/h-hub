@@ -66,7 +66,7 @@ func lifecycleRemoteRecipe(t *testing.T, endpoint string) thv1.Recipe {
 		Verification:         &ev1.ConnectorVerification{Path: "/permission", AccountKey: "account", PermissionKey: "permission", Permission: "fixture.read"}}
 	r := thv1.Recipe{Registry: "remote", Name: "review-once-" + Nonce, Version: "1", Source: endpoint,
 		Transport: "streamable-http", Packaging: thv1.RecipePackaging{Kind: "remote", Endpoint: endpoint},
-		Inventory:    thv1.RecipeInventory{Tools: map[string]string{"verified_value": "connectors.manage"}},
+		Inventory:    thv1.RecipeInventory{Tools: map[string]string{"verified_value": "connectors.manage"}, ReadOnly: []string{"verified_value"}},
 		Requirements: []thv1.RecipeRequirement{thv1.HTTPRequirement(&access, "")}}
 	return importLifecycleRecipe(t, r)
 }

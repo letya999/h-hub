@@ -85,7 +85,7 @@ func checkTransportTool(t *testing.T, ref, target, tool, marker string) {
 	f := newWorkspaceProof(t, target+"-"+Nonce)
 	f.activate("user", `{"grants":{"allow":["tools.use"]}}`)
 	f.activate("platform", `{"tools":{"core":["ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage","connectors.use","connectors.review"]}}`)
-	f.activate("user", fmt.Sprintf(`{"grants":{"allow":["tools.use","connectors.manage","connectors.use","connectors.review"]},"tools":{"connectors":[%q]}}`, target))
+	active := f.activate("user", fmt.Sprintf(`{"grants":{"allow":["tools.use","connectors.manage","connectors.use","connectors.review"]},"tools":{"connectors":[%q]}}`, target))
 	input := f.load("connect-"+target, []workspaceStep{
 		{Calls: []workspaceCall{{"connectors_begin", fmt.Sprintf(`{"recipe":%q,"target":%q}`, ref, target)}}},
 		{ToolResult: `"state":"pending"`, Respond: "Transport review pending."},
@@ -96,8 +96,8 @@ func checkTransportTool(t *testing.T, ref, target, tool, marker string) {
 	}
 	f.chat("connect-"+target, input, prompt)
 	f.inject("approve-"+target, "1", f.cursor)
-	f.wait("Connector connected.")
-	f.script("call-"+target, []workspaceCheck{{thv1.ConnectorToolName(target, tool), "{}", marker}})
+	f.wait("Installing " + target + " — connected")
+	approveTestConnectorWrite(t, f, active.Digest, tool, workspaceCheck{thv1.ConnectorToolName(target, tool), "{}", marker})
 }
 
 func makeReviewedBundle(t *testing.T) []byte {

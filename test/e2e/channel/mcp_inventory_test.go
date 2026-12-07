@@ -26,7 +26,7 @@ func TestRemoteInventoryChangeWithdrawsTheConnector(t *testing.T) {
 	var calls atomic.Int32
 	server := mcp.NewServer(&mcp.Implementation{Name: "mcp-inventory-proof", Version: "1"}, nil)
 	add := func(name string) {
-		mcp.AddTool(server, &mcp.Tool{Name: name}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
+		mcp.AddTool(server, &mcp.Tool{Name: name, Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
 			calls.Add(1)
 			return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "approved inventory result"}}}, nil, nil
 		})

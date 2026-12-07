@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -139,17 +140,18 @@ func assertOriginFollowup(t *testing.T, template Recipe) {
 		t.Fatal(err)
 	}
 	review := ConnectorReview{Target: "storage", Recipe: bound, OriginTemplate: &template}
-	followup, err := review.DiscoveredTools("approved-first", "inventory", map[string]json.RawMessage{"read": json.RawMessage(`{}`)}, nil)
+	followup, err := review.DiscoveredTools("approved-first", "inventory", map[string]json.RawMessage{"read": json.RawMessage(`{}`), "write": json.RawMessage(`{}`)}, nil, []string{"read"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	key, _, err := followup.Preview(locale.EN)
+	key, prompt, err := followup.Preview(locale.EN)
 	if err != nil {
 		t.Fatal(err)
 	}
 	approved, err := DecodeConnectorReview(key)
 	if err != nil || strings.Contains(key, "first.example.com") || approved.Prior != "approved-first" ||
-		approved.Recipe.OriginSetup != "required" || approved.Recipe.Inventory.Digest != "inventory" {
+		approved.Recipe.OriginSetup != "required" || approved.Recipe.Inventory.Digest != "inventory" ||
+		!slices.Equal(approved.Recipe.Inventory.ReadOnly, []string{"read"}) || !strings.Contains(prompt, "Read: read\nWrite: write") {
 		t.Fatalf("second approval disclosed or lost scoped launch information: %v", err)
 	}
 }

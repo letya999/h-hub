@@ -28,11 +28,13 @@ func TestReviewedSSHUsesUserKeyAtPinnedPeer(t *testing.T) {
 	const leaseScope = "adr.ssh-connector-key.scoped-lease"
 	testkit.Req(t, "cap.ssh.exec", "adr.command-recipes.bounded-call", leaseScope)
 	command, encoded := sshFixture(t)
-	ref := "command:ssh-proof-" + Nonce + "@1"
-	admin := operatorPackageClient(t)
-	if _, err := admin.RecipeImport(t.Context(), thv1.RecipeImportReq{Ref: ref, SSH: &command}); err != nil {
+	recipe, err := thv1.SSHRecipe("ssh-proof-"+Nonce, "1", command)
+	if err != nil {
 		t.Fatal(err)
 	}
+	importReadOnlyCommand(t, recipe, command.Tool)
+	ref := recipe.Ref()
+	admin := operatorPackageClient(t)
 	wrong := command
 	wrong.HostKey, _ = sshProofKey(t)
 	wrongRef := "command:ssh-untrusted-" + Nonce + "@1"
@@ -53,7 +55,7 @@ func TestReviewedSSHUsesUserKeyAtPinnedPeer(t *testing.T) {
 	foreignGrant := foreign.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.use","ssh.exec"]},"tools":{"connectors":["sshproof","wrongkey"]}}`)
 	foreign.denyCall(foreignGrant.Digest, "connectors", tool, leaseScope)
 	client, run := probeClient(t, f, active.Digest)
-	_, err := invokeConnectorTool(t, client, run, active.Digest, tool, `{"label":"unexpected;parameter"}`)
+	_, err = invokeConnectorTool(t, client, run, active.Digest, tool, `{"label":"unexpected;parameter"}`)
 	testkit.Deny(t, "adr.command-recipes.bounded-call", herrors.CodeOf(err) == herrors.CodeInvalid)
 	reviewSSHFixture(t, f, sshProofReview{recipe: wrongRef, target: "wrongkey", digest: active.Digest, key: encoded})
 	f.wait("the credentials were refused")

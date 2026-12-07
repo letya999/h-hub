@@ -92,6 +92,7 @@ type RemoteResp struct {
 	Inventory    string
 	Schemas      map[string]json.RawMessage
 	Descriptions map[string]string `json:",omitempty"`
+	ReadOnly     []string          `json:",omitempty"`
 	Result       json.RawMessage
 	OAuth        *RemoteOAuth         `json:",omitempty"`
 	Verification cv1.ConnectorOutcome `json:",omitempty"`

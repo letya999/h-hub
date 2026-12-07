@@ -234,10 +234,17 @@ func applyApprovedToolAction(ctx context.Context, s *Server, a ownerreq.Approved
 	if approved, ok := strings.CutPrefix(a.Key, connectorEditAction); ok {
 		return applyConnectorEdit(ctx, s, a, approved)
 	}
+	if approved, ok := strings.CutPrefix(a.Key, connectorWriteAction); ok {
+		return applyConnectorWrite(ctx, s, a, approved)
+	}
 	raw, ok := strings.CutPrefix(a.Key, externalApproval)
 	if !ok {
 		return publishMemoryAction(s, ctx, a)
 	}
+	return applyExternalConnector(ctx, s, a, raw)
+}
+
+func applyExternalConnector(ctx context.Context, s *Server, a ownerreq.ApprovedAction, raw string) (string, error) {
 	review, err := thv1.DecodeConnectorReview(raw)
 	if err != nil {
 		return "", fmt.Errorf("read approved connector review: %w", err)
@@ -414,7 +421,7 @@ func reviewedSlot(ctx context.Context, s *Server, a ownerreq.ApprovedAction, rev
 }
 
 func reviewDiscoveredTools(ctx context.Context, s *Server, a ownerreq.ApprovedAction, review thv1.ConnectorReview, probe connectorActivation) error {
-	review, err := review.DiscoveredTools(a.Request, probe.Inventory, probe.Schemas, probe.Descriptions)
+	review, err := review.DiscoveredTools(a.Request, probe.Inventory, probe.Schemas, probe.Descriptions, probe.ReadOnly)
 	if err != nil {
 		return fmt.Errorf("validate discovered connector tools: %w", err)
 	}
@@ -438,7 +445,7 @@ func probeRemoteConnector(ctx context.Context, s *Server, conn connectorRow, rec
 	if probe.OAuth != nil {
 		return connectorActivation{}, &connectorOAuth{profile: probe.OAuth}
 	}
-	return connectorActivation{ID: conn.id, Inventory: probe.Inventory, Mapping: recipe.ToolMapping(conn.target), Schemas: probe.Schemas, Descriptions: probe.Descriptions,
+	return connectorActivation{ID: conn.id, Inventory: probe.Inventory, Mapping: recipe.ToolMapping(conn.target), Schemas: probe.Schemas, Descriptions: probe.Descriptions, ReadOnly: probe.ReadOnly,
 		Restart: sv1.RestartReq{Space: conn.space, Digest: digest, Key: key, CatalogChanged: true}}, nil
 }
 

@@ -37,6 +37,7 @@ type ToolDefinition struct {
 	Target      string          `yaml:"-"`
 	ConnectorID string          `yaml:"-"`
 	Actual      string          `yaml:"-"`
+	ReadOnly    bool            `yaml:"-"`
 }
 
 type ToolCatalog map[string]Toolset

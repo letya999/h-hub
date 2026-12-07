@@ -42,7 +42,7 @@ func connectorDefinitions(conn connectorRow, recipe thv1.Recipe) ([]toolDef, err
 	definitions := make([]toolDef, 0, len(projected))
 	for _, item := range projected {
 		definitions = append(definitions, toolDef{Name: item.Name, Capability: item.Capability, Parameters: item.Schema,
-			Description: "Connector " + conn.target + ": " + item.Tool, Target: conn.target, ConnectorID: conn.id, Actual: item.Tool})
+			Description: "Connector " + conn.target + ": " + item.Tool, Target: conn.target, ConnectorID: conn.id, Actual: item.Tool, ReadOnly: item.ReadOnly})
 	}
 	return definitions, nil
 }

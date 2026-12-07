@@ -214,7 +214,7 @@ func probeConnector(ctx context.Context, s *Server, conn connectorRow, recipe th
 func (a *connectorActivation) readInventory(ctx context.Context, target string, recipe thv1.Recipe, key, envelope string) error {
 	a.Mapping = recipe.ToolMapping(target)
 	probe, err := thv1.ProbeWorkerRecipe(ctx, recipe, mcpv1.Worker{Slot: a.Worker.SocketSlot, Token: a.Worker.Token, Key: key, Envelope: envelope})
-	a.Inventory, a.Schemas, a.Descriptions = probe.Digest, probe.Schemas, probe.Descriptions
+	a.Inventory, a.Schemas, a.Descriptions, a.ReadOnly = probe.Digest, probe.Schemas, probe.Descriptions, probe.ReadOnly
 	return err //nolint:wrapcheck // the worker probe labels failures
 }
 
@@ -224,6 +224,7 @@ type connectorActivation struct {
 	Mapping       map[string]string
 	Schemas       map[string]json.RawMessage
 	Descriptions  map[string]string
+	ReadOnly      []string
 	Worker        sv1.ClaimWorkerResp
 	Restart       sv1.RestartReq
 	RecipeKey     string

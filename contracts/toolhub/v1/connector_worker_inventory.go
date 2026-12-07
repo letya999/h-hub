@@ -21,6 +21,7 @@ type WorkerProbe struct {
 	Digest       string
 	Schemas      map[string]json.RawMessage
 	Descriptions map[string]string
+	ReadOnly     []string
 }
 
 func ProbeWorkerRecipe(ctx context.Context, recipe Recipe, worker mcpv1.Worker) (WorkerProbe, error) {
@@ -44,7 +45,20 @@ func ProbeWorkerRecipe(ctx context.Context, recipe Recipe, worker mcpv1.Worker) 
 	if err != nil {
 		return WorkerProbe{}, fmt.Errorf("validate discovered tools: %w", err)
 	}
-	return WorkerProbe{Digest: found.Digest, Schemas: schemas, Descriptions: found.DescriptionsFor(schemas)}, nil
+	readonly := found.ReadOnlyFor(schemas)
+	if !reviewedReads(recipe.Inventory, readonly) {
+		return WorkerProbe{}, herrors.ErrStale
+	}
+	return WorkerProbe{Digest: found.Digest, Schemas: schemas, Descriptions: found.DescriptionsFor(schemas), ReadOnly: readonly}, nil
+}
+
+func reviewedReads(expected RecipeInventory, observed []string) bool {
+	for _, name := range expected.ReadOnly {
+		if !slices.Contains(observed, name) {
+			return false
+		}
+	}
+	return true
 }
 
 type WorkerToolCall struct {

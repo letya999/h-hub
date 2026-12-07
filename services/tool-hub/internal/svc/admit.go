@@ -33,6 +33,10 @@ func (s *Server) admit(ctx context.Context, run, digest,
 	if err != nil {
 		return admission{}, err
 	}
+	return admitClaims(ctx, s, claims, tsName, name)
+}
+
+func admitClaims(ctx context.Context, s *Server, claims idv1.RunClaims, tsName, name string) (admission, error) {
 	spec, specDigest, err := toolSpec(s, ctx, claims.Space, tsName)
 	if err != nil {
 		return admission{}, err
@@ -44,7 +48,7 @@ func (s *Server) admit(ctx context.Context, run, digest,
 	allowed, caps, reason := spec.toolsCatalog().DecideToolRights(selected, spec.granted(), tsName, name)
 	receipt, err := s.record(ctx, receiptRow{
 		space: claims.Space, run: claims.Run, job: claims.Job,
-		reqDigest: digest, specDigest: specDigest,
+		reqDigest: claims.Digest, specDigest: specDigest,
 		toolset: tsName, tool: name, caps: caps,
 		allowed: allowed, reason: reason})
 	if err != nil {

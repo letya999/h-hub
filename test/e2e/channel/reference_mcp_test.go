@@ -37,7 +37,13 @@ func TestReferenceMCPConnectors(t *testing.T) {
 			t.Fatalf("no tool check for %s", server.Target)
 		}
 		checkReferenceHermesTools(t, f, "offered-"+server.Target, checks[0].name, true)
-		f.script("exercise-"+server.Target, checks)
+		if len(checks) > 1 {
+			actual := strings.TrimPrefix(checks[0].name, "conn_"+server.Target+"_")
+			approveTestConnectorWrite(t, f, active.Digest, actual, checks[0])
+			f.script("verify-write-"+server.Target, checks[1:])
+		} else {
+			f.script("exercise-"+server.Target, checks)
+		}
 		deleteConnectorAndVerifyZero(t, f, active.Digest, server.Target, checks[0].name)
 		checkReferenceHermesTools(t, f, "revoked-"+server.Target, checks[0].name, false)
 	}

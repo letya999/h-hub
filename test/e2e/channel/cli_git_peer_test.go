@@ -81,7 +81,7 @@ func gitCLIRecipe(ca []byte) thv1.CLIRecipe {
 	if len(ca) != 0 {
 		argv = append(argv, string(ca))
 	}
-	return thv1.CLIRecipe{Image: gitCLIImage, Tool: "read_refs", Environment: "GIT_AUTH",
+	return thv1.CLIRecipe{Image: gitCLIImage, Tool: "read_refs", ReadOnly: true, Environment: "GIT_AUTH",
 		Hosts: []string{gitPeerHost + ".mcp.hhub.invalid:443"},
 		Access: &ev1.ConnectorAccess{ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationGit, Origin: gitPeerOrigin, Paths: []string{"/reviewed.git/info/refs", "/reviewed.git/HEAD"}},
 			ConnectorApplication: ev1.ConnectorApplication{Headers: map[string]string{"Authorization": "api_key"}},

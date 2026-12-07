@@ -92,6 +92,7 @@ type RecipeInventory struct {
 	Digest       string            `json:"digest,omitempty"`
 	Tools        map[string]string `json:"tools,omitempty"`
 	Descriptions map[string]string `json:"descriptions,omitempty"`
+	ReadOnly     []string          `json:"read_only,omitempty"`
 }
 
 type RecipeRequirement struct {

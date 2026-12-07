@@ -25,6 +25,7 @@ type toolResult struct {
 	Request  string `json:"request_id"`
 	State    string `json:"state"`
 	Deadline int64  `json:"deadline"`
+	Durable  bool   `json:"durable,omitempty"`
 }
 
 func invokeOwnerRequest(ctx context.Context, s *Server, call toolCall) (json.RawMessage, error) {
@@ -65,6 +66,13 @@ func runTainted(ctx context.Context, s *Server, c toolCall) (bool, error) {
 	return tainted, nil
 }
 
+func validApprovalArguments(args string) bool {
+	const maxArgumentBytes = 3000
+	var decoded any
+	return len(args) <= maxArgumentBytes && json.Unmarshal([]byte(args), &decoded) == nil &&
+		!secretscan.Contains(fmt.Sprint(decoded)) && !secretscan.Contains(args)
+}
+
 func approveToolEffect(ctx context.Context, s *Server, c toolCall, proposal ownerreq.ActionProposal) (json.RawMessage, error) {
 	tainted, err := runTainted(ctx, s, c)
 	if err != nil || !tainted && proposal.Prompt == "" {
@@ -73,8 +81,7 @@ func approveToolEffect(ctx context.Context, s *Server, c toolCall, proposal owne
 	args := string(c.args)
 	var pending orv1.CreateResp
 	if tainted {
-		var decoded any
-		if len(args) > 3000 || json.Unmarshal(c.args, &decoded) != nil || secretscan.Contains(fmt.Sprint(decoded)) || secretscan.Contains(args) {
+		if !validApprovalArguments(args) {
 			return nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 		}
 		key := sha256.Sum256([]byte(c.specDigest + "\x00" + c.ts.Name + "\x00" + c.name + "\x00" + args))

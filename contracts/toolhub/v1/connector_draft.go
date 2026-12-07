@@ -508,7 +508,10 @@ func ProbeRemoteRecipe(ctx context.Context, r Recipe, client ev1.Client, binding
 	if err != nil {
 		return res, fmt.Errorf("probe remote connector: %w", err)
 	}
-	if res.OAuth == nil && r.Inventory.Digest != "" && r.Inventory.Digest != res.Inventory {
+	if res.OAuth != nil {
+		return res, nil
+	}
+	if r.Inventory.Digest != "" && r.Inventory.Digest != res.Inventory || !reviewedReads(r.Inventory, res.ReadOnly) {
 		return res, herrors.ErrStale
 	}
 	if r.Launch.SSE != nil && slices.ContainsFunc(slices.Collect(maps.Keys(r.Inventory.Tools)), func(tool string) bool {

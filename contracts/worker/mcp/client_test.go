@@ -2,6 +2,8 @@ package mcptools
 
 import (
 	"context"
+	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -25,6 +27,32 @@ func TestLargeMCPSchemaPreservesTheInventoryBudget(t *testing.T) {
 	}
 	if got, err := inv.Schemas(); err == nil || got != nil {
 		t.Fatal("MCP schemas grew beyond the aggregate limit")
+	}
+}
+
+func TestEffectDefaultsToWrite(t *testing.T) {
+	t.Parallel()
+	destructive, notDestructive := true, false
+	server := mcp.NewServer(&mcp.Implementation{Name: "effects", Version: "1"}, nil)
+	for name, hint := range map[string]*mcp.ToolAnnotations{
+		"unannotated":    nil,
+		"declared_write": {},
+		"contradictory":  {ReadOnlyHint: true, DestructiveHint: &destructive},
+		"explicit_read":  {ReadOnlyHint: true, DestructiveHint: &notDestructive},
+		"other_read":     {ReadOnlyHint: true},
+	} {
+		server.AddTool(&mcp.Tool{Name: name, Annotations: hint, InputSchema: map[string]any{"type": "object"}},
+			func(context.Context, *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+				return &mcp.CallToolResult{}, nil
+			})
+	}
+	inventory, err := Probe(t.Context(), testTransport(t, server))
+	if err != nil {
+		t.Fatal(err)
+	}
+	schemas := map[string]json.RawMessage{"unannotated": nil, "declared_write": nil, "contradictory": nil, "explicit_read": nil}
+	if got := inventory.ReadOnlyFor(schemas); !slices.Equal(got, []string{"explicit_read"}) {
+		t.Fatalf("only an explicit read in the reviewed subset may bypass write approval, got %v", got)
 	}
 }
 

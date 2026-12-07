@@ -165,6 +165,14 @@ func (r Recipe) CompatibilityReason() string {
 // validDescriptions bounds reviewed inventory text: descriptions may only
 // accompany a declared tool and stay inside the per-tool review limit.
 func validDescriptions(r Recipe) bool {
+	if !slices.IsSorted(r.Inventory.ReadOnly) || len(slices.Compact(slices.Clone(r.Inventory.ReadOnly))) != len(r.Inventory.ReadOnly) {
+		return false
+	}
+	for _, name := range r.Inventory.ReadOnly {
+		if r.Inventory.Tools[name] == "" {
+			return false
+		}
+	}
 	total := 0
 	for name, description := range r.Inventory.Descriptions {
 		if r.Inventory.Tools[name] == "" || description == "" || len([]rune(description)) > 2048 {

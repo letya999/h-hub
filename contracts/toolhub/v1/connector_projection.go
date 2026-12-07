@@ -3,11 +3,13 @@ package v1
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 )
 
 type ConnectorProjection struct {
 	Name, Tool, Capability, Description string
 	Schema                              json.RawMessage
+	ReadOnly                            bool
 }
 
 func ProjectConnectorTools(recipe Recipe, tools, schemas json.RawMessage) ([]ConnectorProjection, error) {
@@ -37,7 +39,8 @@ func ProjectConnectorTools(recipe Recipe, tools, schemas json.RawMessage) ([]Con
 		if len(input) == 0 {
 			return nil, fmt.Errorf("connector tool %s has no input schema", actual)
 		}
-		out = append(out, ConnectorProjection{Name: projected, Tool: actual, Capability: connectorToolGrant(capability), Schema: input})
+		out = append(out, ConnectorProjection{Name: projected, Tool: actual, Capability: connectorToolGrant(capability), Schema: input,
+			ReadOnly: slices.Contains(recipe.Inventory.ReadOnly, actual)})
 	}
 	return out, nil
 }

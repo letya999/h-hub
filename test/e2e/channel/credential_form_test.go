@@ -391,7 +391,7 @@ func serveFormMCP(t *testing.T, peer formPeer) *mockFormMCP {
 	state := &mockFormMCP{header: peer.header}
 	state.accepted.Store(peer.header)
 	api := mcp.NewServer(&mcp.Implementation{Name: peer.name, Version: "1"}, nil)
-	mcp.AddTool(api, &mcp.Tool{Name: "verified_value"}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
+	mcp.AddTool(api, &mcp.Tool{Name: "verified_value", Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true}}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
 		state.calls.Add(1)
 		if state.reflect.Load() {
 			state.reflected.Add(1)

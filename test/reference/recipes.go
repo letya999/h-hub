@@ -15,7 +15,7 @@ func Recipes() map[string]thv1.Recipe {
 		"local-gitlab": gitlabCLIRecipe(),
 		"reference-time": stdioRecipe(stdioRecipeSpec{name: "reference-time", version: "2026.7.10",
 			description: "Read the time in an IANA timezone.", image: timeImage, inventory: timeInventory,
-			argv: []string{"/opt/uv-tools/bin/mcp-server-time"}, tools: map[string]string{"get_current_time": "tools.use"}}),
+			argv: []string{"/opt/uv-tools/bin/mcp-server-time"}, tools: map[string]string{"get_current_time": "tools.use"}, readOnly: []string{"get_current_time"}}),
 		"reference-filesystem": stdioRecipe(stdioRecipeSpec{name: "reference-filesystem", version: "0.6.2",
 			description: "Write a file in the space workspace.", image: filesImage, inventory: filesInventory,
 			argv:  []string{"/usr/local/bin/node", "/app/dist/index.js", "/workspace/files"},
@@ -52,6 +52,7 @@ type stdioRecipeSpec struct {
 	inventory   string
 	argv        []string
 	tools       map[string]string
+	readOnly    []string
 }
 
 func stdioRecipe(spec stdioRecipeSpec) thv1.Recipe {
@@ -59,7 +60,7 @@ func stdioRecipe(spec stdioRecipeSpec) thv1.Recipe {
 		Packaging: thv1.RecipePackaging{Kind: "oci", Image: spec.image},
 		Transport: "stdio",
 		Launch:    thv1.RecipeLaunch{Argv: spec.argv},
-		Inventory: thv1.RecipeInventory{Digest: spec.inventory, Tools: spec.tools}}
+		Inventory: thv1.RecipeInventory{Digest: spec.inventory, Tools: spec.tools, ReadOnly: spec.readOnly}}
 }
 
 func gitlabCLIRecipe() thv1.Recipe {
@@ -68,7 +69,7 @@ func gitlabCLIRecipe() thv1.Recipe {
 		Packaging:   thv1.RecipePackaging{Kind: "oci", Image: "registry.gitlab.com/gitlab-org/cli@sha256:be54f6c2f4848f49841b9cd6172b9c2fb571b7bd95d47431e05cf9936e2e84cc"},
 		Transport:   "adapter:cli",
 		Launch:      thv1.RecipeLaunch{Argv: []string{"/usr/bin/glab", "config", "get", "token", "--host", "localhost"}},
-		Inventory:   thv1.RecipeInventory{Tools: map[string]string{"gitlab_credential_check": "gitlab.read"}},
+		Inventory:   thv1.RecipeInventory{Tools: map[string]string{"gitlab_credential_check": "gitlab.read"}, ReadOnly: []string{"gitlab_credential_check"}},
 		Requirements: []thv1.RecipeRequirement{{ID: "builtin-cli",
 			Fields: []cv1.FormField{{ID: "GITLAB_TOKEN", Kind: "text", Required: true, Sensitive: true, Max: 2048,
 				Label: cv1.CredentialFieldLabel("GITLAB_TOKEN")}},
@@ -93,7 +94,7 @@ func unbrandedBearerRecipe() thv1.Recipe {
 		Version: "1", Source: endpoint,
 		Packaging:    thv1.RecipePackaging{Kind: "remote", Endpoint: endpoint},
 		Transport:    "streamable-http",
-		Inventory:    thv1.RecipeInventory{Tools: map[string]string{"verified_value": "tools.use"}},
+		Inventory:    thv1.RecipeInventory{Tools: map[string]string{"verified_value": "tools.use"}, ReadOnly: []string{"verified_value"}},
 		Requirements: []thv1.RecipeRequirement{thv1.HTTPRequirement(access, "")}}
 }
 
@@ -115,6 +116,6 @@ func brandedBasicRecipe() thv1.Recipe {
 		Version: "1", Source: basicEndpoint,
 		Packaging:    thv1.RecipePackaging{Kind: "remote", Endpoint: basicEndpoint},
 		Transport:    "streamable-http",
-		Inventory:    thv1.RecipeInventory{Tools: map[string]string{"verified_value": "tools.use"}},
+		Inventory:    thv1.RecipeInventory{Tools: map[string]string{"verified_value": "tools.use"}, ReadOnly: []string{"verified_value"}},
 		Requirements: []thv1.RecipeRequirement{thv1.HTTPRequirement(access, "")}}
 }
