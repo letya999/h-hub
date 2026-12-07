@@ -6,4 +6,4 @@ The form ceilings and one service ceiling constrained the shape of code but left
 
 Every Go directory has one production and one test line budget in `archtest`. Every Go file is accounted to exactly one entry. Exceeding a budget fails; a budget at least three percent above fact also fails and must be lowered with the deletion. Raising a budget is an owner decision in its own commit. Documentation lines use the same rule. Unreferenced locale keys and unreachable functions are defects, not exceptions.
 
-This decision replaces `maxServiceLines` and `moduleBudgets` with the single budget table. A change plan names removals and merged paths before additions, a ceiling is met by deleting code rather than splitting it, and each stage reports the budget delta it leaves behind.
+Owner decision (2026-12-07). Temporarily set ceilings to the measured 6e6d770 counts. The Phase 18 target is to remove 3,000 production lines by the end of stage 8 and lower ceilings after each stage.
