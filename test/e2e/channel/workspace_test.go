@@ -57,8 +57,8 @@ func newWorkspaceProof(t *testing.T, owner string) *workspaceProof {
 
 func (f *workspaceProof) activate(role, patch string) sv1.ActivateResp {
 	f.t.Helper()
-	ctx := context.Background()
-	c := SpawnClient(f.t, f.scope)
+	ctx := f.t.Context()
+	c := sv1.Client{T: sv1.HTTP{C: httpapi.NewClientTimeout(SpawnURL, OwnerToken(f.t, f.scope, "spawn-controller"), 15*time.Second)}}
 	if _, err := c.SubmitLayers(ctx, sv1.SubmitLayersReq{
 		Space: f.scope.Space, Role: role, Docs: json.RawMessage(patch),
 	}); err != nil {

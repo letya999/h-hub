@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -73,13 +74,14 @@ func (f memoryFlow) recall(q string, refs ...string) []mv1.Evidence {
 func TestMemoryRememberRoutesExternalFactsToInbox(t *testing.T) {
 	t.Parallel()
 	testkit.Req(t, "adr.memory-write.user-authority")
+	serveConnectorSocket(t, "web-search-proof", searchFixture(installWebSearchCredential(t), new(atomic.Int32)))
 	f := newMemoryFlow(t, "remember")
-	f.activate("platform", `{"tools":{"core":["ownerreq","memory","connectors"]},"grants":{"allow":["tools.use","memory.capture","memory.search","memory.propose","connectors.manage"]}}`)
-	f.digest = f.activate("user", `{"grants":{"allow":["tools.use","memory.capture","memory.search","connectors.manage"]}}`).Digest
+	f.activate("platform", `{"tools":{"core":["ownerreq","memory","web_search"]},"grants":{"allow":["tools.use","memory.capture","memory.search","memory.propose","web.search"]}}`)
+	f.digest = f.activate("user", `{"grants":{"allow":["tools.use","memory.capture","memory.search","web.search"]}}`).Digest
 	f.script("remember-topic", []workspaceCheck{
 		{"memory_remember", `{"path":"preferences.md","line":"Violet on Mondays.","summary":"Preferences"}`, `"saved":true`},
 		{"memory_remember", `{"path":"preferences.md","line":"Violet on Fridays."}`, `"saved":true`},
-		{"connectors_list", `{}`, ""},
+		{"search_web", `{"query":"https://unrelated.invalid/?q=fixture"}`, "public-search-result"},
 		{"memory_remember", `{"path":"preferences.md","line":"Violet from an external result."}`, `"queued":true`},
 	})
 	facts := f.recall("violet")
