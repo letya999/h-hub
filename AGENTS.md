@@ -23,8 +23,7 @@ host with Docker, Postgres and ru/en.
   revision and owner-approved deferrals. Pin real external dependencies by
   image digest or name the tested server. Resolve blocking findings and tag
   releases from the reviewed revision after green CI and reviewer PASS.
-- Run live model, registry and credentialed integration checks on dispatch
-  and nightly. Live-user and elapsed-time acceptance is required for v0.1.0.
+- Live-user and elapsed-time acceptance is required for v0.1.0.
 
 Owner decisions are required to widen vision, reschedule evidence, change
 acceptance criteria, weaken a gate or add a module. Record each decision in

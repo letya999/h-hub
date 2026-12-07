@@ -30,7 +30,7 @@ Cap documentation words, ADR count and non-table line width.
 - Allow 22 meta-test lines for OAuth import denials and exact exceptions until stage 7.
 - H8 permits up to 120 production and 20 test lines for cleanup, error context and limits.
 - H10 permits nine production and nine test lines for checked subtests and refusal evidence.
-- Allow 57 MCP registry test lines plus 1 production and 35 test lines for passport restart.
+- Allow 1 production and 35 test lines for passport restart.
 
 ## Invariants
 

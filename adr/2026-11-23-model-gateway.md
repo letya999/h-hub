@@ -58,3 +58,7 @@ enables the profile in the same Compose project.
 - adr.model-gateway.route-key-lease — `TestRouteKeyLeasesFromBroker` (unit)
 - adr.model-gateway.spec-per-call — `TestModelChannelCommands` (e2e)
 - adr.model-gateway.run-token-bound — `TestForgedRunTokenRefused` (e2e)
+
+## Owner decision
+
+2026-12-07. Retire GitHub Live checks. Nightly uses the scripted model.
