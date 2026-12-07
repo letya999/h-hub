@@ -48,7 +48,7 @@ func TestConnectorLifecycle(t *testing.T) {
 		t.Fatalf("credential-check recipe carries network hosts or misses its field: %+v", gitlab)
 	}
 	proveConnectorSearchAndSkill(f)
-	assertConnectorSearchSources(t, f, digest)
+	assertImportedRecipeSearch(t, f, digest, timeRecipe)
 	approveConnector(f, "time", timeRecipe, "clock")
 	targetTool := "conn_clock_get_current_time"
 	checkConnectorProjection(t, f, digest, targetTool, true)
@@ -58,7 +58,7 @@ func TestConnectorLifecycle(t *testing.T) {
 	assertConnectorCallReplay(t, f, digest, targetTool)
 	f.chat("slash-connectors", "/connectors", "clock — live")
 	requireConnectorRefusal(f, digest, "connectors_begin", fmt.Sprintf(`{"recipe":%q,"target":"clock"}`, gitlab.Ref()), herrors.CodeConflict)
-	requireConnectorRefusal(f, digest, "connectors_begin", `{"recipe":"toolhive:io.github.stacklok/github@1.0.0","target":"remotehub"}`, herrors.CodeInvalid)
+	requireConnectorRefusal(f, digest, "connectors_begin", `{"recipe":"toolhive:invalid recipe@1","target":"remotehub"}`, herrors.CodeInvalid)
 	assertCLICredentialConnector(t, f, digest, gitlab.Ref(), secret)
 	assertFailedProbeLeavesNoActiveConnector(t, f, digest, timeRecipe)
 	digest = verifyConnectorSelection(t, f, targetTool)
@@ -144,7 +144,7 @@ func proveConnectorSearchAndSkill(f *workspaceProof) {
 	f.chat("connsearch", input, "recipe search complete")
 }
 
-func assertConnectorSearchSources(t *testing.T, f *workspaceProof, digest string) {
+func assertImportedRecipeSearch(t *testing.T, f *workspaceProof, digest, ref string) {
 	t.Helper()
 	c, run := probeClient(t, f, digest)
 	raw, err := invokeConnectorTool(t, c, run, digest, "connectors_search", `{"query":""}`)
@@ -152,19 +152,17 @@ func assertConnectorSearchSources(t *testing.T, f *workspaceProof, digest string
 		t.Fatal(err)
 	}
 	var out struct {
-		Results []struct{ Recipe thv1.Recipe } `json:"results"`
+		Results []struct{ Recipe thv1.Recipe }
+		Catalog json.RawMessage
 	}
 	if err := json.Unmarshal(raw, &out); err != nil {
 		t.Fatal(err)
 	}
-	seen := map[string]bool{}
-	for _, hit := range out.Results {
-		seen[hit.Recipe.Registry] = true
+	if len(out.Catalog) != 0 {
+		t.Fatal("an empty query searched external catalogs")
 	}
-	for _, source := range []string{"operator", "mcp", "toolhive"} {
-		if !seen[source] {
-			t.Fatalf("connector search missed %s: %+v", source, out.Results)
-		}
+	if !slices.ContainsFunc(out.Results, func(hit struct{ Recipe thv1.Recipe }) bool { return hit.Recipe.Ref() == ref }) {
+		t.Fatalf("connector search omitted the imported recipe %s", ref)
 	}
 }
 
@@ -360,10 +358,11 @@ func TestConnectorBatchRemoval(t *testing.T) {
 	outbox, err := MockClient(t, f.scope.Owner, "ReadOutbox").ReadOutbox(t.Context(), cv1.ReadOutboxReq{
 		External: f.scope.Owner, After: after,
 	})
-	if err != nil || len(outbox.Messages) != 1 || !strings.HasPrefix(outbox.Messages[0].Body, prompt) {
-		t.Fatalf("expected one authoritative confirmation, got %+v (%v)", outbox, err)
+	confirmations := slices.DeleteFunc(outbox.Messages, func(message cv1.OutMessage) bool { return message.Kind != "request" })
+	if err != nil || len(confirmations) != 1 || confirmations[0].Body != prompt+"\n1. yes\n2. no" {
+		t.Fatalf("expected one authoritative confirmation, got %+v (%v)", confirmations, err)
 	}
-	f.inject("batch-remove-yes", "1", f.cursor)
+	f.inject("batch-remove-yes", "1", confirmations[0].Seq)
 	f.wait("Cleanup verified for 0 of 6")
 	f.wait("Removed: " + strings.Join(names, ", "))
 	history := f.load("batch-history", []workspaceStep{
