@@ -12,7 +12,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
@@ -82,7 +81,7 @@ func toolhiveURL(raw string) (string, string, error) {
 			entry = strings.TrimSuffix(entry, "/") + "/server.json"
 		}
 		slug, file := strings.CutSuffix(entry, "/server.json")
-		if (registry == "toolhive" || registry == "official") && file && toolhiveEntry.MatchString(slug) {
+		if slices.Contains([]string{"toolhive", "official"}, registry) && file && toolhiveEntry.MatchString(slug) {
 			return "toolhive", toolhiveRawRoot + registry + "/servers/" + slug + "/server.json", nil
 		}
 	}
@@ -154,10 +153,7 @@ type catalogInput struct {
 }
 
 func (in catalogInput) fact(source, property string) ev1.CatalogFact {
-	description := strings.TrimSpace(in.Description[:min(len(in.Description), 384)])
-	if !utf8.ValidString(description) {
-		description = strings.ToValidUTF8(description, "")
-	}
+	description := strings.ToValidUTF8(strings.TrimSpace(in.Description[:min(len(in.Description), 384)]), "")
 	out := ev1.CatalogFact{Name: in.Name, Role: "config", Property: property, Source: source,
 		Description: description, Format: in.Format, Default: in.Default, Choices: in.Choices, Required: in.IsRequired}
 	switch {

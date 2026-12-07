@@ -5,6 +5,7 @@ import (
 	"html"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
@@ -20,12 +21,12 @@ var smitheryConnect = regexp.MustCompile(`(?is)data-slot="card-title"\s*>\s*Conn
 
 func smitheryHost(host string) bool {
 	host = strings.ToLower(host)
-	return host == "smithery.ai" || host == "www.smithery.ai"
+	return slices.Contains([]string{"smithery.ai", "www.smithery.ai"}, host)
 }
 
 func smitheryLink(u *url.URL) (string, error) {
 	match := smitheryEntry.FindStringSubmatch(u.EscapedPath())
-	if match == nil || u.ForceQuery || (u.RawQuery != "" && u.RawQuery != "capability=tools") {
+	if match == nil || u.ForceQuery || !slices.Contains([]string{"", "capability=tools"}, u.RawQuery) {
 		return "", fmt.Errorf("an exact Smithery server entry is required")
 	}
 	return smitheryCatalog + match[1], nil
@@ -52,6 +53,7 @@ func retiredSmitheryProxy(endpoint string) bool {
 		return true
 	}
 	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
-	return strings.HasSuffix(host, ".smithery.ai") || smitheryHost(host) ||
-		host == "run.tools" || strings.HasSuffix(host, ".run.tools")
+	return slices.ContainsFunc([]string{"smithery.ai", "run.tools"}, func(domain string) bool {
+		return host == domain || strings.HasSuffix(host, "."+domain)
+	})
 }

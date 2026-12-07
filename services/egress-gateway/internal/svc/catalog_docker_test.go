@@ -64,18 +64,15 @@ func TestDockerCatalogFactsRetainPublicConfigurationAndSecretNames(t *testing.T)
 		"config":[{"name":"sample","required":["format"],"properties":{"format":{"type":"string",
 			"default":"text","enum":["text","json"]}}}]}}}]}`)
 	record, err := parseDockerCatalog(source, raw, "")
-	if err != nil || len(record.Configuration) != 3 || !reflect.DeepEqual(record.Hosts, []string{"api.example.com:443"}) {
+	want := []ev1.CatalogFact{
+		{Name: "API_TOKEN", Role: "secret", Property: "secrets", Source: source, Required: true},
+		{Name: "FORMAT", Role: "config", Property: "env", Source: source, Required: true, Format: "string", Default: new("text"), Choices: []string{"text", "json"}},
+		{Name: "OUTPUT", Role: "constant", Property: "env", Source: source, Default: new("stdio")},
+	}
+	if err != nil || !reflect.DeepEqual(record.Configuration, want) || !reflect.DeepEqual(record.Hosts, []string{"api.example.com:443"}) {
 		t.Fatalf("Docker configuration: %+v, %v", record, err)
 	}
-	secret, config, constant := record.Configuration[0], record.Configuration[1], record.Configuration[2]
-	if roles := [...]string{secret.Role, config.Role, constant.Role}; roles != [...]string{"secret", "config", "constant"} ||
-		config.Source != source || !config.Required {
-		t.Fatalf("unexpected roles or source: %+v", record.Configuration)
-	}
-	if config.Default == nil || *config.Default != "text" || len(config.Choices) != 2 {
-		t.Fatalf("schema constraints were lost: %+v", config)
-	}
-	if record.Repository == nil || record.Repository.URL != "https://github.com/example/storage" {
+	if !reflect.DeepEqual(record.Repository, &ev1.CatalogRevision{URL: "https://github.com/example/storage"}) {
 		t.Fatalf("Docker catalog source was lost: %+v", record.Repository)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -62,10 +63,9 @@ func TestModelReceivesOnlyCurrentToolNamesAndConversation(t *testing.T) {
 
 func checkModelContext(t *testing.T, raw json.RawMessage, original, inventory string) {
 	t.Helper()
-	for _, private := range []string{"host-marker", "internal-control-marker", "upstream-profile", "delegate_task", "hidden-workflow-marker"} {
-		if strings.Contains(string(raw), private) {
-			t.Fatalf("provider received private context %q", private)
-		}
+	private := []string{"host-marker", "internal-control-marker", "upstream-profile", "delegate_task", "hidden-workflow-marker"}
+	if i := slices.IndexFunc(private, func(marker string) bool { return strings.Contains(string(raw), marker) }); i >= 0 {
+		t.Fatalf("provider received private context %q", private[i])
 	}
 	var got, before struct{ Messages []map[string]any }
 	if err := json.Unmarshal(raw, &got); err != nil || len(got.Messages) != 4 {
@@ -76,11 +76,9 @@ func checkModelContext(t *testing.T, raw json.RawMessage, original, inventory st
 		t.Fatalf("provider system message lacks the current inventory %s: %q", inventory, system)
 	}
 	const action = "call the tool and report its result"
-	if strings.Contains(system, action) != (inventory != "[]") {
-		t.Fatalf("provider action guidance does not match the offered tools %s", inventory)
-	}
-	if strings.Contains(system, "offered-workflow-marker") != (inventory == `["todo_list"]`) {
-		t.Fatalf("provider workflow guidance does not match the offered tools %s", inventory)
+	if got, want := [2]bool{strings.Contains(system, action), strings.Contains(system, "offered-workflow-marker")},
+		[2]bool{inventory != "[]", inventory == `["todo_list"]`}; got != want {
+		t.Fatalf("provider action and workflow guidance %v, want %v for %s", got, want, inventory)
 	}
 	if err := json.Unmarshal([]byte(original), &before); err != nil {
 		t.Fatal(err)

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -58,10 +59,11 @@ func TestVerifiedImageSourceReadsOnlyTheCommitNamedInItsLabels(t *testing.T) {
 		return nil, herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
 	record, err := (CatalogRecipes{}).verifiedImageSource(t.Context(), image, fetch)
-	if err != nil || record.Image != image.Reference || record.Repository == nil || record.Repository.Commit != revision {
+	if err != nil || record.Image != image.Reference || !reflect.DeepEqual(record.Repository, &ev1.CatalogRevision{URL: image.source, Commit: revision}) {
 		t.Fatalf("verified image recipe: %+v, %v", record, err)
 	}
-	if len(record.Configuration) != 1 || !record.Configuration[0].Proposed || record.Configuration[0].Source != raw+".env.example" {
+	if !reflect.DeepEqual(record.Configuration, []ev1.CatalogFact{{Name: "CLOCK_TOKEN", Role: "secret",
+		Property: "environmentVariables", Source: raw + ".env.example", Format: "password", Proposed: true}}) {
 		t.Fatalf("field provenance: %+v", record.Configuration)
 	}
 	image.revision = ""
@@ -89,7 +91,7 @@ func TestGitReferenceSelectsPublishedImageBeforeReadingAnArchive(t *testing.T) {
 			return img, nil
 		}}
 	record, err := (CatalogRecipes{}).readGitReference(t.Context(), source)
-	if err != nil || record.Git != nil || record.Repository == nil || record.Repository.Commit != revision || record.Image != img.Reference {
+	if err != nil || record.Git != nil || !reflect.DeepEqual(record.Repository, &ev1.CatalogRevision{URL: img.source, Commit: revision}) || record.Image != img.Reference {
 		t.Fatalf("repository resolved incorrectly: %+v, %v", record, err)
 	}
 }
@@ -111,7 +113,7 @@ func TestDockerRepositoryLinkNormalizesToItsImage(t *testing.T) {
 	t.Parallel()
 	ref := dockerHubImage("https://hub.docker.com/r/example/clock-image")
 	image, err := imageReference(ref)
-	if err != nil || ref != "docker.io/example/clock-image" || image.selector != "latest" {
+	if err != nil || [2]string{ref, image.selector} != [2]string{"docker.io/example/clock-image", "latest"} {
 		t.Fatalf("Docker reference: %+v, %v", image, err)
 	}
 }
@@ -138,7 +140,7 @@ func TestGitHubRateLimitDoesNotTurnEvery403IntoThrottling(t *testing.T) {
 				}
 				return
 			}
-			if !errors.As(err, &got) || got.Key != tc.want || got.Details["reset"] != "2027-01-15T08:00:00Z" {
+			if !errors.As(err, &got) || got.Key != tc.want || !reflect.DeepEqual(got.Details, map[string]any{"reset": "2027-01-15T08:00:00Z"}) {
 				t.Fatalf("GitHub throttling lost its typed outcome: %v", err)
 			}
 		})
@@ -186,7 +188,7 @@ func TestDiscoverPublishedOCISelectsTheRequestedVersion(t *testing.T) {
 	}
 	record, err := discoverPublishedOCI(t.Context(), image, versions, unexpectedDiscoveryResolve)
 	wantURL := registryServers + "io.example%2Fclock/versions/1"
-	if err != nil || record.Version != "1" || record.Image != image.Reference || record.Provenance != wantURL {
+	if err != nil || [3]string{record.Version, record.Image, record.Provenance} != [3]string{"1", image.Reference, wantURL} {
 		t.Fatalf("discovery returned %+v, %v", record, err)
 	}
 }

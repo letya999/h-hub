@@ -50,8 +50,8 @@ func assertCatalogRefusalLog(t *testing.T, raw, wantID string) {
 	if err := json.Unmarshal([]byte(raw), &row); err != nil {
 		t.Fatalf("expected exactly one structured line: %v", err)
 	}
-	if row.ID != wantID || row.Fields["operation"] != ev1.ReadCatalogOp ||
-		row.Fields["reason"] != "err.invalid-arg" || row.Fields["host"] != "fixture.example" ||
+	if [4]string{row.ID, row.Fields["operation"], row.Fields["reason"], row.Fields["host"]} !=
+		[4]string{wantID, ev1.ReadCatalogOp, "err.invalid-arg", "fixture.example"} ||
 		strings.Contains(raw, "private-path") || strings.Contains(raw, "fixture-secret") {
 		t.Fatalf("unexpected refusal log: %s", raw)
 	}

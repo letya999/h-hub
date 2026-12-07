@@ -32,19 +32,17 @@ type registryImageCandidate struct {
 }
 
 func (c CatalogRecipes) discoverResolvedOCI(ctx context.Context, image inspectedImage) (ev1.CatalogRecord, error) {
-	record, err := discoverPublishedOCI(ctx, image, c.readRegistryVersions, resolveImage)
-	for _, discover := range []func(context.Context, inspectedImage) (ev1.CatalogRecord, error){c.searchRegistryImage, c.discoverDockerOCI, c.discoverToolHiveOCI} {
+	exactRegistryEntry := func(ctx context.Context, image inspectedImage) (ev1.CatalogRecord, error) {
+		return discoverPublishedOCI(ctx, image, c.readRegistryVersions, resolveImage)
+	}
+	for _, discover := range []func(context.Context, inspectedImage) (ev1.CatalogRecord, error){exactRegistryEntry, c.searchRegistryImage, c.discoverDockerOCI, c.discoverToolHiveOCI} {
+		record, err := discover(ctx, image)
 		var reason *herrors.Error
 		if !errors.As(err, &reason) || reason.Key != "err.connector-source" {
-			break
+			return record, err
 		}
-		record, err = discover(ctx, image)
 	}
-	var reason *herrors.Error
-	if errors.As(err, &reason) && reason.Key == "err.connector-source" {
-		return c.verifiedImageSource(ctx, image, downloadGitArtifact)
-	}
-	return record, err
+	return c.verifiedImageSource(ctx, image, downloadGitArtifact)
 }
 
 func (c CatalogRecipes) discoverToolHiveOCI(ctx context.Context, image inspectedImage) (ev1.CatalogRecord, error) {

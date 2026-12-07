@@ -1,6 +1,7 @@
 package svc
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -56,12 +57,9 @@ func (r *imageRegistry) pullToken(header http.Header) (string, error) {
 	if err := json.Unmarshal(raw, &response); err != nil {
 		return "", fmt.Errorf("invalid OCI pull token response")
 	}
-	token := response.Token
-	if token == "" {
-		token = response.AccessToken
-	}
+	token := cmp.Or(response.Token, response.AccessToken)
 	if token == "" || len(token) > 8192 || strings.ContainsAny(token, " \t\r\n") ||
-		response.AccessToken != "" && response.AccessToken != token {
+		cmp.Or(response.AccessToken, token) != token {
 		return "", fmt.Errorf("invalid OCI pull token")
 	}
 	return token, nil
@@ -78,8 +76,8 @@ func (a registryAuth) tokenAddress(header http.Header) (string, error) {
 			continue
 		}
 		u, err := publicURL(challenge.Params["realm"])
-		if err != nil || realm != nil || u.Host != a.host || u.RawQuery != "" || u.ForceQuery ||
-			challenge.Params["service"] != a.service || challenge.Params["scope"] != a.scope {
+		if err != nil || realm != nil || u.RawQuery != "" || u.ForceQuery ||
+			(registryAuth{host: u.Host, service: challenge.Params["service"], scope: challenge.Params["scope"]}) != a {
 			return "", fmt.Errorf("OCI registry challenge outside approved pull scope")
 		}
 		realm = u

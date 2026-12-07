@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -75,30 +76,20 @@ func connectorUseResult[T any](result T, err error, verify bool) cv1.ConnectorOu
 	if err != nil {
 		return ev1.CredentialOperationFailure(err)
 	}
+	var verification cv1.ConnectorOutcome
+	succeeded := true
 	switch out := any(result).(type) {
 	case ev1.ConnectorReadResp:
-		if verify {
-			return ev1.CredentialVerification(out.Verification, nil)
-		}
-		return observedConnectorResult(out.Status >= 200 && out.Status < 300)
+		verification, succeeded = out.Verification, out.Status >= 200 && out.Status < 300
 	case ev1.RemoteResp:
-		if verify {
-			return ev1.CredentialVerification(out.Verification, nil)
-		}
+		verification = out.Verification
 	case ev1.SSHResult:
-		if verify {
-			return ev1.CredentialVerification(out.Verification, nil)
-		}
-		return observedConnectorResult(out.ExitCode == 0)
+		verification, succeeded = out.Verification, out.ExitCode == 0
 	}
 	if verify {
-		return cv1.ConnectorReviewRequired
+		return ev1.CredentialVerification(verification, nil)
 	}
-	return cv1.ConnectorSucceeded
-}
-
-func observedConnectorResult(ok bool) cv1.ConnectorOutcome {
-	if ok {
+	if succeeded {
 		return cv1.ConnectorSucceeded
 	}
 	return cv1.ConnectorRejected
@@ -121,7 +112,7 @@ func ReviewedPrivatePeers(addresses []string) (map[string]bool, error) {
 		protocol, address, _ := strings.Cut(entry, "=")
 		host, port, err := net.SplitHostPort(address)
 		number, portErr := strconv.ParseUint(port, 10, 16)
-		if protocol != "ssh" && protocol != "connect" || err != nil || host == "" ||
+		if !slices.Contains([]string{"ssh", "connect"}, protocol) || err != nil || host == "" ||
 			portErr != nil || number == 0 || strconv.FormatUint(number, 10) != port || peers[entry] {
 			return nil, fmt.Errorf("invalid private endpoint")
 		}

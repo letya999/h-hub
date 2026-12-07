@@ -11,12 +11,12 @@ func TestSmitheryEntryResolvesToPublishedDirectMCP(t *testing.T) {
 	t.Parallel()
 	const page = smitheryCatalog + "vercel/grep"
 	source, endpoint, err := catalogEntry("https://smithery.ai/server/vercel/grep?capability=tools")
-	if err != nil || source != "smithery" || endpoint != page {
+	if err != nil || [2]string{source, endpoint} != [2]string{"smithery", page} {
 		t.Fatalf("entry was not normalized to the public catalog: %v", err)
 	}
 	const unrelated = `<article><code>https://description.example/mcp</code></article>`
 	record, err := parseCatalog(source, endpoint, []byte(unrelated+connectCard("https://mcp.grep.app/")), "")
-	if err != nil || record.RemoteURL != "https://mcp.grep.app/" || record.Provenance != page || record.Access != nil {
+	if err != nil || [2]string{record.RemoteURL, record.Provenance} != [2]string{"https://mcp.grep.app/", page} || record.Access != nil {
 		t.Fatalf("direct MCP endpoint was not retrieved from the Connect card: %v", err)
 	}
 }

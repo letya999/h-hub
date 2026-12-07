@@ -22,11 +22,11 @@ func TestCatalogSelectsAnOfflineOCIWithoutLocalRegistration(t *testing.T) {
 		t.Run(tc.source, func(t *testing.T) {
 			t.Parallel()
 			src, endpoint, err := catalogEntry(tc.url)
-			if err != nil || src != tc.source || endpoint != tc.url {
+			if err != nil || [2]string{src, endpoint} != [2]string{tc.source, tc.url} {
 				t.Fatalf("unexpected catalog route %q %q: %v", src, endpoint, err)
 			}
 			record, err := parseCatalog(src, endpoint, []byte(tc.body), "")
-			if err != nil || record.Image != image || record.Version != "1" || record.Name != "io.example/live-clock" {
+			if err != nil || [3]string{record.Name, record.Version, record.Image} != [3]string{"io.example/live-clock", "1", image} {
 				t.Fatalf("unexpected OCI candidate %+v: %v", record, err)
 			}
 		})
@@ -83,13 +83,13 @@ func TestOfficialRegistryBrowserLinkPinsPublishedVersion(t *testing.T) {
 	const name = "io.example/clock"
 	const api = host + "/v0.1/servers/io.example%2Fclock/versions/"
 	source, endpoint, err := catalogEntry(host + "/?q=io.example%2Fclock")
-	if err != nil || source != "mcp" || endpoint != api+"latest" {
+	if err != nil || [2]string{source, endpoint} != [2]string{"mcp", api + "latest"} {
 		t.Fatalf("browser link did not select the exact server: %v", err)
 	}
 	body := `{"server":{"name":"` + name + `","version":"1.2","remotes":[{"type":"streamable-http","url":"https://clock.example/mcp"}]},
 		"_meta":{"io.modelcontextprotocol.registry/official":{"status":"active"}}}`
 	record, err := parseCatalog(source, endpoint, []byte(body), "")
-	if err != nil || record.Provenance != api+"1.2" || record.Version != "1.2" {
+	if err != nil || [2]string{record.Provenance, record.Version} != [2]string{api + "1.2", "1.2"} {
 		t.Fatalf("mutable catalog link did not retain the exact published version: %v", err)
 	}
 }
@@ -111,7 +111,7 @@ func TestToolHiveCatalogLinksResolveOnlyPublishedEntries(t *testing.T) {
 	const webDirectory = toolhiveWeb + "tree/main/registries/official/servers/some-tool"
 	for _, input := range []string{official, webOfficial, webDirectory, webDirectory + "/"} {
 		source, endpoint, err := catalogEntry(input)
-		if err != nil || source != "toolhive" || endpoint != official {
+		if err != nil || [2]string{source, endpoint} != [2]string{"toolhive", official} {
 			t.Fatalf("catalog link %q resolved to %q %q: %v", input, source, endpoint, err)
 		}
 	}
@@ -135,7 +135,7 @@ func TestCatalogOCIRequiresThePublishedDigest(t *testing.T) {
 		return ev1.Image{Reference: pin}, nil
 	}
 	draft, err := matchCatalogImage(t.Context(), record, image+":alias", resolve)
-	if err != nil || draft.Image != image+"@sha256:published" || draft.Name != record.Name {
+	if err != nil || [2]string{draft.Image, draft.Name} != [2]string{image + "@sha256:published", record.Name} {
 		t.Fatalf("matching image did not inherit its published entry: %v", err)
 	}
 	if _, err := matchCatalogImage(t.Context(), record, image+":different", resolve); herrors.CodeOf(err) != herrors.CodeConflict {

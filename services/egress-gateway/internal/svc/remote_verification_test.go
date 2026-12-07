@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -47,7 +48,8 @@ func TestRemoteCredentialCheckUsesReviewedAccountAndPermissionOperation(t *testi
 		return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
 	})}
 	result, err := useAuthorizedRemote(t.Context(), r, client, plan, map[string]string{"api_key": "fixture-token"})
-	if err != nil || calls != 2 || result.Verification != "confirmed" || result.Account != cv1.ProviderAccount("fixture-user") || result.AccountLabel != "fixture-user" {
+	want := ev1.RemoteResp{Verification: cv1.ConnectorConfirmed, Account: cv1.ProviderAccount("fixture-user"), AccountLabel: "fixture-user"}
+	if err != nil || calls != 2 || !reflect.DeepEqual(result, want) {
 		t.Fatalf("account and permission were not verified: %d calls, result %s, %v", calls, result.Verification, err)
 	}
 }
@@ -67,11 +69,12 @@ func TestLocalCatalogDerivesBearerAccessWithoutADeclaration(t *testing.T) {
 	t.Parallel()
 	const endpoint = "https://fixture.mcp.hhub.invalid/mcp"
 	got, err := readLocalCatalog(ev1.CatalogReq{URL: endpoint, Auth: "bearer"}, LocalMCP{endpoint: "/fixture.sock"})
-	if err != nil || got.Access == nil || got.Access.RemoteEndpoint != endpoint || got.Access.Headers["Authorization"] != "api_key" {
-		t.Fatalf("local catalog did not derive bearer access: %+v, %v", got, err)
+	want := &ev1.ConnectorAccess{
+		ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationRemoteMCP, RemoteEndpoint: endpoint},
+		ConnectorApplication: ev1.ConnectorApplication{Headers: map[string]string{"Authorization": "api_key"}},
 	}
-	if got.Access.Verification != nil {
-		t.Fatal("local catalog invented a provider-specific verification profile")
+	if err != nil || !reflect.DeepEqual(got.Access, want) {
+		t.Fatalf("local catalog did not derive bearer access: %+v, %v", got, err)
 	}
 }
 
@@ -85,11 +88,8 @@ func TestRemoteMCPWithoutAPermissionEndpointReachesTheAuthenticatedRung(t *testi
 	client := remoteCredentialClient(t, fixtureRemoteReader(secret), r.URL,
 		http.Header{"Authorization": {"Bearer " + secret}}, http.StatusOK)
 	out, err := useAuthorizedRemote(t.Context(), r, client, plan, map[string]string{"api_key": secret})
-	if err != nil || out.Verification != cv1.ConnectorAuthenticated {
+	if err != nil || !reflect.DeepEqual(out, ev1.RemoteResp{Verification: cv1.ConnectorAuthenticated}) {
 		t.Fatalf("the credential did not reach the authenticated rung: %q, %v", out.Verification, err)
-	}
-	if out.Account != "" || out.AccountLabel != "" {
-		t.Fatal("a provider that proved no account still reported one")
 	}
 }
 

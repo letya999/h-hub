@@ -3,6 +3,7 @@ package svc
 import (
 	"io"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -44,10 +45,11 @@ func assertCatalogConfiguration(t *testing.T, provider, data string) {
 		t.Fatalf("catalog configuration: %+v, %v", record.Configuration, err)
 	}
 	secret, config := record.Configuration[2], record.Configuration[3]
-	if secret.Name != "STORE_KEY" || secret.Role != "secret" || secret.Default != nil || secret.Source != source {
+	if !reflect.DeepEqual(secret, ev1.CatalogFact{Name: "STORE_KEY", Role: "secret", Source: source, Property: "environmentVariables", Required: true}) {
 		t.Fatalf("unexpected secret declaration: %+v", secret)
 	}
-	if config.Role != "config" || config.Default == nil || *config.Default != "json" || len(config.Choices) != 2 {
+	if !reflect.DeepEqual(config, ev1.CatalogFact{Name: "STORE_FORMAT", Role: "config", Source: source, Property: "environmentVariables",
+		Default: new("json"), Choices: []string{"plain", "json"}}) {
 		t.Fatalf("unexpected configuration declaration: %+v", config)
 	}
 }
@@ -66,8 +68,8 @@ func TestConnectorReadTokenStaysAtPeer(t *testing.T) {
 		t.Fatal("read outside the declared surface was accepted")
 	}
 	client := &http.Client{Transport: fixtureTransport(func(req *http.Request) (*http.Response, error) {
-		if req.URL.String() != "https://api.example.com/records/7?limit=100" ||
-			req.Header.Get("X-Api-Key") != token || req.Header.Get("X-Client-Id") != clientID {
+		if [3]string{req.URL.String(), req.Header.Get("X-Api-Key"), req.Header.Get("X-Client-Id")} !=
+			[3]string{"https://api.example.com/records/7?limit=100", token, clientID} {
 			t.Error("did not bind the headers to the declared API request")
 		}
 		return &http.Response{StatusCode: http.StatusOK,
