@@ -13,8 +13,9 @@ host with Docker, Postgres and ru/en.
 
 ## Changes and evidence
 
-- Record each architectural decision in its own ADR under `adr/`. Keep work
-  plans in the conversation and release evidence with the reviewed revision.
+- Maintain one ADR per topic. Add dated owner decisions to that ADR in a
+  separate commit with an Owner-Decision trailer. Keep plans in the
+  conversation and release evidence with the reviewed revision.
 - Update ownership, proof and passports where their subjects change.
   Settle the owner of a table, volume, operation, service or concept before
   implementing it.
@@ -27,7 +28,8 @@ host with Docker, Postgres and ru/en.
 
 Owner decisions are required to widen vision, reschedule evidence, change
 acceptance criteria, weaken a gate or add a module. Record each decision in
-its own commit. Keep invariant IDs stable.
+its own commit. Keep invariant IDs stable. Policy paths are ADRs, AGENTS.md,
+vision, justfile, linters, hooks, CODEOWNERS, CI and tools/gates and tools/archtest.
 
 ## Boundaries
 
@@ -63,10 +65,11 @@ its own commit. Keep invariant IDs stable.
   out of Git. Keep local tools and tests Linux inside pinned `hhub-dev`.
 - Preserve the supported migration path. Follow the [store ADR](adr/2026-11-22-store.md)
   for compatibility policy.
-- Use one checkout per writer and a short-lived branch. Use English
+- Use one writer per checkout at a time and a short-lived branch. Use English
   Conventional Commits, one logical change per commit.
-- Use `just fast` before committing and `just e2e <group>` for affected
-  acceptance tests. Use `just images` to build the pinned stack and
+- The pre-commit hook checks the staged snapshot. Run `just fast` before
+  push and `just e2e <group>` for affected acceptance. CI runs on each push.
+  Use `just images` to build the pinned stack and
   `just up`, `just down` or `just dev <svc>` to operate it.
 - Keep Hermes upstream unpatched. A necessary exception ships with an
   upstream issue and PR. Borrow code only per [the borrowing ADR](adr/2026-12-05-code-borrowing.md).

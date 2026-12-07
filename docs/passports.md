@@ -55,7 +55,9 @@ spawn-controller. A grant is exactly one name: no conditions, no
 scopes. A tool cites capabilities from the catalog and cannot extend
 it; a passport naming an absent capability is invalid.
 
-The agent neither sees nor edits its grants. The capabilities gate checks the catalog against the toolset registry at build time. Connector credential bindings add a check after passport admission and confer no grant.
+The agent neither sees nor edits its grants. The capabilities gate checks the catalog against the
+toolset registry at build time. Connector credential bindings add a check after passport admission and
+confer no grant.
 
 Admission is evaluated at call time against the current digest: a
 call without the grant is refused and the tool is absent from the

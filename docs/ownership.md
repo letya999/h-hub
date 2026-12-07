@@ -1,16 +1,23 @@
 # Ownership
 
-The service headings name the owner. Built entries describe current code and target entries describe approved placement. Retired entries name historical migrations in their original database. Built rows name the owners of writable replacements.
+The service headings name the owner. Built entries describe current code and target entries describe
+approved placement. Retired entries name historical migrations in their original database. Built rows
+name the owners of writable replacements.
 
 ## Service edges
 
-[The deployment descriptor](../deploy/descriptor.yaml) names the caller, callee and authorized operations. Channel intake queues a task-engine job. Hermes uses the pinned adapter. Run receipts return to task-engine for channel delivery. `TestServiceEdgeMatrix`, `TestSpaceTCPMatchesDescriptorMatrix` and `TestProductDockerSocketOnlySpawnController` check these boundaries.
+[The deployment descriptor](../deploy/descriptor.yaml) names the caller, callee and authorized
+operations. Channel intake queues a task-engine job. Hermes uses the pinned adapter. Run receipts return
+to task-engine for channel delivery. `TestServiceEdgeMatrix`, `TestSpaceTCPMatchesDescriptorMatrix` and
+`TestProductDockerSocketOnlySpawnController` check these boundaries.
 
 ## identity-hub
 
 Control plane · Postgres. Resolve people and issue scoped identity.
 
-- Owns principal and link-code machines, confirmed channel links, nonces, signing keys and operator audit. Identity issues and scopes service, run, link and act-as credentials. Operator, bot and proof material originate in their declared installation paths.
+- Owns principal and link-code machines, confirmed channel links, nonces, signing keys and operator
+  audit. Identity issues and scopes service, run, link and act-as credentials. Operator, bot and proof
+  material originate in their declared installation paths.
 - Boundary. Tenant jobs live in task-engine. Credential values live in credential-broker.
 - Target. Use the shared CanAct predicate over verified claims. Keep issuance within identity-hub.
 
@@ -40,7 +47,11 @@ Control plane · Postgres. Orchestrate durable jobs, run admission and receipts.
 
 Control plane · Postgres. Own the Docker lifecycle of spaces and workers.
 
-- Owns passport compilation, effective digest, layers, activation, registry.yaml, capabilities.yaml and platform templates. Runtime, worker and worker-scope machines cover intent-first launch, worker generations and leases, socket slots, restart and reconciliation. Spawn-controller attests cellinit keys. Effects cover Docker create and remove, worker create and stop, restart notification and idle restart, render reset and session removal.
+- Owns passport compilation, effective digest, layers, activation, registry.yaml, capabilities.yaml and
+  platform templates. Runtime, worker and worker-scope machines cover intent-first launch, worker
+  generations and leases, socket slots, restart and reconciliation. Spawn-controller attests cellinit
+  keys. Effects cover Docker create and remove, worker create and stop, restart notification and idle
+  restart, render reset and session removal.
 - Owns the lifecycle of each Docker-managed Hermes session volume. Its contents are interpreted by harness-runtime.
 - Tool-hub supplies signed worker admission. Spawn-controller checks the owner, digest and signature and records the installed image ID.
 - Boundary. Tool-hub owns content and admission. Harness-runtime owns Hermes paths, masks and formats. Identity-hub owns tokens.
@@ -59,7 +70,9 @@ Control plane · Postgres. Own the Docker lifecycle of spaces and workers.
 Edge zone · Postgres. Receive, render and deliver channel-specific messages.
 
 - Intake and delivery machines. Effects include send, tg-delete, tg-photo and poll-job.
-- Owns Telegram offsets, status and channel delivery receipts. The installer reads the former binding tables during upgrades. Channel-hub delivers form requests to verified Telegram recipients and bound mock addresses. Ingress renders the form and credential-broker verifies submissions.
+- Owns Telegram offsets, status and channel delivery receipts. The installer reads the former binding
+  tables during upgrades. Channel-hub delivers form requests to verified Telegram recipients and bound
+  mock addresses. Ingress renders the form and credential-broker verifies submissions.
 - Boundary. Identity-hub owns verified links. Task-engine owns jobs and conversations. Tool-hub owns human approvals.
 
 | Status | Kind | Items |
@@ -75,11 +88,17 @@ Agent zone · Postgres. Admit calls and own their durable tool state.
 
 - Single intended admission owner, invoked toolsets and receipts. Embeds the toolsets and platform skills.
 - Owns durable workspace paths, immutable revision files, selections and the runtime skill view. The database retains a predecessor content column today.
-- The connector catalog feeds each harness turn's admitted tool list. Harness-runtime owns live Hermes registration and spawn-controller renders the effective tools passport.
+- The connector catalog feeds each harness turn's admitted tool list. Tool-hub owns the reviewed tool
+  inventory and issues CONNECT leases for admitted calls. Harness-runtime owns live Hermes registration
+  and spawn-controller renders the effective tools passport.
 - Owns owner_request, terminal-call, terminal-session, connector-attempt and connector-recipe machines, plus terminal output, approval and replay receipts.
-- Owns connector slots, resource verification journal, catalog import and the immutable connector removal set in its owner request. Effects include execute-terminal-once, connector-finalize, connector-refresh-catalog, connector-removal-status and owner-request delivery and retraction.
+- Owns connector slots, resource verification journal, catalog import and the immutable connector
+  removal set in its owner request. Effects include execute-terminal-once, connector-finalize,
+  connector-refresh-catalog, connector-removal-status and owner-request delivery and retraction.
 - Boundary. Spawn-controller mounts content and manages worker lifecycle. Credential-broker holds secret values. Memory-hub is the vault owner.
-- Owns conversion of published configuration facts into immutable recipes, protected form fields and review cards. Per-tool capabilities and removal of transfer state and duplicate rights checks remain S4 targets.
+- Owns conversion of published configuration facts into immutable recipes, protected form fields and
+  review cards. Per-tool capabilities and removal of transfer state and duplicate rights checks remain
+  S4 targets.
 
 | Status | Kind | Items |
 |---|---|---|
@@ -111,7 +130,10 @@ Secret zone · SQLCipher. Hold secrets and issue short-lived leases.
 
 - Credential versions, audit events, boot metadata and skill credential bindings. Resolves and revokes scoped leases.
 - Boundary. Tool-hub admits tools and spawn-controller supervises work. Neither owns raw credential storage.
-- Owns paired intake and the paste, Authorization Code and Device Flow attempts, plus scoped leases, accounts, bindings and versions. The credential binding pins the account-selected origin. The broker configures source resolution and owns the optional Secret Service data and socket volumes.
+- Owns paired intake, credential versions and bindings. Connector v1 assigns OAuth and the QR, 2FA and
+  15-minute expiry states of the form to credential-broker. The credential binding pins the
+  account-selected origin. The broker configures source resolution and owns the optional Secret Service
+  data and socket volumes.
 
 | Status | Kind | Items |
 |---|---|---|
@@ -125,8 +147,13 @@ Secret zone · SQLCipher. Hold secrets and issue short-lived leases.
 
 Space zone · no database. Supervise the pinned Hermes process.
 
-- Owns Hermes config translation, native inventory and masks, the plugin, /opt/hermes paths, the admission bridge and session format. Publishes the mount manifest in the adapter image and the pinned skill archives as build artifacts.
-- Sends run receipts to task-engine, model requests to model-gateway and tool requests to tool-hub. Spawn-controller launches and mounts. Tool-hub decides admission. Model-gateway owns model routing. Target: publish the adapter mount manifest and keep rendered Hermes config read-only to the upstream process.
+- Owns Hermes config translation, native inventory and masks, the plugin, /opt/hermes paths, the
+  admission bridge and session format. Publishes the mount manifest in the adapter image and the pinned
+  skill archives as build artifacts.
+- Sends run receipts to task-engine, model requests to model-gateway and tool requests to tool-hub.
+  Spawn-controller launches and mounts. Tool-hub decides admission. Model-gateway owns model routing.
+  Target: publish the adapter mount manifest and keep rendered Hermes config read-only to the upstream
+  process.
 
 | Status | Kind | Items |
 |---|---|---|
@@ -204,7 +231,11 @@ Agent zone · Postgres service.
 Egress zone · stateless service.
 
 - Boundary. Model-gateway owns model traffic. Tool-hub owns tool admission.
-- Enforce tool network boundaries, read reviewed MCP sockets and normalize published configuration facts into one catalog record. Egress logs refusal codes with the request ID, provider and hostname. For `sys.recipe-hosts`, tool-hub declares the peers and signs connector dispatches. Egress verifies the signature and checks the actual peer.
+- Enforce tool network boundaries, read reviewed MCP sockets and normalize published configuration facts
+  into one catalog record. Egress logs refusal codes with the request ID, provider and hostname. For
+  `sys.recipe-hosts`, tool-hub declares the peers and signs connector dispatches. Egress verifies the
+  signature and checks the actual peer. For Connector v1, egress enforces the CONNECT lease on each
+  call.
 
 | Status | Kind | Items |
 |---|---|---|
@@ -245,7 +276,9 @@ Infrastructure used by services, contracts and tools.
 Repository governance and proof.
 
 - Descriptor declares networks, endpoints, mounts and token edges. Compose is generated from it.
-- Spawn-controller owns the `<project>-connectors` plane: the network exists for leased connector workers only, egress-gateway is the single service attached, and the generator attaches no other service to it.
+- Spawn-controller owns the `<project>-connectors` plane: the network exists for leased connector
+  workers only, egress-gateway is the single service attached, and the generator attaches no other
+  service to it.
 - Every service-to-service call needs a declared operation, a scoped token, a timeout and an idempotency key.
 - Space containers have no database access. Worker control uses the socket volume as a narrow exception to the no-shared-volume rule.
 - Zones are control, agent, edge, secret, egress and space. A transport route grants no service rights.

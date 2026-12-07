@@ -4,15 +4,27 @@ Status: corrected (2026-11-27).
 
 ## Context
 
-The original design stored Markdown bodies in workspace passports and froze the catalog at conversation creation. Skill edits depended on persona rights. The package format needs resource files and executable entry points, and installed packages need to change within a conversation.
+The original design stored Markdown bodies in workspace passports and froze the catalog at conversation
+creation. Skill edits depended on persona rights. The package format needs resource files and executable
+entry points, and installed packages need to change within a conversation.
 
 ## Decision
 
-Tool-hub owns immutable Agent Skills packages by space, source, name and revision. It resolves source choices before exposing search, activation or resource reads. Workspace passports describe the mount. Tools passports choose projections. Grants authorize the individual operations. Publication refreshes the mounted workspace projection through the existing outbox.
+Tool-hub owns immutable Agent Skills packages by space, source, name and revision. It resolves source
+choices before exposing search, activation or resource reads. Workspace passports describe the mount.
+Tools passports choose projections. Grants authorize the individual operations. Publication refreshes
+the mounted workspace projection through the existing outbox.
 
-The adapter requests a bounded metadata catalog at model admission and stores skill result links in the Hermes conversation. The model gets instructions or resource bytes after resolving a link against the live space. Native Hermes skill roots are masked. Owners can import and select packages from the pinned harness image through tool-hub.
+The adapter requests a bounded metadata catalog at model admission and stores skill result links in the
+Hermes conversation. The model gets instructions or resource bytes after resolving a link against the
+live space. Native Hermes skill roots are masked. Owners can import and select packages from the pinned
+harness image through tool-hub.
 
-Skill scripts execute in the existing worker with their exact package tree mounted read-only. An operator binds one credential reference to a space, package revision, script and slot. The broker returns the bound fields only to spawn-controller. The controller stages the envelope through Docker exec stdin for cellinit to consume once. The script gets open file descriptors, while the tool result carries status only.
+Skill scripts execute in the existing worker with their exact package tree mounted read-only. An
+operator binds one credential reference to a space, package revision, script and slot. The broker
+returns the bound fields only to spawn-controller. The controller stages the envelope through Docker
+exec stdin for cellinit to consume once. The script gets open file descriptors, while the tool result
+carries status only.
 
 ## Rejected
 

@@ -44,8 +44,9 @@ glossary with one owner per term.
   addressee is the user whose action is asked.
 - Tools closed by default — including native harness tools — and opened
   by passport; admission by grants; toolset -> executor -> provider; a
-  reviewed operator recipe catalog; MCP (remote by URL including
-  private by user approval, container, bounded CLI); web search through
+  reviewed MCP and CLI from GitHub, OCI, MCP registries or direct URLs.
+  Build a pinned recipe for owner approval. Slack and Google Workspace use
+  OAuth. Personal Telegram uses QR and optional 2FA. Web search through
   a provider; SSH by grant; one terminal worker for PTY, REPL, long-running commands,
   freeze/reclaim and the Go, Python, Node.js and Rust toolchains.
 - Memory: vault, ingest, BM25, governed writer, pre-turn context,
@@ -87,8 +88,7 @@ core, with its own e2e and an update of this page in the same change.
 - A model-judge in gates, long-wait streaming.
 - Conversation steer and interrupt, document conversion, context
   editing, named sessions.
-- Team-shareable connectors, git-installed skills, user self-service
-  MCP installs (operator-only until 0.1.0).
+- Team-shareable connectors and git-installed skills.
 - External memory providers and mirrors, replay/import, org-brain,
   vector search.
 - Additional narrowing on top of unconditional capabilities includes egress site and SSH host allowlists.

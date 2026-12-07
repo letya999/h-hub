@@ -8,9 +8,17 @@ A provider update, a job and a displayed message have different identifiers and 
 
 ## Decision
 
-Channel-hub normalizes input, deduplicates provider updates and resolves the verified channel binding. Task-engine owns conversation bindings, job state and execution order. Mock keys by external handle. Telegram keys by chat and topic. A new conversation rotates the handle for that key. Channel-hub owns durable delivery records, provider message IDs and retries. Preserve topic and attachment association across jobs. Bound photos and resolve the effective route's vision capability before forwarding. Refuse unsupported attachments at the adapter boundary.
+Channel-hub normalizes input, deduplicates provider updates and resolves the verified channel binding.
+Task-engine owns conversation bindings, job state and execution order. Mock keys by external handle.
+Telegram keys by chat and topic. A new conversation rotates the handle for that key. Channel-hub owns
+durable delivery records, provider message IDs and retries. Preserve topic and attachment association
+across jobs. Bound photos and resolve the effective route's vision capability before forwarding. Refuse
+unsupported attachments at the adapter boundary.
 
-Render status from authoritative job and intake state and a per-intake delivery receipt. Late working events cannot replace a final answer. Reuse the visible Telegram message for edits and tolerate already-applied edits. Record fresh posts in the delivery machine before calling Telegram. When the receipt is lost, the delivery expires as ambiguous and the outbox cannot send it again.
+Render status from authoritative job and intake state and a per-intake delivery receipt. Late working
+events cannot replace a final answer. Reuse the visible Telegram message for edits and tolerate
+already-applied edits. Record fresh posts in the delivery machine before calling Telegram. When the
+receipt is lost, the delivery expires as ambiguous and the outbox cannot send it again.
 
 Keep ru/en text in the shared catalog. Telegram progress renders in the language stored with the intake. Use semantic state for ordering and terminality, independent of its translated rendering.
 
@@ -24,4 +32,8 @@ See the [proof register](../docs/proof.md).
 
 - `adr.channel-delivery.terminal-progress` — Restart and delayed status delivery must preserve the final answer in the correct topic and recipient language.
 
-[Conversation binding](../services/task-engine/internal/svc/channel_conversations.go), [job polling](../services/channel-hub/internal/svc/worker.go), [provider send and status](../services/channel-hub/internal/svc/tgsend.go), [delivery order checks](../services/channel-hub/internal/svc/telegram_reply_db_test.go), [photo checks](../services/channel-hub/internal/svc/photo_db_test.go).
+[Conversation binding](../services/task-engine/internal/svc/channel_conversations.go), [job
+polling](../services/channel-hub/internal/svc/worker.go), [provider send and
+status](../services/channel-hub/internal/svc/tgsend.go), [delivery order
+checks](../services/channel-hub/internal/svc/telegram_reply_db_test.go), [photo
+checks](../services/channel-hub/internal/svc/photo_db_test.go).

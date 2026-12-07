@@ -1,12 +1,19 @@
 # Proof register
 
-ADR status records the decision. `proved` requires a named test and both an allowed path and a checked denial on the reviewed revision. `deferred` includes planned and partial evidence. Add `testkit.Req` and `testkit.Deny` under the invariant ID. Record the passing check and revision with the evidence.
+ADR status records the decision. `proved` requires a named test and both an allowed path and a checked
+denial on the reviewed revision. `deferred` includes planned and partial evidence. Add `testkit.Req` and
+`testkit.Deny` under the invariant ID. Record the passing check and revision with the evidence.
 
 Live and elapsed-time checks support v0.1.0. Pin dependencies or name the real endpoint. Fixtures establish the part they exercise. See [ownership](ownership.md) and [threat model](threat-model.md).
 
 For v0.0.16, the dev installation accepted the official registry comparison and a Devin conversation with a connector call through CLIProxyAPI.
 
-Phase 18 fixture acceptance covers code through `9acc688`. V8 passed `just fast`, `just e2e connector-onboarding` and `just e2e public-form` on `67033fc`. For the account, reissue, peer TLS and cleanup follow-up, `connector-onboarding` passed against the four fixes through `5d7e43f`, `keyring-sources` passed at `e91d788`, and `just fast` and `public-form` passed at `200c92e`. The [live evidence ADR](../adr/2026-12-03-phase18-live-evidence.md) records the remaining release checks.
+Phase 18 fixture acceptance covers code through `9acc688`. V8 passed `just fast`, `just e2e
+connector-onboarding` and `just e2e public-form` on `67033fc`. For the account, reissue, peer TLS and
+cleanup follow-up, `connector-onboarding` passed against the four fixes through `5d7e43f`,
+`keyring-sources` passed at `e91d788`, and `just fast` and `public-form` passed at `200c92e`. Owner
+decision (2026-12-03) defers live model recall, real-provider OAuth and elapsed-time evidence to the
+v0.1.0 acceptance run on an authorized installation.
 
 | ID | Status | Owner | Scenario | Forbidden path that must be rejected |
 | --- | --- | --- | --- | --- |
@@ -181,4 +188,54 @@ Phase 18 fixture acceptance covers code through `9acc688`. V8 passed `just fast`
 | `adr.credential-intake.first-account-rollback` | proved | credential-broker | `fast`: [TestRejectFirstAccountDiscardsItsVersionAndKeepsOtherAccount](../services/credential-broker/internal/svc/connector_account_review_db_test.go#TestRejectFirstAccountDiscardsItsVersionAndKeepsOtherAccount) and [TestProviderAccountLabelSuppressesCredentialAndUnsafeText](../services/egress-gateway/internal/svc/remote_verification_test.go#TestProviderAccountLabelSuppressesCredentialAndUnsafeText). `public-form`: [TestPrivateChatCanRejectVerifiedFirstAccount](../test/e2e/channel/public_account_review_test.go#TestPrivateChatCanRejectVerifiedFirstAccount). | Reject only the verified account binding in the linked chat. Discard material created solely for it and preserve other bindings. |
 | `adr.credential-intake.registered-provider` | proved | tool-hub, credential-broker and egress-gateway | `connector-onboarding`: [TestRegisteredProviderOnboardingCompletesOAuthAndDevice](../test/e2e/channel/connector_onboarding_test.go#TestRegisteredProviderOnboardingCompletesOAuthAndDevice) connects the reviewed MCP using Code with PKCE and `form_post`, Device Flow with local QR, and Device Flow with code alone. `fast`: [TestDeviceAuthorizationResumesItsProviderScheduleAfterRestart](../services/credential-broker/internal/svc/oauth_device_db_test.go#TestDeviceAuthorizationResumesItsProviderScheduleAfterRestart), [TestExpiredDeviceGrantIsReplacedUnderNewRevision](../services/credential-broker/internal/svc/oauth_device_db_test.go#TestExpiredDeviceGrantIsReplacedUnderNewRevision), [TestOIDCProvesSignatureIssuerAudienceAndNonce](../services/egress-gateway/internal/oauthprovider/oidc_token_test.go#TestOIDCProvesSignatureIssuerAudienceAndNonce). `fast`: [TestDeviceGrantRejectsUnreviewedQRCodeDestination](../services/credential-broker/internal/svc/oauth_device_db_test.go#TestDeviceGrantRejectsUnreviewedQRCodeDestination). | A registered OAuth or Device Flow must prove the reviewed permission before connection. A foreign issuer and an expired device grant must not publish a credential. A duplicate callback must not exchange the code again. |
 | `adr.credential-peer-tls.peer-identity` | proved | credential-broker and service callers | `fast`: [TestCredentialPeerRequiresCertificateFromInstallation](../shared/peertls/transport_test.go#TestCredentialPeerRequiresCertificateFromInstallation), [TestServiceEdgeBindsTheCertificateToTheBearerAndOperation](../shared/httpapi/authz_tls_test.go#TestServiceEdgeBindsTheCertificateToTheBearerAndOperation), and [TestEgressRequiresPeerTLSForOAuthClientSecret](../services/credential-broker/internal/svc/acquire_tls_db_test.go#TestEgressRequiresPeerTLSForOAuthClientSecret). `public-form`: [TestPublicTelegramFormReachesOnlyTheReviewedOCIPeer](../test/e2e/channel/public_form_test.go#TestPublicTelegramFormReachesOnlyTheReviewedOCIPeer) opens the form through the real channel-to-broker TLS peers. | Credential operations must refuse absent or foreign peer certificates and retain descriptor and token checks. A valid Egress service token alone must not acquire an OAuth client secret over plain HTTP. |
-Revision `73d7e50` passed `just fast`, `recipe-evidence` and `keyring-accounts` on the existing test installation. Revision `89f5d2c` passed `just fast`, `form-hpke` and the pasted-credential scenario of `credentials-canary`. Revision `286da15` passed `keyring-application` and the pasted-credential scenario on the existing installation. The original aggregate `connector-onboarding` timed out. Revision `7d0ea12` passed `TestRegisteredProviderOnboardingCompletesOAuthAndDevice` with Authorization Code, Device Flow with a QR and Device Flow with a code. Revision `a5d79ea` passed `just fast` and `TestPublicBrowserDenialReissuesOnlyAfterChatApproval` on the existing installation. Revision `9ae4195` passed `just fast` and the real-service `public-form` cases `TestPrivateChatCanRejectVerifiedFirstAccount` and `TestPublicBrowserDenialReissuesOnlyAfterChatApproval`. The full Chromium case remained open on that revision. The `keyring-intake` and pasted-credential canary groups passed during this wave. Revision `68b3694` passed `just fast`, `keyring-intake` (81.804s), `recipe-evidence` (66.230s) and the `public-form` case `TestPrivateChatCanRejectVerifiedFirstAccount` (46.15s) on the existing installation. Revision `faff784` passed `just fast`, `keyring-intake` (94.328s), `keyring-application` (86.165s), `ssh` (70.954s) and `TestRegisteredProviderOnboardingCompletesOAuthAndDevice` (166.17s). Revision `bc342d6` passed `just fast`, `keyring-intake` (53.218s) and `TestRegisteredProviderOnboardingCompletesOAuthAndDevice` (168.32s), including an unrecognized response, rejection of a foreign browser and a fresh Device Flow grant. Revision `01f7f2a` passed `just fast` and `connector-onboarding` (164.152s) on the existing installation with isolated test catalog records. The Git link started without a catalog recipe. The OAuth fixture used Code, Device Flow with a QR, and Device Flow with a code. Revision `05aee31` passed `just fast` and `connector-onboarding` (142.817s) on the existing installation. [TestConnectorCredentialFormScopeAndReplay](../services/credential-broker/internal/svc/connector_forms_db_test.go#TestConnectorCredentialFormScopeAndReplay) exercised the bounded browser receipt after intake removal. [TestOAuthFormExpiryErasesUnspentLogin](../services/credential-broker/internal/svc/oauth_forms_db_test.go#TestOAuthFormExpiryErasesUnspentLogin) and [TestExpiredDeviceGrantIsReplacedUnderNewRevision](../services/credential-broker/internal/svc/oauth_device_db_test.go#TestExpiredDeviceGrantIsReplacedUnderNewRevision) verified expiry and retirement of distinct provider attempts. Revision `b90f863` passed [TestPrivateChatCanRejectVerifiedFirstAccount](../test/e2e/channel/public_account_review_test.go#TestPrivateChatCanRejectVerifiedFirstAccount) and [TestPublicBrowserDenialReissuesOnlyAfterChatApproval](../test/e2e/channel/public_browser_reissue_test.go#TestPublicBrowserDenialReissuesOnlyAfterChatApproval) with channel principals. Revision `a334c6a` passed [TestConnectorOAuthScopeRequiresExactApproval](../services/tool-hub/internal/svc/connectors_deadline_db_test.go#TestConnectorOAuthScopeRequiresExactApproval) and [TestConnectorCorrectionRetainsOnlyVerifiedAttemptFields](../services/credential-broker/internal/svc/connector_attempt_db_test.go#TestConnectorCorrectionRetainsOnlyVerifiedAttemptFields) with explicit credential scope and correction state. Revision `003a571` passed `just fast`, `connector-onboarding` (150.713s), and the owner-request acceptance cases `TestOwnerApprovalOutcomes`, `TestOwnerAnswerSingleUse`, and `TestOwnerRequestExpiry` (54.208s) on the existing installation. [TestWakeKeepsAnIdleWorkerAsleep](../shared/fsm/wake_test.go#TestWakeKeepsAnIdleWorkerAsleep) verifies that idle workers wait for a signal and that a write can wake a worker during its work pass. Revision `af95da7` passed `just fast` and `connector-onboarding` (159.620s) with the typed access contract on the existing installation. Verification covered a protected Git HTTP read, Authorization Code, Device Flow with QR and Device Flow with code alone. The same revision passed `keyring-application` (66.633s), `ssh` (56.510s), `keyring-intake` (52.860s) and `recipe-evidence` (69.299s). Revision `b965734` passed `just fast` and `connector-transports` (80.034s) on the existing installation. A changed inventory was fenced before tool execution, removed from projection and admitted under a new recipe after review. The STDIO test executed a hardened child with a reviewed variable and a credential placeholder while excluding an inherited variable. The cumulative code at `9abe7fa` passed `just fast` and `recipe-evidence` (70.265s) on the existing installation. Revision `71f0e7c` passed all three `public-form` cases on that installation. Chromium used the pinned Playwright image and the public HTTPS form with private-chat pairing, HPKE submission and a successful isolated OCI call to the approved Git peer.
+Revision `73d7e50` passed `just fast`, `recipe-evidence` and `keyring-accounts` on the existing test
+installation. Revision `89f5d2c` passed `just fast`, `form-hpke` and the pasted-credential scenario of
+`credentials-canary`. Revision `286da15` passed `keyring-application` and the pasted-credential scenario
+on the existing installation. The original aggregate `connector-onboarding` timed out. Revision
+`7d0ea12` passed `TestRegisteredProviderOnboardingCompletesOAuthAndDevice` with Authorization Code,
+Device Flow with a QR and Device Flow with a code. Revision `a5d79ea` passed `just fast` and
+`TestPublicBrowserDenialReissuesOnlyAfterChatApproval` on the existing installation. Revision `9ae4195`
+passed `just fast` and the real-service `public-form` cases
+`TestPrivateChatCanRejectVerifiedFirstAccount` and
+`TestPublicBrowserDenialReissuesOnlyAfterChatApproval`. The full Chromium case remained open on that
+revision. The `keyring-intake` and pasted-credential canary groups passed during this wave. Revision
+`68b3694` passed `just fast`, `keyring-intake` (81.804s), `recipe-evidence` (66.230s) and the
+`public-form` case `TestPrivateChatCanRejectVerifiedFirstAccount` (46.15s) on the existing installation.
+Revision `faff784` passed `just fast`, `keyring-intake` (94.328s), `keyring-application` (86.165s),
+`ssh` (70.954s) and `TestRegisteredProviderOnboardingCompletesOAuthAndDevice` (166.17s). Revision
+`bc342d6` passed `just fast`, `keyring-intake` (53.218s) and
+`TestRegisteredProviderOnboardingCompletesOAuthAndDevice` (168.32s), including an unrecognized response,
+rejection of a foreign browser and a fresh Device Flow grant. Revision `01f7f2a` passed `just fast` and
+`connector-onboarding` (164.152s) on the existing installation with isolated test catalog records. The
+Git link started without a catalog recipe. The OAuth fixture used Code, Device Flow with a QR, and
+Device Flow with a code. Revision `05aee31` passed `just fast` and `connector-onboarding` (142.817s) on
+the existing installation.
+[TestConnectorCredentialFormScopeAndReplay](../services/credential-broker/internal/svc/connector_forms_db_test.go#TestConnectorCredentialFormScopeAndReplay)
+exercised the bounded browser receipt after intake removal.
+[TestOAuthFormExpiryErasesUnspentLogin](../services/credential-broker/internal/svc/oauth_forms_db_test.go#TestOAuthFormExpiryErasesUnspentLogin)
+and
+[TestExpiredDeviceGrantIsReplacedUnderNewRevision](../services/credential-broker/internal/svc/oauth_device_db_test.go#TestExpiredDeviceGrantIsReplacedUnderNewRevision)
+verified expiry and retirement of distinct provider attempts. Revision `b90f863` passed
+[TestPrivateChatCanRejectVerifiedFirstAccount](../test/e2e/channel/public_account_review_test.go#TestPrivateChatCanRejectVerifiedFirstAccount)
+and
+[TestPublicBrowserDenialReissuesOnlyAfterChatApproval](../test/e2e/channel/public_browser_reissue_test.go#TestPublicBrowserDenialReissuesOnlyAfterChatApproval)
+with channel principals. Revision `a334c6a` passed
+[TestConnectorOAuthScopeRequiresExactApproval](../services/tool-hub/internal/svc/connectors_deadline_db_test.go#TestConnectorOAuthScopeRequiresExactApproval)
+and
+[TestConnectorCorrectionRetainsOnlyVerifiedAttemptFields](../services/credential-broker/internal/svc/connector_attempt_db_test.go#TestConnectorCorrectionRetainsOnlyVerifiedAttemptFields)
+with explicit credential scope and correction state. Revision `003a571` passed `just fast`,
+`connector-onboarding` (150.713s), and the owner-request acceptance cases `TestOwnerApprovalOutcomes`,
+`TestOwnerAnswerSingleUse`, and `TestOwnerRequestExpiry` (54.208s) on the existing installation.
+[TestWakeKeepsAnIdleWorkerAsleep](../shared/fsm/wake_test.go#TestWakeKeepsAnIdleWorkerAsleep) verifies
+that idle workers wait for a signal and that a write can wake a worker during its work pass. Revision
+`af95da7` passed `just fast` and `connector-onboarding` (159.620s) with the typed access contract on the
+existing installation. Verification covered a protected Git HTTP read, Authorization Code, Device Flow
+with QR and Device Flow with code alone. The same revision passed `keyring-application` (66.633s), `ssh`
+(56.510s), `keyring-intake` (52.860s) and `recipe-evidence` (69.299s). Revision `b965734` passed `just
+fast` and `connector-transports` (80.034s) on the existing installation. A changed inventory was fenced
+before tool execution, removed from projection and admitted under a new recipe after review. The STDIO
+test executed a hardened child with a reviewed variable and a credential placeholder while excluding an
+inherited variable. The cumulative code at `9abe7fa` passed `just fast` and `recipe-evidence` (70.265s)
+on the existing installation. Revision `71f0e7c` passed all three `public-form` cases on that
+installation. Chromium used the pinned Playwright image and the public HTTPS form with private-chat
+pairing, HPKE submission and a successful isolated OCI call to the approved Git peer.
