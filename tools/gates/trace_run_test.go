@@ -3,25 +3,22 @@ package gates
 import (
 	"bytes"
 	"encoding/json"
-	"path/filepath"
 	"testing"
 )
 
 func TestTraceExecutedRequiresPassedRefusal(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	mustTraceDir(t, filepath.Join(root, "docs"))
-	mustTraceFile(t, filepath.Join(root, "go.mod"), "module example.test\n")
+	writeFixture(t, root, "go.mod", "module example.test\n")
 	row := "| `sys.store-missing` | proved | task-engine | [TestMissing](../test/e2e/missing_test.go#TestMissing) | Missing database refuses startup. |\n"
-	mustTraceFile(t, filepath.Join(root, "docs", "proof.md"), row)
+	writeFixture(t, root, "docs/proof.md", row)
 	for _, tc := range []struct {
-		name, action string
-		deny         bool
-		wantError    bool
+		name, action, output string
+		wantError            bool
 	}{
-		{"passed refusal", "pass", true, false},
-		{"label only", "pass", false, true},
-		{"failed test", "fail", true, true},
+		{"passed refusal", "pass", "TRACE_DENY sys.store-missing\n", false},
+		{"label only", "pass", "no refusal\n", true},
+		{"failed test", "fail", "TRACE_DENY sys.store-missing\n", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -29,7 +26,7 @@ func TestTraceExecutedRequiresPassedRefusal(t *testing.T) {
 			for _, ev := range []testEvent{
 				{Action: "run", Package: "example.test/test/e2e", Test: "TestMissing"},
 				{Action: "output", Package: "example.test/test/e2e", Test: "TestMissing", Output: "TRACE_REQ sys.store-missing\n"},
-				{Action: "output", Package: "example.test/test/e2e", Test: "TestMissing", Output: denyOutput(tc.deny)},
+				{Action: "output", Package: "example.test/test/e2e", Test: "TestMissing", Output: tc.output},
 				{Action: tc.action, Package: "example.test/test/e2e", Test: "TestMissing"},
 			} {
 				if err := json.NewEncoder(&out).Encode(ev); err != nil {
@@ -49,11 +46,4 @@ func checkTraceResult(t *testing.T, err error, wantError bool) {
 	if (err != nil) != wantError {
 		t.Fatalf("trace result: %v", err)
 	}
-}
-
-func denyOutput(deny bool) string {
-	if deny {
-		return "TRACE_DENY sys.store-missing\n"
-	}
-	return "no refusal\n"
 }

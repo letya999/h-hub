@@ -61,13 +61,15 @@ func parseInvariantRow(line string) (string, invariantRow, error) {
 }
 
 func checkRegister(root string, rows map[string]invariantRow,
-	adrs map[string]string, caps map[string]bool) error {
-	if err := checkDeclared(rows, adrs, caps); err != nil {
-		return err
+	declared map[string]bool) error {
+	for id := range declared {
+		if _, ok := rows[id]; !ok {
+			return fmt.Errorf("trace: unregistered %s", id)
+		}
 	}
 	for id, row := range rows {
-		if err := checkID(id, adrs, caps); err != nil {
-			return err
+		if !declared[id] {
+			return fmt.Errorf("trace: undeclared %s", id)
 		}
 		if row.test != "" {
 			if err := checkScenario(root, id, row); err != nil {
@@ -78,31 +80,18 @@ func checkRegister(root string, rows map[string]invariantRow,
 	return nil
 }
 
-func checkDeclared(rows map[string]invariantRow, adrs map[string]string,
-	caps map[string]bool) error {
-	if err := checkDeclaredSys(rows); err != nil {
-		return err
+func declaredIDs(adrs map[string]string, caps map[string]bool) map[string]bool {
+	ids := make(map[string]bool, len(adrs)+len(caps)+len(sysIDs))
+	for id := range sysIDs {
+		ids["sys."+id] = true
+	}
+	for id := range caps {
+		ids["cap."+id] = true
 	}
 	for id := range adrs {
-		if _, ok := rows[id]; !ok {
-			return fmt.Errorf("trace: unregistered %s", id)
-		}
+		ids[id] = true
 	}
-	for name := range caps {
-		if _, ok := rows["cap."+name]; !ok {
-			return fmt.Errorf("trace: unregistered cap.%s", name)
-		}
-	}
-	return nil
-}
-
-func checkDeclaredSys(rows map[string]invariantRow) error {
-	for slug := range sysIDs {
-		if _, ok := rows["sys."+slug]; !ok {
-			return fmt.Errorf("trace: unregistered sys.%s", slug)
-		}
-	}
-	return nil
+	return ids
 }
 
 func checkScenario(root, id string, row invariantRow) error {

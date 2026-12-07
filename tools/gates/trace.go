@@ -53,7 +53,7 @@ func Trace(root string) error {
 	if err != nil {
 		return err
 	}
-	if err := checkRegister(root, rows, adrs, caps); err != nil {
+	if err := checkRegister(root, rows, declaredIDs(adrs, caps)); err != nil {
 		return err
 	}
 	return findInFiles(root, []string{"_test.go", ".yaml", ".yml"}, func(rel, line string, n int) error {
@@ -69,58 +69,21 @@ func Trace(root string) error {
 	})
 }
 
-func checkID(id string, adrs map[string]string,
-	caps map[string]bool) error {
-	parts := strings.SplitN(id, ".", 2)
-	if len(parts) != 2 {
-		return fmt.Errorf("invalid trace ID %s", id)
-	}
-	switch parts[0] {
-	case "sys":
-		return checkSysID(parts[1], id)
-	case "adr":
-		if adrs[id] == "" {
-			return fmt.Errorf("unknown ADR invariant %s", id)
-		}
-		return nil
-	case "cap":
-		if !caps[parts[1]] {
-			return fmt.Errorf("unknown capability %s", id)
-		}
-		return nil
-	default:
-		return fmt.Errorf("unknown trace class %s", id)
-	}
-}
-
-func checkSysID(slug, id string) error {
-	if !sysIDs[slug] {
-		return fmt.Errorf("unknown system invariant %s", id)
-	}
-	return nil
-}
-
 // capabilityNames resolves the catalog for cap.* ids; roots without
 // a catalog (gate unit tests) carry no capabilities.
 func capabilityNames(root string) (map[string]bool, error) {
 	names, err := loadCapabilities(root)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return map[string]bool{}, nil
-		}
-		return nil, err
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
 	}
-	return names, nil
+	return names, err
 }
 
 // adrIndex maps each invariant to the ADR that declares or explicitly takes ownership of it.
 func adrIndex(root string) (map[string]string, error) {
 	dir := filepath.Join(root, "adr")
 	entries, err := os.ReadDir(dir)
-	if os.IsNotExist(err) {
-		return map[string]string{}, nil
-	}
-	if err != nil {
+	if err != nil && !os.IsNotExist(err) {
 		return nil, fmt.Errorf("trace: read adr dir: %w", err)
 	}
 	out := map[string]string{}

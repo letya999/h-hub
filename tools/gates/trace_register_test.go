@@ -1,8 +1,6 @@
 package gates
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -10,19 +8,20 @@ import (
 func TestTraceChecksProofWithoutPhaseFiles(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name, omitted, ref, status, want string
+		name, omitted, ref, extra, status, want string
 	}{
-		{"deferred proof", "", "", "deferred", ""},
-		{"unknown test reference", "", "sys.unregistered", "deferred", "unregistered sys.unregistered"},
-		{"missing declared ID", "store-missing", "", "deferred", "unregistered sys.store-missing"},
-		{"invalid status", "", "", "scheduled", "incomplete row"},
+		{"deferred proof", "", "", "", "deferred", ""},
+		{"unknown test reference", "", "sys.unregistered", "", "deferred", "unregistered sys.unregistered"},
+		{"unknown proof row", "", "", "| `adr.foreign.id` | deferred | owner | — | Forbidden path must fail. |\n", "deferred", "undeclared adr.foreign.id"},
+		{"missing declared ID", "store-missing", "", "", "deferred", "unregistered sys.store-missing"},
+		{"invalid status", "", "", "", "scheduled", "incomplete row"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			root := t.TempDir()
-			writeFixture(t, root, "docs/proof.md", traceFixtureRows(tc.omitted, tc.status))
+			writeFixture(t, root, "docs/proof.md", traceFixtureRows(tc.omitted, tc.status)+tc.extra)
 			if tc.ref != "" {
-				mustTraceFile(t, filepath.Join(root, "x_test.go"), "// req: "+tc.ref)
+				writeFixture(t, root, "x_test.go", "// req: "+tc.ref)
 			}
 			checkExpectedRefusal(t, Trace(root), tc.want)
 		})
@@ -48,11 +47,11 @@ func TestADRProofRequiresDeclarationInOwningFile(t *testing.T) {
 	if err != nil || adrs[moved] != owner {
 		t.Fatalf("transferred invariant has incorrect ownership: %v, %v", adrs, err)
 	}
-	if err := checkID("adr.demo.scoped", adrs, nil); err != nil {
-		t.Fatal(err)
+	if adrs["adr.demo.scoped"] != owner {
+		t.Fatal("missing invariant declared in the ADR")
 	}
 	for _, id := range []string{"adr.other.foreign", "adr.demo.foreign", "adr.demo.scoped.extra", "adr.missing.scoped"} {
-		if err := checkID(id, adrs, nil); err == nil {
+		if _, exists := adrs[id]; exists {
 			t.Errorf("accepted undeclared ID %s", id)
 		}
 	}
@@ -61,18 +60,4 @@ func TestADRProofRequiresDeclarationInOwningFile(t *testing.T) {
 	writeFixture(t, root, "adr/2026-12-01-old.md", moved+"\n")
 	_, err = adrIndex(root)
 	checkExpectedRefusal(t, err, "declared by both")
-}
-
-func mustTraceDir(t *testing.T, path string) {
-	t.Helper()
-	if err := os.Mkdir(path, 0o755); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func mustTraceFile(t *testing.T, path, body string) {
-	t.Helper()
-	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
 }

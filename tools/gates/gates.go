@@ -58,16 +58,8 @@ func walk(root string, fn func(rel string, d fs.DirEntry) error) error {
 			return fmt.Errorf("walk rel: %w", err)
 		}
 		rel = filepath.ToSlash(rel)
-		switch {
-		case d.IsDir() && rel == ".git":
+		if d.IsDir() && (rel == ".git" || rel == brokenPrefix) {
 			return filepath.SkipDir
-		case rel == brokenPrefix:
-			return filepath.SkipDir
-		case strings.HasPrefix(rel, brokenPrefix+"/"):
-			if d.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
 		}
 		return fn(rel, d)
 	})
