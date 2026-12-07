@@ -59,7 +59,19 @@ linters:
     errcheck:
       check-blank: true
       check-type-assertions: true
+      exclude-functions:
+        - '(*database/sql.Tx).Rollback'
+        - '(*database/sql.Rows).Close'
+        - '(*database/sql.DB).Close'
+        - '(*os.Root).Close'
+        - '(io.ReadCloser).Close'
+        - '(net.Conn).Close'
+        - '(net.Listener).Close'
+        - '(*io.PipeReader).Close'
+        - '(*io.PipeWriter).Close'
     wrapcheck:
+      ignore-package-globs:
+        - 'github.com/letya999/h-hub/shared/errors'
       ignoreSigs:
         - .Errorf(
         - errors.New(
@@ -239,6 +251,9 @@ linters:
       comparison: true
   exclusions:
     rules:
+      # Remove this transition rule together with the migration's duplicate directives.
+      - linters: [nolintlint]
+        text: 'directive .* is unused for linter "(errcheck|wrapcheck)"'
       - path: 'services/.*/internal/config'
         linters: [forbidigo]
         text: 'os\.(Getenv|LookupEnv)'
