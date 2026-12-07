@@ -23,9 +23,9 @@
 | Stop pasted credentials before chat delivery or persistence. Seal account delivery to cellinit. Keep plaintext out of worker files, container configuration and tool output. | `credentials-canary` and `TestSecretsAbsentFromDumpLogsInspectAndAnswer` |
 | Require the current connectors.use grant and target selection for connector calls. | [TestToolsUseNeverAuthorizesConnectors](../services/tool-hub/internal/svc/connectors_registry_db_test.go#TestToolsUseNeverAuthorizesConnectors) |
 | Default to write. Approve exact arguments per call. | [TestEffectDefaultsToWrite](../contracts/worker/mcp/client_test.go#TestEffectDefaultsToWrite), [TestConnectorWriteWaitsForOneExactApproval](../test/e2e/channel/connector_write_approval_test.go#TestConnectorWriteWaitsForOneExactApproval) |
-| Require the control without credentials to fail for a credential-sensitive verification. | Planned TestVerifyRequiresCredentialSensitiveCall |
-| Bind a CONNECT lease to one call and enforce the IPv4 /20 and IPv6 /32 prefix bounds. | Planned TestLeaseRejectsWideCIDR and TestLeaseExpiresWithCall |
-| Keep OAuth grant and refresh ownership in credential-broker. | Planned TestNoOAuthOutsideBroker |
+| Require the control without credentials to fail for a credential-sensitive verification. | [TestVerifyRequiresCredentialSensitiveCall](../services/egress-gateway/internal/svc/connector_verify_test.go#TestVerifyRequiresCredentialSensitiveCall) |
+| Bind a CONNECT lease to one call and enforce the IPv4 /20 and IPv6 /32 prefix bounds. | [TestLeaseRejectsWideCIDR](../contracts/egress/v1/proxy_lease_test.go#TestLeaseRejectsWideCIDR), [TestLeaseExpiresWithCall](../services/egress-gateway/internal/svc/proxy_test.go#TestLeaseExpiresWithCall) |
+| Keep OAuth grant and refresh ownership in credential-broker. | [TestNoOAuthOutsideBroker](../tools/meta/meta_test.go#TestNoOAuthOutsideBroker) and depguard. Stage 7 removes the existing egress grant route. |
 | Require a human-confirmed credential address on the reviewed revision. Check it again during form submission and issuance. | `TestMockFormBasicAuthCredentialedCall` and `TestConnectorReadRefusesAChangedPeerBeforeLeasing` |
 | Assert at an owned boundary with deadline-based waits. Keep a regression for each fix and localize surfaced refusals in both catalogs. | Test hygiene, fix-needs-test and locale tests |
 | Refuse missing input or configuration. | `TestMissingConfigRefused` and `TestStoreMissingDatabaseRefusesStartup` |

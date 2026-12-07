@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -191,13 +192,34 @@ func TestDepguardRules(t *testing.T) {
 			t.Errorf("depguard rule %s missing", want)
 		}
 	}
-	svc := 0
-	for name := range rules {
-		if strings.HasPrefix(name, "svc-") {
-			svc++
+	for _, name := range []string{"svc-credential-broker", "svc-egress-gateway"} {
+		if rules[name] == nil {
+			t.Errorf("depguard service rule %s missing", name)
 		}
 	}
-	if svc == 0 {
-		t.Error("depguard per-service rules missing")
+}
+
+func TestNoOAuthOutsideBroker(t *testing.T) {
+	t.Parallel()
+	settings := load(t).Linters.Settings
+	check := func(name string, paths []any, packages ...any) {
+		files, filesOK := get(settings, "depguard", "rules", name, "files").([]any)
+		deny, denyOK := get(settings, "depguard", "rules", name, "deny").([]any)
+		var blocked []any
+		for _, entry := range deny {
+			if item, ok := entry.(map[string]any); ok {
+				blocked = append(blocked, fmt.Sprint(item["pkg"]))
+			}
+		}
+		if !filesOK || !denyOK || len(deny) != len(packages) || !slices.Equal(files, paths) || !slices.Equal(blocked, packages) {
+			t.Errorf("depguard %s files=%v deny=%v, want files=%v deny=%v", name, files, blocked, paths, packages)
+		}
 	}
+	const egress = "services/egress-gateway/internal/"
+	check("oauth-sdk", []any{"$all", "!${config-path}/services/credential-broker/**",
+		"!${config-path}/" + egress + "svc/remote_oauth.go", "!${config-path}/" + egress + "svc/registry_auth.go",
+		"!${config-path}/" + egress + "oauthprovider/provider.go", "!${config-path}/" + egress + "oauthprovider/oidc_token.go"},
+		"golang.org/x/oauth2", "github.com/modelcontextprotocol/go-sdk/oauthex", "github.com/coreos/go-oidc")
+	check("oauth-provider", []any{"$all", "!${config-path}/" + egress + "svc/oauth_provider.go"},
+		"github.com/letya999/h-hub/"+egress+"oauthprovider")
 }

@@ -11,7 +11,7 @@ import (
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 )
 
-func TestReviewedVerificationRejectsAnonymousAndInsufficientRights(t *testing.T) {
+func TestVerifyRequiresCredentialSensitiveCall(t *testing.T) {
 	t.Parallel()
 	access := ev1.ConnectorAccess{Destination: ev1.ConnectorDestination{Kind: ev1.DestinationHTTPRead, Origin: "https://fixture.example"},
 		Application: ev1.ConnectorApplication{Headers: map[string]string{"Authorization": "token", "X-Workspace": "workspace"}},
