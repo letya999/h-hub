@@ -36,6 +36,7 @@ grep -qx 'full=false' "$GITHUB_OUTPUT"
 grep -qx 'code=true' "$GITHUB_OUTPUT"
 grep -qx 'e2e=true' "$GITHUB_OUTPUT"
 grep -q '^groups=.*"connector-transports"' "$GITHUB_OUTPUT"
+grep -q '^groups=.*"connector-onboarding"' "$GITHUB_OUTPUT"
 
 : > "$GITHUB_OUTPUT"
 EVENT=push CHANGED='{}' bash "$plan"
