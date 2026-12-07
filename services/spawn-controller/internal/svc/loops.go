@@ -174,7 +174,7 @@ func (s *Server) dockerCreate(ctx context.Context, e createEffect) error {
 	if err != nil {
 		return fmt.Errorf("begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
+	defer tx.Rollback()
 	if err := setContainer(ctx, tx, e.Runtime, cid, "http://"+name+":9000"); err != nil {
 		return err
 	}
@@ -247,6 +247,10 @@ func (s *Server) renderConfig(sp spaceRow, p Passports, tools thv1.ProjectionRes
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("render dir: %w", err)
 	}
+	if err := renderTools(dir, p.Tools, tools.ActiveConnectors); err != nil {
+		return err
+	}
+	tools.ActiveConnectors = nil
 	projection, err := json.Marshal(tools)
 	if err != nil {
 		return fmt.Errorf("render tool projection: %w", err)
@@ -358,7 +362,7 @@ func liveRuntimes(ctx context.Context, db *sql.DB) ([]runtimeRow, error) {
 	if err != nil {
 		return nil, fmt.Errorf("live runtimes: %w", err)
 	}
-	defer rows.Close() //nolint:errcheck // best-effort close
+	defer rows.Close()
 	var out []runtimeRow
 	for rows.Next() {
 		var r runtimeRow
@@ -417,7 +421,7 @@ func (s *Server) withRuntimeTx(ctx context.Context, id, event, actor string) err
 	if err != nil {
 		return fmt.Errorf("begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
+	defer tx.Rollback()
 	err = s.runM.Transition(ctx, tx, fsm.Request{
 		ID: id, Event: event, Actor: actor, At: s.deps.Now()}, nil)
 	if errors.Is(err, fsm.ErrBadTransition) {

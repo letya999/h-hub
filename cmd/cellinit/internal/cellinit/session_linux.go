@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"os"
 	"os/exec"
 	"strconv"
@@ -197,7 +198,9 @@ func (s *session) isRunning() bool {
 
 func (s *session) spillClose() {
 	if s.spill != nil {
-		s.spill.close() //nolint:errcheck // best-effort close
+		if err := s.spill.close(); err != nil {
+			log.Print("close worker output spill failed")
+		}
 	}
 }
 
@@ -241,7 +244,7 @@ func spawnSession(ctx context.Context, req wv1.ExecReq, dir string, env []string
 				sess.mu.Lock()
 				sess.exitCode = -1
 				sess.mu.Unlock()
-				killSessionGroup(sess, syscall.SIGKILL) //nolint:errcheck // the group may already be gone
+				reportWorkerHandleError("stop timed-out worker session", killSessionGroup(sess, syscall.SIGKILL))
 			}
 		})
 	}
@@ -272,8 +275,10 @@ func wireSessionIO(sess *session, req wv1.ExecReq) error {
 	sess.cmd.Stdout, sess.cmd.Stderr = sess.ring, sess.ring
 	if req.Stdin != "" {
 		go func() {
-			io.WriteString(stdin, req.Stdin) //nolint:errcheck // best-effort initial input
-			stdin.Close()                    //nolint:errcheck // best-effort close
+			if _, err := io.WriteString(stdin, req.Stdin); err != nil && !errors.Is(err, os.ErrClosed) {
+				log.Print("write worker stdin failed")
+			}
+			closeWorkerHandle(stdin)
 		}()
 	}
 	return nil
@@ -284,7 +289,7 @@ func pumpIO(sess *session, src io.Reader) {
 	for {
 		n, err := src.Read(buf)
 		if n > 0 {
-			sess.ring.Write(buf[:n]) //nolint:errcheck // the ring never rejects
+			sess.ring.append(buf[:n])
 		}
 		if err != nil {
 			return
@@ -308,10 +313,20 @@ func (s *session) reap() {
 
 func (s *session) closeIO() {
 	for _, c := range s.closers {
-		c.Close() //nolint:errcheck // best-effort close
+		closeWorkerHandle(c)
 	}
 	if s.master != nil {
-		s.master.Close() //nolint:errcheck // best-effort close
+		closeWorkerHandle(s.master)
+	}
+}
+
+func closeWorkerHandle(c io.Closer) {
+	reportWorkerHandleError("close worker handle", c.Close())
+}
+
+func reportWorkerHandleError(operation string, err error) {
+	if err != nil && !errors.Is(err, os.ErrClosed) {
+		log.Print(operation + " failed")
 	}
 }
 

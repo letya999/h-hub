@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	hv1 "github.com/letya999/h-hub/contracts/harness/v1"
 	tv1 "github.com/letya999/h-hub/contracts/task/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	"github.com/letya999/h-hub/services/harness-runtime/internal/hermes"
+	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/locale"
 )
@@ -52,7 +54,7 @@ func (s *Server) runAdmission(a *Admission, request hv1.SubmitRunReq) {
 }
 
 func (s *Server) runHermes(ctx context.Context, a *Admission, request hv1.SubmitRunReq, session string) (answer string, err error) {
-	projection, err := s.projection(ctx, a)
+	projection, err := liveProjection(ctx, s, a)
 	if err != nil {
 		return "", err
 	}
@@ -60,10 +62,7 @@ func (s *Server) runHermes(ctx context.Context, a *Admission, request hv1.Submit
 	if err != nil {
 		return "", err
 	}
-	memory, err := pinMemory(ctx, s, a, allowed, request.Input)
-	if err != nil {
-		return "", err
-	}
+	memory := pinMemory(ctx, s, a, allowed, request.Input)
 	if err := ctx.Err(); err != nil {
 		return "", fmt.Errorf("before Hermes submission: %w", err)
 	}
@@ -86,12 +85,21 @@ func (s *Server) runHermes(ctx context.Context, a *Admission, request hv1.Submit
 	s.mu.Lock()
 	a.native, a.allowed = run, allowed
 	a.projected = slices.Concat(projection.Core, projection.Extended)
-	a.language = locale.FromText(request.Input, "")
-	a.memoryRefs = memory
+	a.language = locale.FromText(request.Input, locale.EN)
+	a.memoryPlan = memory
 	close(s.changed)
 	s.changed = make(chan struct{})
 	s.mu.Unlock()
-	err = s.deps.Gateway.Events(ctx, run.ID, func(e hermes.Event) error {
+	answer, err = observeHermes(ctx, s, a, run.ID)
+	if err == nil {
+		recordMemoryCitations(ctx, s, a, answer)
+	}
+	return answer, err
+}
+
+func observeHermes(ctx context.Context, s *Server, a *Admission, id string) (string, error) {
+	var answer string
+	err := s.deps.Gateway.Events(ctx, id, func(e hermes.Event) error {
 		switch e.Kind {
 		case "message.delta":
 			return s.report(a, "delta", e.Delta)
@@ -104,6 +112,29 @@ func (s *Server) runHermes(ctx context.Context, a *Admission, request hv1.Submit
 		return "", fmt.Errorf("observe Hermes run: %w", err)
 	}
 	return answer, nil
+}
+
+func liveProjection(ctx context.Context, s *Server, a *Admission) (thv1.ProjectionResp, error) {
+	s.catalogMu.Lock()
+	defer s.catalogMu.Unlock()
+	p, err := s.projection(ctx, a)
+	if err != nil {
+		return p, err
+	}
+	var tools []thv1.ToolInfo
+	for _, tool := range slices.Concat(p.Core, p.Extended) {
+		if connectorTool(tool) {
+			tools = append(tools, tool)
+		}
+	}
+	if err := s.deps.Gateway.PublishConnectors(ctx, tools); err != nil {
+		return p, fmt.Errorf("publish live connector projection: %w", err)
+	}
+	return p, nil
+}
+
+func connectorTool(tool thv1.ToolInfo) bool {
+	return tool.Toolset == "connectors" && strings.HasPrefix(tool.Name, "conn_")
 }
 
 func upstreamInput(r hv1.SubmitRunReq) any {
@@ -163,13 +194,10 @@ func (s *Server) projection(ctx context.Context, a *Admission) (thv1.ProjectionR
 	}
 	c := &thv1.Client{T: thv1.HTTP{C: httpapi.NewClientTimeout(s.deps.Rendered.ToolURL, a.Token, thv1.ProjectionTimeout)}}
 	p, err := c.Projection(ctx, thv1.ProjectionReq{Run: a.Run, Digest: a.Digest, IncludeGuidance: true})
-	if err != nil {
-		if thv1.IsEmptyProjection(err) {
-			return thv1.ProjectionResp{}, nil
-		}
-		return thv1.ProjectionResp{}, fmt.Errorf("project admitted tools: %w", err)
+	if thv1.IsEmptyProjection(err) {
+		return thv1.ProjectionResp{}, nil
 	}
-	return p, nil
+	return p, herrors.Context("projection", err)
 }
 
 func loadSkillPrompt(ctx context.Context, c *thv1.Client, a *Admission, allowed map[string]string) (string, error) {

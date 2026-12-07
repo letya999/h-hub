@@ -73,6 +73,7 @@ type createReq struct {
 	User         string              `json:"User"`
 	Env          []string            `json:"Env"`
 	Entrypoint   []string            `json:"Entrypoint"`
+	WorkingDir   string              `json:"WorkingDir,omitempty"`
 	Labels       map[string]string   `json:"Labels"`
 	ExposedPorts map[string]struct{} `json:"ExposedPorts,omitempty"`
 	HostConfig   hostConfig          `json:"HostConfig"`
@@ -408,9 +409,7 @@ type ManagedVolume struct {
 	Space string
 }
 
-// ManagedVolumes lists volumes carrying the managed label. Volumes without
-// a space attribution are invisible here: the janitor only reaps what it
-// can blame on a concrete space.
+// ManagedVolumes lists this installation's labelled session volumes.
 func ManagedVolumes(ctx context.Context, d *Docker) ([]ManagedVolume, error) {
 	var out struct {
 		Volumes []struct {
@@ -424,7 +423,7 @@ func ManagedVolumes(ctx context.Context, d *Docker) ([]ManagedVolume, error) {
 	}
 	var res []ManagedVolume
 	for _, v := range out.Volumes {
-		if space := v.Labels["hhub.space"]; space != "" {
+		if space := v.Labels["hhub.space"]; d.network != "" && space != "" && v.Name == sessionVolume(d.network, space) {
 			res = append(res, ManagedVolume{v.Name, space})
 		}
 	}
@@ -456,7 +455,7 @@ func (d *Docker) req(ctx context.Context, method, path string, body, out any) er
 	if err != nil {
 		return fmt.Errorf("docker %s %s: %w", method, path, err)
 	}
-	defer res.Body.Close() //nolint:errcheck // best-effort close
+	defer res.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(res.Body, 8<<20))
 	if err != nil {
 		return fmt.Errorf("docker read: %w", err)

@@ -17,8 +17,8 @@ var ErrBadTransition = herrors.New(herrors.CodeConflict, "err.machine-state")
 var ErrStale = herrors.ErrStale
 
 func badEdge(from, event string) error {
-	return ErrBadTransition. //nolint:wrapcheck // shared error form
-					With("from", from).With("event", event)
+	return herrors.New(herrors.CodeConflict, "err.machine-state").
+		With("from", from).With("event", event)
 }
 
 // Clock is the time source for deadlines and sweeps.
@@ -41,17 +41,14 @@ func (m *Machine) Create(ctx context.Context, tx *sql.Tx, clk Clock, r CreateReq
 	if !m.states[r.Initial] {
 		return specErr("state", r.Initial, "unknown initial")
 	}
-	d := m.deadlineFor(r.Initial, clk.Now())
-	if !r.Deadline.IsZero() {
-		if d.at == nil {
-			return specErr("state", r.Initial, "no deadline to override")
-		}
-		d.at = &r.Deadline
+	d, err := m.deadlineFor(r.Initial, clk.Now(), r.Deadline)
+	if err != nil {
+		return err
 	}
-	_, err := tx.ExecContext(ctx, `INSERT INTO `+m.table("machines")+`
+	_, err = tx.ExecContext(ctx, `INSERT INTO `+m.table("machines")+`
 		(kind, id, state, deadline_at, deadline_event, deadline_actor, actor)
 		VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-		m.kind, r.ID, r.Initial, d.at, d.event, d.actor, r.Actor)
+		m.kind, r.ID, r.Initial, m.deadlineValue(d.at), d.event, d.actor, r.Actor)
 	if err != nil {
 		return fmt.Errorf("create machine %s/%s: %w", m.kind, r.ID, err)
 	}
@@ -70,13 +67,18 @@ type armed struct {
 	actor *string
 }
 
-func (m *Machine) deadlineFor(state string, now time.Time) armed {
+func (m *Machine) deadlineFor(state string, now, at time.Time) (armed, error) {
 	d, ok := m.deadlines[state]
 	if !ok {
-		return armed{}
+		if !at.IsZero() {
+			return armed{}, specErr("state", state, "no deadline to override")
+		}
+		return armed{}, nil
 	}
-	at := now.Add(d.TTL)
-	return armed{at: &at, event: &d.Event, actor: &d.Actor}
+	if at.IsZero() {
+		at = now.Add(d.TTL)
+	}
+	return armed{at: &at, event: &d.Event, actor: &d.Actor}, nil
 }
 
 // Transition moves a machine through a declared edge inside the
@@ -97,12 +99,9 @@ func (m *Machine) Transition(ctx context.Context, tx *sql.Tx, r Request, hook Ho
 		now = time.Now().UTC()
 	}
 	return m.commitTransition(ctx, tx, commit{
-		version: version, chg: chg, hook: hook, at: now, limit: r.DeadlineLimit})
+		version: version, chg: chg, hook: hook, at: now, limit: r.DeadlineLimit, deadline: r.Deadline})
 }
 
-// readRow reads without a lock: the CAS update in commitTransition is
-// the arbiter, so concurrent writers get a clean ErrStale rather than
-// a serialized second write.
 func (m *Machine) readRow(ctx context.Context, tx *sql.Tx, id string) (string, int64, error) {
 	var state string
 	var version int64
@@ -110,8 +109,8 @@ func (m *Machine) readRow(ctx context.Context, tx *sql.Tx, id string) (string, i
 		"SELECT state, version FROM "+m.table("machines")+" WHERE kind=$1 AND id=$2",
 		m.kind, id).Scan(&state, &version)
 	if err == sql.ErrNoRows {
-		return "", 0, herrors.New(herrors.CodeNotFound, "err.not-found"). //nolint:wrapcheck // shared error form
-											With("kind", m.kind).With("id", id)
+		return "", 0, herrors.New(herrors.CodeNotFound, "err.not-found").
+			With("kind", m.kind).With("id", id)
 	}
 	if err != nil {
 		return "", 0, fmt.Errorf("read machine: %w", err)
@@ -119,29 +118,23 @@ func (m *Machine) readRow(ctx context.Context, tx *sql.Tx, id string) (string, i
 	return state, version, nil
 }
 
-// commit bundles what one CAS write needs: the pre-read version, the
-// change to commit, the optional same-tx hook and the deadline clock.
 type commit struct {
-	version int64
-	chg     Change
-	hook    Hook
-	at      time.Time
-	limit   time.Time
+	version         int64
+	chg             Change
+	hook            Hook
+	at              time.Time
+	limit, deadline time.Time
 }
 
 func (m *Machine) commitTransition(ctx context.Context, tx *sql.Tx, c commit) error {
-	d := m.deadlineFor(c.chg.To, c.at)
-	limit := sql.NullTime{Time: c.limit, Valid: !c.limit.IsZero()}
-	if limit.Valid && d.at == nil {
+	d, err := m.deadlineFor(c.chg.To, c.at, c.deadline)
+	if err != nil {
+		return err
+	}
+	if !c.limit.IsZero() && d.at == nil {
 		return specErr("state", c.chg.To, "no deadline to limit")
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE `+m.table("machines")+` SET
-		state=$1, deadline_at=CASE WHEN $10::timestamptz IS NULL THEN $2::timestamptz
-			ELSE LEAST($2, deadline_at, $10) END,
-		deadline_event=$3, deadline_actor=$4,
-		actor=$5, version=version+1, updated_at=now()
-		WHERE kind=$6 AND id=$7 AND state=$8 AND version=$9`,
-		c.chg.To, d.at, d.event, d.actor, c.chg.Actor, m.kind, c.chg.ID, c.chg.From, c.version, limit)
+	res, err := m.compareAndSwap(ctx, tx, c, d)
 	if err != nil {
 		return fmt.Errorf("cas update: %w", err)
 	}
@@ -150,7 +143,7 @@ func (m *Machine) commitTransition(ctx context.Context, tx *sql.Tx, c commit) er
 		return fmt.Errorf("cas rows: %w", err)
 	}
 	if n == 0 {
-		return ErrStale.With("kind", m.kind).With("id", c.chg.ID) //nolint:wrapcheck // shared error form
+		return herrors.New(herrors.CodeStale, "err.stale").With("kind", m.kind).With("id", c.chg.ID)
 	}
 	if err := m.writeHistory(ctx, tx, c.chg); err != nil {
 		return err

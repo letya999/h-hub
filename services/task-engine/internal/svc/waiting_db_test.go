@@ -35,7 +35,7 @@ func waitingFixture(t *testing.T) (*Server, *sql.DB, string, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback() //nolint:errcheck // test rollback after commit
+	defer tx.Rollback()
 	if _, err := tx.ExecContext(ctx, `INSERT INTO jobs(id,owner,space,conversation,input,idem,conv_seq)
 		VALUES($1,'o','s','c','hi',$1,1)`, jobID); err != nil {
 		t.Fatal(err)
@@ -110,6 +110,35 @@ func TestDurableApprovalDoesNotUseTheJobSettlementWindow(t *testing.T) {
 	turn, err := s.ops.getRequestTurn(ctx, tv1.RequestTurnReq{Job: job, Run: run, Request: "memory", Durable: true})
 	if err != nil || !turn.Done || turn.Deadline != 0 {
 		t.Fatalf("approval stayed open into settlement: %+v %v", turn, err)
+	}
+}
+
+func TestDurableApprovalHasFiveMinutesToAnswer(t *testing.T) {
+	t.Parallel()
+	s, db, job, run := waitingFixture(t)
+	ctx := t.Context()
+	now := time.Now().Truncate(time.Second)
+	s.deps.Now = func() time.Time { return now }
+	deadline := now.Add(5 * time.Minute).Unix()
+	event := tv1.RunEvent{Seq: 2, Kind: "owner-request", Data: `{"request":"approval","durable":true,"deadline":` + jsonInt(deadline) + `}`}
+	if err := s.rep.applyEvent(ctx, run, event); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.rep.applyEvent(ctx, run, tv1.RunEvent{Seq: 3, Kind: "final-ok"}); err != nil {
+		t.Fatal(err)
+	}
+	now = now.Add(4 * time.Minute)
+	turn, err := s.ops.getRequestTurn(ctx, tv1.RequestTurnReq{Job: job, Run: run, Request: "approval", Durable: true})
+	if err != nil || turn.Done || turn.Deadline != deadline {
+		t.Fatalf("expected approval to stay open at minute four: %+v %v", turn, err)
+	}
+	lp := &loopRunner{s: s}
+	if moved, err := s.jobM.SweepRow(ctx, db, job, now.Add(5*time.Minute), lp.jobSweepHook); err != nil || !moved {
+		t.Fatalf("deadline sweep: moved=%t err=%v", moved, err)
+	}
+	var result string
+	if err := db.QueryRowContext(ctx, `SELECT result FROM jobs WHERE id=$1`, job).Scan(&result); err != nil || result != tv1.OwnerRequestExpired {
+		t.Fatalf("job did not retain its expiry reason: %q %v", result, err)
 	}
 }
 
@@ -243,7 +272,7 @@ func TestWaitingLaneIsFree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback() //nolint:errcheck // test rollback after commit
+	defer tx.Rollback()
 	if _, err := tx.ExecContext(ctx, `INSERT INTO conversations(owner,space,conversation,next_seq)
 		VALUES('o','s','c',3)`); err != nil {
 		t.Fatal(err)
@@ -264,7 +293,7 @@ func TestWaitingLaneIsFree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer read.Rollback() //nolint:errcheck // test rollback after commit
+	defer read.Rollback()
 	next, err := claimable(ctx, read)
 	if err != nil {
 		t.Fatal(err)

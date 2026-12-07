@@ -101,15 +101,15 @@ func DecodeWrite(in io.Reader) (WriteReq, error) {
 		return r, err
 	}
 	if !validSession(r.Session) || r.YieldMS < 0 || r.YieldMS > int(MaxYield.Milliseconds()) {
-		return r, herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("slot", "session") //nolint:wrapcheck // shared error form
+		return r, herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("slot", "session")
 	}
 	if r.Key != "" {
 		if _, ok := validKey(r.Key); !ok {
-			return r, herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("slot", "key") //nolint:wrapcheck // shared error form
+			return r, herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("slot", "key")
 		}
 	}
 	if len(r.Data) > 32<<10 || r.Data != "" && r.Key != "" {
-		return r, herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("slot", "data") //nolint:wrapcheck // shared error form
+		return r, herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("slot", "data")
 	}
 	return r, nil
 }
@@ -125,7 +125,7 @@ func DecodeRead(in io.Reader) (ReadReq, error) {
 		return r, err
 	}
 	if !validSession(r.Session) || r.MaxBytes < 0 || r.MaxBytes > 256<<10 {
-		return r, herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("slot", "session") //nolint:wrapcheck // shared error form
+		return r, herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("slot", "session")
 	}
 	return r, nil
 }
@@ -136,12 +136,12 @@ func DecodeClose(in io.Reader) (CloseReq, error) {
 		return r, err
 	}
 	if !validSession(r.Session) {
-		return r, herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("slot", "session") //nolint:wrapcheck // shared error form
+		return r, herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("slot", "session")
 	}
 	switch r.Signal {
 	case "", "int", "term", "kill":
 	default:
-		return r, herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("slot", "signal") //nolint:wrapcheck // shared error form
+		return r, herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("slot", "signal")
 	}
 	return r, nil
 }

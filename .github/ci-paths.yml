@@ -33,6 +33,7 @@ terminal:
   - 'test/e2e/lifecycle/**'
 connectors:
   - 'services/tool-hub/**'
+  - 'services/egress-gateway/**'
   - 'services/spawn-controller/**'
   - 'services/credential-broker/**'
   - 'test/fixtures/**'

@@ -79,7 +79,7 @@ func (a *tgAPI) post(ctx context.Context, token, method string, body tgBody, out
 	if err != nil {
 		return fmt.Errorf("telegram %s call: %w", method, redactToken(err, token))
 	}
-	defer res.Body.Close() //nolint:errcheck // best-effort close
+	defer res.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(res.Body, 8<<20))
 	if err != nil {
 		return fmt.Errorf("telegram %s read: %w", method, err)
@@ -213,6 +213,7 @@ type tgRequestMsg struct {
 	Text      string
 	RequestID string
 	Options   []string
+	FormURL   string
 }
 
 // sendRequest posts one owner request with an inline keyboard — one
@@ -226,6 +227,10 @@ func (a *tgAPI) sendRequest(ctx context.Context, token string, m tgRequestMsg) (
 	topicJSON(body, m.Topic)
 	var rows [][]map[string]any
 	for i, o := range m.Options {
+		if m.FormURL != "" {
+			rows = append(rows, []map[string]any{{"text": o, "url": m.FormURL}})
+			break
+		}
 		rows = append(rows, []map[string]any{{
 			"text":          o,
 			"callback_data": fmt.Sprintf("a:%s:%d", m.RequestID, i+1)}})
@@ -305,7 +310,7 @@ func (a *tgAPI) download(ctx context.Context, token, path string, limit int64) (
 	if err != nil {
 		return nil, fmt.Errorf("telegram file: %w", redactToken(err, token))
 	}
-	defer res.Body.Close() //nolint:errcheck // best-effort close
+	defer res.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
 	if err != nil {
 		return nil, fmt.Errorf("telegram file read: %w", err)

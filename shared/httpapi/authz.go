@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"net/http"
 	"path"
+	"regexp"
 	"slices"
 	"time"
 
 	"github.com/letya999/h-hub/shared/auth"
 	"github.com/letya999/h-hub/shared/edges"
 	herrors "github.com/letya999/h-hub/shared/errors"
+	"github.com/letya999/h-hub/shared/log"
 )
 
 // Principal is the verified identity attached to a request. Payload
@@ -43,6 +45,8 @@ type AuthHandler func(w http.ResponseWriter, r *http.Request, p Principal) error
 
 type principalKey struct{}
 
+var requestIDPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
 // PrincipalFrom returns the verified principal attached by HandleAuth.
 func PrincipalFrom(ctx context.Context) *Principal {
 	p, ok := ctx.Value(principalKey{}).(Principal)
@@ -62,7 +66,11 @@ func HandleAuth(v Verifier, next AuthHandler) http.HandlerFunc {
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, MaxBody)
-		r = r.WithContext(context.WithValue(r.Context(), principalKey{}, p))
+		ctx := context.WithValue(r.Context(), principalKey{}, p)
+		if id := r.Header.Get("X-Request-Id"); requestIDPattern.MatchString(id) {
+			ctx = log.WithRequestID(ctx, id)
+		}
+		r = r.WithContext(ctx)
 		if err := next(w, r, p); err != nil {
 			writeError(w, r, err)
 		}
@@ -101,6 +109,10 @@ func EdgeVerifier(pub ed25519.PublicKey, purpose, self string, tab edges.Table,
 		if !tab.Allows(self, p.Sub, opOf(r)) {
 			return p, herrors.New(herrors.CodeForbidden, "err.forbidden").With("sub", p.Sub)
 		}
+		if purpose == "service" && r.TLS != nil && (len(r.TLS.VerifiedChains) == 0 ||
+			len(r.TLS.PeerCertificates) == 0 || !slices.Equal(r.TLS.PeerCertificates[0].DNSNames, []string{p.Sub})) {
+			return p, herrors.New(herrors.CodeForbidden, "err.forbidden")
+		}
 		return p, nil
 	}
 }
@@ -138,14 +150,14 @@ func verify(tok string, pub ed25519.PublicKey, purpose string,
 		return p, fmt.Errorf("token: %w", err)
 	}
 	if t.Purpose != purpose {
-		return p, herrors.New(herrors.CodeUnauthorized, "err.token").With("purpose", t.Purpose) //nolint:wrapcheck // shared error form
+		return p, herrors.New(herrors.CodeUnauthorized, "err.token").With("purpose", t.Purpose)
 	}
 	var env envelope
 	if err := json.Unmarshal(t.Payload, &env); err != nil {
 		return p, herrors.Wrap(herrors.CodeUnauthorized, "err.token", err)
 	}
 	if env.Sub == "" || env.Exp <= now().Unix() {
-		return p, herrors.New(herrors.CodeUnauthorized, "err.token").With("sub", env.Sub) //nolint:wrapcheck // shared error form
+		return p, herrors.New(herrors.CodeUnauthorized, "err.token").With("sub", env.Sub)
 	}
 	return Principal{
 		Purpose: t.Purpose, Sub: env.Sub, Aud: env.Aud,

@@ -10,8 +10,7 @@ import (
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 )
 
-// Hermes restores its standalone system prompt from saved sessions. Only
-// space instructions and the tools offered on this call belong in its place.
+// Replace the system prompt Hermes restored from its last session.
 func spaceModelRequest(request map[string]json.RawMessage, offered map[string]bool, instructions string, projected []thv1.ToolInfo) ([]byte, error) {
 	prompt, err := spaceSystemPrompt(offered, instructions, toolOperatingInstructions(offered, projected))
 	if err != nil {
@@ -19,6 +18,9 @@ func spaceModelRequest(request map[string]json.RawMessage, offered map[string]bo
 	}
 	messages, err := conversationMessages(request["messages"], prompt)
 	if err != nil {
+		return nil, err
+	}
+	if err := refreshConnectorSchemas(request, offered, projected); err != nil {
 		return nil, err
 	}
 	body := map[string]any{"messages": messages}
@@ -34,6 +36,50 @@ func spaceModelRequest(request map[string]json.RawMessage, offered map[string]bo
 		return nil, fmt.Errorf("encode projected conversation: %w", err)
 	}
 	return out, nil
+}
+
+func refreshConnectorSchemas(request map[string]json.RawMessage, offered map[string]bool, projected []thv1.ToolInfo) error {
+	current := make(map[string]thv1.ToolInfo)
+	for _, tool := range projected {
+		if connectorTool(tool) && offered[tool.Name] {
+			current[tool.Name] = tool
+		}
+	}
+	if len(current) == 0 {
+		return nil
+	}
+	var definitions []map[string]json.RawMessage
+	if err := json.Unmarshal(request["tools"], &definitions); err != nil {
+		return fmt.Errorf("read Hermes connector definitions: %w", err)
+	}
+	for _, definition := range definitions {
+		if err := refreshConnectorDefinition(definition, current); err != nil {
+			return err
+		}
+	}
+	raw, err := json.Marshal(definitions)
+	if err != nil {
+		return fmt.Errorf("encode connector model tools: %w", err)
+	}
+	request["tools"] = raw
+	return nil
+}
+
+func refreshConnectorDefinition(definition map[string]json.RawMessage, current map[string]thv1.ToolInfo) error {
+	var function struct{ Name string }
+	if err := json.Unmarshal(definition["function"], &function); err != nil {
+		return fmt.Errorf("read Hermes tool name: %w", err)
+	}
+	tool, ok := current[function.Name]
+	if !ok {
+		return nil
+	}
+	raw, err := json.Marshal(map[string]any{"name": tool.Name, "description": tool.Description, "parameters": tool.Parameters})
+	if err != nil {
+		return fmt.Errorf("encode current connector schema: %w", err)
+	}
+	definition["function"] = raw
+	return nil
 }
 
 func spaceSystemPrompt(offered map[string]bool, instructions, guidance string) (string, error) {

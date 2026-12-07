@@ -41,6 +41,7 @@ var (
 	IdentityURL   = endpointTable["identity-hub"]
 	ModelURL      = endpointTable["model-gateway"]
 	ToolURL       = endpointTable["tool-hub"]
+	EgressURL     = endpointTable["egress-gateway"]
 	BrokerURL     = endpointTable["credential-broker"]
 	AdminDSN      = testkit.Env("HHUB_ADMIN_DSN",
 		"postgres://postgres@postgres:5432/postgres?sslmode=disable")
@@ -250,23 +251,37 @@ func AddUser(t *testing.T, id string) (string, string) {
 	return fields[1], fields[2]
 }
 
+// WaitMock waits for one chat message. On timeout it reports what it waited
+// for and what the channel actually said, because a bare deadline tells a
+// reader nothing about which step of a conversation stalled.
 func WaitMock(t *testing.T, external string, after int64, want string, timeout time.Duration) int64 {
 	t.Helper()
-	var seq int64
-	testkit.Poll(t, timeout, 250*time.Millisecond, func() bool {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	tick := time.NewTicker(250 * time.Millisecond)
+	defer tick.Stop()
+	var seen []string
+	var readErr error
+	for {
 		res, err := MockClient(t, external, "ReadOutbox").ReadOutbox(context.Background(), cv1.ReadOutboxReq{External: external, After: after})
 		if err != nil {
-			return false
-		}
-		for _, m := range res.Messages {
-			if strings.Contains(m.Body, want) {
-				seq = m.Seq
-				return true
+			readErr = err
+		} else {
+			readErr = nil
+			seen = seen[:0]
+			for _, m := range res.Messages {
+				if strings.Contains(m.Body, want) {
+					return m.Seq
+				}
+				seen = append(seen, m.Body)
 			}
 		}
-		return false
-	})
-	return seq
+		select {
+		case <-ctx.Done():
+			t.Fatalf("chat never said %q to %s within %s; it said: %s; last read error: %v", want, external, timeout, strings.Join(seen, " | "), readErr)
+		case <-tick.C:
+		}
+	}
 }
 
 func ForgedMock(t *testing.T, owner string) *cv1.Client {
@@ -329,7 +344,7 @@ func PostScenario(t *testing.T, body string, want int) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer res.Body.Close() //nolint:errcheck // test response close
+	defer res.Body.Close()
 	if res.StatusCode != want {
 		t.Fatalf("load scenario: %s", res.Status)
 	}
@@ -358,6 +373,10 @@ func TaskServiceSpawnToken(t *testing.T, space string) string {
 }
 
 func WorkerControlClient(t *testing.T) *sv1.Client {
+	return WorkerControlClientWithTimeout(t, 5*time.Second)
+}
+
+func WorkerControlClientWithTimeout(t *testing.T, timeout time.Duration) *sv1.Client {
 	t.Helper()
 	key, err := auth.LoadPrivateKey("/etc/hhub/services/tool-hub/service.key")
 	if err != nil {
@@ -368,16 +387,20 @@ func WorkerControlClient(t *testing.T) *sv1.Client {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &sv1.Client{T: sv1.HTTP{C: httpapi.NewClient(SpawnURL, tok.Token)}}
+	return &sv1.Client{T: sv1.HTTP{C: httpapi.NewClientTimeout(SpawnURL, tok.Token, timeout)}}
 }
 
 func SignWorkerClaim(t *testing.T, req sv1.ClaimWorkerReq) sv1.ClaimWorkerReq {
+	return SignWorkerRequest(t, req, sv1.ClaimWorkerOp)
+}
+
+func SignWorkerRequest(t *testing.T, req sv1.ClaimWorkerReq, operation string) sv1.ClaimWorkerReq {
 	t.Helper()
 	key, err := auth.LoadPrivateKey("/etc/hhub/services/tool-hub/service.key")
 	if err != nil {
 		t.Fatal(err)
 	}
-	body, err := req.AdmissionBody(sv1.ClaimWorkerOp)
+	body, err := req.AdmissionBody(operation)
 	if err != nil {
 		t.Fatal(err)
 	}

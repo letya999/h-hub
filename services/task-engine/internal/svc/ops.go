@@ -76,9 +76,9 @@ func (o *jobOps) createJob(ctx context.Context, r tv1.CreateJobReq) (tv1.CreateJ
 	if err != nil {
 		return tv1.CreateJobResp{}, fmt.Errorf("begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
+	defer tx.Rollback()
 	j := jobRow{id: id, owner: scope.Owner, space: scope.Space,
-		conv: r.Conversation, input: r.Input, idem: r.Idem}
+		conv: r.Conversation, input: r.Input, idem: r.Idem, userTurn: true}
 	attach, err := attachField(r.Attachments)
 	if err != nil {
 		return tv1.CreateJobResp{}, err
@@ -105,7 +105,7 @@ func attachField(a []tv1.Attachment) (string, error) {
 	}
 	raw, err := json.Marshal(a)
 	if err != nil {
-		return "", herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("field", "attachments") //nolint:wrapcheck // shared error form
+		return "", herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("field", "attachments")
 	}
 	return string(raw), nil
 }
@@ -120,7 +120,7 @@ func (o *jobOps) spaceOwner(ctx context.Context, space, owner string) error {
 		return fmt.Errorf("resolve space: %w", err)
 	}
 	if res.Owner != owner {
-		return herrors.New(herrors.CodeNotFound, "err.not-found").With("space", space) //nolint:wrapcheck // shared error form
+		return herrors.New(herrors.CodeNotFound, "err.not-found").With("space", space)
 	}
 	return nil
 }
@@ -144,7 +144,7 @@ func (o *jobOps) idemReplay(ctx context.Context, scope idv1.OwnerClaims, r tv1.C
 	} else if n >= maxOwnerLive {
 		exhausted := herrors.New(herrors.CodeUnavailable, "err.exhausted").
 			With("ceiling", "owner-live")
-		return tv1.CreateJobResp{}, false, exhausted //nolint:wrapcheck // shared error form
+		return tv1.CreateJobResp{}, false, exhausted
 	}
 	return tv1.CreateJobResp{}, false, nil
 }
@@ -189,7 +189,7 @@ func (o *jobOps) jobEvent(ctx context.Context, scope idv1.OwnerClaims, id, event
 	if err != nil {
 		return tv1.JobInfo{}, fmt.Errorf("begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
+	defer tx.Rollback()
 	err = o.s.jobM.Transition(ctx, tx, fsm.Request{
 		ID: id, Event: event, Actor: "api", At: o.s.deps.Now()}, hook)
 	if err != nil {
@@ -214,7 +214,7 @@ func (o *jobOps) cancelJob(ctx context.Context, r tv1.JobReq) (tv1.JobInfo, erro
 	if err != nil {
 		return tv1.JobInfo{}, fmt.Errorf("begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
+	defer tx.Rollback()
 	// A running job has an active run; the cancel reaches the runtime
 	// through an outbox effect committed with the transition.
 	var effects []fsm.Effect
@@ -281,7 +281,7 @@ func (o *jobOps) getRun(ctx context.Context, r tv1.GetRunReq) (tv1.GetRunResp, e
 		return tv1.GetRunResp{}, err
 	}
 	if !auth.CanAct(auth.Scope{Owner: scope.Owner, Space: scope.Space}, auth.Scope{Owner: run.owner, Space: run.space}) {
-		return tv1.GetRunResp{}, herrors.New(herrors.CodeNotFound, "err.not-found").With("run", r.Run) //nolint:wrapcheck // shared error form
+		return tv1.GetRunResp{}, herrors.New(herrors.CodeNotFound, "err.not-found").With("run", r.Run)
 	}
 	st, err := o.s.runM.State(ctx, o.s.db, r.Run)
 	if err != nil {

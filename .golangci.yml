@@ -59,7 +59,31 @@ linters:
     errcheck:
       check-blank: true
       check-type-assertions: true
+      exclude-functions:
+        - '(*database/sql.Tx).Rollback'
+        - 'syscall.Close'
+        - '(*net.UnixListener).Close'
+        - '(*compress/gzip.Reader).Close'
+        - '(*database/sql.Rows).Close'
+        - '(*database/sql.DB).Close'
+        - '(*os.Root).Close'
+        - '(io.ReadCloser).Close'
+        - '(net.Conn).Close'
+        - '(net.Listener).Close'
+        - '(*io.PipeReader).Close'
+        - '(*io.PipeWriter).Close'
     wrapcheck:
+      extra-ignore-sigs:
+        # These common boundaries already preserve typed failures or label database errors.
+        - 'github.com/letya999/h-hub/shared/store.Transaction['
+        - 'github.com/letya999/h-hub/shared/store.ExecTransaction('
+        - 'github.com/letya999/h-hub/shared/store.CollectRows['
+        - 'github.com/letya999/h-hub/shared/store.RowScanner).Scan('
+        - 'github.com/letya999/h-hub/shared/fsm.Machine).Transition('
+      ignore-sig-regexps:
+        - ' [*]github[.]com/letya999/h-hub/shared/errors[.]Error$'
+      ignore-package-globs:
+        - 'github.com/letya999/h-hub/shared/errors'
       ignoreSigs:
         - .Errorf(
         - errors.New(
@@ -94,6 +118,27 @@ linters:
           deny:
             - pkg: github.com/letya999/hermes-hub
               desc: v0 code is never imported or copied (rule 32)
+        oauth-sdk:
+          files:
+            - $all
+            - '!${config-path}/services/credential-broker/**'
+            - '!${config-path}/services/egress-gateway/internal/svc/remote_oauth.go'
+            - '!${config-path}/services/egress-gateway/internal/svc/registry_auth.go'
+            # Stage 7 removes the egress provider grant route.
+            - '!${config-path}/services/egress-gateway/internal/oauthprovider/provider.go'
+            - '!${config-path}/services/egress-gateway/internal/oauthprovider/oidc_token.go'
+          deny:
+            - pkg: golang.org/x/oauth2
+              desc: OAuth grants and refresh belong to credential-broker
+            - pkg: github.com/modelcontextprotocol/go-sdk/oauthex
+              desc: OAuth grants and refresh belong to credential-broker
+            - pkg: github.com/coreos/go-oidc
+              desc: OAuth identity verification belongs to credential-broker
+        oauth-provider:
+          files: ["$all", "!${config-path}/services/egress-gateway/internal/svc/oauth_provider.go"]
+          deny:
+            - pkg: github.com/letya999/h-hub/services/egress-gateway/internal/oauthprovider
+              desc: Only the existing egress grant route may call this transitional provider
         shared:
           files: ["shared/**", "!shared/store/**"]
           allow:
@@ -141,6 +186,7 @@ linters:
             - github.com/letya999/h-hub/shared
             - github.com/letya999/h-hub/contracts
             - github.com/letya999/h-hub/services
+            - software.sslmate.com/src/go-pkcs12
         tools:
           files: ["tools/**"]
           allow:
@@ -222,6 +268,7 @@ linters:
             - github.com/letya999/h-hub/shared
             - github.com/letya999/h-hub/contracts
             - github.com/letya999/h-hub/services/egress-gateway
+            - software.sslmate.com/src/go-pkcs12
         svc-model-gateway:
           files: ["services/model-gateway/**"]
           allow:
@@ -237,6 +284,19 @@ linters:
       comparison: true
   exclusions:
     rules:
+      # The MCP stream must preserve io.EOF exactly for the SDK's stream transport.
+      - path: '^contracts/worker/v1/mcp_linux[.]go$'
+        linters: [wrapcheck]
+        text: 'sig: func [(][*]bufio[.]Reader[)][.]Read[(]'
+      - path: '^shared/locale/catalog\.go$'
+        linters: [revive]
+        text: 'file-length-limit: file length is 50[1-5] lines, which exceeds the limit of 500$'
+      - path: '^tools/archtest/archtest\.go$'
+        linters: [mnd]
+        source: '^\s*"[^"]+":\s*\{prod: \d+, test: \d+\},\s*$'
+      - path: '^tools/archtest/shape\.go$'
+        linters: [mnd]
+        source: '^\s*"[^"]+":\s*\{(?:methods: \d+(?:, fields: \d+)?|fields: \d+)\},\s*$'
       - path: 'services/.*/internal/config'
         linters: [forbidigo]
         text: 'os\.(Getenv|LookupEnv)'

@@ -69,11 +69,11 @@ type AnswerReq struct {
 	Answer   string `json:"answer"`
 }
 
-// AnswerResp reports the state the transition reached.
 type AnswerResp struct {
-	Request string `json:"request"`
-	State   string `json:"state"`
-	Outcome string `json:"outcome,omitempty"`
+	Request         string `json:"request"`
+	State           string `json:"state"`
+	Outcome         string `json:"outcome,omitempty"`
+	StatusProjected bool   `json:"status_projected,omitempty"`
 }
 
 // GetReq asks for one request's state.

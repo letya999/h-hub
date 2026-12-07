@@ -53,6 +53,7 @@ const (
 	keysPath       = "/etc/hhub"
 	keysPref       = "keys-"
 	composeProject = "hhub"
+	runtimeImage   = "${HHUB_RUNTIME_IMAGE:-hhub-harness-runtime:${HHUB_IMAGE_TAG:-local}}"
 )
 
 var composeTpl = template.Must(template.New("compose").Funcs(template.FuncMap{
@@ -103,6 +104,14 @@ services:
       - {{ . }}:/keys/{{ . }}
 {{- end }}
     networks: [hhub]
+  runtime-image:
+    image: ` + runtimeImage + `
+    pull_policy: never
+    entrypoint: ["/bin/sh", "-ec"]
+    command: ["test -x /svc"]
+    network_mode: none
+    read_only: true
+    restart: "no"
 {{- range .Services }}
   {{ .Name }}:
     image: hhub-{{ .Name }}:${HHUB_IMAGE_TAG:-local}
@@ -111,6 +120,9 @@ services:
     mem_limit: {{ .Mem }}
     cpus: {{ .CPU }}
     pids_limit: {{ .Pids }}
+{{- if eq .Name "ingress-gateway" }}
+    ports: ["127.0.0.1:${HHUB_FORM_BIND_PORT:-0}:9000"]
+{{- end }}
     environment:
 {{- range .Env }}
       {{ .K }}: {{ .V }}
@@ -124,6 +136,9 @@ services:
     depends_on:
       postgres: {condition: service_healthy}
       keydist: {condition: service_completed_successfully}
+{{- if eq .Name "spawn-controller" }}
+      runtime-image: {condition: service_completed_successfully}
+{{- end }}
     networks:
 {{- range .Networks }}
       {{ .Name }}:
@@ -182,13 +197,15 @@ networks:
   hhub:
     name: ${HHUB_PROJECT:-hhub}
     internal: true
-  # hhub-space is the space zone: runtimes join only this net and can
-  # reach just the services their descriptor edges name.
+  # hhub-space is the space zone: runtimes join only this net.
   hhub-space:
     name: ${HHUB_PROJECT:-hhub}-space
     internal: true
-  # hhub-egress is the only net with outbound; egress-zone services
-  # and the cliproxy upstream live here.
+  # hhub-connectors is the leased connector plane: the proxy is its only service.
+  hhub-connectors:
+    name: ${HHUB_PROJECT:-hhub}-connectors
+    internal: true
+  # hhub-egress is the only net with outbound.
   hhub-egress:
     name: ${HHUB_PROJECT:-hhub}-egress
 `))
@@ -237,6 +254,10 @@ func (f *File) composeView() (composeView, error) {
 func (s Service) view(spaceTarget bool, endpointTable string, f *File) (svcView, error) {
 	v := svcView{Name: s.Name, Mem: s.Mem, CPU: s.CPU, Pids: s.Pids}
 	for _, e := range s.Env {
+		if e == "HHUB_SUB" {
+			v.Env = append(v.Env, envKV{K: e, V: s.Name})
+			continue
+		}
 		val, err := s.envValue(e, endpointTable, f)
 		if err != nil {
 			return v, err
@@ -307,6 +328,10 @@ func (s Service) networks(spaceTarget bool) []networkView {
 	for _, name := range names {
 		out = append(out, networkView{Name: name, Aliases: alias})
 	}
+	if s.Name == "egress-gateway" {
+		out[0].Aliases = strings.TrimPrefix(alias+", egress-control", ", ")
+		out = append(out, networkView{Name: "hhub-connectors"})
+	}
 	return out
 }
 
@@ -321,7 +346,6 @@ func (s Service) mounts() []string {
 	}
 	if s.Name == "spawn-controller" {
 		mounts = append(mounts, "/var/run/docker.sock:/var/run/docker.sock",
-			"hhub-space-worker-sockets:/run/hhub-worker-slots:ro",
 			"/sys/fs/cgroup/docker:/run/hhub-cgroup/docker")
 	}
 	if s.Name == "identity-hub" || s.Name == "credential-broker" {
@@ -334,23 +358,30 @@ func (s Service) mounts() []string {
 // service identity. A name outside it (and the per-service cases
 // below) fails generation.
 var envFixed = map[string]string{
-	"HHUB_KEYS":          keysPath,
-	"HHUB_KEK_PATH":      "/run/hhub-secrets/seal-kek",
-	"HHUB_CONFIG":        keysPath + "/config.json",
-	"HHUB_WORKER_POLICY": keysPath + "/worker-policy.json",
-	"HHUB_RUNTIME_IMAGE": "hhub-harness-runtime:${HHUB_IMAGE_TAG:-local}",
-	"HHUB_DOCKER_SOCK":   "/var/run/docker.sock",
-	"HHUB_DB_PATH":       "/data/broker.db",
-	"HHUB_NETWORK":       "${HHUB_PROJECT:-hhub}-space",
+	"HHUB_EGRESS_PRIVATE_MCP":   "${HHUB_EGRESS_PRIVATE_MCP:-}",
+	"HHUB_EGRESS_LOCAL_MCP":     "${HHUB_EGRESS_LOCAL_MCP:-}",
+	"HHUB_EGRESS_PRIVATE_PEERS": "${HHUB_EGRESS_PRIVATE_PEERS:-}",
+	"HHUB_FORM_ORIGIN":          "${HHUB_FORM_ORIGIN:-}",
+	"HHUB_KEYS":                 keysPath,
+	"HHUB_KEK_PATH":             "/run/hhub-secrets/seal-kek",
+	"HHUB_CONFIG":               keysPath + "/config.json",
+	"HHUB_WORKER_POLICY":        keysPath + "/worker-policy.json",
+	"HHUB_RUNTIME_IMAGE":        runtimeImage,
+	"HHUB_DOCKER_SOCK":          "/var/run/docker.sock",
+	"HHUB_DB_PATH":              "/data/broker.db",
+	"HHUB_NETWORK":              "${HHUB_PROJECT:-hhub}-space",
 }
 
 // envValue resolves each declared variable to its compose value.
 func (s Service) envValue(e, endpointTable string, f *File) (string, error) {
-	if e == "HHUB_SUB" {
-		return s.Name, nil
-	}
 	if e == "HHUB_ENDPOINTS" {
 		return endpointTable, nil
+	}
+	if e == "HHUB_CATALOG_SOURCES" {
+		return providerEnv(f.CatalogSources.Encode())
+	}
+	if e == "HHUB_EGRESS_WEB_SEARCH" {
+		return providerEnv(f.WebSearch.Encode())
 	}
 	if e == "HHUB_STORAGE" {
 		value, err := f.Storage()
@@ -373,16 +404,23 @@ func (s Service) envValue(e, endpointTable string, f *File) (string, error) {
 		return composeStorage(value), err
 	}
 	if e == "HHUB_DSN" {
-		db := dbIdent(s.Name)
+		db := strings.ReplaceAll(s.Name, "-", "_")
 		return "postgres://" + db + "@postgres:5432/" + db + "?sslmode=disable", nil
 	}
 	if e == "HHUB_DB_KEY" {
-		return "/run/hhub-secrets/" + dbIdent(s.Name) + "-db-key", nil
+		return "/run/hhub-secrets/" + strings.ReplaceAll(s.Name, "-", "_") + "-db-key", nil
 	}
 	if v, ok := envFixed[e]; ok {
 		return v, nil
 	}
 	return "", fmt.Errorf("descriptor: %s: no compose value for env %q", s.Name, e)
+}
+
+func providerEnv(raw string, err error) (string, error) {
+	if err != nil {
+		return "", fmt.Errorf("descriptor provider data: %w", err)
+	}
+	return strconv.Quote(raw), nil
 }
 
 func composeStorage(value string) string {
@@ -404,16 +442,16 @@ func (f *File) Storage() (string, error) {
 
 // SkillProjections returns the volume/path pair for generated skill files.
 func (f *File) SkillProjections() (string, error) {
-	mount, err := f.storageMount("tool-hub", "hhub-skill-projections")
-	if err != nil {
-		return "", err
-	}
-	return storagePair(mount), nil
+	return f.singleStoragePair("tool-hub", "hhub-skill-projections")
 }
 
 // MemoryVault returns the volume/path pair for published memory files.
 func (f *File) MemoryVault() (string, error) {
-	mount, err := f.storageMount("memory-hub", "memory-vault")
+	return f.singleStoragePair("memory-hub", "memory-vault")
+}
+
+func (f *File) singleStoragePair(service, volume string) (string, error) {
+	mount, err := f.storageMount(service, volume)
 	if err != nil {
 		return "", err
 	}
@@ -435,16 +473,4 @@ func (f *File) storageMount(service, volume string) (Mount, error) {
 
 func storagePair(m Mount) string {
 	return composeProject + "_" + m.Name + ":" + m.Path
-}
-
-func dbIdent(name string) string {
-	out := make([]byte, 0, len(name))
-	for i := 0; i < len(name); i++ {
-		if name[i] == '-' {
-			out = append(out, '_')
-		} else {
-			out = append(out, name[i])
-		}
-	}
-	return string(out)
 }

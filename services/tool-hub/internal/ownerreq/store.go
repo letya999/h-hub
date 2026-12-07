@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	orv1 "github.com/letya999/h-hub/contracts/ownerreq/v1"
 	"time"
 
 	tv1 "github.com/letya999/h-hub/contracts/task/v1"
@@ -51,7 +52,7 @@ func (s *Server) load(ctx context.Context, id string) (request, error) {
 		&r.external, &r.chat, &r.topic, &r.conv, &r.job, &r.run, &r.kind,
 		&r.prompt, &opts, &r.answer, &r.state, &deadline, &r.action, &r.actionResult, &r.usedAt)
 	if err == sql.ErrNoRows {
-		return r, errRequestNotFound()
+		return r, orv1.RequestNotFound()
 	}
 	if err != nil {
 		return r, fmt.Errorf("request read: %w", err)
@@ -70,15 +71,6 @@ func recordAnswer(ctx context.Context, tx *sql.Tx, id, answer, by string) error 
 		WHERE id=$1`, id, answer, by, durablePrefix)
 	if err != nil {
 		return fmt.Errorf("request answer: %w", err)
-	}
-	return nil
-}
-
-func (s *Server) setDelivery(ctx context.Context, id, delivery string) error {
-	_, err := s.db.ExecContext(ctx,
-		`UPDATE owner_requests SET delivery_id=$2 WHERE id=$1`, id, delivery)
-	if err != nil {
-		return fmt.Errorf("request delivery: %w", err)
 	}
 	return nil
 }

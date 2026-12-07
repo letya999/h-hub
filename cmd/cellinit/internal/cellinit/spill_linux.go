@@ -93,7 +93,3 @@ func (s *spillWriter) close() error {
 	}
 	return nil
 }
-
-func (s *spillWriter) remove() error {
-	return errors.Join(s.close(), os.Remove(s.path))
-}

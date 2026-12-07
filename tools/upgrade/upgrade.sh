@@ -18,10 +18,12 @@ if ! docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "${prefix}too
   exit 1
 fi
 previous_services="identity-hub task-engine channel-hub spawn-controller model-gateway tool-hub credential-broker"
-services="$previous_services memory-hub"
-if docker inspect "${prefix}memory-hub" >/dev/null 2>&1; then
-  previous_services="$services"
-fi
+services="$previous_services memory-hub egress-gateway ingress-gateway"
+for s in memory-hub egress-gateway ingress-gateway; do
+  if docker inspect "$prefix$s" >/dev/null 2>&1; then
+    previous_services="$previous_services $s"
+  fi
+done
 prev="$(mktemp)"
 trap 'rm -f "$prev"' EXIT
 for s in $previous_services; do
@@ -74,9 +76,9 @@ echo "upgrade: activation or smoke failed; restoring previous pins" >&2
 while read -r s img; do
   docker tag "$img" "hhub-$s:${HHUB_IMAGE_TAG:-local}"
 done <"$prev"
-if test "$previous_services" != "$services"; then
-  docker compose stop memory-hub
-fi
+for s in memory-hub egress-gateway ingress-gateway; do
+  if ! grep -q "^$s " "$prev"; then docker compose stop "$s"; fi
+done
 docker compose up -d --wait --no-deps $previous_services
 echo "upgrade: rolled back" >&2
 exit 1

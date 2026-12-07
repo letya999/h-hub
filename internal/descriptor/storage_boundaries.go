@@ -13,7 +13,6 @@ func checkStorageBoundaries(f *File) error {
 		"hhub-render":            "spawn-controller",
 		"hhub-workspace":         "tool-hub",
 		"hhub-skill-projections": "tool-hub",
-		"test-docker-sock":       "infrastructure/test-dockerd",
 	}
 	if owner, reused := owners[f.Postgres.Volume]; reused {
 		return fmt.Errorf("descriptor: Postgres cannot use the volume owned by %s", owner)

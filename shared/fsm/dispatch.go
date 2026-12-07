@@ -5,13 +5,17 @@ import (
 	"database/sql"
 	"time"
 
+	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/log"
 )
+
+const outboxAttempts = 8
 
 // OutboxPass selects one durable lane and its retry interval.
 type OutboxPass struct {
 	Now       func() time.Time
 	Kind      string
+	SkipTopic string
 	OtherKind bool
 	Limit     int
 	Retry     time.Duration
@@ -29,18 +33,31 @@ func DispatchOutbox(ctx context.Context, db *sql.DB, pass OutboxPass, handle Eff
 	}
 	for _, row := range rows {
 		done, err := handle(ctx, row)
+		result := settleEffect(pass, row, done, err)
 		if err != nil {
-			logger.Error(ctx, "outbox effect "+row.Topic, err, "machine", row.MachineID)
+			logger.Error(ctx, "outbox effect "+row.Topic, err, "machine", row.MachineID, "terminal", result.done, "attempt", row.Attempts+1)
 		}
-		if done && err == nil {
-			err = MarkDone(ctx, db, "fsm", row.Seq)
-		} else {
-			err = DeferEffect(ctx, db, "fsm", row.Seq, pass.Now().Add(pass.Retry))
-		}
-		if err != nil {
+		if err := recordEffect(ctx, db, row, result); err != nil {
 			logger.Error(ctx, "outbox record", err)
 		}
 	}
+}
+
+func settleEffect(pass OutboxPass, row OutEffect, done bool, err error) effectSettlement {
+	now := pass.Now()
+	if err == nil {
+		return effectSettlement{due: now.Add(pass.Retry), done: done}
+	}
+	code := herrors.CodeOf(err)
+	switch code {
+	case herrors.CodeNotFound, herrors.CodeInvalid, herrors.CodeForbidden, herrors.CodeUnauthorized:
+		return effectSettlement{due: now, done: true, failed: true, code: string(code)}
+	}
+	if row.Attempts >= outboxAttempts-1 {
+		return effectSettlement{due: now, done: true, failed: true, code: string(herrors.CodeUncertain)}
+	}
+	delay := min(pass.Retry<<row.Attempts, time.Minute)
+	return effectSettlement{due: now.Add(delay), failed: true}
 }
 
 func outboxBatch(ctx context.Context, db *sql.DB, pass OutboxPass) ([]OutEffect, error) {

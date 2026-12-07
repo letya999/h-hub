@@ -1,5 +1,6 @@
-# Owner-only changes (enforcement.md 8): thresholds, baselines,
-# modules, acceptance scenarios, ADRs.
+# Owner decisions and repository gates.
+/AGENTS.md                     @letya999
+/.githooks/                    @letya999
 /adr/                          @letya999
 /.golangci.yml                 @letya999
 /.gitleaks.toml                @letya999
@@ -11,6 +12,4 @@
 /tools/                        @letya999
 /.github/                      @letya999
 /docs/vision.md                @letya999
-/docs/decisions.md             @letya999
 /docs/proof.md                 @letya999
-/docs/phases/plan.md           @letya999

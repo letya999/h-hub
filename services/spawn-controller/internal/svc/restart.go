@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"time"
 
 	hv1 "github.com/letya999/h-hub/contracts/harness/v1"
@@ -36,20 +37,26 @@ func queueRestart(ctx context.Context, tx *sql.Tx, topic string, r sv1.RestartRe
 	return nil
 }
 
-func acceptRestart(s *Server, ctx context.Context, r sv1.RestartReq) (sv1.RestartResp, error) {
+func acceptRestart(db *sql.DB, ctx context.Context, r sv1.RestartReq) (sv1.RestartResp, error) {
 	var out sv1.RestartResp
-	if r.Space == "" || r.Digest == "" || r.Key == "" {
+	if r.Space == "" || r.Key == "" || !r.CatalogChanged && r.Digest == "" {
 		return out, herrors.New(herrors.CodeInvalid, "err.missing-input")
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return out, fmt.Errorf("restart begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
-	if err := knownRestartDigest(ctx, tx, r); err != nil {
+	defer tx.Rollback()
+	space, err := spaceForUpdate(ctx, tx, r.Space)
+	if errors.Is(err, sql.ErrNoRows) {
+		return out, herrors.New(herrors.CodeNotFound, "err.not-found")
+	}
+	if err != nil {
 		return out, err
 	}
-	if _, err := spaceForUpdate(ctx, tx, r.Space); err != nil {
+	if r.CatalogChanged {
+		r.Digest = space.digest
+	} else if err := knownRestartDigest(ctx, tx, r); err != nil {
 		return out, err
 	}
 	if err := queueRestart(ctx, tx, restartIdle, r); err != nil {
@@ -136,7 +143,7 @@ func restartWhenIdle(s *Server, ctx context.Context, r sv1.RestartReq) error {
 	if err != nil {
 		return fmt.Errorf("restart idle begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
+	defer tx.Rollback()
 	active, err := spaceForUpdate(ctx, tx, r.Space)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
@@ -148,6 +155,7 @@ func restartWhenIdle(s *Server, ctx context.Context, r sv1.RestartReq) error {
 	if err != nil || !ok || !r.CatalogChanged && (rt.digest == r.Digest || rt.digest == active.digest) {
 		return err
 	}
+	r.Digest = active.digest
 	if err := parkForRestart(s, ctx, tx, r, rt); err != nil {
 		return err
 	}
@@ -167,18 +175,14 @@ func parkForRestart(s *Server, ctx context.Context, tx *sql.Tx, r sv1.RestartReq
 	case "starting":
 		return errRestartBusy
 	case "warm", "busy":
-		call, cancel := context.WithTimeout(ctx, 4*time.Second)
-		defer cancel()
-		client, err := restartPeer(s, call, "harness-runtime", rt.endpoint)
+		idle, liveCatalog, err := prepareRuntimeRestart(ctx, s, r, rt)
 		if err != nil {
 			return err
 		}
-		harness := hv1.Client{T: hv1.HTTP{C: client}}
-		ack, err := harness.PrepareRestart(call, hv1.PrepareRestartReq{Space: r.Space, Key: r.Key})
-		if err != nil {
-			return fmt.Errorf("park runtime: %w", err)
+		if liveCatalog {
+			return refreshRenderedCatalog(s, ctx, tx, r.Space)
 		}
-		if !ack.Idle {
+		if !idle {
 			return errRestartBusy
 		}
 	default:
@@ -188,4 +192,41 @@ func parkForRestart(s *Server, ctx context.Context, tx *sql.Tx, r sv1.RestartReq
 	}
 	_, err := drainRuntimeTx(s, ctx, tx, r.Space, "passport")
 	return err
+}
+
+func prepareRuntimeRestart(ctx context.Context, s *Server, r sv1.RestartReq, rt runtimeRow) (bool, bool, error) {
+	call, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	client, err := restartPeer(s, call, "harness-runtime", rt.endpoint)
+	if err != nil {
+		return false, false, err
+	}
+	harness := hv1.Client{T: hv1.HTTP{C: client}}
+	probe := hv1.PrepareRestartReq{Space: r.Space, Key: r.Key, CatalogOnly: r.CatalogChanged && rt.digest == r.Digest}
+	ack, err := harness.PrepareRestart(call, probe)
+	if probe.CatalogOnly && herrors.CodeOf(err) == herrors.CodeInvalid {
+		// Runtimes from before live publication reject the added request field.
+		probe.CatalogOnly = false
+		ack, err = harness.PrepareRestart(call, probe)
+	}
+	if err != nil {
+		return false, false, fmt.Errorf("park runtime: %w", err)
+	}
+	return ack.Idle, probe.CatalogOnly && ack.LiveCatalog, nil
+}
+
+func refreshRenderedCatalog(s *Server, ctx context.Context, tx *sql.Tx, space string) error {
+	sp, err := spaceForUpdate(ctx, tx, space)
+	if err != nil {
+		return err
+	}
+	p, err := specPassports(sp)
+	if err != nil {
+		return err
+	}
+	tools, err := s.projectTools(ctx, sp, p)
+	if err != nil {
+		return err
+	}
+	return renderTools(filepath.Join(s.deps.Storage.Render.Path, sp.id, sp.digest), p.Tools, tools.ActiveConnectors)
 }

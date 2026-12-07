@@ -4,7 +4,6 @@ package svc
 
 import (
 	"encoding/json"
-	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"path"
@@ -14,7 +13,9 @@ import (
 	"time"
 
 	cv1 "github.com/letya999/h-hub/contracts/channel/v1"
+	credv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	orv1 "github.com/letya999/h-hub/contracts/ownerreq/v1"
+	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
 	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/locale"
@@ -25,6 +26,56 @@ type telegramReplyCall struct {
 	method, text string
 	messageID    int64
 	threadID     int64
+}
+
+func TestMockDeliversAnOwnerBoundLoopbackForm(t *testing.T) {
+	t.Parallel()
+	const invariant = "adr.mock-credential-form.private-origin"
+	testkit.Req(t, invariant)
+	db, key := schemaDB(t)
+	bind := credv1.ConnectorBinding{Request: "req-mock-form-proof", Owner: "mock-owner", Space: "mock-space",
+		Recipe: "remote:fixture@1", Scope: "fixture-scope", Fields: "api_key"}
+	broker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var got credv1.OpenConnectorFormReq
+		if r.URL.Path != "/v1/OpenConnectorForm" || json.NewDecoder(r.Body).Decode(&got) != nil ||
+			!got.Loopback || got.Principal != "" || got.Binding != bind {
+			t.Error("mock requested the wrong form or tried to acquire a Telegram token")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		httpapi.WriteJSON(w, credv1.OpenConnectorFormResp{State: "open", BrowserTicket: "fixture-ticket"})
+	}))
+	t.Cleanup(broker.Close)
+	s := New("channel-hub", db, Deps{IdentityURL: idStub(t).URL, BrokerURL: broker.URL, SelfKey: key,
+		FormOrigin: "http://127.0.0.1:18719", Now: time.Now})
+	request := cv1.DeliverRequestReq{Request: cv1.CredentialFormPrefix + bind.Request, Owner: bind.Owner,
+		Channel: "mock", External: "mock-form-owner", Kind: cv1.CredentialFormKind, Prompt: "Enter the credential.",
+		Deadline: s.now().Add(time.Minute).Unix(), Form: &bind}
+	ops := &requestOps{s}
+	wrong := bind
+	wrong.Space = "different-space"
+	request.Form = &wrong
+	_, err := ops.deliverRequest(t.Context(), request)
+	testkit.Deny(t, invariant, herrors.CodeOf(err) == herrors.CodeForbidden)
+	request.Form = &bind
+	delivered, err := ops.deliverRequest(t.Context(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done, err := s.send(t.Context(), delivered.Delivery); err != nil || !done {
+		t.Fatalf("mock form delivery: %v %v", done, err)
+	}
+	var link string
+	if err := db.QueryRowContext(t.Context(), `SELECT body FROM mock_outbox WHERE external_id=$1 AND delivery_id=$2`,
+		request.External, delivered.Delivery).Scan(&link); err != nil || !strings.HasSuffix(link, "#fixture-ticket") {
+		t.Fatalf("approved link did not arrive at the private mock address: %v", err)
+	}
+	s.deps.FormOrigin = "https://chat.example.test"
+	bind.Request = "req-public-form-proof"
+	request.Request = cv1.CredentialFormPrefix + bind.Request
+	if _, err := ops.deliverRequest(t.Context(), request); herrors.CodeOf(err) != herrors.CodeForbidden {
+		t.Fatalf("mock unexpectedly opened a public form: %v", err)
+	}
 }
 
 func TestTelegramClosesOneLocalizedApprovalKeyboard(t *testing.T) {
@@ -60,6 +111,96 @@ func TestTelegramClosesOneLocalizedApprovalKeyboard(t *testing.T) {
 	if err := s.db.QueryRowContext(ctx, `SELECT options::text FROM request_links WHERE request_id=$1`, req.Request).Scan(&labels); err != nil ||
 		labels != `["Да", "Нет"]` {
 		t.Fatalf("approval labels = %q, err=%v", labels, err)
+	}
+}
+
+func TestPublicCredentialOfferSendsOnlyTheLinkToLinkedTelegramUser(t *testing.T) {
+	t.Parallel()
+	testkit.Req(t, "adr.ingress-ownership.paired-form")
+	const code = "one-time-fixture-code"
+	principals := make(chan credv1.Principal, 1)
+	broker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var opened credv1.OpenConnectorFormReq
+		if r.URL.Path != "/v1/OpenConnectorForm" || json.NewDecoder(r.Body).Decode(&opened) != nil ||
+			opened.Loopback || !opened.Principal.Valid() || opened.Binding.Space != "space-t1" {
+			t.Error("public pairing was issued to the wrong audience")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		principals <- opened.Principal
+		httpapi.WriteJSON(w, credv1.OpenConnectorFormResp{State: "unpaired", BrowserTicket: code})
+	}))
+	t.Cleanup(broker.Close)
+	s := telegramReplyServer(t, make(chan telegramReplyCall, 1))
+	s.deps.BrokerURL, s.deps.FormOrigin = broker.URL, "https://forms.example"
+	b := credv1.ConnectorBinding{Request: "req-public-telegram", Owner: "tguser1", Space: "space-t1",
+		Recipe: "remote:fixture@1", Scope: "fixture-scope", Fields: "api_key"}
+	req := cv1.DeliverRequestReq{Request: "form-" + b.Request, Owner: b.Owner, Form: &b,
+		Kind: cv1.CredentialFormKind, Prompt: "Enter credentials.", Deadline: s.now().Add(time.Minute).Unix(),
+		Channel: "telegram", Chat: "480637186", Topic: "17"}
+	ops := &requestOps{s}
+	_, err := ops.deliverRequest(t.Context(), req)
+	testkit.Deny(t, "adr.ingress-ownership.paired-form", herrors.CodeOf(err) == herrors.CodeForbidden)
+	req.Topic = ""
+	out, err := ops.deliverRequest(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	var got credv1.Principal
+	select {
+	case got = <-principals:
+	default:
+		t.Fatal("broker did not receive the channel principal")
+	}
+	target := reqTarget{channel: req.Channel, external: req.Chat}
+	if again, err := registerCredentialPrincipal(ctx, s.db, b.Owner, b.Space, target); err != nil || again != got {
+		t.Fatalf("replayed channel address changed its principal: %v", err)
+	}
+	answer := inputRow{channel: req.Channel, external: req.Chat}
+	link := linkRow{owner: b.Owner, credentialSpace: b.Space}
+	if principal, err := credentialPrincipal(ctx, s.db, answer, link); err != nil || principal != got {
+		t.Fatalf("channel could not recover its issued principal: %v", err)
+	}
+	link.credentialSpace = "space-foreign"
+	if principal, err := credentialPrincipal(ctx, s.db, answer, link); err != nil || principal != "" {
+		t.Fatalf("foreign space resolved the private chat principal: %v", err)
+	}
+	var body, options string
+	err = s.db.QueryRowContext(t.Context(), `SELECT d.body,l.options::text FROM deliveries d
+		JOIN request_links l ON l.delivery_id=d.id WHERE d.id=$1`, out.Delivery).Scan(&body, &options)
+	if err != nil || strings.Contains(body, code) || strings.Contains(options, code) ||
+		!strings.Contains(options, "https://forms.example/connector-form/"+b.Request) {
+		t.Fatalf("public form URL and private pairing were not delivered separately: %v", err)
+	}
+}
+
+func TestBrowserComparisonCodeOnlyRenderedAtSend(t *testing.T) {
+	t.Parallel()
+	calls := make(chan telegramReplyCall, 1)
+	s := telegramReplyServer(t, calls)
+	pair := credv1.BrowserPairing{ID: "YWJjZGVmZ2hpamtsbW5vcA", ExpiresAt: s.now().Add(time.Minute).Unix()}
+	b := credv1.ConnectorBinding{Request: "req-browser-fixture", Owner: "tguser1", Space: "space-t1",
+		Recipe: "remote:fixture@1", Fields: "api_key"}
+	req := cv1.DeliverRequestReq{Request: cv1.BrowserPairingPrefix + pair.ID, Owner: b.Owner, Form: &b,
+		Kind: cv1.BrowserPairingKind, Prompt: "Confirm the browser.", Deadline: pair.ExpiresAt,
+		Options: []string{"Confirm", "This isn't me"}, Pairing: &pair, Channel: "telegram", Chat: "480637186"}
+	o := &requestOps{s}
+	first, err := o.deliverRequest(t.Context(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next, err := o.deliverRequest(t.Context(), req); err != nil || next != first {
+		t.Fatalf("repeated publication created another Telegram prompt: %v", err)
+	}
+	if done, err := s.send(t.Context(), first.Delivery); !done || err != nil {
+		t.Fatalf("send comparison prompt: %t %v", done, err)
+	}
+	text := locale.T(locale.EN, "form.pair-code", "code", pair.Code())
+	assertTelegramCalls(t, calls, []telegramReplyCall{{method: "sendMessage", text: text}})
+	var body string
+	if err := s.db.QueryRowContext(t.Context(), `SELECT body FROM deliveries WHERE id=$1`, first.Delivery).Scan(&body); err != nil || strings.Contains(body, pair.Code()) {
+		t.Fatalf("comparison code persisted outside the Telegram call: %v", err)
 	}
 }
 
@@ -163,37 +304,6 @@ func TestTelegramProgressThrottleSurvivesRestart(t *testing.T) {
 	})
 }
 
-func TestTelegramProgressBackfillUsesWaitTransition(t *testing.T) {
-	t.Parallel()
-	s := telegramReplyServer(t, make(chan telegramReplyCall, 1))
-	r := waitingTelegramIntake(t, s, "ru")
-	if err := s.completeText(t.Context(), r, "failure", phaseKey("failed")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.db.ExecContext(t.Context(), `UPDATE deliveries SET progress=false WHERE intake_id=$1`, r.id); err != nil {
-		t.Fatal(err)
-	}
-	migration, err := fs.ReadFile(Migrations(), "migrations/0006_telegram_progress.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, backfill, ok := strings.Cut(string(migration), ";")
-	if !ok {
-		t.Fatal("progress backfill statement missing")
-	}
-	if _, err := s.db.ExecContext(t.Context(), backfill); err != nil {
-		t.Fatal(err)
-	}
-	var progressText string
-	if err := s.db.QueryRowContext(t.Context(), `SELECT string_agg(body, ' | ') FROM deliveries
-		WHERE intake_id=$1 AND progress`, r.id).Scan(&progressText); err != nil {
-		t.Fatal(err)
-	}
-	if progressText != "Выполняю…" {
-		t.Fatalf("backfilled progress deliveries: %q", progressText)
-	}
-}
-
 func TestTelegramLostPostReceiptDoesNotResend(t *testing.T) {
 	t.Parallel()
 	const answer = "answer sent once"
@@ -243,6 +353,33 @@ func TestTelegramLostEditReceiptRestoresKnownMessage(t *testing.T) {
 	edit := telegramReplyCall{method: "editMessageText", text: answer, messageID: 71}
 	assertTelegramCalls(t, calls, []telegramReplyCall{
 		{method: "sendMessage", text: "Working…", threadID: 12}, edit, edit,
+	})
+}
+
+func TestTelegramOperationStatusWithoutIntake(t *testing.T) {
+	t.Parallel()
+	calls := make(chan telegramReplyCall, 3)
+	s := telegramReplyServer(t, calls)
+	st := installStatus(nil)
+	st.Kind, st.Title = "connector-removal", "Connector removal"
+	st.Steps = []cv1.OperationStep{{ID: "cleanup", Label: "Cleanup verified for 0 of 2", State: cv1.StepRunning}}
+	target := reqTarget{channel: "telegram", chat: "81", topic: "thr:12"}
+	o := &statusOps{s}
+	if err := o.commitStatus(t.Context(), target, st); err != nil {
+		t.Fatal(err)
+	}
+	st.Revision++
+	st.Steps[0] = cv1.OperationStep{ID: "cleanup", Label: "Cleanup verified for 2 of 2", State: cv1.StepDone, Detail: "\nRemoved: clock, metrics"}
+	st.Outcome, st.Notify = &cv1.OperationResult{State: "done"}, true
+	for range 2 {
+		if err := o.commitStatus(t.Context(), target, st); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sendReplyDeliveries(t, s, "")
+	assertTelegramCalls(t, calls, []telegramReplyCall{
+		{method: "sendMessage", text: "Connector removal\n● Cleanup verified for 0 of 2", threadID: 12},
+		{method: "sendMessage", text: "Connector removal — completed\n✓ Cleanup verified for 2 of 2\nRemoved: clock, metrics", threadID: 12},
 	})
 }
 

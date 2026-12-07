@@ -1,2 +1,2 @@
 #!/bin/sh
-exec just gates
+exec just commit-gate

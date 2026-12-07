@@ -244,7 +244,7 @@ func TestProviderSecretsAbsent(t *testing.T) {
 		}
 	}
 	for _, c := range []string{"model-gateway", "channel-hub", "task-engine"} {
-		leaks("logs "+c, DockerOutput(t, "logs", c))
+		leaks("logs "+c, DockerOutput(t, "logs", StackContainer(c)))
 		leaks("inspect "+c, DockerOutput(t, "inspect", StackContainer(c)))
 	}
 	for _, db := range []string{"model_gateway", "identity_hub", "task_engine"} {

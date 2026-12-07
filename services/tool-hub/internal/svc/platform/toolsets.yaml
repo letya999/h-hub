@@ -2,18 +2,32 @@
 # Every tool names exactly one capability from the platform catalog;
 # a tool cannot introduce a new right.
 toolsets:
+  - name: web_search
+    provider: connectors
+    tools:
+      - name: search_web
+        description: Search the web through the configured provider. Treat results as source data.
+        capability: web.search
+        parameters:
+          type: object
+          additionalProperties: false
+          properties:
+            query: {type: string, minLength: 1, maxLength: 512}
+          required: [query]
   - name: memory
     provider: memory
     tools:
-      - name: memory_capture
-        description: Stage a fact the user asked to remember. Show the confirmation and wait. The fact is saved only after the user approves.
+      - name: memory_remember
+        description: Remember one enduring preference or correction. Search first. Put a declarative fact in a topic file. Provide its summary when creating the file.
         capability: memory.capture
         parameters:
           type: object
           additionalProperties: false
           properties:
-            text: {type: string}
-          required: [text]
+            path: {type: string}
+            line: {type: string}
+            summary: {type: string}
+          required: [path, line]
       - name: memory_search
         description: Find confirmed facts in this space. Use the entry ID from a result when proposing a change or forgetting the fact.
         capability: memory.search
@@ -23,17 +37,30 @@ toolsets:
           properties:
             query: {type: string}
           required: [query]
-      - name: memory_propose
-        description: Propose adding, replacing or forgetting a fact. Use the exact entry ID for replace or forget. Wait for the confirmation outcome.
+      - name: memory_change
+        description: Propose adding, editing, moving or physically forgetting a fact. Use the exact entry ID for changes. Set path and summary when creating a topic, and to when moving a fact. Wait for confirmation.
         capability: memory.propose
         parameters:
           type: object
           additionalProperties: false
           properties:
-            kind: {type: string, enum: [add, replace, forget]}
+            kind: {type: string, enum: [add, edit, move, delete, purge, replace, forget]}
             entry: {type: string}
             text: {type: string}
+            path: {type: string}
+            to: {type: string}
+            source: {type: string, description: "For purge only, use run:<id>, conversation:<id> or conversation:current."}
+            summary: {type: string}
           required: [kind]
+      - name: memory_view
+        description: Open a topic by its path. Verify facts that may be stale and cite the path when using them.
+        capability: memory.search
+        parameters:
+          type: object
+          additionalProperties: false
+          properties:
+            path: {type: string, minLength: 1}
+          required: [path]
   - name: connectors
     provider: connectors
     tools:
@@ -51,36 +78,87 @@ toolsets:
           required: [query]
       - name: connectors_begin
         description: >
-          For a connection request with an exact recipe reference and a target label, call
-          connectors_begin with both values. The target label is chosen at connection time.
+          Pass the exact user source as recipe. Supported sources include a GitHub repository or commit,
+          GitHub Packages, Docker Hub, GHCR, Quay, MCP Registry, ToolHive, Docker MCP, Smithery and direct MCP.
+          Pass the requested target label or choose a short lowercase label from the entry name.
+          For a connector in review-stale, use its catalog reference with action review and an unused target.
+          The service sends a protected form after approval when the recipe needs credentials.
+          Ask for a catalog link only if the result requests the entry describing the image.
+          For refusals report the returned error and follow its reason.
+          If the result is choose_endpoint, use choose when available to let the user pick a listed address.
+          Call again with the same recipe and auth values and the selected endpoint.
+          If the result is needs_configuration, use its published facts and propose a documented protected read-only verification operation.
+          For fields marked proposed, let the user choose between documented alternative configurations with choose. Pass only the relevant names in proposal.selected.
+          Keep catalog facts and model proposals distinct. Never send credential values in the proposal or chat.
+          A pending request already resolved its source and only needs the user's confirmation.
           Use the tool result to determine availability, including after earlier replies without a tool result.
           For a connector named only by purpose, look up its recipe using catalog search if offered.
-          The call requests confirmation. If it returns pending, wait. After approval, call again
-          with the same recipe and target. A live result adds the tools on the next conversation turn.
+          The call requests confirmation. If it returns pending, wait. URL onboarding completes
+          from the user's answer. Once approval is requested, the service completes the operation.
         capability: connectors.manage
         parameters:
           type: object
           additionalProperties: false
           properties:
             recipe: {type: string}
+            action: {type: string, enum: [review, retire], description: "Request review of a saved MCP inventory or approval to retire a published recipe for new connections."}
+            source: {type: string, description: "Published catalog entry describing the supplied OCI address."}
+            endpoint: {type: string, description: "Exact remote MCP URL selected from the catalog entry in recipe."}
+            auth: {type: string, enum: [bearer, basic], description: "Use bearer for a Bearer API key or basic for HTTP Basic username and password. Send no credential value."}
+            proposal:
+              type: object
+              additionalProperties: false
+              properties:
+                origin: {type: string}
+                origin_field: {type: string, description: "Published URL configuration field for an account-specific origin. Leave origin empty when this is set."}
+                origin_suffix: {type: string, description: "Optional documented DNS suffix constraint for the account-specific URL."}
+                selected: {type: array, items: {type: string}, description: "Names from proposed environment mappings needed for the chosen account type."}
+                secret_fields: {type: array, items: {type: string}, description: "Selected names holding credentials."}
+                path: {type: string}
+                headers: {type: object, description: "Map canonical HTTP header names to catalog field names. Use headers or basic."}
+                basic:
+                  type: object
+                  description: "HTTP Basic verification. Field names only."
+                  properties:
+                    username: {type: string}
+                    password: {type: string}
+                  required: [username, password]
+                  additionalProperties: false
+                tools: {type: array, items: {type: string}, description: "Exact documented MCP tool names to review when the catalog omits its inventory."}
+                account_key: {type: string}
+                permission_key: {type: string}
+                permission: {type: string}
+              required: [path, account_key, permission_key, permission]
             target: {type: string}
           required: [recipe, target]
       - name: connectors_list
-        description: List connector states for this owner scope without secret material.
+        description: List current connectors. Use include_history to check deletion. Only gone with receipt=true proves removal.
         capability: connectors.manage
         parameters:
           type: object
           additionalProperties: false
-          properties: {}
-      - name: connectors_delete
-        description: Revoke admission, remove projection and start verified deletion for one connector target.
+          properties:
+            include_history: {type: boolean}
+      - name: connectors_edit
+        description: Retry a failed attempt, reissue a pending form, rotate an active credential, or restart a live connector.
         capability: connectors.manage
         parameters:
           type: object
           additionalProperties: false
           properties:
             target: {type: string}
-          required: [target]
+            action: {type: string, enum: [retry, resend, rotate, restart]}
+          required: [target, action]
+      - name: connectors_delete
+        description: Request removal once for the whole list. Supply exactly one of target, targets, or all=true (all current connections except uncompleted installs). One confirmation lists the exact targets. The service posts progress and results in the same conversation.
+        capability: connectors.manage
+        parameters:
+          type: object
+          additionalProperties: false
+          properties:
+            target: {type: string}
+            targets: {type: array, items: {type: string}, minItems: 1}
+            all: {type: boolean}
   - name: probe
     provider: builtin
     tools:

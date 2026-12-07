@@ -3,25 +3,24 @@ package gates
 import (
 	"bytes"
 	"encoding/json"
-	"path/filepath"
+	"strings"
 	"testing"
 )
 
 func TestTraceExecutedRequiresPassedRefusal(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
-	mustTraceDir(t, filepath.Join(root, "docs"))
-	mustTraceFile(t, filepath.Join(root, "go.mod"), "module example.test\n")
+	writeFixture(t, root, "go.mod", "module example.test\n")
 	row := "| `sys.store-missing` | proved | task-engine | [TestMissing](../test/e2e/missing_test.go#TestMissing) | Missing database refuses startup. |\n"
-	mustTraceFile(t, filepath.Join(root, "docs", "proof.md"), row)
+	writeFixture(t, root, "docs/proof.md", row)
 	for _, tc := range []struct {
-		name, action string
-		deny         bool
-		wantError    bool
+		name, scenario, action, output, child, want string
 	}{
-		{"passed refusal", "pass", true, false},
-		{"label only", "pass", false, true},
-		{"failed test", "fail", true, true},
+		{"passed refusal", "TestMissing", "pass", "TRACE_DENY sys.store-missing\n", "", ""},
+		{"label only", "TestMissing", "pass", "no refusal\n", "", "unproved scenarios"},
+		{"failed test", "TestMissing", "fail", "TRACE_DENY sys.store-missing\n", "", "unproved scenarios"},
+		{"passed subtest", "TestMissing/subtest", "pass", "TRACE_DENY sys.store-missing\n", "pass", ""},
+		{"failed subtest", "TestMissing/subtest", "pass", "TRACE_DENY sys.store-missing\n", "fail", "unproved scenarios"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -29,31 +28,42 @@ func TestTraceExecutedRequiresPassedRefusal(t *testing.T) {
 			for _, ev := range []testEvent{
 				{Action: "run", Package: "example.test/test/e2e", Test: "TestMissing"},
 				{Action: "output", Package: "example.test/test/e2e", Test: "TestMissing", Output: "TRACE_REQ sys.store-missing\n"},
-				{Action: "output", Package: "example.test/test/e2e", Test: "TestMissing", Output: denyOutput(tc.deny)},
+				{Action: "output", Package: "example.test/test/e2e", Test: tc.scenario, Output: tc.output},
+				{Action: tc.child, Package: "example.test/test/e2e", Test: tc.scenario},
 				{Action: tc.action, Package: "example.test/test/e2e", Test: "TestMissing"},
 			} {
 				if err := json.NewEncoder(&out).Encode(ev); err != nil {
 					t.Fatal(err)
 				}
 			}
-			checkTraceResult(t, TraceExecuted(root, bytes.NewReader(out.Bytes())), tc.wantError)
-			checkTraceResult(t, TraceSelected(root, &out, map[string]bool{"TestMissing": true}), tc.wantError)
+			checkExpectedRefusal(t, TraceExecuted(root, bytes.NewReader(out.Bytes())), tc.want)
+			checkExpectedRefusal(t, TraceSelected(root, &out, map[string]bool{"TestMissing": true}), tc.want)
 		})
 	}
-	checkTraceResult(t, TraceSelected(root, bytes.NewReader(nil), map[string]bool{"TestMissing": true}), true)
-	checkTraceResult(t, TraceSelected(root, bytes.NewReader(nil), map[string]bool{}), false)
+	checkExpectedRefusal(t, TraceSelected(root, bytes.NewReader(nil), map[string]bool{"TestMissing": true}), "unproved scenarios")
+	checkExpectedRefusal(t, TraceSelected(root, bytes.NewReader(nil), map[string]bool{}), "")
 }
 
-func checkTraceResult(t *testing.T, err error, wantError bool) {
-	t.Helper()
-	if (err != nil) != wantError {
-		t.Fatalf("trace result: %v", err)
+func TestPassingProofRequiresCIRunAndAncestor(t *testing.T) {
+	t.Parallel()
+	root, commit := gitRepo(t)
+	commit("test: record evidence", "changed.txt")
+	head, err := gitOut(root, "rev-parse", "HEAD")
+	if err != nil {
+		t.Fatal(err)
 	}
-}
-
-func denyOutput(deny bool) string {
-	if deny {
-		return "TRACE_DENY sys.store-missing\n"
+	commit("test: review evidence", "reviewed.txt")
+	sha := "`" + strings.TrimSpace(head) + "`"
+	const ci = "[CI run](https://github.com/letya999/h-hub/actions/runs/1234)"
+	check := func(line, want string) {
+		writeFixture(t, root, "docs/proof.md", line+"\n"+traceFixtureRows("", "deferred"))
+		checkExpectedRefusal(t, Trace(root), want)
 	}
-	return "no refusal\n"
+	check("- passing "+ci+" "+sha, "")
+	check("- passing "+sha, "needs a CI run link")
+	check("- passing "+ci, "needs a CI run link")
+	check("- passing "+ci+" "+sha[:8]+"`", "needs a CI run link")
+	check("- passing "+strings.Replace(ci, "/h-hub/", "/other/", 1)+" "+sha, "needs a CI run link")
+	gitRun(t, root, "checkout", "--detach", "origin/main")
+	check("- passing "+ci+" "+sha, "is not an ancestor of HEAD")
 }

@@ -44,6 +44,8 @@ type JobInfo struct {
 	Created string `json:"created"`
 }
 
+const OwnerRequestExpired = "owner request expired"
+
 // GetJobReq reads one job scoped to its owner.
 type GetJobReq struct {
 	ID string `json:"id"`
@@ -119,7 +121,7 @@ type RequestTurnReq struct {
 }
 
 func (r RequestTurnReq) Validate() error {
-	return herrors.Require(r.Job != "" && r.Run != "" && r.Request != "", "err.missing-input") //nolint:wrapcheck // contract error
+	return herrors.Require(r.Job != "" && r.Run != "" && r.Request != "", "err.missing-input")
 }
 
 // RequestTurnResp exposes the delivery context only for the request this

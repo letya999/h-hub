@@ -134,7 +134,7 @@ func applyOutbox(t *testing.T, conn *sql.DB, schema string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rows.Close() //nolint:errcheck // best-effort close
+	defer rows.Close()
 	for rows.Next() {
 		var seq int64
 		var payload []byte

@@ -49,7 +49,7 @@ func baseTerminalEnv() map[string]string {
 var errUnknownSession = herrors.New(herrors.CodeInvalid, "err.unknown-session")
 
 func invalidSlot(slot string) error {
-	return herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("slot", slot) //nolint:wrapcheck // shared error form
+	return herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("slot", slot)
 }
 
 // Execute starts one command and answers within its yield window.
@@ -66,7 +66,7 @@ func (t *Terminal) Execute(ctx context.Context, req wv1.ExecReq) (wv1.ExecResp, 
 		return wv1.ExecResp{}, err
 	}
 	if err := t.sess.register(sess); err != nil {
-		killSessionGroup(sess, syscall.SIGKILL) //nolint:errcheck // best-effort cleanup
+		err = errors.Join(err, killSessionGroup(sess, syscall.SIGKILL))
 		return wv1.ExecResp{}, err
 	}
 	yield := yieldWindow(req)
@@ -237,7 +237,9 @@ func (t *Terminal) Close(req wv1.CloseReq) (wv1.SessionResp, error) {
 		return wv1.SessionResp{Status: "exited"}, nil
 	}
 	if sess.isRunning() {
-		killSessionGroup(sess, signalFor(req.Signal)) //nolint:errcheck // gone groups are fine
+		if err := killSessionGroup(sess, signalFor(req.Signal)); err != nil {
+			return wv1.SessionResp{}, err
+		}
 		select {
 		case <-sess.done:
 		case <-time.After(2 * time.Second):

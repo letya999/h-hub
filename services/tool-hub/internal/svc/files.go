@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -16,14 +15,10 @@ import (
 	"github.com/letya999/h-hub/shared/auth"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/locale"
+	"github.com/letya999/h-hub/shared/workspacefs"
 )
 
-type fileArguments struct {
-	Path   string `json:"path"`
-	Text   string `json:"text"`
-	Before string `json:"before"`
-	Query  string `json:"query"`
-}
+type fileArguments = workspacefs.Arguments
 
 func (s *Server) invokeFiles(ctx context.Context, c toolCall) (json.RawMessage, error) {
 	a, err := decodeFileArguments(c.args)
@@ -41,15 +36,7 @@ func (s *Server) invokeFiles(ctx context.Context, c toolCall) (json.RawMessage, 
 	if err != nil {
 		return nil, err
 	}
-	result, err := s.workspace.runWorkspaceAction(c.claims.Space, nodes, workspaceRequest{Operation: op, fileArguments: a})
-	if err != nil {
-		return nil, fmt.Errorf("workspace %s: %w", op, err)
-	}
-	raw, err := json.Marshal(result)
-	if err != nil {
-		return nil, fmt.Errorf("workspace result: %w", err)
-	}
-	return raw, nil
+	return marshalJSON(s.workspace.runWorkspaceAction(c.claims.Space, nodes, workspaceRequest{Operation: op, fileArguments: a}))
 }
 
 func workspaceScope(s *Server, ctx context.Context, c toolCall) ([]sv1.WorkspaceNode, error) {
@@ -91,13 +78,6 @@ func (s *Server) fileApproval(ctx context.Context, c toolCall, a fileArguments) 
 		return nil, fmt.Errorf("file arguments: %w", err)
 	}
 	id := sha256.Sum256(append([]byte(c.name+"\x00"), canonical...))
-	prompt := locale.T(locale.EN, "tool.files.approve", "tool", c.name, "path", a.Path)
-	pending, err := ownerreq.ApproveAction(s.oreq, ctx, c.claims, hex.EncodeToString(id[:]), prompt)
-	if err != nil {
-		return nil, fmt.Errorf("file approval: %w", err)
-	}
-	if pending.State == "pending" {
-		return ownerRequestResult(pending)
-	}
-	return nil, nil
+	return approveToolEffect(ctx, s, c, ownerreq.ActionProposal{Key: fmt.Sprintf("%x", id),
+		Prompt: locale.T(locale.FromCode(c.language), "tool.files.approve", "tool", c.name, "path", a.Path)})
 }

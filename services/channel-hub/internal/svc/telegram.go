@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -14,6 +13,8 @@ import (
 	"github.com/letya999/h-hub/shared/fsm"
 	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/log"
+	"github.com/letya999/h-hub/shared/peertls"
+	"github.com/letya999/h-hub/shared/secretscan"
 )
 
 // telegramTokenRef is the broker object the owner installs with
@@ -64,7 +65,7 @@ func (ad *tgAdapter) lease(ctx context.Context) (string, error) {
 	if ad.token != "" && ad.s.now().Sub(ad.tokenAt) < tgLeaseRefresh {
 		return ad.token, nil
 	}
-	c, err := ad.credClient(ctx)
+	c, err := ad.s.brokerClient(ctx, nil)
 	if err != nil {
 		return "", err
 	}
@@ -122,11 +123,6 @@ func (ad *tgAdapter) pollOnce(ctx context.Context, l *log.L) {
 	}
 }
 
-// secretRe matches a KEY=value-looking message body — intercepted
-// before it can become chat history (blueprint: the channel deletes
-// the provider copy and teaches the safe path).
-var secretRe = regexp.MustCompile(`(?m)^[A-Z_][A-Z0-9_]{1,}=[^\s]{4,}`)
-
 // normalizeUpdate maps the wire update onto the conversation key
 // (channel, peer, chat, topic). A forum thread and a direct-message
 // topic are different fields — the prefixes keep them apart.
@@ -148,11 +144,11 @@ func normalizeUpdate(u tgRawUpdate) tgUpdate {
 	out.ChatID = m.Chat.ID
 	out.Topic = messageTopic(m)
 	switch {
+	case secretscan.Contains(m.Text) || secretscan.Contains(m.Caption):
+		out.Kind = "secret"
 	case len(m.Photo) > 0:
 		big := largestPhoto(m)
 		out.Kind, out.FileID, out.FileSize, out.Text = "photo", big.FileID, big.FileSize, m.Caption
-	case m.Text != "" && secretRe.MatchString(m.Text):
-		out.Kind = "secret"
 	case m.Text != "":
 		out.Kind, out.Text = "text", m.Text
 	}
@@ -219,7 +215,7 @@ func (ad *tgAdapter) admitUpdate(ctx context.Context, u tgUpdate) error {
 	if err != nil {
 		return fmt.Errorf("tg intake begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
+	defer tx.Rollback()
 	payload := fmt.Sprintf(`{"message_id":%d,"file_id":%q,"file_size":%d,"reply_to":%d,"language":%q}`,
 		u.MessageID, u.FileID, u.FileSize, u.ReplyTo, telegramLanguage(u.Language))
 	if u.Kind == "answer" {
@@ -280,7 +276,7 @@ func (ad *tgAdapter) setTGOffset(ctx context.Context, off int64) error {
 	if err != nil {
 		return fmt.Errorf("offset begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
+	defer tx.Rollback()
 	if err := setTGOffsetTx(ctx, tx, off); err != nil {
 		return err
 	}
@@ -299,21 +295,16 @@ func setTGOffsetTx(ctx context.Context, tx *sql.Tx, off int64) error {
 	return nil
 }
 
-// credClient builds a broker client with a fresh service token for
+// brokerClient builds a broker client with a fresh service token for
 // the credential-broker audience.
-func (ad *tgAdapter) credClient(ctx context.Context) (*credv1.Client, error) {
-	id, err := ad.s.identityClient(ctx)
+func (s *Server) brokerClient(ctx context.Context, peer *peertls.Identity) (*credv1.Client, error) {
+	token, err := serviceToken(ctx, s, "credential-broker")
 	if err != nil {
 		return nil, err
 	}
-	nonce, err := randomID("nonce-")
-	if err != nil {
-		return nil, err
+	wire := httpapi.NewClient(s.deps.BrokerURL, token)
+	if peer != nil {
+		wire = peer.Client(s.deps.BrokerURL, "credential-broker", token, 10*time.Second)
 	}
-	tok, err := id.IssueServiceToken(ctx, ad.s.sub, "credential-broker", nonce, ad.s.deps.SelfKey)
-	if err != nil {
-		return nil, fmt.Errorf("broker service token: %w", err)
-	}
-	return &credv1.Client{T: credv1.HTTP{
-		C: httpapi.NewClient(ad.s.deps.BrokerURL, tok.Token)}}, nil
+	return &credv1.Client{T: credv1.HTTP{C: wire}}, nil
 }

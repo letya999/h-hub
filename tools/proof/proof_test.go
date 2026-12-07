@@ -1,6 +1,5 @@
 // Package proof runs the external gate tools on their broken examples
-// and asserts they fail (phase brief: every gate is proven by a falling
-// example, not just configured).
+// and asserts each gate rejects its counterexample.
 package proof
 
 import (

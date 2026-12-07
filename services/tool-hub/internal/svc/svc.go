@@ -16,6 +16,7 @@ import (
 	"time"
 
 	cv1 "github.com/letya999/h-hub/contracts/channel/v1"
+	keyring "github.com/letya999/h-hub/contracts/cred/v1"
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
 	mv1 "github.com/letya999/h-hub/contracts/memory/v1"
 	orv1 "github.com/letya999/h-hub/contracts/ownerreq/v1"
@@ -24,8 +25,10 @@ import (
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 	"github.com/letya999/h-hub/services/tool-hub/internal/ownerreq"
 	"github.com/letya999/h-hub/shared/edges"
+	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/log"
+	"github.com/letya999/h-hub/shared/peertls"
 )
 
 //go:embed migrations
@@ -42,6 +45,8 @@ type Deps struct {
 	ChannelURL          string
 	TaskURL             string
 	MemoryURL           string
+	EgressURL           string
+	BrokerURL           string
 	WorkspaceDir        string
 	SkillProjectionsDir string
 	Issuer              ed25519.PublicKey
@@ -49,6 +54,7 @@ type Deps struct {
 	SelfKey             ed25519.PrivateKey
 	Edges               edges.Table
 	Now                 func() time.Time
+	Peer                *peertls.Identity
 }
 
 // Server owns the operation table.
@@ -67,13 +73,13 @@ func New(sub string, db *sql.DB, deps Deps, l *log.L) *Server {
 	s := &Server{sub: sub, db: db, deps: deps, l: l, workspace: workspaceStorage{dir: deps.WorkspaceDir},
 		toks: idv1.NewServiceTokens(deps.IdentityURL, sub, deps.SelfKey, deps.Now)}
 	s.oreq = ownerreq.New(db, ownerreq.Deps{
-		Now: deps.Now, Mode: specMode{s}, RequestTurn: s.requestTurn,
+		Now: deps.Now, Mode: specMode{s}, RequestTurn: s.requestTurn, ProjectsAction: projectsConnectorAction,
 		ResolveOwner: func(ctx context.Context, channel, external string) (string, error) {
 			return resolveRequestOwner(s, ctx, channel, external)
 		},
 		ChannelClient: func(ctx context.Context) (*cv1.Client, error) { return requestChannel(s, ctx) },
 		ApprovedAction: func(ctx context.Context, a ownerreq.ApprovedAction) (string, error) {
-			return publishMemoryAction(s, ctx, a)
+			return applyApprovedToolAction(ctx, s, a)
 		}}, l)
 	return s
 }
@@ -83,7 +89,8 @@ func (s *Server) requestTurn(ctx context.Context, r tv1.RequestTurnReq) (tv1.Req
 	if err != nil {
 		return tv1.RequestTurnResp{}, err
 	}
-	return cl.GetRequestTurn(ctx, r) //nolint:wrapcheck // preserve the task contract error
+	wrappedValue, operationErr := cl.GetRequestTurn(ctx, r)
+	return wrappedValue, herrors.Context("request turn", operationErr)
 }
 
 func taskClient(s *Server, ctx context.Context) (*tv1.Client, error) {
@@ -130,6 +137,9 @@ func (s *Server) Mux() *http.ServeMux {
 	svcVer := httpapi.ServiceVerifier(s.deps.Issuer, s.sub, s.deps.Edges, s.deps.Now)
 	ownerVer := httpapi.EdgeVerifier(s.deps.Issuer, "owner", s.sub, s.deps.Edges, s.deps.Now)
 	opVer := httpapi.EdgeVerifier(s.deps.OperatorPub, "operator", s.sub, s.deps.Edges, s.deps.Now)
+	ops[thv1.FormProgressOp] = thv1.ConnectorFormProgressHandler(func(ctx context.Context, req keyring.FormProgressReq) (keyring.ConnectorFormState, error) {
+		return connectorProgress(ctx, s, req)
+	})
 	dual := func(r *http.Request) (httpapi.Principal, error) {
 		if p, err := runVer(r); err == nil {
 			return p, nil
@@ -141,9 +151,9 @@ func (s *Server) Mux() *http.ServeMux {
 		switch name {
 		case "Projection":
 			v = dual
-		case "NotifyProjection":
+		case "NotifyProjection", thv1.FormProgressOp:
 			v = svcVer
-		case "RecipeImport":
+		case "RecipeImport", "RecipeExport":
 			v = opVer
 		case "ListConnectors", "DeleteConnector":
 			v = ownerVer
@@ -173,7 +183,7 @@ func (s *Server) Mux() *http.ServeMux {
 
 // Loops runs tool-hub's effect executors and sweepers.
 func (s *Server) Loops(ctx context.Context, l *log.L) {
-	go sweepTerminals(s, ctx, l)
+	go sweepTerminals(s.db, s.deps.Now, ctx, l)
 	go connectorFinalizerLoop(s, ctx, l)
 	s.oreq.Loops(ctx, l)
 }

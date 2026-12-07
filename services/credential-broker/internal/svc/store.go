@@ -8,7 +8,9 @@ import (
 	"regexp"
 	"strings"
 
+	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
+	"github.com/letya999/h-hub/shared/store"
 )
 
 // credRef builds the only reference form the builtin store owns
@@ -30,17 +32,6 @@ func refName(ref string) (string, error) {
 	}
 	return ref[len(pre):], nil
 }
-
-// The credential-type registry is code-owned from day one (brief).
-// api-key stores one "value" field; oauth and file are registered so
-// references resolve, their field sets land with their writers.
-var credTypes = map[string][]string{
-	"api-key": {"value"},
-	"oauth":   {"access_token", "refresh_token", "expires_at"},
-	"file":    {"path"},
-}
-
-func validType(t string) bool { _, ok := credTypes[t]; return ok }
 
 // credVersion is the newest non-deleted sealed blob of a credential.
 type credVersion struct {
@@ -108,7 +99,7 @@ func audit(ctx context.Context, tx *sql.Tx, e auditEvent) error {
 	return nil
 }
 
-func listConnections(ctx context.Context, db *sql.DB) ([]connRow, error) {
+func listConnections(ctx context.Context, db *sql.DB) ([]cv1.Connection, error) {
 	rows, err := db.QueryContext(ctx,
 		`SELECT c.ref, c.name, c.type,
 		        (SELECT COALESCE(MAX(v.version), 0) FROM versions v
@@ -117,22 +108,9 @@ func listConnections(ctx context.Context, db *sql.DB) ([]connRow, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list: %w", err)
 	}
-	defer rows.Close() //nolint:errcheck // best-effort close
-	var out []connRow
-	for rows.Next() {
-		var r connRow
-		if err := rows.Scan(&r.ref, &r.name, &r.typ, &r.version); err != nil {
-			return nil, fmt.Errorf("list scan: %w", err)
-		}
-		out = append(out, r)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("list rows: %w", err)
-	}
-	return out, nil
-}
-
-type connRow struct {
-	ref, name, typ string
-	version        int
+	return store.CollectRows(rows, nil, func(row store.RowScanner) (cv1.Connection, error) {
+		var c cv1.Connection
+		err := row.Scan(&c.Ref, &c.Name, &c.Type, &c.Version)
+		return c, err
+	})
 }

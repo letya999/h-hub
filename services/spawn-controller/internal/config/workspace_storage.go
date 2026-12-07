@@ -15,7 +15,7 @@ func previousWorkspace(dir string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("open storage %s: %w", dir, err)
 	}
-	defer root.Close() //nolint:errcheck // directory handle
+	defer root.Close()
 	info, err := root.Lstat(sv1.WorkspaceSubtree)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil

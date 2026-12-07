@@ -14,6 +14,7 @@ import (
 	"github.com/letya999/h-hub/cmd/hubctl/endpoints"
 	"github.com/letya999/h-hub/cmd/hubctl/operator"
 	credv1 "github.com/letya999/h-hub/contracts/cred/v1"
+	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
 )
 
@@ -66,7 +67,9 @@ func list(ctx context.Context, out io.Writer) error {
 		return fmt.Errorf("broker list: %w", err)
 	}
 	for _, conn := range res.Connections {
-		fmt.Fprintf(out, "%s %s %s %d\n", conn.Name, conn.Type, conn.Ref, conn.Version) //nolint:errcheck // report is best effort
+		if _, err := fmt.Fprintf(out, "%s %s %s %d\n", conn.Name, conn.Type, conn.Ref, conn.Version); err != nil {
+			return fmt.Errorf("write credential metadata: %w", err)
+		}
 	}
 	return nil
 }
@@ -82,8 +85,8 @@ func snapshot(ctx context.Context, out io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("broker snapshot: %w", err)
 	}
-	fmt.Fprintf(out, "%s\n", res.Path) //nolint:errcheck // report is best effort
-	return nil
+	_, err = fmt.Fprintf(out, "%s\n", res.Path)
+	return herrors.Context("write snapshot path", err)
 }
 
 func set(ctx context.Context, args []string, in io.Reader, out io.Writer) error {
@@ -100,8 +103,8 @@ func set(ctx context.Context, args []string, in io.Reader, out io.Writer) error 
 	if err != nil {
 		return fmt.Errorf("broker set: %w", err)
 	}
-	fmt.Fprintf(out, "%s version %d\n", res.Ref, res.Version) //nolint:errcheck // report is best effort
-	return nil
+	_, err = fmt.Fprintf(out, "%s version %d\n", res.Ref, res.Version)
+	return herrors.Context("write connection reference", err)
 }
 
 func readFile(path string) ([]byte, error) {
@@ -109,7 +112,7 @@ func readFile(path string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
-	defer f.Close() //nolint:errcheck // best-effort close
+	defer io.ReadCloser(f).Close()
 	b, err := io.ReadAll(io.LimitReader(f, httpapi.MaxBody))
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", path, err)

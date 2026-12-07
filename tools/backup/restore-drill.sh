@@ -1,13 +1,15 @@
 #!/bin/sh
-set -eu
-if [ "${HHUB_PROJECT:-hhub}" != hhub ]; then
-  echo "restore drill requires the default hhub installation" >&2
-  exit 2
-fi
+set -euo pipefail
 umask 077
-
-dir=$(ls -dt /backup/*/ | head -n 1)
-test -n "$dir"
+. /src/tools/backup/keyring.sh
+started=$(date -u +%s)
+scratch=$(recovery_tmpfs)
+trap 'rm -rf "$scratch"' EXIT
+dir="$scratch/data"
+mkdir "$dir"
+bundle=$(select_backup "${1:-latest}")
+recovery_tool open "$bundle" "$dir" /run/hhub-recovery/identity /run/hhub-recovery/operator.pub
+backup_id=$(backup_digest "$bundle")
 (cd "$dir" && sha256sum -c SHA256SUMS >/dev/null)
 # Reject a backup without the broker snapshot and session manifest.
 for f in broker-db-key broker-snapshot.db broker-connections.txt session-volumes session-probe; do
@@ -18,30 +20,22 @@ verify_backup_member() {
   hash_line=$(sha256sum "$dir/$1")
   grep -Fxq "${hash_line%% *}  $1" "$dir/SHA256SUMS"
 }
+for db in model_gateway tool_hub memory_hub; do
+  grep -Fxq "$db" "$dir/databases"
+done
 for dump in "$dir"/db/*.dump; do
   base=${dump##*/}
   grep -Fxq "${base%.dump}" "$dir/databases"
 done
-workspace_format=0
-if test -e "$dir/workspace-format" || test -e "$dir/workspace.tar.gz" || test -e "$dir/skill-projections.tar.gz" || test -e "$dir/skill-revisions.tar.gz"; then
-  verify_backup_member workspace-format
-  verify_backup_member workspace.tar.gz
-  workspace_format=$(cat "$dir/workspace-format")
-  case "$workspace_format" in
-    1) test ! -e "$dir/skill-projections.tar.gz" ;;
-    2) verify_backup_member skill-projections.tar.gz ;;
-    3) verify_backup_member skill-revisions.tar.gz ;;
-    *) echo 'restore drill: unsupported workspace backup format' >&2; exit 1 ;;
-  esac
-else
-  echo 'restore drill: pre-workspace backup, user files cannot be verified' >&2
-fi
-if test -e "$dir/skill-probe"; then
-  verify_backup_member skill-probe
-  if test -s "$dir/skill-probe"; then
-    test "$workspace_format" = 2 || test "$workspace_format" = 3
-    test -s "$dir/session-probe"
-  fi
+verify_backup_member workspace-format
+test "$(cat "$dir/workspace-format")" = 3 || {
+  echo 'restore drill: unsupported workspace backup format' >&2; exit 1
+}
+verify_backup_member workspace.tar.gz
+verify_backup_member skill-revisions.tar.gz
+verify_backup_member skill-probe
+if test -s "$dir/skill-probe"; then
+  test -s "$dir/session-probe"
 fi
 if grep -qx memory_hub "$dir/databases" || test -e "$dir/memory-vault.tar.gz"; then
   verify_backup_member db/memory_hub.dump
@@ -58,6 +52,8 @@ model="hhub-restore-model-$id"
 gateway="hhub-restore-gateway-$id"
 toolhub="hhub-restore-toolhub-$id"
 memoryhub="hhub-restore-memoryhub-$id"
+egress="hhub-restore-egress-$id"
+ingress="hhub-restore-ingress-$id"
 vault="hhub-restore-memory-vault-$id"
 broker="hhub-restore-broker-$id"
 brokerdata="hhub-restore-broker-data-$id"
@@ -66,10 +62,12 @@ workspace="hhub-restore-workspace-$id"
 projections="hhub-restore-skill-projections-$id"
 worker_sockets="hhub_$net-worker-sockets"
 operator_conf="hhub-restore-conf-$id"
-registry_tool="hhub-restore-skill-transfer-$id"
+registry_tool="hhub-restore-probe-passport-$id"
 restore_probe_space=
-services="identity-hub task-engine channel-hub spawn-controller model-gateway tool-hub memory-hub credential-broker"
+services=$recovery_services
 endpoint_table=$(go run ./tools/descriptor endpoints)
+catalog_sources=$(go run ./tools/descriptor catalog-sources)
+web_search=$(go run ./tools/descriptor web-search)
 storage=$(go run ./tools/descriptor storage)
 render_pair=${storage%% *}
 workspace_pair=${storage#* }
@@ -101,9 +99,8 @@ while IFS= read -r space; do
   valid_session_space "$space"
   grep -Eq "^[[:xdigit:]]{64}  sessions/$space\\.tar\\.gz$" "$dir/SHA256SUMS"
 done < "$dir/session-volumes"
-scratch=$(mktemp -d)
 cleanup() {
-  docker rm -f "$issuer" "$task" "$channel" "$spawn" "$model" "$gateway" "$toolhub" "$memoryhub" "$broker" "$pg" >/dev/null 2>&1 || true
+  docker rm -f "$issuer" "$task" "$channel" "$spawn" "$model" "$gateway" "$toolhub" "$memoryhub" "$egress" "$ingress" "$broker" "$pg" >/dev/null 2>&1 || true
   for runtime in $(docker ps -aq --filter "network=$net" --filter label=hhub.managed=true); do
     docker rm -f "$runtime" >/dev/null 2>&1 || true
   done
@@ -117,9 +114,8 @@ cleanup() {
   docker volume rm "$projections" >/dev/null 2>&1 || true
   docker volume rm "$vault" >/dev/null 2>&1 || true
   docker volume rm "$worker_sockets" >/dev/null 2>&1 || true
-  docker rm -f "$operator_conf" >/dev/null 2>&1 || true
+  docker rm -f "$operator_conf" "$registry_tool" >/dev/null 2>&1 || true
   docker volume rm "$operator_conf" >/dev/null 2>&1 || true
-  docker rm -f "$registry_tool" >/dev/null 2>&1 || true
   while IFS= read -r space; do
     docker volume rm "$net-session-$space-main" >/dev/null 2>&1 || true
   done < "$dir/session-volumes"
@@ -135,9 +131,13 @@ while IFS= read -r space; do
   session_archive restore "$net-session-$space-main" < "$dir/sessions/$space.tar.gz"
 done < "$dir/session-volumes"
 
-pg_image=$(docker inspect -f '{{.Config.Image}}' postgres)
-issuer_image=${RESTORE_ISSUER_IMAGE:-$(docker inspect -f '{{.Config.Image}}' identity-hub)}
-docker network create "$net" >/dev/null
+pg_image=$(restore_image postgres)
+issuer_image=$(restore_image identity-hub)
+if test -n "${HHUB_RESTORE_SUBNET:-}"; then
+  docker network create --subnet "$HHUB_RESTORE_SUBNET" "$net" >/dev/null
+else
+  docker network create "$net" >/dev/null
+fi
 docker run -d --rm --name "$pg" --network "$net" --network-alias postgres \
   -e POSTGRES_HOST_AUTH_METHOD=trust "$pg_image" >/dev/null
 . /src/tools/backup/postgres-ready.sh
@@ -159,27 +159,20 @@ while IFS= read -r db; do
     < "$dir/db/$db.dump" >/dev/null
 done < "$dir/databases"
 
-# A database introduced after the backup (phase 6: model_gateway,
-# phase 9: tool_hub) starts empty and migrates itself on service boot.
-for db in model_gateway tool_hub memory_hub; do
-  if ! grep -qx "$db" "$dir/databases"; then
-    docker exec "$pg" psql -U postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE $db LOGIN" >/dev/null
-    docker exec "$pg" createdb -U postgres -O "$db" "$db" >/dev/null
-  fi
-done
-
-if test -n "${REQUIRE_IDENTITY_MIGRATION:-}"; then
-  version=$(docker exec "$pg" psql -U postgres -d identity_hub -tAc \
-    'SELECT max(num) FROM schema_migrations')
-  test "$version" = "$REQUIRE_IDENTITY_MIGRATION"
+mkdir "$scratch/keyring"
+catalog_pins "$pg" > "$scratch/keyring/catalog.json"
+cmp "$dir/catalog.json" "$scratch/keyring/catalog.json"
+if test -f /run/hhub-recovery/evidence.json; then
+  cp /run/hhub-recovery/evidence.json "$scratch/keyring/evidence.json"
+else
+  printf 'null\n' > "$scratch/keyring/evidence.json"
 fi
 
 go run ./cmd/keydist --conf "$dir/conf" --keys "$scratch/keys" --descriptor /src/deploy/descriptor.yaml
 for service in $services; do
   vol="hhub-restore-keys-$service-$id"
   holder="$vol"
-  image="hhub-$service:local"
-  if test "$service" = identity-hub; then image="$issuer_image"; fi
+  image=$(restore_image "$service")
   docker volume create "$vol" >/dev/null
   docker create --name "$holder" -v "$vol:/etc/hhub" --entrypoint /bin/true "$image" >/dev/null
   if test -d "$scratch/keys/keys-$service"; then
@@ -193,42 +186,12 @@ docker volume create "$projections" >/dev/null
 docker volume create "$vault" >/dev/null
 if test -e "$dir/memory-vault.tar.gz"; then
   memory_archive restore "$vault" < "$dir/memory-vault.tar.gz"
+  copy_memory_erasure_evidence "$source_pg" "$pg" memory_hub
 fi
-case "$workspace_format" in
-  1)
-    workspace_archive restore "$workspace" < "$dir/workspace.tar.gz"
-    sh /src/tools/upgrade/skill-projections-transfer.sh "$workspace" "$projections"
-    ;;
-  2)
-    workspace_archive user-restore "$workspace" < "$dir/workspace.tar.gz"
-    workspace_archive projection-restore "$projections" < "$dir/skill-projections.tar.gz"
-    ;;
-  3)
-    workspace_archive user-restore "$workspace" < "$dir/workspace.tar.gz"
-    workspace_archive revision-restore "$projections" < "$dir/skill-revisions.tar.gz"
-    ;;
-esac
-# Current archives already carry the tool-hub catalogue and revision files.
-if test "$workspace_format" != 3; then
-  for service in spawn-controller tool-hub; do
-    mkdir -p "$scratch/registry/services/$service/internal/svc"
-    cp -R "/src/services/$service/internal/svc/migrations" "$scratch/registry/services/$service/internal/svc/"
-  done
-  go build -o "$scratch/registry/skill-transfer" ./tools/skill-transfer
-  docker create --name "$registry_tool" --network "$net" \
-    -e 'HHUB_ADMIN_DSN=postgres://postgres@postgres:5432/postgres?sslmode=disable' \
-    --entrypoint /src/skill-transfer "hhub-dev@$(cat /src/deploy/dev-image.ref)" cutover >/dev/null
-  docker cp "$scratch/registry/." "$registry_tool:/src/"
-  docker start -a "$registry_tool"
-  test "$(docker inspect -f '{{.State.ExitCode}}' "$registry_tool")" = 0
-  docker rm "$registry_tool" >/dev/null
-fi
-skill_file_mode=migrate
-if test "$workspace_format" = 3; then
-  skill_file_mode=verify
-fi
-docker run --rm --network "$net" -v "$projections:$projection_path" hhub-tool-hub:local \
-  skill-files "$skill_file_mode" 'postgres://tool_hub@postgres:5432/tool_hub?sslmode=disable' "$projection_path"
+workspace_archive user-restore "$workspace" < "$dir/workspace.tar.gz"
+workspace_archive revision-restore "$projections" < "$dir/skill-revisions.tar.gz"
+docker run --rm --network "$net" -v "$projections:$projection_path" "$(restore_image tool-hub)" \
+  skill-files verify 'postgres://tool_hub@postgres:5432/tool_hub?sslmode=disable' "$projection_path"
 docker volume create "$brokerdata" >/dev/null
 docker create --name "$brokerdata" -v "$brokerdata:/data" \
   --entrypoint /bin/true "$issuer_image" >/dev/null
@@ -252,27 +215,27 @@ docker start "$issuer" >/dev/null
 docker run -d --rm --name "$task" --network "$net" --network-alias "$(endpoint_host task-engine)" \
   -e HHUB_SUB=task-engine -e 'HHUB_DSN=postgres://task_engine@postgres:5432/task_engine?sslmode=disable' \
   -e HHUB_KEYS=/etc/hhub -e "HHUB_ENDPOINTS=$endpoint_table" \
-  -v "hhub-restore-keys-task-engine-$id:/etc/hhub:ro" hhub-task-engine:local >/dev/null
+  -v "hhub-restore-keys-task-engine-$id:/etc/hhub:ro" "$(restore_image task-engine)" >/dev/null
 docker run -d --rm --name "$channel" --network "$net" --network-alias "$(endpoint_host channel-hub)" \
   -e HHUB_SUB=channel-hub -e 'HHUB_DSN=postgres://channel_hub@postgres:5432/channel_hub?sslmode=disable' \
-  -e HHUB_KEYS=/etc/hhub -e "HHUB_ENDPOINTS=$endpoint_table" \
-  -v "hhub-restore-keys-channel-hub-$id:/etc/hhub:ro" hhub-channel-hub:local >/dev/null
+  -e HHUB_KEYS=/etc/hhub -e "HHUB_ENDPOINTS=$endpoint_table" -e HHUB_FORM_ORIGIN= \
+  -v "hhub-restore-keys-channel-hub-$id:/etc/hhub:ro" "$(restore_image channel-hub)" >/dev/null
 docker run -d --rm --name "$gateway" --network "$net" --network-alias "$(endpoint_host model-gateway)" \
   -e HHUB_SUB=model-gateway -e 'HHUB_DSN=postgres://model_gateway@postgres:5432/model_gateway?sslmode=disable' \
   -e HHUB_KEYS=/etc/hhub -e "HHUB_ENDPOINTS=$endpoint_table" \
-  -v "hhub-restore-keys-model-gateway-$id:/etc/hhub:ro" hhub-model-gateway:local >/dev/null
+  -v "hhub-restore-keys-model-gateway-$id:/etc/hhub:ro" "$(restore_image model-gateway)" >/dev/null
 # The backend confines Docker inspect, remove and orphan scans to this network.
-docker run -d --rm --name "$spawn" --network "$net" --network-alias "$(endpoint_host spawn-controller)" \
+docker run -d --name "$spawn" --network "$net" --network-alias "$(endpoint_host spawn-controller)" \
   -e HHUB_SUB=spawn-controller -e 'HHUB_DSN=postgres://spawn_controller@postgres:5432/spawn_controller?sslmode=disable' \
-  -e HHUB_KEYS=/etc/hhub -e HHUB_RUNTIME_IMAGE=hhub-harness-runtime:local \
+  -e HHUB_KEYS=/etc/hhub -e "HHUB_RUNTIME_IMAGE=$(restore_image harness-runtime)" \
   -e HHUB_DOCKER_SOCK=/var/run/docker.sock -e "HHUB_ENDPOINTS=$endpoint_table" \
   -e HHUB_WORKER_POLICY=/etc/hhub/worker-policy.json \
   -e "HHUB_STORAGE=$render:$render_path $workspace:$workspace_path" -e "HHUB_NETWORK=$net" \
   -e "HHUB_SKILL_PROJECTIONS=$projections:$projection_path" \
   -v "hhub-restore-keys-spawn-controller-$id:/etc/hhub:ro" \
-  -v "$render:$render_path" \
+  -v "$render:$render_path" -v "$worker_sockets:/run/hhub-worker-slots" \
   -v /var/run/docker.sock:/var/run/docker.sock \
-  hhub-spawn-controller:local >/dev/null
+  "$(restore_image spawn-controller)" >/dev/null
 docker run -d --rm --name "$toolhub" --network "$net" --network-alias "$(endpoint_host tool-hub)" \
   -e HHUB_SUB=tool-hub -e 'HHUB_DSN=postgres://tool_hub@postgres:5432/tool_hub?sslmode=disable' \
   -e HHUB_KEYS=/etc/hhub -e "HHUB_ENDPOINTS=$endpoint_table" \
@@ -280,39 +243,50 @@ docker run -d --rm --name "$toolhub" --network "$net" --network-alias "$(endpoin
   -e "HHUB_WORKSPACE_DIR=$workspace_path" -e "HHUB_SKILL_PROJECTIONS_DIR=$projection_path" \
   -v "hhub-restore-keys-tool-hub-$id:/etc/hhub:ro" \
   -v "$workspace:$workspace_path" -v "$projections:$projection_path" \
-  -v "$worker_sockets:/run/hhub-worker-slots" hhub-tool-hub:local >/dev/null
+  -v "$worker_sockets:/run/hhub-worker-slots" "$(restore_image tool-hub)" >/dev/null
 docker run -d --rm --name "$memoryhub" --network "$net" --network-alias "$(endpoint_host memory-hub)" \
   -e HHUB_SUB=memory-hub -e 'HHUB_DSN=postgres://memory_hub@postgres:5432/memory_hub?sslmode=disable' \
-  -e HHUB_KEYS=/etc/hhub -e "HHUB_MEMORY_VAULT=$memory_path" \
-  -v "hhub-restore-keys-memory-hub-$id:/etc/hhub:ro" -v "$vault:$memory_path" hhub-memory-hub:local >/dev/null
+  -e HHUB_KEYS=/etc/hhub -e "HHUB_MEMORY_VAULT=$memory_path" -e "HHUB_ENDPOINTS=$endpoint_table" \
+  -v "hhub-restore-keys-memory-hub-$id:/etc/hhub:ro" -v "$vault:$memory_path" "$(restore_image memory-hub)" >/dev/null
+docker run -d --name "$egress" --network "$net" --network-alias "$(endpoint_host egress-gateway)" --network-alias egress-control \
+  -e HHUB_SUB=egress-gateway -e HHUB_KEYS=/etc/hhub -e "HHUB_ENDPOINTS=$endpoint_table" -e "HHUB_CATALOG_SOURCES=$catalog_sources" \
+  -e "HHUB_EGRESS_WEB_SEARCH=$web_search" \
+  -v "hhub-restore-keys-egress-gateway-$id:/etc/hhub:ro" "$(restore_image egress-gateway)" >/dev/null
+docker run -d --rm --name "$ingress" --network "$net" --network-alias "$(endpoint_host ingress-gateway)" \
+  -e HHUB_SUB=ingress-gateway -e HHUB_KEYS=/etc/hhub -e "HHUB_ENDPOINTS=$endpoint_table" -e HHUB_FORM_ORIGIN= \
+  -v "hhub-restore-keys-ingress-gateway-$id:/etc/hhub:ro" "$(restore_image ingress-gateway)" >/dev/null
 # credential-broker boots only after its key opens the restored
 # snapshot and PRAGMA cipher_version answers (open.go), so a green
 # healthz is the cipher+open proof; the listing diff below is the
 # content proof. The key travels via docker cp, never a mount.
-docker create --name "$broker" --network "$net" --network-alias "$(endpoint_host credential-broker)" \
-  -e HHUB_SUB=credential-broker -e HHUB_KEYS=/etc/hhub \
-  -e HHUB_DB_PATH=/data/broker.db -e HHUB_DB_KEY=/tmp/broker-db-key \
-  -e HHUB_KEK_PATH=/tmp/seal-kek \
-  -v "hhub-restore-keys-credential-broker-$id:/etc/hhub:ro" \
-  -v "$brokerdata:/data" hhub-credential-broker:local >/dev/null
-docker cp "$dir/broker-db-key" "$broker:/tmp/broker-db-key"
-docker cp "$dir/seal-kek" "$broker:/tmp/seal-kek"
-docker start "$broker" >/dev/null
-for pair in "identity-hub:$issuer" "task-engine:$task" "channel-hub:$channel" "spawn-controller:$spawn" "model-gateway:$gateway" "tool-hub:$toolhub" "memory-hub:$memoryhub" "credential-broker:$broker"; do
-  host=${pair%%:*}
-  container=${pair#*:}
-  ready=0
+wait_recovered_service() {
+  url=$(endpoint_url "$1")
   for n in $(seq 1 30); do
-    url=$(endpoint_url "$host")
     if docker run --rm --network "$net" --entrypoint /bin/sh "$issuer_image" \
         -c "wget -qO- $url/healthz" 2>/dev/null | grep -q '"ok"'; then
-      ready=1
-      break
+      return 0
     fi
     sleep 1
   done
-  if test "$ready" -ne 1; then docker logs "$container" >&2; exit 1; fi
+  docker logs "$2" >&2
+  return 1
+}
+wait_recovered_service identity-hub "$issuer"
+wait_recovered_service spawn-controller "$spawn"
+docker create --name "$broker" --network "$net" --network-alias "$(endpoint_host credential-broker)" \
+  -e HHUB_SUB=credential-broker -e HHUB_KEYS=/etc/hhub -e "HHUB_ENDPOINTS=$endpoint_table" \
+  -e HHUB_DB_PATH=/data/broker.db -e HHUB_DB_KEY=/tmp/broker-db-key \
+  -e HHUB_KEK_PATH=/tmp/seal-kek \
+  -v "hhub-restore-keys-credential-broker-$id:/etc/hhub:ro" \
+  -v "$brokerdata:/data" "$(restore_image credential-broker)" recovery-serve "$backup_id" /tmp/keyring >/dev/null
+docker cp "$dir/broker-db-key" "$broker:/tmp/broker-db-key"
+docker cp "$dir/seal-kek" "$broker:/tmp/seal-kek"
+docker cp "$scratch/keyring" "$broker:/tmp/keyring"
+docker start "$broker" >/dev/null
+for pair in "identity-hub:$issuer" "task-engine:$task" "channel-hub:$channel" "spawn-controller:$spawn" "model-gateway:$gateway" "tool-hub:$toolhub" "memory-hub:$memoryhub" "egress-gateway:$egress" "ingress-gateway:$ingress" "credential-broker:$broker"; do
+  wait_recovered_service "${pair%%:*}" "${pair#*:}"
 done
+docker logs "$broker" | grep -E '^\{"Retained":[0-9]+,"Reauthorize":[0-9]+,"Relink":[0-9]+\}$'
 conns=$(docker run --rm --network "$net" -v "$operator_conf:/etc/hhub:ro" \
   hhub-hubctl:local secret list)
 if test "$conns" != "$(cat "$dir/broker-connections.txt")"; then
@@ -321,23 +295,17 @@ fi
 if test -s "$dir/session-probe"; then
   read -r probe space < "$dir/session-probe"
   grep -Fxq "$space" "$dir/session-volumes"
-  answer=$(docker run --rm --network "$net" -v "$operator_conf:/etc/hhub:ro" \
-    hhub-hubctl:local chat "$probe" 'recall my markers')
-  case "$answer" in
-    *"answer: markers one-$probe/two-$probe"*) echo 'restore drill: conversation resumed with both saved markers' ;;
-    *) echo 'restore drill: restored Hermes did not recall both markers' >&2; exit 1 ;;
-  esac
-  if test "$workspace_format" != 0; then
-    runtime=$(workspace_probe_container "$net" "$space")
-    contents=$(docker exec "$runtime" sh -ec 'test ! -L "$1"; cat "$1"' sh "$workspace_probe_file")
-    if test "$contents" != "$probe"; then
-      echo 'restore drill: pre-backup workspace probe has changed' >&2
-      exit 1
-    fi
-    echo 'restore drill: pre-backup workspace file recovered through restored runtime'
-    if test -s "$dir/skill-probe"; then
-      verify_skill_probe "$dir/skill-probe" "$probe" "$space" "$runtime"
-    fi
+  expect_session_reply restore_hubctl "$probe" "answer: markers one-$probe/two-$probe" 'recall my markers'
+  echo 'restore drill: conversation resumed with both saved markers'
+  runtime=$(workspace_probe_container "$net" "$space")
+  contents=$(docker exec "$runtime" sh -ec 'test ! -L "$1"; cat "$1"' sh "$workspace_probe_file")
+  if test "$contents" != "$probe"; then
+    echo 'restore drill: pre-backup workspace probe has changed' >&2
+    exit 1
+  fi
+  echo 'restore drill: pre-backup workspace file recovered through restored runtime'
+  if test -s "$dir/skill-probe"; then
+    verify_skill_probe "$dir/skill-probe" "$probe" "$space" "$runtime"
   fi
 fi
 probe="restoreprobe-$id"
@@ -346,11 +314,10 @@ registration=$(docker run --rm --network "$net" -v "$operator_conf:/etc/hhub:ro"
 set -- $registration
 test "$#" -eq 3 && test "$1" = "$probe"
 restore_probe_space=$2
-linked=$(docker run --rm --network "$net" -v "$operator_conf:/etc/hhub:ro" \
-  hhub-hubctl:local chat "$probe" "/start $3")
-case "$linked" in *"Account linked"*) ;; *) echo 'restore link produced no answer' >&2; exit 1 ;; esac
-answer=$(docker run --rm --network "$net" -v "$operator_conf:/etc/hhub:ro" \
-  hhub-hubctl:local chat "$probe" 'restore probe')
-case "$answer" in *"answer: restore probe"*) ;; *) echo 'restore message produced no answer' >&2; exit 1 ;; esac
+expect_session_reply restore_hubctl "$probe" 'Account linked' "/start $3"
+expect_session_reply restore_hubctl "$probe" 'answer: restore probe' 'restore probe'
 printf 'restore drill: %s databases restored; backed-up KEK decrypted; broker snapshot opened (%s connections); message answered\n' \
   "$(wc -l < "$dir/databases")" "$(printf '%s' "$conns" | grep -c .)"
+point=$(cat "$dir/restore-point")
+printf 'restore drill: point=%s duration_seconds=%s possible_loss_window_seconds=%s\n' \
+  "$(date -u -d "@$point" +%Y-%m-%dT%H:%M:%SZ)" "$(($(date -u +%s) - started))" "$((started - point))"

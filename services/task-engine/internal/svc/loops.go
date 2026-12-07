@@ -12,6 +12,7 @@ import (
 	hv1 "github.com/letya999/h-hub/contracts/harness/v1"
 	orv1 "github.com/letya999/h-hub/contracts/ownerreq/v1"
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
+	tv1 "github.com/letya999/h-hub/contracts/task/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
 	"github.com/letya999/h-hub/shared/log"
@@ -155,7 +156,7 @@ func (lp *loopRunner) resolveWaiting(ctx context.Context, w waitingJob) error {
 	}
 	res, err := cl.GetRequest(ctx, orv1.GetReq{Request: w.request})
 	if herrors.CodeOf(err) == herrors.CodeNotFound {
-		return lp.finishWaiting(ctx, w.id, "expire", "owner request expired")
+		return lp.finishWaiting(ctx, w.id, "expire", tv1.OwnerRequestExpired)
 	}
 	if err != nil {
 		return fmt.Errorf("get request: %w", err)
@@ -168,8 +169,10 @@ func (lp *loopRunner) resolveWaiting(ctx context.Context, w waitingJob) error {
 		return lp.finishWaiting(ctx, w.id, "resume", "")
 	case "denied":
 		return lp.finishWaiting(ctx, w.id, "settle-fail", "owner denied the request")
+	case "failed":
+		return lp.finishWaiting(ctx, w.id, "settle-fail", res.Outcome)
 	case "expired":
-		return lp.finishWaiting(ctx, w.id, "expire", "owner request expired")
+		return lp.finishWaiting(ctx, w.id, "expire", tv1.OwnerRequestExpired)
 	}
 	return nil
 }
@@ -182,7 +185,7 @@ func (lp *loopRunner) finishWaiting(ctx context.Context, job, event, result stri
 	if err != nil {
 		return fmt.Errorf("begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
+	defer tx.Rollback()
 	hook := func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
 		if result == "" {
 			return nil
@@ -206,6 +209,11 @@ func (lp *loopRunner) finishWaiting(ctx context.Context, job, event, result stri
 // jobSweepHook reacts to deadline-driven job transitions: a run still
 // bound to the conversation is released with the transition.
 func (lp *loopRunner) jobSweepHook(ctx context.Context, tx *sql.Tx, ch fsm.Change) error {
+	if ch.From == "waiting_owner" && ch.Event == "expire" {
+		if err := setResult(ctx, tx, ch.ID, tv1.OwnerRequestExpired); err != nil {
+			return err
+		}
+	}
 	run, err := activeRunForJob(ctx, tx, ch.ID)
 	if err != nil || run == "" {
 		return err
@@ -250,6 +258,8 @@ func (lp *loopRunner) execEffect(ctx context.Context, f fsm.OutEffect) error {
 	switch f.Topic {
 	case "cancel-run":
 		return lp.execCancelRun(ctx, string(f.Payload))
+	case "memory-turn":
+		return extractFinishedTurn(ctx, lp.s, string(f.Payload))
 	case "release-runtime":
 		var e releaseEffect
 		if err := json.Unmarshal(f.Payload, &e); err != nil {
@@ -302,7 +312,7 @@ func (lp *loopRunner) withRunTx(ctx context.Context, runID string) error {
 	if err != nil {
 		return fmt.Errorf("begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
+	defer tx.Rollback()
 	hook := func(ctx context.Context, tx *sql.Tx, ch fsm.Change) error {
 		return releaseRun(ctx, tx, runID)
 	}

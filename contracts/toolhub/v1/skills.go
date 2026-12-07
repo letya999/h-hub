@@ -13,7 +13,5 @@ type SkillPromptResp struct {
 
 // SkillPrompt resolves the budgeted catalog for the run's conversation.
 func (c *Client) SkillPrompt(ctx context.Context, req SkillPromptReq) (SkillPromptResp, error) {
-	var out SkillPromptResp
-	err := c.call(ctx, "SkillPrompt", req, &out)
-	return out, err
+	return call(ctx, c, "SkillPrompt", req, new(SkillPromptResp))
 }

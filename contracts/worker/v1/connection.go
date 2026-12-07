@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -43,7 +44,7 @@ func DialWorker(ctx context.Context, path, token string) (net.Conn, error) {
 	if err != nil {
 		return nil, fmt.Errorf("dial worker socket: %w", err)
 	}
-	defer conn.Close() //nolint:errcheck // best-effort close
+	defer conn.Close()
 	unix, ok := conn.(*net.UnixConn)
 	if !ok {
 		return nil, errors.New("worker listen path is not a Unix socket")
@@ -87,7 +88,7 @@ func receiveWorkerConn(unix *net.UnixConn, expected []byte) (net.Conn, error) {
 	}
 	file := os.NewFile(uintptr(fds[0]), "worker-loopback")
 	fds = nil
-	defer file.Close() //nolint:errcheck // best-effort close
+	defer io.ReadCloser(file).Close()
 	conn, err := net.FileConn(file)
 	if err != nil {
 		return nil, fmt.Errorf("wrap worker TCP connection: %w", err)
@@ -116,6 +117,6 @@ func socketRights(raw []byte) ([]int, error) {
 
 func closeRights(fds []int) {
 	for _, fd := range fds {
-		syscall.Close(fd) //nolint:errcheck // close after rejecting a handoff
+		syscall.Close(fd)
 	}
 }

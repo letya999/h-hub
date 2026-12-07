@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"database/sql"
 	"encoding/json"
 	"net/http/httptest"
 	"testing"
@@ -62,6 +63,25 @@ func TestInjectDedupAndIsolation(t *testing.T) {
 	forged := mockClient(t, srv.URL, randomKey(t), "alice", "Inject")
 	if _, err := forged.Inject(ctx, cv1.InjectReq{External: "alice", UpdateID: "two", Text: "x"}); herrors.CodeOf(err) != herrors.CodeUnauthorized {
 		t.Fatalf("forged: %v", err)
+	}
+	assertMockSecretNotStored(t, db, alice)
+}
+
+func assertMockSecretNotStored(t *testing.T, db *sql.DB, client *cv1.Client) {
+	t.Helper()
+	synthetic := "gh" + "p_" + rand.Text()
+	r := cv1.InjectReq{External: "alice", UpdateID: "intercepted", Text: synthetic}
+	receipt, err := client.Inject(t.Context(), r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kind, body string
+	err = db.QueryRowContext(t.Context(), `SELECT kind, body FROM inbound_updates WHERE id=$1`, receipt.ID).Scan(&kind, &body)
+	if err != nil || kind != "secret" || body != "" {
+		t.Fatalf("mock secret did not use the redacted intake path: %v", err)
+	}
+	if again, err := client.Inject(t.Context(), r); err != nil || again.ID != receipt.ID {
+		t.Fatalf("replaying a redacted update was not idempotent: %v", err)
 	}
 }
 

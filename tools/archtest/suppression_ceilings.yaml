@@ -1,0 +1,14 @@
+"services/spawn-controller/internal/svc/worker_loops.go":
+  nilerr: 2
+"services/tool-hub/internal/svc/connector_attempt.go":
+  gocognit: 1
+"services/tool-hub/internal/svc/connector_operation.go":
+  cyclop: 1
+  gocognit: 1
+"shared/locale/catalog.go":
+  dupl: 2
+"shared/locale/locale_test.go":
+  cyclop: 1
+  gocognit: 1
+"test/scripted-model/main.go":
+  gocritic: 1

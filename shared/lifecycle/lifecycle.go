@@ -5,6 +5,7 @@ package lifecycle
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"sync"
@@ -24,9 +25,6 @@ func NewGroup(ctx context.Context) *Group {
 	c, cancel := context.WithCancel(ctx)
 	return &Group{ctx: c, cancel: cancel}
 }
-
-// Ctx returns the group's context for loops to select on.
-func (g *Group) Ctx() context.Context { return g.ctx }
 
 // Go runs fn under group ownership; Stop joins it.
 func (g *Group) Go(fn func(ctx context.Context)) {
@@ -48,7 +46,11 @@ func (g *Group) Stop() {
 func Serve(ctx context.Context, srv *http.Server, grace time.Duration) error {
 	errc := make(chan error, 1)
 	go func() {
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		listen := srv.ListenAndServe
+		if srv.TLSConfig != nil {
+			listen = func() error { return srv.ListenAndServeTLS("", "") }
+		}
+		if err := listen(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errc <- err
 			return
 		}

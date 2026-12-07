@@ -11,10 +11,20 @@ case "$img" in
   *) echo "image pin malformed: expected name@sha256:<64 hex>" >&2; exit 1 ;;
 esac
 
-# A container created by the pre-compose launcher owns the same network alias.
-docker rm -f cliproxy >/dev/null 2>&1 || true
-CLIPROXY_IMAGE="$img" docker compose -f deploy/compose.yaml --profile cliproxy up -d --wait cliproxy >/dev/null
-cid=$(CLIPROXY_IMAGE="$img" docker compose -f deploy/compose.yaml --profile cliproxy ps -q cliproxy)
+project=${HHUB_PROJECT:-hhub}
+case "$project" in
+  *[!a-z0-9_-]*|"") echo "invalid Compose project: $project" >&2; exit 1 ;;
+esac
+export HHUB_PROJECT="$project" CLIPROXY_IMAGE="$img"
+overlay=".local/cliproxy-$project.yaml"
+mkdir -p .local
+if [ ! -f "$overlay" ]; then
+  (set -C; printf 'services: {}\n' > "$overlay")
+fi
+
+set -- -f deploy/compose.yaml -f "$overlay" --profile cliproxy
+docker compose "$@" up -d --no-deps --wait cliproxy >/dev/null
+cid=$(docker compose "$@" ps -q cliproxy)
 actual=$(docker inspect -f '{{.Config.Image}}' "$cid")
 test "$actual" = "$img"
 echo "cliproxy up on hhub-egress (devin route upstream, pinned image verified)"

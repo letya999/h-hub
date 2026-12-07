@@ -4,34 +4,108 @@
 package archtest
 
 import (
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
 const (
-	maxMethods      = 20
-	maxFields       = 20
-	maxServiceLines = 8000
-	brokenPrefix    = "testdata/broken"
+	maxMethods   = 20
+	maxFields    = 20
+	brokenPrefix = "testdata/broken"
 )
 
-// moduleBudgets pins production line ceilings for service modules
-// (internal packages) that must stay small enough to review in one
-// sitting; a module enters the table with its owning feature.
-var moduleBudgets = map[string]int{
-	"tool-hub/ownerreq": 800,
+type lineBudget struct {
+	prod int
+	test int
 }
 
-// Check runs all AST checks over root.
+// budgets accounts every Go file to exactly one path prefix. Budgets are
+// measured facts; a ceiling refuses growth.
+var budgets = map[string]lineBudget{
+	"cmd/cellinit":                        {prod: 2540, test: 445},
+	"cmd/hubctl":                          {prod: 2065, test: 74},
+	"cmd/keydist":                         {prod: 287, test: 95},
+	"contracts/channel":                   {prod: 299, test: 49},
+	"contracts/cred":                      {prod: 1644, test: 51},
+	"contracts/egress":                    {prod: 1672, test: 300},
+	"contracts/harness":                   {prod: 277, test: 26},
+	"contracts/identity":                  {prod: 726, test: 0},
+	"contracts/memory":                    {prod: 379, test: 0},
+	"contracts/model":                     {prod: 306, test: 26},
+	"contracts/ownerreq":                  {prod: 658, test: 26},
+	"contracts/spawn":                     {prod: 994, test: 26},
+	"contracts/task":                      {prod: 587, test: 26},
+	"contracts/toolhub":                   {prod: 4455, test: 625},
+	"contracts/worker":                    {prod: 1763, test: 361},
+	"internal/descriptor":                 {prod: 1065, test: 311},
+	"services/channel-hub":                {prod: 3298, test: 1577},
+	"services/credential-broker":          {prod: 6037, test: 3077},
+	"services/egress-gateway":             {prod: 4996, test: 2852},
+	"services/harness-runtime":            {prod: 2355, test: 731},
+	"services/identity-hub":               {prod: 965, test: 461},
+	"services/ingress-gateway":            {prod: 757, test: 325},
+	"services/memory-hub":                 {prod: 3242, test: 792},
+	"services/model-gateway":              {prod: 766, test: 328},
+	"services/spawn-controller":           {prod: 7450, test: 2061},
+	"services/task-engine":                {prod: 2211, test: 1135},
+	"services/tool-hub":                   {prod: 8188, test: 3025},
+	"services/tool-hub/internal/ownerreq": {prod: 808, test: 0},
+	"shared/auth":                         {prod: 195, test: 137},
+	"shared/clock":                        {prod: 30, test: 19},
+	"shared/edges":                        {prod: 103, test: 57},
+	"shared/endpoints":                    {prod: 96, test: 31},
+	"shared/errors":                       {prod: 137, test: 87},
+	"shared/fsm":                          {prod: 1166, test: 814},
+	"shared/httpapi":                      {prod: 497, test: 200},
+	"shared/lifecycle":                    {prod: 70, test: 45},
+	"shared/locale":                       {prod: 588, test: 124},
+	"shared/log":                          {prod: 154, test: 55},
+	"shared/peertls":                      {prod: 199, test: 79},
+	"shared/proctree":                     {prod: 32, test: 41},
+	"shared/seal":                         {prod: 79, test: 111},
+	"shared/secretscan":                   {prod: 39, test: 42},
+	"shared/store":                        {prod: 621, test: 175},
+	"shared/testkit":                      {prod: 536, test: 66},
+	"shared/workspacefs":                  {prod: 301, test: 0},
+	"test/e2e":                            {prod: 448, test: 10610},
+	"test/fixtures":                       {prod: 20, test: 0},
+	"test/reference":                      {prod: 258, test: 68},
+	"test/scripted-model":                 {prod: 454, test: 119},
+	"tools/archtest":                      {prod: 684, test: 86},
+	"tools/backup":                        {prod: 74, test: 331},
+	"tools/descriptor":                    {prod: 110, test: 0},
+	"tools/devenv":                        {prod: 133, test: 0},
+	"tools/gates":                         {prod: 2327, test: 591},
+	"tools/hermes":                        {prod: 0, test: 45},
+	"tools/meta":                          {prod: 0, test: 225},
+	"tools/proof":                         {prod: 0, test: 86},
+	"tools/recovery":                      {prod: 284, test: 108},
+	"tools/testdocker":                    {prod: 0, test: 144},
+	"tools/tracecheck":                    {prod: 60, test: 0},
+}
+
+// Check runs the type, contract and line ceilings over root.
 func Check(root string) error {
-	fset := token.NewFileSet()
-	types := map[string]*typeInfo{}
+	files, err := goFiles(root)
+	if err != nil {
+		return err
+	}
+	if err := checkShapes(root, files, shapeLimits); err != nil {
+		return err
+	}
+	return budgetLines(root, files, budgets)
+}
+
+func goFiles(root string) ([]string, error) {
 	var files []string
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -44,24 +118,72 @@ func Check(root string) error {
 		if skip(filepath.ToSlash(rel), d) {
 			return filepath.SkipDir
 		}
-		if d.IsDir() || !strings.HasSuffix(p, ".go") {
-			return nil
+		if !d.IsDir() && strings.HasSuffix(p, ".go") {
+			files = append(files, p)
 		}
-		files = append(files, p)
-		return collect(fset, p, filepath.ToSlash(filepath.Dir(rel)), types)
+		return nil
 	})
 	if err != nil {
-		return fmt.Errorf("archtest walk: %w", err)
+		return nil, fmt.Errorf("archtest walk: %w", err)
 	}
-	for _, t := range types {
-		if err := t.check(); err != nil {
-			return err
-		}
-	}
-	if err := serviceLines(root, files); err != nil {
+	return files, nil
+}
+
+type packageFile struct {
+	dir  string
+	file *ast.File
+}
+
+func checkShapes(root string, files []string, limits map[string]shapeLimit) error {
+	suppressions, err := suppressionLimits()
+	if err != nil {
 		return err
 	}
-	return moduleLines(root, files)
+	types := typesByName{}
+	fset := token.NewFileSet()
+	names := map[string]string{}
+	var parsed []packageFile
+	for _, file := range files {
+		pkg, err := parsePackageFile(root, file, fset, suppressions)
+		if err != nil {
+			return err
+		}
+		parsed = append(parsed, pkg)
+		if !strings.HasSuffix(pkg.file.Name.Name, "_test") {
+			names[pkg.dir] = pkg.file.Name.Name
+		}
+	}
+	for _, pkg := range parsed {
+		types.collect(pkg.dir, localImports(pkg.file, names), pkg.file)
+	}
+	counts := types.operationCounts()
+	var violations error
+	for _, name := range slices.Sorted(maps.Keys(types)) {
+		violations = errors.Join(violations, types.check(name, counts[name], limits[name]))
+	}
+	return violations
+}
+
+func parsePackageFile(root, file string, fset *token.FileSet, suppressions map[string]map[string]int) (packageFile, error) {
+	rel, err := filepath.Rel(root, file)
+	if err != nil {
+		return packageFile{}, fmt.Errorf("archtest relative package: %w", err)
+	}
+	dir := filepath.ToSlash(filepath.Dir(rel))
+	f, err := parser.ParseFile(fset, file, nil, parser.SkipObjectResolution|parser.ParseComments)
+	if err != nil {
+		return packageFile{}, fmt.Errorf("archtest parse %s: %w", file, err)
+	}
+	if err := checkSuppressions(file, f.Comments, suppressions[filepath.ToSlash(rel)]); err != nil {
+		return packageFile{}, err
+	}
+	if err := checkContractIO(file, dir, f); err != nil {
+		return packageFile{}, err
+	}
+	if strings.HasSuffix(f.Name.Name, "_test") {
+		dir += "/" + f.Name.Name
+	}
+	return packageFile{dir, f}, nil
 }
 
 // skip reports whether a walk path is excluded (.git, broken examples).
@@ -69,26 +191,7 @@ func skip(rel string, d fs.DirEntry) bool {
 	if d.IsDir() && rel == ".git" {
 		return true
 	}
-	if rel == brokenPrefix || strings.HasPrefix(rel, brokenPrefix+"/") {
-		return true
-	}
-	return false
-}
-
-type typeInfo struct {
-	name    string
-	methods int
-	fields  int
-}
-
-func (t *typeInfo) check() error {
-	if t.methods > maxMethods {
-		return fmt.Errorf("archtest: type %s has %d methods, max %d", t.name, t.methods, maxMethods)
-	}
-	if t.fields > maxFields {
-		return fmt.Errorf("archtest: type %s has %d fields, max %d", t.name, t.fields, maxFields)
-	}
-	return nil
+	return rel == brokenPrefix || strings.HasPrefix(rel, brokenPrefix+"/")
 }
 
 var contractFileIO = map[string]bool{
@@ -133,146 +236,80 @@ func osFileInput(call *ast.CallExpr) string {
 	return "os." + sel.Sel.Name
 }
 
-// collect parses one file and accumulates method/field counts. Types
-// are keyed by directory so same-named types in different packages are
-// counted separately — the rule is per-type, not per-identifier.
-func collect(fset *token.FileSet, path, dir string, types map[string]*typeInfo) error {
-	f, err := parser.ParseFile(fset, path, nil, parser.SkipObjectResolution)
+// budgetLines enforces coverage and ceilings for every Go file.
+func budgetLines(root string, files []string, table map[string]lineBudget) error {
+	used, err := countLines(root, files, table)
 	if err != nil {
-		return fmt.Errorf("archtest parse %s: %w", path, err)
-	}
-	if err := checkContractIO(path, dir, f); err != nil {
 		return err
 	}
-	for _, decl := range f.Decls {
-		switch d := decl.(type) {
-		case *ast.FuncDecl:
-			addMethod(types, dir, d)
-		case *ast.GenDecl:
-			addStruct(types, dir, d)
+	for _, key := range slices.Sorted(maps.Keys(table)) {
+		if err := checkLineBudget(key, used[key], table[key]); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
-func addMethod(types map[string]*typeInfo, dir string, d *ast.FuncDecl) {
-	if d.Recv == nil || len(d.Recv.List) == 0 {
-		return
-	}
-	expr := d.Recv.List[0].Type
-	if star, ok := expr.(*ast.StarExpr); ok {
-		expr = star.X
-	}
-	id, ok := expr.(*ast.Ident)
-	if !ok {
-		return
-	}
-	info(types, dir+"/"+id.Name).methods++
-}
-
-func addStruct(types map[string]*typeInfo, dir string, d *ast.GenDecl) {
-	for _, spec := range d.Specs {
-		ts, ok := spec.(*ast.TypeSpec)
-		if !ok {
-			continue
-		}
-		st, ok := ts.Type.(*ast.StructType)
-		if !ok {
-			continue
-		}
-		t := info(types, dir+"/"+ts.Name.Name)
-		for _, f := range st.Fields.List {
-			if len(f.Names) == 0 {
-				t.fields++
-				continue
-			}
-			t.fields += len(f.Names)
-		}
-	}
-}
-
-func info(types map[string]*typeInfo, name string) *typeInfo {
-	t, ok := types[name]
-	if !ok {
-		t = &typeInfo{name: name}
-		types[name] = t
-	}
-	return t
-}
-
-// lineCounts buckets production lines of files by keyOf; empty keys
-// are skipped.
-func lineCounts(root string, files []string, keyOf func(string, string) (string, error)) (map[string]int, error) {
-	per := map[string]int{}
-	for _, p := range files {
-		key, err := keyOf(root, p)
-		if err != nil {
+func countLines(root string, files []string, table map[string]lineBudget) (map[string]lineBudget, error) {
+	used := map[string]lineBudget{}
+	for _, file := range files {
+		if err := accountLineFile(root, file, table, used); err != nil {
 			return nil, err
 		}
-		if key == "" {
-			continue
-		}
-		data, err := os.ReadFile(p)
-		if err != nil {
-			return nil, fmt.Errorf("archtest read %s: %w", p, err)
-		}
-		per[key] += strings.Count(string(data), "\n") + 1
 	}
-	return per, nil
+	return used, nil
 }
 
-// serviceLines enforces the per-service production line budget.
-func serviceLines(root string, files []string) error {
-	perSvc, err := lineCounts(root, files, svcOf)
-	if err != nil {
+func checkLineBudget(key string, got, budget lineBudget) error {
+	if err := checkLineKind(key, "production", got.prod, budget.prod); err != nil {
 		return err
 	}
-	for svc, n := range perSvc {
-		if n > maxServiceLines {
-			return fmt.Errorf("archtest: service %s has %d production lines, max %d", svc, n, maxServiceLines)
-		}
+	return checkLineKind(key, "test", got.test, budget.test)
+}
+
+func accountLineFile(root, p string, table, used map[string]lineBudget) error {
+	rel, err := filepath.Rel(root, p)
+	if err != nil {
+		return fmt.Errorf("archtest rel: %w", err)
 	}
+	rel = filepath.ToSlash(rel)
+	key := budgetKey(rel, table)
+	if key == "" {
+		return fmt.Errorf("archtest: Go file %s has no line-budget entry", rel)
+	}
+	data, err := os.ReadFile(p)
+	if err != nil {
+		return fmt.Errorf("archtest read %s: %w", p, err)
+	}
+	u := used[key]
+	n := strings.Count(string(data), "\n")
+	if len(data) > 0 && data[len(data)-1] != '\n' {
+		n++
+	}
+	if strings.HasSuffix(rel, "_test.go") {
+		u.test += n
+	} else {
+		u.prod += n
+	}
+	used[key] = u
 	return nil
 }
 
-// svcOf returns the service name owning a file, or "" outside services.
-func svcOf(root, p string) (string, error) {
-	rel, err := filepath.Rel(root, p)
-	if err != nil {
-		return "", fmt.Errorf("archtest rel: %w", err)
-	}
-	parts := strings.SplitN(filepath.ToSlash(rel), "/", 3)
-	if len(parts) != 3 || parts[0] != "services" || strings.HasSuffix(rel, "_test.go") {
-		return "", nil
-	}
-	return parts[1], nil
-}
-
-// moduleLines enforces the pinned per-module production line budgets.
-func moduleLines(root string, files []string) error {
-	perMod, err := lineCounts(root, files, modOf)
-	if err != nil {
-		return err
-	}
-	for mod, max := range moduleBudgets {
-		if n := perMod[mod]; n > max {
-			return fmt.Errorf("archtest: module %s has %d production lines, max %d", mod, n, max)
+// budgetKey chooses the most specific declared prefix, so a nested budget
+// owns its files instead of also charging them to its parent.
+func budgetKey(rel string, table map[string]lineBudget) string {
+	best := ""
+	for prefix := range table {
+		if (rel == prefix || strings.HasPrefix(rel, prefix+"/")) && len(prefix) > len(best) {
+			best = prefix
 		}
 	}
-	return nil
+	return best
 }
 
-// modOf returns "<service>/<module>" for files under a budgeted
-// internal package, or "" elsewhere.
-func modOf(root, p string) (string, error) {
-	rel, err := filepath.Rel(root, p)
-	if err != nil {
-		return "", fmt.Errorf("archtest rel: %w", err)
+func checkLineKind(key, kind string, got, budget int) error {
+	if got > budget {
+		return fmt.Errorf("archtest: %s has %d %s lines, budget %d", key, got, kind, budget)
 	}
-	parts := strings.SplitN(filepath.ToSlash(rel), "/", 5)
-	if len(parts) != 5 || parts[0] != "services" || parts[2] != "internal" ||
-		strings.HasSuffix(rel, "_test.go") {
-		return "", nil
-	}
-	return parts[1] + "/" + parts[3], nil
+	return nil
 }

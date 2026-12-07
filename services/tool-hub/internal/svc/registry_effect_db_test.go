@@ -34,7 +34,7 @@ func TestSkillFilesPrecedeSelectionAndAnUncommittedEditKeepsTheOldView(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback() //nolint:errcheck // closed by explicit rollback
+	defer tx.Rollback()
 	if err := publishStoredSkill(ctx, tx, space, next); err != nil {
 		t.Fatal(err)
 	}
@@ -96,15 +96,22 @@ func TestSkillFileTransferAndRestoreCheckInactiveRevisions(t *testing.T) {
 	ctx, db := toolDB(t)
 	space := skillSpace{id: "restore-" + strings.ToLower(rand.Text()), volume: t.TempDir()}
 	old, current := skillFilesNote(t, "old"), skillFilesNote(t, "current")
-	seedPreFileRegistry(t, db, space.id, old, current)
+	obsolete, err := newStoredSkill("hhub-connectors", "platform", skillTree{
+		thv1.SkillFile: []byte("---\nname: hhub-connectors\ndescription: Older onboarding guidance\n---\nOld release\n"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedPreFileRegistry(t, db, space.id, current, old, obsolete)
 	refuseIncompleteFirstTransfer(t, db, space, old.entry.Revision)
 	for range 2 {
 		count, err := TransferSkillRevisions(ctx, db, space.volume, false)
-		if err != nil || count != 2 {
+		if err != nil || count != 3 {
 			t.Fatalf("transfer checked %d revisions: %v", count, err)
 		}
 	}
 	checkMigratedSkillRecords(t, db, space, current.entry.Revision)
+	assertSkillFile(t, space, obsolete, filepath.Join(thv1.SkillRevisionDirectory, obsolete.entry.Revision, thv1.SkillFile))
 	assertSkillFile(t, space, old, filepath.Join(thv1.SkillRevisionDirectory, old.entry.Revision, "nested/data.bin"))
 	verifyRestoredRevisions(t, db, space, old, current)
 }
@@ -157,21 +164,21 @@ func verifyRestoredRevisions(t *testing.T, db *sql.DB, space skillSpace, old, cu
 	}
 }
 
-func seedPreFileRegistry(t *testing.T, db *sql.DB, space string, old, current storedSkill) {
+func seedPreFileRegistry(t *testing.T, db *sql.DB, space string, current storedSkill, older ...storedSkill) {
 	t.Helper()
 	ctx := t.Context()
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback() //nolint:errcheck // closed by commit
-	for _, item := range []storedSkill{old, current} {
+	defer tx.Rollback()
+	for _, item := range append(older, current) {
 		if err := insertSkillMetadata(ctx, tx, space, item); err != nil {
 			t.Fatal(err)
 		}
-	}
-	if err := selectSkillRevision(ctx, tx, space, current.entry); err != nil {
-		t.Fatal(err)
+		if err := selectSkillRevision(ctx, tx, space, item.entry); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if _, err := tx.ExecContext(ctx, "UPDATE skill_revisions SET file_digest=NULL WHERE space=$1", space); err != nil {
 		t.Fatal(err)
@@ -204,22 +211,37 @@ func checkMigratedSkillRecords(t *testing.T, db *sql.DB, space skillSpace, revis
 	if err := RestoreSkillViews(ctx, db, space.volume); err != nil {
 		t.Fatal(err)
 	}
-	item, err := effectiveSkill(ctx, db, space, "hhub-connectors")
-	if err != nil || item.entry.Origin != "platform" {
-		t.Fatalf("migrated space onboarding skill: origin=%q, err=%v", item.entry.Origin, err)
-	}
+	assertCurrentConnectorSkill(t, db, space)
 	var pending, completed bool
 	if err := db.QueryRowContext(ctx, `SELECT bool_and(done_at IS NULL) FILTER (WHERE topic='deliver-request'),
 		bool_and(done_at IS NOT NULL) FILTER (WHERE topic='project-skill') FROM fsm.outbox WHERE machine_id=$1`,
 		space.id).Scan(&pending, &completed); err != nil || !pending || !completed {
 		t.Fatalf("restore changed unrelated effects: pending=%t completed=%t (%v)", pending, completed, err)
 	}
+	assertRetainedSkillReceipt(t, db, space.id, revision)
+}
+
+func assertCurrentConnectorSkill(t *testing.T, db *sql.DB, space skillSpace) {
+	t.Helper()
+	item, err := effectiveSkill(t.Context(), db, space, "hhub-connectors")
+	if err != nil || item.entry.Origin != "platform" {
+		t.Fatalf("migrated space onboarding skill: origin=%q, err=%v", item.entry.Origin, err)
+	}
+	doc, err := platformFS.ReadFile("platform/skills/hhub-connectors/" + thv1.SkillFile)
+	if err != nil || string(item.tree[thv1.SkillFile]) != string(doc) {
+		t.Fatalf("existing space did not receive the current onboarding skill: %v", err)
+	}
+}
+
+func assertRetainedSkillReceipt(t *testing.T, db *sql.DB, space, revision string) {
+	t.Helper()
+	ctx := t.Context()
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback() //nolint:errcheck // read-only test transaction
-	receipt, found, err := readSkillReceipt(ctx, tx, space.id, "retained")
+	defer tx.Rollback()
+	receipt, found, err := readSkillReceipt(ctx, tx, space, "retained")
 	if err != nil || !found || receipt.digest != "test-operation" || !receipt.out.Applied || receipt.out.Revision != revision {
 		t.Fatalf("transfer changed operation receipt: %+v (%v)", receipt, err)
 	}

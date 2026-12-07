@@ -46,7 +46,7 @@ func seedSkillCatalog(t *testing.T, ctx context.Context, db *sql.DB) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback() //nolint:errcheck // closed by commit
+	defer tx.Rollback()
 	for i := range 250 {
 		name := fmt.Sprintf("package-%03d", i)
 		hint := "Workflow body"

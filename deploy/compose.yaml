@@ -47,8 +47,18 @@ services:
       - keys-model-gateway:/keys/keys-model-gateway
       - keys-tool-hub:/keys/keys-tool-hub
       - keys-memory-hub:/keys/keys-memory-hub
+      - keys-egress-gateway:/keys/keys-egress-gateway
+      - keys-ingress-gateway:/keys/keys-ingress-gateway
       - keys-credential-broker:/keys/keys-credential-broker
     networks: [hhub]
+  runtime-image:
+    image: ${HHUB_RUNTIME_IMAGE:-hhub-harness-runtime:${HHUB_IMAGE_TAG:-local}}
+    pull_policy: never
+    entrypoint: ["/bin/sh", "-ec"]
+    command: ["test -x /svc"]
+    network_mode: none
+    read_only: true
+    restart: "no"
   spawn-controller:
     image: hhub-spawn-controller:${HHUB_IMAGE_TAG:-local}
     container_name: ${HHUB_CONTAINER_PREFIX:-}spawn-controller
@@ -60,9 +70,9 @@ services:
       HHUB_SUB: spawn-controller
       HHUB_DSN: postgres://spawn_controller@postgres:5432/spawn_controller?sslmode=disable
       HHUB_KEYS: /etc/hhub
-      HHUB_RUNTIME_IMAGE: hhub-harness-runtime:${HHUB_IMAGE_TAG:-local}
+      HHUB_RUNTIME_IMAGE: ${HHUB_RUNTIME_IMAGE:-hhub-harness-runtime:${HHUB_IMAGE_TAG:-local}}
       HHUB_DOCKER_SOCK: /var/run/docker.sock
-      HHUB_ENDPOINTS: channel-hub=http://channel-hub:9000 credential-broker=http://credential-broker:9000 identity-hub=http://identity-hub:9000 memory-hub=http://memory-hub:9000 model-gateway=http://model-gateway:9000 spawn-controller=http://spawn-controller:9000 task-engine=http://task-engine:9000 tool-hub=http://tool-hub:9000
+      HHUB_ENDPOINTS: channel-hub=http://channel-hub:9000 credential-broker=http://credential-broker:9000 egress-gateway=http://egress-gateway:9000 identity-hub=http://identity-hub:9000 ingress-gateway=http://ingress-gateway:9000 memory-hub=http://memory-hub:9000 model-gateway=http://model-gateway:9000 spawn-controller=http://spawn-controller:9000 task-engine=http://task-engine:9000 tool-hub=http://tool-hub:9000
       HHUB_WORKER_POLICY: /etc/hhub/worker-policy.json
       HHUB_STORAGE: ${HHUB_PROJECT:-hhub}_hhub-render:/render ${HHUB_PROJECT:-hhub}_hhub-workspace:/workspace-data
       HHUB_SKILL_PROJECTIONS: ${HHUB_PROJECT:-hhub}_hhub-skill-projections:/skill-projections
@@ -70,12 +80,13 @@ services:
     volumes:
       - keys-spawn-controller:/etc/hhub:ro
       - hhub-render:/render
+      - hhub-space-worker-sockets:/run/hhub-worker-slots
       - /var/run/docker.sock:/var/run/docker.sock
-      - hhub-space-worker-sockets:/run/hhub-worker-slots:ro
       - /sys/fs/cgroup/docker:/run/hhub-cgroup/docker
     depends_on:
       postgres: {condition: service_healthy}
       keydist: {condition: service_completed_successfully}
+      runtime-image: {condition: service_completed_successfully}
     networks:
       hhub:
       hhub-space:
@@ -110,7 +121,7 @@ services:
       HHUB_SUB: task-engine
       HHUB_DSN: postgres://task_engine@postgres:5432/task_engine?sslmode=disable
       HHUB_KEYS: /etc/hhub
-      HHUB_ENDPOINTS: channel-hub=http://channel-hub:9000 credential-broker=http://credential-broker:9000 identity-hub=http://identity-hub:9000 memory-hub=http://memory-hub:9000 model-gateway=http://model-gateway:9000 spawn-controller=http://spawn-controller:9000 task-engine=http://task-engine:9000 tool-hub=http://tool-hub:9000
+      HHUB_ENDPOINTS: channel-hub=http://channel-hub:9000 credential-broker=http://credential-broker:9000 egress-gateway=http://egress-gateway:9000 identity-hub=http://identity-hub:9000 ingress-gateway=http://ingress-gateway:9000 memory-hub=http://memory-hub:9000 model-gateway=http://model-gateway:9000 spawn-controller=http://spawn-controller:9000 task-engine=http://task-engine:9000 tool-hub=http://tool-hub:9000
     volumes:
       - keys-task-engine:/etc/hhub:ro
     depends_on:
@@ -130,13 +141,13 @@ services:
       HHUB_SUB: tool-hub
       HHUB_DSN: postgres://tool_hub@postgres:5432/tool_hub?sslmode=disable
       HHUB_KEYS: /etc/hhub
-      HHUB_ENDPOINTS: channel-hub=http://channel-hub:9000 credential-broker=http://credential-broker:9000 identity-hub=http://identity-hub:9000 memory-hub=http://memory-hub:9000 model-gateway=http://model-gateway:9000 spawn-controller=http://spawn-controller:9000 task-engine=http://task-engine:9000 tool-hub=http://tool-hub:9000
+      HHUB_ENDPOINTS: channel-hub=http://channel-hub:9000 credential-broker=http://credential-broker:9000 egress-gateway=http://egress-gateway:9000 identity-hub=http://identity-hub:9000 ingress-gateway=http://ingress-gateway:9000 memory-hub=http://memory-hub:9000 model-gateway=http://model-gateway:9000 spawn-controller=http://spawn-controller:9000 task-engine=http://task-engine:9000 tool-hub=http://tool-hub:9000
       HHUB_WORKER_POLICY: /etc/hhub/worker-policy.json
       HHUB_WORKSPACE_DIR: /workspace-data
       HHUB_SKILL_PROJECTIONS_DIR: /skill-projections
     volumes:
       - keys-tool-hub:/etc/hhub:ro
-      - hhub-space-worker-sockets:/run/hhub-worker-slots
+      - hhub-space-worker-sockets:/run/hhub-worker-slots:ro
       - hhub-workspace:/workspace-data
       - hhub-skill-projections:/skill-projections
     depends_on:
@@ -157,6 +168,7 @@ services:
       HHUB_DSN: postgres://memory_hub@postgres:5432/memory_hub?sslmode=disable
       HHUB_KEYS: /etc/hhub
       HHUB_MEMORY_VAULT: /memory-vault
+      HHUB_ENDPOINTS: channel-hub=http://channel-hub:9000 credential-broker=http://credential-broker:9000 egress-gateway=http://egress-gateway:9000 identity-hub=http://identity-hub:9000 ingress-gateway=http://ingress-gateway:9000 memory-hub=http://memory-hub:9000 model-gateway=http://model-gateway:9000 spawn-controller=http://spawn-controller:9000 task-engine=http://task-engine:9000 tool-hub=http://tool-hub:9000
     volumes:
       - keys-memory-hub:/etc/hhub:ro
       - memory-vault:/memory-vault
@@ -176,9 +188,31 @@ services:
       HHUB_SUB: channel-hub
       HHUB_DSN: postgres://channel_hub@postgres:5432/channel_hub?sslmode=disable
       HHUB_KEYS: /etc/hhub
-      HHUB_ENDPOINTS: channel-hub=http://channel-hub:9000 credential-broker=http://credential-broker:9000 identity-hub=http://identity-hub:9000 memory-hub=http://memory-hub:9000 model-gateway=http://model-gateway:9000 spawn-controller=http://spawn-controller:9000 task-engine=http://task-engine:9000 tool-hub=http://tool-hub:9000
+      HHUB_ENDPOINTS: channel-hub=http://channel-hub:9000 credential-broker=http://credential-broker:9000 egress-gateway=http://egress-gateway:9000 identity-hub=http://identity-hub:9000 ingress-gateway=http://ingress-gateway:9000 memory-hub=http://memory-hub:9000 model-gateway=http://model-gateway:9000 spawn-controller=http://spawn-controller:9000 task-engine=http://task-engine:9000 tool-hub=http://tool-hub:9000
+      HHUB_FORM_ORIGIN: ${HHUB_FORM_ORIGIN:-}
     volumes:
       - keys-channel-hub:/etc/hhub:ro
+    depends_on:
+      postgres: {condition: service_healthy}
+      keydist: {condition: service_completed_successfully}
+    networks:
+      hhub:
+      hhub-egress:
+  ingress-gateway:
+    image: hhub-ingress-gateway:${HHUB_IMAGE_TAG:-local}
+    container_name: ${HHUB_CONTAINER_PREFIX:-}ingress-gateway
+    restart: unless-stopped
+    mem_limit: 64m
+    cpus: 0.25
+    pids_limit: 128
+    ports: ["127.0.0.1:${HHUB_FORM_BIND_PORT:-0}:9000"]
+    environment:
+      HHUB_SUB: ingress-gateway
+      HHUB_KEYS: /etc/hhub
+      HHUB_ENDPOINTS: channel-hub=http://channel-hub:9000 credential-broker=http://credential-broker:9000 egress-gateway=http://egress-gateway:9000 identity-hub=http://identity-hub:9000 ingress-gateway=http://ingress-gateway:9000 memory-hub=http://memory-hub:9000 model-gateway=http://model-gateway:9000 spawn-controller=http://spawn-controller:9000 task-engine=http://task-engine:9000 tool-hub=http://tool-hub:9000
+      HHUB_FORM_ORIGIN: ${HHUB_FORM_ORIGIN:-}
+    volumes:
+      - keys-ingress-gateway:/etc/hhub:ro
     depends_on:
       postgres: {condition: service_healthy}
       keydist: {condition: service_completed_successfully}
@@ -198,6 +232,7 @@ services:
       HHUB_DB_PATH: /data/broker.db
       HHUB_DB_KEY: /run/hhub-secrets/credential_broker-db-key
       HHUB_KEK_PATH: /run/hhub-secrets/seal-kek
+      HHUB_ENDPOINTS: channel-hub=http://channel-hub:9000 credential-broker=http://credential-broker:9000 egress-gateway=http://egress-gateway:9000 identity-hub=http://identity-hub:9000 ingress-gateway=http://ingress-gateway:9000 memory-hub=http://memory-hub:9000 model-gateway=http://model-gateway:9000 spawn-controller=http://spawn-controller:9000 task-engine=http://task-engine:9000 tool-hub=http://tool-hub:9000
     volumes:
       - keys-credential-broker:/etc/hhub:ro
       - broker-data:/data
@@ -207,6 +242,34 @@ services:
       keydist: {condition: service_completed_successfully}
     networks:
       hhub:
+  egress-gateway:
+    image: hhub-egress-gateway:${HHUB_IMAGE_TAG:-local}
+    container_name: ${HHUB_CONTAINER_PREFIX:-}egress-gateway
+    restart: unless-stopped
+    mem_limit: 64m
+    cpus: 0.25
+    pids_limit: 128
+    environment:
+      HHUB_SUB: egress-gateway
+      HHUB_KEYS: /etc/hhub
+      HHUB_ENDPOINTS: channel-hub=http://channel-hub:9000 credential-broker=http://credential-broker:9000 egress-gateway=http://egress-gateway:9000 identity-hub=http://identity-hub:9000 ingress-gateway=http://ingress-gateway:9000 memory-hub=http://memory-hub:9000 model-gateway=http://model-gateway:9000 spawn-controller=http://spawn-controller:9000 task-engine=http://task-engine:9000 tool-hub=http://tool-hub:9000
+      HHUB_CATALOG_SOURCES: "{\"mcp_registry\":\"https://registry.modelcontextprotocol.io/v0.1/servers/\",\"toolhive\":\"https://raw.githubusercontent.com/stacklok/toolhive-catalog/main/\",\"smithery\":\"https://www.smithery.ai/servers/\",\"docker_artifact\":\"docker.io/mcp/docker-mcp-catalog:latest\"}"
+      HHUB_EGRESS_PRIVATE_MCP: ${HHUB_EGRESS_PRIVATE_MCP:-}
+      HHUB_EGRESS_LOCAL_MCP: ${HHUB_EGRESS_LOCAL_MCP:-}
+      HHUB_EGRESS_PRIVATE_PEERS: ${HHUB_EGRESS_PRIVATE_PEERS:-}
+      HHUB_EGRESS_WEB_SEARCH: "{}"
+      HHUB_FORM_ORIGIN: ${HHUB_FORM_ORIGIN:-}
+    volumes:
+      - keys-egress-gateway:/etc/hhub:ro
+      - local-mcp-sockets:/run/hhub-local-mcp:ro
+    depends_on:
+      postgres: {condition: service_healthy}
+      keydist: {condition: service_completed_successfully}
+    networks:
+      hhub:
+        aliases: [egress-control]
+      hhub-egress:
+      hhub-connectors:
   model-gateway:
     image: hhub-model-gateway:${HHUB_IMAGE_TAG:-local}
     container_name: ${HHUB_CONTAINER_PREFIX:-}model-gateway
@@ -218,7 +281,7 @@ services:
       HHUB_SUB: model-gateway
       HHUB_DSN: postgres://model_gateway@postgres:5432/model_gateway?sslmode=disable
       HHUB_KEYS: /etc/hhub
-      HHUB_ENDPOINTS: channel-hub=http://channel-hub:9000 credential-broker=http://credential-broker:9000 identity-hub=http://identity-hub:9000 memory-hub=http://memory-hub:9000 model-gateway=http://model-gateway:9000 spawn-controller=http://spawn-controller:9000 task-engine=http://task-engine:9000 tool-hub=http://tool-hub:9000
+      HHUB_ENDPOINTS: channel-hub=http://channel-hub:9000 credential-broker=http://credential-broker:9000 egress-gateway=http://egress-gateway:9000 identity-hub=http://identity-hub:9000 ingress-gateway=http://ingress-gateway:9000 memory-hub=http://memory-hub:9000 model-gateway=http://model-gateway:9000 spawn-controller=http://spawn-controller:9000 task-engine=http://task-engine:9000 tool-hub=http://tool-hub:9000
     volumes:
       - keys-model-gateway:/etc/hhub:ro
     depends_on:
@@ -235,28 +298,6 @@ services:
     mem_limit: 256m
     cpus: 1
     pids_limit: 128
-    networks:
-      - hhub
-  test-dockerd:
-    image: docker:29-dind@sha256:fbbc96e0af32cdc190aff92ba97a1281a115351a723afe21af78879cc55126b0
-    restart: unless-stopped
-    profiles: [test]
-    mem_limit: 512m
-    cpus: 1
-    pids_limit: 512
-    privileged: true
-    command:
-      - "dockerd"
-      - "-H"
-      - "unix:///run/test-docker/docker.sock"
-    healthcheck:
-      test: ["CMD-SHELL", "test -S /run/test-docker/docker.sock"]
-      interval: 1s
-      timeout: 2s
-      retries: 30
-    volumes:
-      - test-docker-data:/var/lib/docker
-      - test-docker-sock:/run/test-docker
     networks:
       - hhub
   cliproxy:
@@ -295,19 +336,22 @@ volumes:
   keys-model-gateway:
   keys-tool-hub:
   keys-memory-hub:
+  keys-egress-gateway:
+  local-mcp-sockets:
+  keys-ingress-gateway:
   keys-credential-broker:
-  test-docker-data:
-  test-docker-sock:
 networks:
   hhub:
     name: ${HHUB_PROJECT:-hhub}
     internal: true
-  # hhub-space is the space zone: runtimes join only this net and can
-  # reach just the services their descriptor edges name.
+  # hhub-space is the space zone: runtimes join only this net.
   hhub-space:
     name: ${HHUB_PROJECT:-hhub}-space
     internal: true
-  # hhub-egress is the only net with outbound; egress-zone services
-  # and the cliproxy upstream live here.
+  # hhub-connectors is the leased connector plane: the proxy is its only service.
+  hhub-connectors:
+    name: ${HHUB_PROJECT:-hhub}-connectors
+    internal: true
+  # hhub-egress is the only net with outbound.
   hhub-egress:
     name: ${HHUB_PROJECT:-hhub}-egress

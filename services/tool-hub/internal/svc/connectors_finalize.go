@@ -8,31 +8,75 @@ import (
 	"time"
 
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
-	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
 	"github.com/letya999/h-hub/shared/log"
+	"github.com/letya999/h-hub/shared/store"
 )
 
 func connectorFinalizerLoop(s *Server, ctx context.Context, l *log.L) {
 	tick := time.NewTicker(200 * time.Millisecond)
+	retention := time.NewTicker(time.Hour)
 	defer tick.Stop()
+	defer retention.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
 			runConnectorFinalizerPass(s, ctx, l)
+		case <-retention.C:
+			if _, err := recipeMachine.Sweep(ctx, s.db, s.deps.Now(), 128, nil); err != nil {
+				l.Error(ctx, "recipe review deadline", err)
+			}
+			if err := pruneConnectorHistory(ctx, s.db, s.deps.Now().Add(-30*24*time.Hour)); err != nil {
+				l.Error(ctx, "connector history retention", err)
+			}
 		}
 	}
+}
+
+func pruneConnectorHistory(ctx context.Context, db *sql.DB, before time.Time) error {
+	_, err := db.ExecContext(ctx, `WITH settled AS MATERIALIZED (
+		SELECT c.id FROM connectors c JOIN fsm.machines m ON m.kind='connector' AND m.id=c.id
+		WHERE m.state IN ('failed','expired','gone') AND m.updated_at < $1
+		AND NOT EXISTS (SELECT 1 FROM connector_slots s WHERE s.connector=c.id)
+		AND NOT EXISTS (SELECT 1 FROM connector_resources r WHERE r.connector=c.id AND r.cleared_at IS NULL)
+		AND NOT EXISTS (SELECT 1 FROM fsm.outbox o WHERE o.done_at IS NULL AND (
+			(o.kind='connector' AND o.machine_id=c.id) OR ((o.kind='owner_request' OR o.topic='connector-removal-status') AND EXISTS (
+				SELECT 1 FROM owner_requests r WHERE r.id=o.machine_id
+				AND (r.id=c.request_id OR strpos(r.action_key,c.id)>0)))))
+		ORDER BY m.updated_at,c.id LIMIT 128 FOR UPDATE OF m SKIP LOCKED
+	), attempts AS (SELECT id::text AS id FROM connector_attempts WHERE connector IN (SELECT id FROM settled)),
+	history AS (DELETE FROM fsm.history WHERE (kind='connector' AND id IN (SELECT id FROM settled))
+		OR (kind='connector-attempt' AND id IN (SELECT id FROM attempts))),
+	effects AS (DELETE FROM fsm.outbox WHERE kind='connector' AND machine_id IN (SELECT id FROM settled)),
+	machines AS (DELETE FROM fsm.machines WHERE (kind='connector' AND id IN (SELECT id FROM settled))
+		OR (kind='connector-attempt' AND id IN (SELECT id FROM attempts)))
+	DELETE FROM connectors WHERE id IN (SELECT id FROM settled)`, before)
+	if err != nil {
+		return fmt.Errorf("prune settled connector history: %w", err)
+	}
+	return nil
 }
 
 func runConnectorFinalizerPass(s *Server, ctx context.Context, l *log.L) {
 	if _, err := connectorMachine().Sweep(ctx, s.db, s.deps.Now(), 16, connectorDeadlineHook); err != nil {
 		l.Error(ctx, "connector sweep", err)
 	}
+	if _, err := attemptMachine.Sweep(ctx, s.db, s.deps.Now(), 16, expireConnectorAttempt); err != nil {
+		l.Error(ctx, "connector attempt sweep", err)
+	}
 	pass := fsm.OutboxPass{Now: s.deps.Now, Kind: connectorKind, Limit: 16, Retry: time.Second}
-	fsm.DispatchOutbox(ctx, s.db, pass, fsm.ApplyEffect(func(ctx context.Context, effect fsm.OutEffect) error {
-		return runConnectorEffect(ctx, s, effect)
+	fsm.DispatchOutbox(ctx, s.db, pass, func(ctx context.Context, effect fsm.OutEffect) (bool, error) {
+		if effect.Topic == removalStatusTopic {
+			return publishRemoval(ctx, s, effect)
+		}
+		err := runConnectorEffect(ctx, s, effect)
+		return err == nil, err
+	}, l)
+	attemptPass := fsm.OutboxPass{Now: s.deps.Now, Kind: attemptKind, Limit: 8, Retry: time.Second}
+	fsm.DispatchOutbox(ctx, s.db, attemptPass, fsm.ApplyEffect(func(ctx context.Context, effect fsm.OutEffect) error {
+		return publishAttemptOperation(ctx, s, effect)
 	}), l)
 }
 
@@ -41,6 +85,11 @@ func connectorDeadlineHook(ctx context.Context, tx *sql.Tx, ch fsm.Change) error
 	case "expire":
 		if _, err := tx.ExecContext(ctx, `DELETE FROM connector_slots WHERE connector=$1`, ch.ID); err != nil {
 			return fmt.Errorf("release expired connector slot: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO fsm.outbox(kind,machine_id,topic,payload)
+			SELECT 'connector',id,$2,convert_to(request_id,'UTF8') FROM connectors WHERE id=$1 AND credential_scope <> ''`,
+			ch.ID, connectorRetireAccess); err != nil {
+			return fmt.Errorf("queue expired credential removal: %w", err)
 		}
 		return connectorJournalTx(ctx, tx, ch.ID, "probe_expired")
 	case "recheck":
@@ -56,7 +105,14 @@ func runConnectorEffect(ctx context.Context, s *Server, effect fsm.OutEffect) er
 	case "connector-finalize":
 		return finalizeConnector(ctx, s, effect.MachineID)
 	case connectorCatalogTopic:
-		return requestConnectorCatalog(ctx, s, effect.Payload)
+		return requestConnectorCatalog(ctx, s, effect)
+	case connectorRetireAccess:
+		conn, err := connectorByID(ctx, s.db, effect.MachineID)
+		if err != nil {
+			return err
+		}
+		conn.request = string(effect.Payload)
+		return closeConnectorSecret(ctx, s, conn)
 	default:
 		return fmt.Errorf("unknown connector effect %q", effect.Topic)
 	}
@@ -67,12 +123,10 @@ func finalizeConnector(ctx context.Context, s *Server, id string) error {
 	if err != nil {
 		return err
 	}
-	done, err := connectorZeroDone(ctx, s.db, id)
-	if err != nil || conn.state == "gone" && done {
-		return err
+	if conn.state == "gone" {
+		return nil
 	}
-	pending, err := pendingConnectorResources(ctx, s.db, id)
-	if err != nil {
+	if err := closeConnectorSecret(ctx, s, conn); err != nil {
 		return err
 	}
 	controller, err := s.spawnClient(ctx)
@@ -85,79 +139,10 @@ func finalizeConnector(ctx context.Context, s *Server, id string) error {
 	if err != nil {
 		return fmt.Errorf("seal connector worker scope: %w", err)
 	}
-	for _, r := range pending {
-		if err := finalizeConnectorResource(ctx, s, controller, conn, r); err != nil {
-			return err
-		}
-	}
 	if !scope.Absent {
 		return fmt.Errorf("connector scope absence unverified: %s", scope.Detail)
 	}
 	return completeConnectorZero(ctx, s, conn)
-}
-
-func connectorZeroDone(ctx context.Context, db *sql.DB, id string) (bool, error) {
-	var done bool
-	err := db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM connector_zero_receipts WHERE connector=$1)`, id).Scan(&done)
-	if err != nil {
-		return false, fmt.Errorf("connector receipt check: %w", err)
-	}
-	return done, nil
-}
-
-type connectorResource struct{ kind, ref, generation, lease string }
-
-func pendingConnectorResources(ctx context.Context, db *sql.DB, id string) ([]connectorResource, error) {
-	rows, err := db.QueryContext(ctx, `SELECT kind,ref,generation,lease FROM connector_resources WHERE connector=$1 AND cleared_at IS NULL ORDER BY kind,ref`, id)
-	if err != nil {
-		return nil, fmt.Errorf("connector resources: %w", err)
-	}
-	defer rows.Close() //nolint:errcheck // best-effort close after scan
-	var pending []connectorResource
-	for rows.Next() {
-		var r connectorResource
-		if err := rows.Scan(&r.kind, &r.ref, &r.generation, &r.lease); err != nil {
-			return nil, fmt.Errorf("connector resource scan: %w", err)
-		}
-		pending = append(pending, r)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("connector resource rows: %w", err)
-	}
-	return pending, nil
-}
-
-func finalizeConnectorResource(ctx context.Context, s *Server, controller *sv1.Client, conn connectorRow, r connectorResource) error {
-	if r.kind != "worker" {
-		return fmt.Errorf("unknown connector resource owner %s", r.kind)
-	}
-	if err := retireConnectorWorker(ctx, controller, conn, r); err != nil {
-		return err
-	}
-	verify, err := controller.VerifyWorker(ctx, sv1.VerifyWorkerReq{Owner: conn.owner, Space: conn.space, Worker: r.ref})
-	if err != nil {
-		return fmt.Errorf("verify worker owner: %w", err)
-	}
-	if !verify.Absent {
-		return fmt.Errorf("worker absence unverified: %s", verify.Detail)
-	}
-	if _, err := s.db.ExecContext(ctx, `UPDATE connector_resources SET cleared_at=now() WHERE connector=$1 AND kind=$2 AND ref=$3`, conn.id, r.kind, r.ref); err != nil {
-		return fmt.Errorf("clear connector resource: %w", err)
-	}
-	return connectorJournal(ctx, s.db, conn.id, "resource_zero:"+r.kind+":"+r.ref)
-}
-
-func retireConnectorWorker(ctx context.Context, controller *sv1.Client, conn connectorRow, r connectorResource) error {
-	_, err := controller.WorkerLease(ctx, sv1.WorkerLeaseReq{Owner: conn.owner, Space: conn.space,
-		Worker: r.ref, Generation: r.generation, Lease: r.lease, Action: sv1.RetireWorkerLease})
-	if err == nil {
-		return nil
-	}
-	code := herrors.CodeOf(err)
-	if code == herrors.CodeStale || code == herrors.CodeNotFound || code == herrors.CodeConflict {
-		return nil
-	}
-	return fmt.Errorf("retire connector worker: %w", err)
 }
 
 func completeConnectorZero(ctx context.Context, s *Server, conn connectorRow) error {
@@ -165,22 +150,16 @@ func completeConnectorZero(ctx context.Context, s *Server, conn connectorRow) er
 	if err != nil {
 		return fmt.Errorf("zero receipt encode: %w", err)
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("zero receipt begin: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // closed by commit
-	if err := connectorMachine().Transition(ctx, tx, fsm.Request{ID: conn.id, Event: "complete", Actor: "finalizer"}, nil); err != nil {
-		return fmt.Errorf("connector zero transition: %w", err)
-	}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO connector_zero_receipts(connector,payload) VALUES($1,$2) ON CONFLICT(connector) DO NOTHING`, conn.id, payload); err != nil {
-		return fmt.Errorf("zero receipt write: %w", err)
-	}
-	if err := connectorJournalTx(ctx, tx, conn.id, "zero_receipt_recorded"); err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("zero receipt commit: %w", err)
-	}
-	return nil
+	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		if err := connectorMachine().Transition(ctx, tx, fsm.Request{ID: conn.id, Event: "complete", Actor: "finalizer"}, nil); err != nil {
+			return fmt.Errorf("connector zero transition: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM connector_slots WHERE connector=$1`, conn.id); err != nil {
+			return fmt.Errorf("release verified connector slot: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO connector_zero_receipts(connector,payload) VALUES($1,$2) ON CONFLICT(connector) DO NOTHING`, conn.id, payload); err != nil {
+			return fmt.Errorf("zero receipt write: %w", err)
+		}
+		return connectorJournalTx(ctx, tx, conn.id, "zero_receipt_recorded")
+	})
 }

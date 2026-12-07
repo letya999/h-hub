@@ -56,7 +56,7 @@ func (s *commandOps) newCommand(ctx context.Context, r inputRow) error {
 	}
 	address := conversationAddress(r)
 	address.Update = r.id
-	if _, err := channelConversation(s.Server, ctx, address); err != nil {
+	if _, err := channelConversation(ctx, s.sub, s.deps, address); err != nil {
 		return err
 	}
 	return s.completeText(ctx, r, locale.T(locale.EN, "channel.new"))

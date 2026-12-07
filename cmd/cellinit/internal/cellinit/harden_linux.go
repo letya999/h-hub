@@ -115,7 +115,7 @@ func applyLandlock(p hardeningPolicy, credentialFiles int) error {
 	if errno != 0 {
 		return fmt.Errorf("landlock ruleset: %w", errno)
 	}
-	defer syscall.Close(int(fd)) //nolint:errcheck // best-effort close
+	defer syscall.Close(int(fd))
 	if err := landlockAllow(int(fd), rw, append(append([]string{}, p.RW...), "/tmp", "/cache")...); err != nil {
 		return err
 	}
@@ -157,7 +157,7 @@ func landlockAllow(ruleset int, access uint64, dirs ...string) error {
 			continue // absent system paths are fine; workspace paths exist by construction
 		}
 		err = addLandlockRule(ruleset, fd, access)
-		syscall.Close(fd) //nolint:errcheck // best-effort close
+		syscall.Close(fd)
 		if err != nil {
 			return fmt.Errorf("landlock rule %s: %w", dir, err)
 		}

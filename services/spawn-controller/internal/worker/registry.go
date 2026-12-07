@@ -1,13 +1,13 @@
 package worker
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"reflect"
 	"strings"
 	"time"
 
@@ -146,7 +146,7 @@ func (r *Registry) reserveExisting(ctx context.Context, tx *sql.Tx, w Record, c 
 }
 
 func claimConflict(state string) error {
-	return herrors.New(herrors.CodeConflict, "err.machine-state").With("state", state) //nolint:wrapcheck // shared error form
+	return herrors.New(herrors.CodeConflict, "err.machine-state").With("state", state)
 }
 
 func sameWorkerSpec(stored, claimed string) bool {
@@ -157,7 +157,9 @@ func sameWorkerSpec(stored, claimed string) bool {
 	if json.Unmarshal([]byte(stored), &a) != nil || json.Unmarshal([]byte(claimed), &b) != nil {
 		return false
 	}
-	return reflect.DeepEqual(a, b)
+	left, leftErr := json.Marshal(a)
+	right, rightErr := json.Marshal(b)
+	return leftErr == nil && rightErr == nil && bytes.Equal(left, right)
 }
 
 func (w Record) currentAt(now time.Time) bool {

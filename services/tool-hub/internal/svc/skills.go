@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"slices"
-	"strings"
 	"unicode/utf8"
 
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
@@ -15,13 +14,6 @@ import (
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/locale"
 )
-
-const skillPromptBytes = 4096
-
-type skillSummary struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-}
 
 func skillPrompt(s *Server, ctx context.Context, r thv1.SkillPromptReq) (thv1.SkillPromptResp, error) {
 	var out thv1.SkillPromptResp
@@ -38,32 +30,9 @@ func skillPrompt(s *Server, ctx context.Context, r thv1.SkillPromptReq) (thv1.Sk
 	if err != nil {
 		return out, fmt.Errorf("read live skill catalog: %w", err)
 	}
-	out.Text, err = renderSkillPrompt(inventory)
-	return out, err
-}
-
-func renderSkillPrompt(inventory thv1.SkillInventoryResp) (string, error) {
-	if inventory.Total == 0 {
-		return "", nil
-	}
-	heading := locale.T(locale.EN, "tool.skills.catalog", "revision", "")
-	hint := locale.T(locale.EN, "tool.skills.search-hint")
-	var list []string
-	size := len(heading) + len(hint) + 2
-	for _, item := range inventory.Packages {
-		line, err := json.Marshal(skillSummary{Name: item.Name, Description: item.Description})
-		if err != nil {
-			return "", fmt.Errorf("encode skill summary: %w", err)
-		}
-		if size+len(line)+1 > skillPromptBytes {
-			continue
-		}
-		list = append(list, string(line))
-		size += len(line) + 1
-	}
-	out := heading + "\n" + strings.Join(list, "\n")
-	if len(list) < inventory.Total {
-		out += "\n" + hint
+	out.Text, err = thv1.RenderSkillPrompt(inventory)
+	if err != nil {
+		return out, fmt.Errorf("render skill prompt: %w", err)
 	}
 	return out, nil
 }
@@ -103,11 +72,7 @@ func invokeSkills(s *Server, ctx context.Context, c toolCall) (json.RawMessage, 
 	if err != nil {
 		return nil, fmt.Errorf("skill tool %s: %w", c.name, err)
 	}
-	raw, err := json.Marshal(result)
-	if err != nil {
-		return nil, fmt.Errorf("encode skill result: %w", err)
-	}
-	return raw, nil
+	return marshalJSON(result, nil)
 }
 
 func skillToolContent(s *Server, ctx context.Context, c toolCall, scope thv1.SkillInventoryReq) (any, error) {
@@ -165,7 +130,7 @@ func manageSkill(s *Server, ctx context.Context, c toolCall, scope thv1.SkillInv
 	if result.Approval && !result.Applied {
 		return confirmSkillChange(s, ctx, c, req, result)
 	}
-	return marshalSkillChange(result)
+	return marshalJSON(result, nil)
 }
 
 func confirmSkillChange(s *Server, ctx context.Context, c toolCall, req thv1.SkillChangeReq, result thv1.SkillChangeResp) (json.RawMessage, error) {
@@ -184,7 +149,7 @@ func confirmSkillChange(s *Server, ctx context.Context, c toolCall, req thv1.Ski
 	if err != nil {
 		return nil, fmt.Errorf("publish approved skill: %w", err)
 	}
-	return marshalSkillChange(result)
+	return marshalJSON(result, nil)
 }
 
 func authorizeSkillFiles(s *Server, ctx context.Context, digest, space, action string) error {
@@ -205,14 +170,6 @@ func authorizeSkillFiles(s *Server, ctx context.Context, digest, space, action s
 		return herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
 	return nil
-}
-
-func marshalSkillChange(result thv1.SkillChangeResp) (json.RawMessage, error) {
-	raw, err := json.Marshal(result)
-	if err != nil {
-		return nil, fmt.Errorf("encode skill change: %w", err)
-	}
-	return raw, nil
 }
 
 func decodeSkillArguments(data []byte, out any) error {

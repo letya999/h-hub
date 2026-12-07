@@ -17,6 +17,11 @@ func newRingbuf(capacity int, spill *spillWriter) *ringbuf {
 }
 
 func (r *ringbuf) Write(p []byte) (int, error) {
+	r.append(p)
+	return len(p), nil
+}
+
+func (r *ringbuf) append(p []byte) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.spill != nil {
@@ -32,7 +37,6 @@ func (r *ringbuf) Write(p []byte) (int, error) {
 	}
 	r.buf = append(r.buf, keep...)
 	r.total += uint64(len(p))
-	return len(p), nil
 }
 
 func (r *ringbuf) held() uint64 {

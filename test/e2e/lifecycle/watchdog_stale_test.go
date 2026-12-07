@@ -51,7 +51,7 @@ func TestStaleSpawnTickRefusesHealth(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer res.Body.Close() //nolint:errcheck // best-effort close
+	defer res.Body.Close()
 	testkit.Deny(t, "sys.watchdog-stale", res.StatusCode == http.StatusServiceUnavailable)
 	_, err = (&sv1.Client{T: sv1.HTTP{C: httpapi.NewClient(SpawnURL, "")}}).WatchdogStatus(ctx,
 		sv1.WatchdogStatusReq{})

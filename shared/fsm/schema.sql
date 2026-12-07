@@ -41,6 +41,8 @@ CREATE TABLE IF NOT EXISTS {{schema}}.outbox (
 );
 
 CREATE INDEX IF NOT EXISTS outbox_due ON {{schema}}.outbox (due_at) WHERE done_at IS NULL;
+ALTER TABLE {{schema}}.outbox ADD COLUMN IF NOT EXISTS attempts integer NOT NULL DEFAULT 0;
+ALTER TABLE {{schema}}.outbox ADD COLUMN IF NOT EXISTS failure_code text NOT NULL DEFAULT '';
 
 CREATE TABLE IF NOT EXISTS {{schema}}.sweeper_leases (
 	name text PRIMARY KEY,

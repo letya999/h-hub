@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	cv1 "github.com/letya999/h-hub/contracts/channel/v1"
+	credv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	orv1 "github.com/letya999/h-hub/contracts/ownerreq/v1"
 	tv1 "github.com/letya999/h-hub/contracts/task/v1"
 	"github.com/letya999/h-hub/shared/auth"
@@ -34,6 +35,7 @@ type requestOps struct{ *Server }
 // handle, telegram on the (chat, topic) conversation key.
 type reqTarget struct {
 	channel, external, chat, topic string
+	principal                      credv1.Principal
 }
 
 // deliverRequest admits one owner request: resolves its channel
@@ -48,9 +50,23 @@ func (o *requestOps) deliverRequest(ctx context.Context, r cv1.DeliverRequestReq
 	if err != nil {
 		return cv1.DeliverRequestResp{}, err
 	}
-	if err := o.verifyAddressee(ctx, t, r.Owner); err != nil {
+	t, space, err := credentialTarget(t, r, o.deps.TG != nil)
+	if err != nil {
 		return cv1.DeliverRequestResp{}, err
 	}
+	if err := o.verifyAddressee(ctx, t, r.Owner, space); err != nil {
+		return cv1.DeliverRequestResp{}, err
+	}
+	if r.Kind == cv1.CredentialFormKind && t.channel == "telegram" {
+		t.principal, err = registerCredentialPrincipal(ctx, o.db, r.Owner, space, t)
+		if err != nil {
+			return cv1.DeliverRequestResp{}, err
+		}
+	}
+	return o.commitRequestDelivery(ctx, t, r)
+}
+
+func (o *requestOps) commitRequestDelivery(ctx context.Context, t reqTarget, r cv1.DeliverRequestReq) (cv1.DeliverRequestResp, error) {
 	id, err := randomID("d-")
 	if err != nil {
 		return cv1.DeliverRequestResp{}, err
@@ -59,7 +75,10 @@ func (o *requestOps) deliverRequest(ctx context.Context, r cv1.DeliverRequestReq
 	if err != nil {
 		return cv1.DeliverRequestResp{}, fmt.Errorf("request begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
+	defer tx.Rollback()
+	if existing, err := o.prepareFormDelivery(ctx, tx, t, &r); existing != "" || err != nil {
+		return cv1.DeliverRequestResp{Delivery: existing}, err
+	}
 	if t.channel == "telegram" && r.Kind == orv1.KindApproval && len(r.Options) == 2 {
 		lang := locale.FromText(r.Prompt, locale.EN)
 		r.Options = []string{locale.T(lang, "channel.request-yes"), locale.T(lang, "channel.request-no")}
@@ -80,20 +99,34 @@ func (o *requestOps) deliverRequest(ctx context.Context, r cv1.DeliverRequestReq
 func validDeliver(r cv1.DeliverRequestReq) error {
 	if err := herrors.Require(r.Request != "" && r.Owner != "" && r.Prompt != "" &&
 		r.Deadline > 0, "err.invalid-arg"); err != nil {
-		return err //nolint:wrapcheck // shared error form
+		return err
 	}
-	if r.Kind != orv1.KindQuestion && r.Kind != orv1.KindChoice && r.Kind != orv1.KindApproval {
-		return herrors.New(herrors.CodeInvalid, "err.invalid-arg"). //nolint:wrapcheck // shared error form
-										With("kind", r.Kind)
+	if !validRequestPayload(r) {
+		return herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
 	return nil
+}
+
+func validRequestPayload(r cv1.DeliverRequestReq) bool {
+	switch r.Kind {
+	case cv1.CredentialFormKind:
+		return validCredentialForm(r)
+	case cv1.BrowserPairingKind:
+		return validPairingPrompt(r)
+	case cv1.FirstAccountReviewKind:
+		return validFirstAccountPrompt(r)
+	case orv1.KindQuestion, orv1.KindChoice, orv1.KindApproval:
+		return r.Form == nil && r.OAuth == nil && r.Pairing == nil && r.AccountReview == nil
+	default:
+		return false
+	}
 }
 
 // verifyAddressee proves the delivery targets the request's owner:
 // where the target names an external handle, its identity binding
 // must resolve to the owner. A conversation-resolved telegram
 // target names no handle — the answerer is verified on reply.
-func (o *requestOps) verifyAddressee(ctx context.Context, t reqTarget, owner string) error {
+func (o *requestOps) verifyAddressee(ctx context.Context, t reqTarget, owner, space string) error {
 	if t.external == "" {
 		return nil
 	}
@@ -101,7 +134,7 @@ func (o *requestOps) verifyAddressee(ctx context.Context, t reqTarget, owner str
 	if err != nil {
 		return err
 	}
-	if !auth.CanAct(auth.Scope{Owner: resolved.Owner}, auth.Scope{Owner: owner}) {
+	if !auth.CanAct(auth.Scope{Owner: resolved.Owner}, auth.Scope{Owner: owner}) || space != "" && resolved.Space != space {
 		return herrors.New(herrors.CodeForbidden, "err.request-addressee")
 	}
 	return nil
@@ -128,7 +161,7 @@ func (o *requestOps) requestTarget(ctx context.Context, r cv1.DeliverRequestReq)
 // convTarget maps a conversation id to its channel address; not
 // found is ok=false so explicit addressing still applies.
 func (o *requestOps) convTarget(ctx context.Context, conv string) (reqTarget, bool, error) {
-	res, err := channelConversation(o.Server, ctx, tv1.ChannelConversationReq{Conversation: conv})
+	res, err := channelConversation(ctx, o.sub, o.deps, tv1.ChannelConversationReq{Conversation: conv})
 	if herrors.CodeOf(err) == herrors.CodeNotFound {
 		return reqTarget{}, false, nil
 	}
@@ -145,6 +178,9 @@ func (o *requestOps) convTarget(ctx context.Context, conv string) (reqTarget, bo
 func requestText(r cv1.DeliverRequestReq, channel string) string {
 	if channel == "telegram" || r.Kind == orv1.KindQuestion || len(r.Options) == 0 {
 		return r.Prompt
+	}
+	if r.Kind == cv1.CredentialFormKind && len(r.Options) == 2 {
+		return r.Prompt + "\n\n" + r.Options[1]
 	}
 	var b strings.Builder
 	b.WriteString(r.Prompt)
@@ -184,11 +220,15 @@ func insertRequestLink(ctx context.Context, tx *sql.Tx,
 	if err != nil {
 		return fmt.Errorf("link options: %w", err)
 	}
+	credentialRequest, credentialSpace := "", ""
+	if r.Pairing != nil || r.AccountReview != nil {
+		credentialRequest, credentialSpace = r.Form.Request, r.Form.Space
+	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO request_links
-		(request_id,delivery_id,channel,external_id,chat_id,topic,owner,options,deadline_at)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,to_timestamp($9))`,
+		(request_id,delivery_id,channel,external_id,chat_id,topic,owner,options,deadline_at,browser_request,browser_space)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,to_timestamp($9),$10,$11)`,
 		r.Request, deliveryID, t.channel, t.external, t.chat, t.topic,
-		r.Owner, opts, r.Deadline); err != nil {
+		r.Owner, opts, r.Deadline, credentialRequest, credentialSpace); err != nil {
 		return fmt.Errorf("link insert: %w", err)
 	}
 	return nil
@@ -199,13 +239,13 @@ func insertRequestLink(ctx context.Context, tx *sql.Tx,
 // edge — never left hanging (sys.seam-onesided).
 func (o *requestOps) retractRequest(ctx context.Context, r cv1.RetractRequestReq) (cv1.RetractRequestResp, error) {
 	if err := herrors.Require(r.Request != "", "err.invalid-arg"); err != nil {
-		return cv1.RetractRequestResp{}, err //nolint:wrapcheck // shared error form
+		return cv1.RetractRequestResp{}, err
 	}
 	tx, err := o.db.BeginTx(ctx, nil)
 	if err != nil {
 		return cv1.RetractRequestResp{}, fmt.Errorf("retract begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
+	defer tx.Rollback()
 	var delivery string
 	err = tx.QueryRowContext(ctx, `UPDATE request_links SET deadline_at=LEAST(deadline_at,now())
 		WHERE request_id=$1
@@ -247,9 +287,11 @@ func (o *requestOps) retireDelivery(ctx context.Context, tx *sql.Tx, id string) 
 }
 
 type linkRow struct {
-	request, owner string
-	open           bool
-	prompt         string
+	request, owner                     string
+	open                               bool
+	prompt                             string
+	credentialRequest, credentialSpace string
+	deadline                           int64
 }
 
 type replyReceipt struct {
@@ -297,6 +339,9 @@ func (o *requestOps) answerReceipt(ctx context.Context, r inputRow, l linkRow, r
 	if !auth.CanAct(auth.Scope{Owner: resolved.Owner}, auth.Scope{Owner: l.owner}) {
 		return o.refuseClosed(ctx, r, r.telegramLanguage())
 	}
+	if l.credentialRequest != "" {
+		return o.answerCredentialPrompt(ctx, r, l, resolved.Space, receipt.Choice)
+	}
 	raw := r.body
 	if r.kind == "answer" {
 		raw = strconv.Itoa(receipt.Choice)
@@ -306,17 +351,22 @@ func (o *requestOps) answerReceipt(ctx context.Context, r inputRow, l linkRow, r
 
 func (o *requestOps) replyLink(ctx context.Context, r inputRow, receipt int64) (linkRow, error) {
 	var l linkRow
-	query := `SELECT request_id,owner,(answered_at IS NULL AND deadline_at > $1),m.body
+	query := `SELECT request_id,owner,(answered_at IS NULL AND deadline_at > $1),m.body,
+		browser_request,browser_space,extract(epoch FROM deadline_at)::bigint
 		FROM request_links l JOIN mock_outbox m ON m.delivery_id=l.delivery_id
-		WHERE l.channel='mock' AND l.external_id=$2 AND m.external_id=$2 AND m.seq=$3`
+		WHERE l.channel='mock' AND l.external_id=$2 AND m.external_id=$2 AND m.seq=$3
+		AND l.request_id NOT LIKE 'form-%'`
 	args := []any{o.now(), r.external, receipt}
 	if r.channel == "telegram" {
-		query = `SELECT request_id,owner,(answered_at IS NULL AND deadline_at > $1),d.body
+		query = `SELECT request_id,owner,(answered_at IS NULL AND deadline_at > $1),d.body,
+			browser_request,browser_space,extract(epoch FROM deadline_at)::bigint
 			FROM request_links l JOIN deliveries d ON d.id=l.delivery_id
-			WHERE l.channel='telegram' AND l.chat_id=$2 AND l.topic=$4 AND d.telegram_message_id=$3`
+			WHERE l.channel='telegram' AND l.chat_id=$2 AND l.topic=$4 AND d.telegram_message_id=$3
+			AND l.request_id NOT LIKE 'form-%'`
 		args = []any{o.now(), r.chat, receipt, r.topic}
 	}
-	err := o.db.QueryRowContext(ctx, query, args...).Scan(&l.request, &l.owner, &l.open, &l.prompt)
+	err := o.db.QueryRowContext(ctx, query, args...).Scan(&l.request, &l.owner, &l.open, &l.prompt,
+		&l.credentialRequest, &l.credentialSpace, &l.deadline)
 	if err != nil {
 		return l, fmt.Errorf("delivery receipt: %w", err)
 	}
@@ -329,21 +379,20 @@ func (o *requestOps) refuseClosed(ctx context.Context, r inputRow, lang locale.L
 		"channel.phase.refused")
 }
 
-// answerLink forwards one answer to tool-hub and completes the
-// intake with the outcome's localized notice. The link is marked
-// only on an accepted answer — a refused one keeps the request open
-// or closes it with the request itself.
 func (o *requestOps) answerLink(ctx context.Context, r inputRow, l linkRow, raw string) error {
+	lang := l.language(r)
+	if !l.open {
+		return o.refuseClosed(ctx, r, lang)
+	}
 	client, err := o.ownerreqClient(ctx)
 	if err != nil {
 		return err
 	}
 	res, err := client.AnswerRequest(ctx, orv1.AnswerReq{
 		Request: l.request, Channel: r.channel, External: r.external, Answer: raw})
-	lang := l.language(r)
 	if err == nil {
-		if !l.open && res.Outcome != "" {
-			return o.completeAnswer(ctx, r, l, res.Outcome)
+		if res.StatusProjected {
+			return o.completeAnswer(ctx, r, l, "")
 		}
 		if r.channel == "telegram" && res.State == "denied" {
 			return o.completeAnswer(ctx, r, l, "channel.request-denied")
@@ -362,15 +411,16 @@ func (o *requestOps) answerLink(ctx context.Context, r inputRow, l linkRow, raw 
 	}
 }
 
-// completeAnswer marks the link answered and completes the intake
-// with the accepted notice in one transaction.
 func (o *requestOps) completeAnswer(ctx context.Context, r inputRow, l linkRow, key string) error {
-	parts := renderAnswer(r.channel, locale.T(l.language(r), key))
+	var parts []cv1.OutMessage
+	if key != "" {
+		parts = renderAnswer(r.channel, locale.T(l.language(r), key))
+	}
 	tx, err := o.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("answer begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
+	defer tx.Rollback()
 	hook := func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
 		if _, err := tx.ExecContext(ctx, `UPDATE request_links SET answered_at=now()
 			WHERE request_id=$1`, l.request); err != nil {
@@ -397,18 +447,9 @@ func (l linkRow) language(r inputRow) locale.Lang {
 
 // ownerreqClient builds a tool-hub client with a service token.
 func (o *requestOps) ownerreqClient(ctx context.Context) (*orv1.Client, error) {
-	id, err := o.identityClient(ctx)
+	token, err := serviceToken(ctx, o.Server, "tool-hub")
 	if err != nil {
 		return nil, err
 	}
-	nonce, err := randomID("nonce-")
-	if err != nil {
-		return nil, err
-	}
-	tok, err := id.IssueServiceToken(ctx, o.sub, "tool-hub", nonce, o.deps.SelfKey)
-	if err != nil {
-		return nil, fmt.Errorf("tool service token: %w", err)
-	}
-	return &orv1.Client{T: orv1.HTTP{
-		C: httpapi.NewClient(o.deps.ToolURL, tok.Token)}}, nil
+	return &orv1.Client{T: orv1.HTTP{C: httpapi.NewClient(o.deps.ToolURL, token)}}, nil
 }

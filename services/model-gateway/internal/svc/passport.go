@@ -42,7 +42,7 @@ func (m modelsView) route(name string) (routeView, error) {
 			return r, nil
 		}
 	}
-	return routeView{}, herrors.New(herrors.CodeNotFound, "err.not-found").With("route", name) //nolint:wrapcheck // shared error form
+	return routeView{}, herrors.New(herrors.CodeNotFound, "err.not-found").With("route", name)
 }
 
 // spec resolves the caller's effective models passport from
@@ -64,7 +64,7 @@ func (s *Server) spec(ctx context.Context, space string) (modelsView, error) {
 	}
 	if err := herrors.Require(v.Models.Reserve > 0 &&
 		len(v.Models.Routes) > 0, "err.invalid-arg"); err != nil {
-		return modelsView{}, err //nolint:wrapcheck // shared error form
+		return modelsView{}, err
 	}
 	return v.Models, nil
 }

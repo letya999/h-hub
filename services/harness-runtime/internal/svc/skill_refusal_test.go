@@ -2,6 +2,7 @@ package svc
 
 import (
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 
@@ -9,14 +10,25 @@ import (
 	"github.com/letya999/h-hub/shared/locale"
 )
 
+func TestConnectorUnavailableRetainsTheServiceError(t *testing.T) {
+	t.Parallel()
+	response := httptest.NewRecorder()
+	refusal := herrors.New(herrors.CodeUnavailable, "err.catalog-upstream-http").
+		With("provider", "GitHub").With("status", http.StatusServiceUnavailable)
+	err := writeToolRefusal(response, locale.RU, refusal, true)
+	const result = `{"code":"unavailable","error":"Источник GitHub вернул HTTP 503. Проверьте общедоступность источника или пришлите точный адрес опубликованного образа.","reason":"err.catalog-upstream-http","retryable":false}` + "\n"
+	if err != nil || response.Code != http.StatusOK || response.Body.String() != result {
+		t.Fatalf("connector failure changed in transit: status %d, result %s, error %v", response.Code, response.Body, err)
+	}
+}
+
 func TestToolRefusalPreservesScannerCoordinates(t *testing.T) {
 	t.Parallel()
-	wireMessage := locale.T(locale.EN, "err.skill-scan")
-	refusal := herrors.New(herrors.CodeInvalid, wireMessage).
+	refusal := herrors.New(herrors.CodeInvalid, "err.skill-scan").
 		With("file", "notes.md").With("line", float64(2)).With("rule", "secret-like").
 		With("internal", "excluded detail")
 	response := httptest.NewRecorder()
-	if err := writeToolRefusal(response, refusal); err != nil {
+	if err := writeToolRefusal(response, locale.EN, refusal, false); err != nil {
 		t.Fatal(err)
 	}
 	var result struct {

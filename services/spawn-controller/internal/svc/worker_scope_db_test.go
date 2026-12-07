@@ -26,7 +26,7 @@ func TestConnectorScopeSealCountsCurrentWorkersAndRefusesClaims(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback() //nolint:errcheck // closed by commit
+	defer tx.Rollback()
 	w, err := registry.Reserve(ctx, tx, claim)
 	if err != nil {
 		t.Fatal(err)
@@ -43,7 +43,7 @@ func TestConnectorScopeSealCountsCurrentWorkersAndRefusesClaims(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer check.Rollback() //nolint:errcheck // read-only test transaction
+	defer check.Rollback()
 	if err := requireOpenWorkerScope(ctx, check, space, claim.Scope); herrors.CodeOf(err) != herrors.CodeForbidden {
 		t.Fatalf("sealed scope allowed another claim: %v", err)
 	}

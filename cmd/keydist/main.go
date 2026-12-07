@@ -17,6 +17,7 @@ import (
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 	"github.com/letya999/h-hub/internal/descriptor"
 	"github.com/letya999/h-hub/shared/edges"
+	"github.com/letya999/h-hub/shared/peertls"
 )
 
 func main() {
@@ -77,6 +78,11 @@ func distribute(conf, dst, name string, f *descriptor.File, rendered string) err
 	}
 	if err := distributePrivateKey(conf, dst, name); err != nil {
 		return err
+	}
+	if peertls.Participates(name) {
+		if err := distributeTLS(conf, dst, name); err != nil {
+			return err
+		}
 	}
 	pubs := filepath.Join(dst, "pubs")
 	if err := os.MkdirAll(pubs, 0o755); err != nil {
@@ -142,7 +148,7 @@ func writeWorkerPolicy(dst, name string, f *descriptor.File) error {
 }
 
 func distributePrivateKey(conf, dst, name string) error {
-	if name == "identity-hub" || name == "memory-hub" {
+	if name == "identity-hub" {
 		err := os.Remove(filepath.Join(dst, "service.key"))
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
@@ -169,7 +175,7 @@ func distributePublicKeys(conf, pubs string, f *descriptor.File) error {
 }
 
 var operatorPubRecipients = map[string]bool{
-	"identity-hub": true, "channel-hub": true, "credential-broker": true, "tool-hub": true,
+	"identity-hub": true, "channel-hub": true, "credential-broker": true, "tool-hub": true, "memory-hub": true,
 }
 
 // renderEdges flattens all declared pairs to the canonical env form.

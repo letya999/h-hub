@@ -2,10 +2,13 @@ package svc
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	mv1 "github.com/letya999/h-hub/contracts/memory/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
@@ -13,21 +16,50 @@ import (
 	"github.com/letya999/h-hub/shared/locale"
 )
 
-func pinMemory(ctx context.Context, s *Server, a *Admission, tools map[string]string, input string) ([]string, error) {
+type memorySelection struct {
+	ready       bool
+	unavailable bool
+}
+
+var citedPath = regexp.MustCompile("`([a-z0-9-]+(?:/[a-z0-9-]+)?\\.md)`")
+
+func recordMemoryCitations(ctx context.Context, s *Server, a *Admission, answer string) {
+	if !a.memoryPlan.ready {
+		return
+	}
+	var paths []string
+	for _, match := range citedPath.FindAllStringSubmatch(answer, mv1.MaxResults) {
+		paths = append(paths, match[1])
+	}
+	if len(paths) > 0 {
+		bounded, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		if _, err := fetchMemory(bounded, s, a, thv1.MemoryContextReq{Project: true, Citations: paths}); err != nil {
+			noteMemoryUnavailable(s, bounded, err)
+		}
+	}
+}
+
+func pinMemory(ctx context.Context, s *Server, a *Admission, tools map[string]string, input string) memorySelection {
 	if tools["memory_search"] != "memory" {
-		return nil, nil
+		return memorySelection{}
 	}
-	if len(input) > mv1.RecallBudget {
-		input = strings.ToValidUTF8(input[:mv1.RecallBudget], "")
+	input = strings.ToValidUTF8(input[:min(len(input), mv1.RecallBudget)], " ")
+	if input == "" {
+		input = " "
 	}
-	if strings.TrimSpace(input) == "" {
-		return nil, nil
-	}
-	res, err := fetchMemory(ctx, s, a, thv1.MemoryContextReq{Query: input})
+	_, err := fetchMemory(ctx, s, a, thv1.MemoryContextReq{Query: input, Project: true})
 	if err != nil {
-		return nil, err
+		noteMemoryUnavailable(s, ctx, err)
+		return memorySelection{unavailable: true}
 	}
-	return res.References(), nil
+	return memorySelection{ready: true}
+}
+
+func noteMemoryUnavailable(s *Server, ctx context.Context, err error) {
+	if s.deps.Log != nil {
+		s.deps.Log.Info(ctx, "memory context unavailable", "code", herrors.CodeOf(err))
+	}
 }
 
 func fetchMemory(ctx context.Context, s *Server, a *Admission, req thv1.MemoryContextReq) (mv1.RecallResp, error) {
@@ -49,24 +81,54 @@ func hydrateMemory(s *Server, ctx context.Context, a *Admission, req map[string]
 	if err := json.Unmarshal(req["messages"], &messages); err != nil {
 		return "", fmt.Errorf("decode memory history: %w", err)
 	}
-	lookup := func(refs []string) (mv1.RecallResp, error) {
-		if !offered || len(refs) == 0 {
-			return mv1.RecallResp{Results: []mv1.Evidence{}}, nil
+	unavailable := a.memoryPlan.unavailable
+	lookup := func(query thv1.MemoryContextReq) mv1.RecallResp {
+		if !offered {
+			return mv1.RecallResp{}
 		}
-		return fetchMemory(ctx, s, a, thv1.MemoryContextReq{Refs: refs})
+		res, err := fetchMemory(ctx, s, a, query)
+		if err != nil {
+			noteMemoryUnavailable(s, ctx, err)
+			unavailable = true
+			return mv1.RecallResp{}
+		}
+		return res
 	}
 	cut := memoryTurnStart(messages)
+	var contextData mv1.RecallResp
+	if a.memoryPlan.ready {
+		contextData = lookup(thv1.MemoryContextReq{Project: true})
+	}
+	pinned, err := hydrateMemoryHistory(messages, cut, contextData, lookup)
+	if err != nil {
+		return "", err
+	}
+	if offered && cut < len(messages) {
+		messages, err = insertMemoryEvidence(messages, cut+1, pinned, unavailable, a.language)
+		if err != nil {
+			return "", err
+		}
+	}
+	return writeMemoryContext(req, messages, offered, a.language)
+}
+
+func hydrateMemoryHistory(messages []map[string]json.RawMessage, cut int, res mv1.RecallResp, lookup func(thv1.MemoryContextReq) mv1.RecallResp) (string, error) {
 	budget, err := hydrateMemoryLinks(messages[cut:], lookup, mv1.RecallBudget)
 	if err != nil {
 		return "", err
 	}
-	budget, err = injectPinnedMemory(messages, lookup, a.memoryRefs, budget, a.language)
+	pinned, err := memoryContent(res, budget+mv1.DocumentBudget)
 	if err != nil {
 		return "", err
 	}
+	budget = max(0, budget-len(pinned))
 	if _, err := hydrateMemoryLinks(messages[:cut], lookup, budget); err != nil {
 		return "", err
 	}
+	return pinned, nil
+}
+
+func writeMemoryContext(req map[string]json.RawMessage, messages []map[string]json.RawMessage, offered bool, lang locale.Lang) (string, error) {
 	encoded, err := json.Marshal(messages)
 	if err != nil {
 		return "", fmt.Errorf("encode hydrated memory: %w", err)
@@ -75,22 +137,7 @@ func hydrateMemory(s *Server, ctx context.Context, a *Admission, req map[string]
 	if !offered {
 		return "", nil
 	}
-	return "\n\n" + locale.T(a.language, "tool.memory.guidance"), nil
-}
-
-func injectPinnedMemory(messages []map[string]json.RawMessage, lookup func([]string) (mv1.RecallResp, error), refs []string, budget int, lang locale.Lang) (int, error) {
-	res, err := lookup(refs)
-	if err != nil {
-		return 0, err
-	}
-	text, err := memoryContent(res, budget)
-	if err != nil || text == `{"results":[]}` {
-		return budget, err
-	}
-	if err := attachEvidence(messages, locale.T(lang, "tool.memory.evidence")+"\n"+text); err != nil {
-		return 0, err
-	}
-	return budget - len(text), nil
+	return "\n\n" + locale.T(lang, "tool.memory.guidance"), nil
 }
 
 func memoryTurnStart(messages []map[string]json.RawMessage) int {
@@ -102,23 +149,20 @@ func memoryTurnStart(messages []map[string]json.RawMessage) int {
 	return len(messages)
 }
 
-func hydrateMemoryLinks(messages []map[string]json.RawMessage, lookup func([]string) (mv1.RecallResp, error), budget int) (int, error) {
+func hydrateMemoryLinks(messages []map[string]json.RawMessage, lookup func(thv1.MemoryContextReq) mv1.RecallResp, budget int) (int, error) {
 	remaining := mv1.MaxResults
 	for i := len(messages) - 1; i >= 0; i-- {
 		msg := messages[i]
-		refs, ok := memoryLink(msg)
+		link, ok := memoryLink(msg)
 		if !ok {
 			continue
 		}
-		if remaining > 0 && budget > 32 && len(refs) <= mv1.MaxResults {
+		var res mv1.RecallResp
+		if remaining > 0 && budget > 32 {
 			remaining--
-		} else {
-			refs = nil
+			res = lookup(link)
 		}
-		res, err := lookup(refs)
-		if err != nil {
-			return 0, err
-		}
+		var err error
 		budget, err = replaceMemoryToolResult(msg, res, budget)
 		if err != nil {
 			return 0, err
@@ -128,7 +172,11 @@ func hydrateMemoryLinks(messages []map[string]json.RawMessage, lookup func([]str
 }
 
 func replaceMemoryToolResult(msg map[string]json.RawMessage, res mv1.RecallResp, budget int) (int, error) {
-	body, err := memoryContent(res, budget)
+	limit := budget
+	if res.View != nil {
+		limit = mv1.DocumentBudget
+	}
+	body, err := memoryContent(res, limit)
 	if err != nil {
 		return 0, err
 	}
@@ -137,28 +185,35 @@ func replaceMemoryToolResult(msg map[string]json.RawMessage, res mv1.RecallResp,
 		return 0, fmt.Errorf("encode recalled tool result: %w", err)
 	}
 	msg["content"] = encoded
-	if body == `{"results":[]}` {
+	if body == emptyMemory {
 		return budget, nil
 	}
-	return budget - len(body), nil
+	return max(0, budget-len(body)), nil
 }
 
-func memoryLink(msg map[string]json.RawMessage) ([]string, bool) {
+func memoryLink(msg map[string]json.RawMessage) (thv1.MemoryContextReq, bool) {
+	var empty thv1.MemoryContextReq
 	var text string
 	var link struct {
 		Refs *[]string `json:"memory_refs"`
+		Path string    `json:"memory_path"`
 	}
-	if string(msg["role"]) != `"tool"` || json.Unmarshal(msg["content"], &text) != nil || json.Unmarshal([]byte(text), &link) != nil || link.Refs == nil {
-		return nil, false
+	if string(msg["role"]) != `"tool"` || json.Unmarshal(msg["content"], &text) != nil || json.Unmarshal([]byte(text), &link) != nil {
+		return empty, false
 	}
-	return *link.Refs, true
+	if link.Refs != nil {
+		return thv1.MemoryContextReq{Refs: *link.Refs}, true
+	}
+	return thv1.MemoryContextReq{Path: link.Path}, link.Path != ""
 }
 
+const emptyMemory = `{"results":[]}`
+
 func memoryContent(res mv1.RecallResp, budget int) (string, error) {
-	if len(res.Results) == 0 {
-		return `{"results":[]}`, nil
+	if res.Results == nil {
+		res.Results = []mv1.Evidence{}
 	}
-	for len(res.Results) > 0 {
+	for {
 		raw, err := json.Marshal(res)
 		if err != nil {
 			return "", fmt.Errorf("encode evidence: %w", err)
@@ -166,46 +221,30 @@ func memoryContent(res mv1.RecallResp, budget int) (string, error) {
 		if len(raw) <= budget {
 			return string(raw), nil
 		}
+		if len(res.Results) == 0 {
+			return emptyMemory, nil
+		}
 		res.Results = res.Results[:len(res.Results)-1]
 	}
-	return `{"results":[]}`, nil
 }
 
-func attachEvidence(messages []map[string]json.RawMessage, evidence string) error {
-	for i := len(messages) - 1; i >= 0; i-- {
-		if string(messages[i]["role"]) != `"user"` {
-			continue
-		}
-		raw, err := appendEvidence(messages[i]["content"], evidence)
-		if err != nil {
-			return err
-		}
-		messages[i]["content"] = raw
-		return nil
+func insertMemoryEvidence(messages []map[string]json.RawMessage, at int, data string, unavailable bool, lang locale.Lang) ([]map[string]json.RawMessage, error) {
+	if data == emptyMemory && !unavailable {
+		return messages, nil
 	}
-	return nil
-}
-
-func appendEvidence(raw json.RawMessage, evidence string) (json.RawMessage, error) {
-	var text string
-	if json.Unmarshal(raw, &text) == nil {
-		body, err := json.Marshal(text + "\n\n" + evidence)
-		if err != nil {
-			return nil, fmt.Errorf("encode evidence context: %w", err)
-		}
-		return body, nil
+	title := locale.T(lang, "tool.memory.evidence")
+	if unavailable {
+		title = locale.T(lang, "tool.memory.unavailable")
 	}
-	var parts []json.RawMessage
-	if err := json.Unmarshal(raw, &parts); err != nil {
-		return nil, fmt.Errorf("decode evidence context: %w", err)
-	}
-	part, err := json.Marshal(map[string]string{"type": "text", "text": evidence})
+	content, err := json.Marshal(title + "\n" + data)
 	if err != nil {
-		return nil, fmt.Errorf("encode evidence part: %w", err)
+		return nil, fmt.Errorf("encode memory evidence: %w", err)
 	}
-	body, err := json.Marshal(append(parts, part))
-	if err != nil {
-		return nil, fmt.Errorf("encode evidence parts: %w", err)
+	// A provider tool result has a matching assistant call and carries no user authority.
+	id := fmt.Sprintf("%q", "memory-"+rand.Text())
+	call := map[string]json.RawMessage{
+		"role": json.RawMessage(`"assistant"`), "tool_calls": json.RawMessage(`[{"id":` + id + `,"type":"function","function":{"name":"hhub_memory_context","arguments":"{}"}}]`),
 	}
-	return body, nil
+	result := map[string]json.RawMessage{"role": json.RawMessage(`"tool"`), "tool_call_id": json.RawMessage(id), "content": content}
+	return slices.Insert(messages, at, call, result), nil
 }

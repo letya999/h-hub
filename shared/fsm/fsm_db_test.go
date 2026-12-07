@@ -6,18 +6,66 @@ import (
 	"context"
 	"database/sql"
 	stderrors "errors"
+	"io"
+	"maps"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	herrors "github.com/letya999/h-hub/shared/errors"
+	"github.com/letya999/h-hub/shared/log"
 	"github.com/letya999/h-hub/shared/store"
 	"github.com/letya999/h-hub/shared/testkit"
 )
 
-// db opens a pool and gives the test its own scratch schema with the
-// fsm tables in it; the schema is dropped on cleanup, so tests never
-// share or clean tables by hand.
+func TestOutboxRecordsPermanentFailureAndBoundsTransientRetries(t *testing.T) {
+	t.Parallel()
+	conn, kind := db(t)
+	setup, cancelSetup := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancelSetup()
+	if err := EnsureSchema(setup, conn, "fsm"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if _, err := conn.ExecContext(context.Background(), `DELETE FROM fsm.outbox WHERE kind=$1`, kind); err != nil {
+			t.Error(err)
+		}
+	})
+	now := time.Now().UTC()
+	if _, err := conn.ExecContext(setup, `INSERT INTO fsm.outbox (kind,machine_id,topic,due_at)
+		VALUES($1,'permanent','test',$2),($1,'temporary','test',$2),($1,'polling','test',$2)`, kind, now); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	pass := OutboxPass{Kind: kind, Now: func() time.Time { return now }, Limit: 8, Retry: time.Second}
+	runs := map[string]int{}
+	refusals := map[string]error{
+		"permanent": herrors.New(herrors.CodeNotFound, "err.not-found"),
+		"temporary": herrors.New(herrors.CodeUnavailable, "err.unavailable"),
+	}
+	handle := func(_ context.Context, row OutEffect) (bool, error) {
+		runs[row.MachineID]++
+		return false, refusals[row.MachineID]
+	}
+	logger := log.New("test", io.Discard)
+	for range outboxAttempts + 2 {
+		DispatchOutbox(ctx, conn, pass, handle, logger)
+		DispatchOutbox(ctx, conn, pass, handle, logger)
+		now = now.Add(time.Minute)
+	}
+	if !maps.Equal(runs, map[string]int{"permanent": 1, "temporary": outboxAttempts, "polling": outboxAttempts + 2}) {
+		t.Fatalf("unexpected handler runs: %v", runs)
+	}
+	for _, id := range []string{"permanent", "temporary"} {
+		if err := AwaitOutbox(ctx, conn, kind, id, "test"); herrors.CodeOf(err) != herrors.CodeUncertain {
+			t.Fatalf("await %s: %v", id, err)
+		}
+	}
+}
+
+// db opens a pool and prepares an FSM schema that is dropped on cleanup.
 func db(t *testing.T) (*sql.DB, string) {
 	t.Helper()
 	ctx := context.Background()
@@ -61,7 +109,7 @@ func create(t *testing.T, conn *sql.DB, m *Machine, id string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
+	defer tx.Rollback()
 	err = m.Create(ctx, tx, sysClock{}, CreateReq{ID: id, Initial: "queued", Actor: "owner"})
 	if err != nil {
 		t.Fatal(err)
@@ -81,7 +129,7 @@ func transition(conn *sql.DB, m *Machine, r Request) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
+	defer tx.Rollback()
 	if err := m.Transition(ctx, tx, r, nil); err != nil {
 		return err
 	}
@@ -210,7 +258,7 @@ func TestCASRace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx2.Rollback() //nolint:errcheck // best-effort close
+	defer tx2.Rollback()
 	s1, v1, err := m.readRow(ctx, tx1, "m1")
 	if err != nil {
 		t.Fatal(err)

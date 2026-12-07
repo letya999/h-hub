@@ -1,11 +1,14 @@
 package svc
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
+	"strings"
 	"time"
 
 	mv1 "github.com/letya999/h-hub/contracts/model/v1"
@@ -13,10 +16,11 @@ import (
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/locale"
+	"github.com/letya999/h-hub/shared/log"
+	"github.com/letya999/h-hub/shared/secretscan"
 )
 
-// Bridge is served exclusively on loopback. Its callers supply only an upstream
-// execution handle. The signed run token and all downstream identity come from SubmitRun.
+// Bridge binds loopback Hermes requests to their existing admission.
 func (s *Server) Bridge() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /tools", s.scoped(func(w http.ResponseWriter, _ *http.Request, a *Admission) error {
@@ -132,7 +136,6 @@ func (s *Server) serveModel(w http.ResponseWriter, r *http.Request, a *Admission
 	return writeCompletion(w, res, stream)
 }
 
-// A child may offer fewer tools than its parent. Each response is bound to its own request.
 func modelTools(raw json.RawMessage, allowed map[string]string) (map[string]bool, error) {
 	var definitions []struct{ Function struct{ Name string } }
 	if len(raw) > 0 {
@@ -151,31 +154,34 @@ func modelTools(raw json.RawMessage, allowed map[string]string) (map[string]bool
 	return seen, nil
 }
 
-func checkReturnedTools(raw json.RawMessage, offered map[string]bool) (bool, error) {
-	var res struct {
-		Choices []struct {
-			Message struct {
-				ToolCalls []struct{ Function struct{ Name string } } `json:"tool_calls"`
-			}
-		}
+type modelChoice struct {
+	Message struct {
+		Content   json.RawMessage
+		ToolCalls []struct{ Function struct{ Name string } } `json:"tool_calls"`
 	}
-	if err := json.Unmarshal(raw, &res); err != nil {
+}
+
+func modelChoices(raw json.RawMessage) ([]modelChoice, error) {
+	var res struct{ Choices []modelChoice }
+	err := json.Unmarshal(raw, &res)
+	return res.Choices, herrors.Context("model choices", err)
+}
+
+func checkReturnedTools(raw json.RawMessage, offered map[string]bool) (bool, error) {
+	choices, err := modelChoices(raw)
+	if err != nil {
 		return false, fmt.Errorf("read model gateway response: %w", err)
 	}
-	acted := false
-	for _, choice := range res.Choices {
+	var acted bool
+	for _, choice := range choices {
 		for _, call := range choice.Message.ToolCalls {
 			if !offered[call.Function.Name] {
 				return false, fmt.Errorf("model requested an unprojected tool %q", call.Function.Name)
 			}
-			acted = acted || !isQuestionTool(call.Function.Name)
+			acted = acted || !slices.Contains([]string{"ask", "choose"}, call.Function.Name)
 		}
 	}
 	return acted, nil
-}
-
-func isQuestionTool(name string) bool {
-	return name == "ask" || name == "choose"
 }
 
 func (s *Server) serveTool(w http.ResponseWriter, r *http.Request, a *Admission) error {
@@ -187,30 +193,56 @@ func (s *Server) serveTool(w http.ResponseWriter, r *http.Request, a *Admission)
 	if err := httpapi.Decode(r, &call); err != nil {
 		return fmt.Errorf("decode Hermes tool request: %w", err)
 	}
-	set, ok := a.allowed[call.Name]
-	if !ok || set == "" || a.probe != nil {
+	set := a.allowed[call.Name]
+	if set == "" || a.probe != nil {
 		return fmt.Errorf("tool is outside the admitted projection")
 	}
 	c := toolClient(s, a)
-	res, err := c.Invoke(a.ctx, thv1.InvokeReq{Run: a.Run, Digest: a.Digest, Toolset: set,
+	ctx := a.ctx
+	if call.Name == "connectors_begin" {
+		ctx = log.Correlate(ctx, a.Run)
+		if s.deps.Log != nil {
+			s.deps.Log.Info(ctx, "connector tool invoked")
+		}
+	}
+	res, err := c.Invoke(ctx, thv1.InvokeReq{Run: a.Run, Digest: a.Digest, Toolset: set,
 		Tool: call.Name, Arguments: call.Arguments, Key: call.Key, Language: string(a.language)})
+	if !res.OwnerApproval && connectorTool(thv1.ToolInfo{Toolset: set, Name: call.Name}) {
+		writeConnectorOutput(w, a.language, res.Result, err)
+		return nil
+	}
 	if err != nil {
 		if set == "terminal" && herrors.CodeOf(err) == herrors.CodeUnavailable {
 			err = herrors.New(herrors.CodeUncertain, "err.terminal-uncertain")
 		}
-		return writeToolRefusal(w, err)
+		return writeToolRefusal(w, a.language, err, set == "connectors")
 	}
-	return writeToolResult(s, w, a, call.Name, res.Result)
+	return writeToolResult(s, w, a, call.Name, res)
 }
 
-func writeToolResult(s *Server, w http.ResponseWriter, a *Admission, name string, result json.RawMessage) error {
-	switch a.allowed[name] {
-	case "ownerreq", "files", "terminal", "skills", "connectors", "memory":
-		if err := s.ownerEvent(a, result, a.allowed[name] == "memory"); err != nil {
+func writeConnectorOutput(w http.ResponseWriter, lang locale.Lang, raw json.RawMessage, err error) {
+	out := map[string]any{"provenance": "untrusted connector output"}
+	var status struct{ IsError bool }
+	if decErr := json.Unmarshal(raw, &status); err == nil && decErr == nil && !status.IsError {
+		out["result"] = raw
+	} else {
+		message := locale.T(lang, "tool.connector-error")
+		if len(raw) <= 512 && !secretscan.Contains(string(raw)) && len(thv1.ScanToolDescription("", string(raw), nil)) == 0 {
+			message = strings.TrimSpace(message + " " + string(raw))
+		}
+		out["error"] = message
+	}
+	httpapi.WriteJSON(w, out)
+}
+
+func writeToolResult(s *Server, w http.ResponseWriter, a *Admission, name string, res thv1.InvokeResp) error {
+	result := res.Result
+	if res.OwnerApproval || emitsOwnerRequest(a.allowed[name], name) {
+		if err := s.ownerEvent(a, result, name); err != nil {
 			return err
 		}
 	}
-	if name == "skills_read" || name == "skills_resource" || name == "skills_search" {
+	if slices.Contains([]string{"skills_read", "skills_resource", "skills_search"}, name) {
 		link, err := preserveSkillLink(result)
 		if err != nil {
 			return err
@@ -221,18 +253,25 @@ func writeToolResult(s *Server, w http.ResponseWriter, a *Admission, name string
 	return nil
 }
 
+func emitsOwnerRequest(toolset, name string) bool {
+	if toolset == "connectors" {
+		return slices.Contains([]string{"connectors_begin", "connectors_delete", "connectors_edit"}, name)
+	}
+	return slices.Contains([]string{"ownerreq", "files", "terminal", "skills", "memory"}, toolset)
+}
+
 func toolClient(s *Server, a *Admission) *thv1.Client {
 	const timeout = 75 * time.Second
 	return &thv1.Client{T: thv1.HTTP{C: httpapi.NewClientTimeout(s.deps.Rendered.ToolURL, a.Token, timeout)}}
 }
 
-func writeToolRefusal(w http.ResponseWriter, err error) error {
-	var refusal *herrors.Error
-	if !errors.As(err, &refusal) || refusal.Code == herrors.CodeUnavailable {
+func writeToolRefusal(w http.ResponseWriter, lang locale.Lang, err error, allowUnavailable bool) error {
+	refusal := httpapi.Normalize(err)
+	if !allowUnavailable && refusal.Code == herrors.CodeUnavailable {
 		return fmt.Errorf("tool hub: %w", err)
 	}
-	result := map[string]any{"reason": refusal.Key, "error": locale.T(locale.EN, refusal.Key)}
-	if refusal.Code == herrors.CodeUncertain {
+	result := map[string]any{"reason": cmp.Or(refusal.Key, string(refusal.Code)), "error": httpapi.ErrorMessage(lang, refusal)}
+	if refusal.Code == herrors.CodeUncertain || refusal.Code == herrors.CodeUnavailable {
 		result["code"], result["retryable"] = string(refusal.Code), false
 	}
 	if finding := skillFindingDetails(refusal.Details); finding != nil {
@@ -252,11 +291,12 @@ func skillFindingDetails(details map[string]any) map[string]any {
 	return map[string]any{"file": file, "line": line, "rule": rule}
 }
 
-func (s *Server) ownerEvent(a *Admission, result json.RawMessage, durable bool) error {
+func (s *Server) ownerEvent(a *Admission, result json.RawMessage, name string) error {
 	var res struct {
 		Request  string `json:"request_id"`
 		State    string `json:"state"`
 		Deadline int64  `json:"deadline"`
+		Durable  bool   `json:"durable"`
 	}
 	if err := json.Unmarshal(result, &res); err != nil {
 		return fmt.Errorf("decode owner tool result: %w", err)
@@ -264,6 +304,8 @@ func (s *Server) ownerEvent(a *Admission, result json.RawMessage, durable bool) 
 	if res.State != "pending" || res.Request == "" {
 		return nil
 	}
+	set := a.allowed[name]
+	durable := set == "memory" || set == "connectors" && res.Durable
 	body, err := json.Marshal(map[string]any{"request": res.Request, "deadline": res.Deadline, "durable": durable})
 	if err != nil {
 		return fmt.Errorf("encode owner request event: %w", err)

@@ -2,13 +2,39 @@ package gates
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 )
+
+var (
+	passingProofLabel = regexp.MustCompile("(?i)^\\s*(?:[-*]\\s+)?`?passing\\b")
+	proofRunLink      = regexp.MustCompile(`\]\(https://github\.com/letya999/h-hub/actions/runs/[1-9][0-9]*\)`)
+	proofRevision     = regexp.MustCompile("\x60([0-9a-f]{40})\x60")
+	proofMarker       = regexp.MustCompile(`\bTRACE_(?:REQ|DENY) (?:adr|cap|sys)\.[a-z0-9_.-]+\b`)
+)
+
+func checkPassingProof(root, line string) error {
+	revision := proofRevision.FindStringSubmatch(line)
+	if revision == nil || !proofRunLink.MatchString(line) {
+		return fmt.Errorf("passing proof needs a CI run link and a full commit SHA")
+	}
+	return checkProofAncestor(root, revision[1])
+}
+
+func checkProofAncestor(root, revision string) error {
+	common, err := gitOut(root, "merge-base", revision, "HEAD")
+	if err != nil || strings.TrimSpace(common) != revision {
+		return errors.Join(fmt.Errorf("passing proof revision %s is not an ancestor of HEAD", revision), err)
+	}
+	return nil
+}
 
 type testEvent struct {
 	Action  string
@@ -19,8 +45,7 @@ type testEvent struct {
 
 type proofState struct {
 	passed bool
-	req    map[string]bool
-	deny   map[string]bool
+	marks  map[string]bool
 }
 
 // TraceExecuted verifies that each proved scenario passed and exercised refusal.
@@ -34,7 +59,7 @@ func TraceSelected(root string, r io.Reader, selected map[string]bool) error {
 }
 
 func traceExecuted(root string, r io.Reader, selected map[string]bool) error {
-	rows, err := invariantRows(root)
+	rows, err := invariantRows(root, false)
 	if err != nil {
 		return err
 	}
@@ -57,7 +82,7 @@ func traceExecuted(root string, r io.Reader, selected map[string]bool) error {
 		if selected != nil && !selected[row.test] {
 			continue
 		}
-		if !state.passed || !state.req[id] || !state.deny[id] {
+		if !state.passed || !state.marks["TRACE_REQ "+id] || !state.marks["TRACE_DENY "+id] {
 			missing = append(missing, id+" ("+row.test+")")
 		}
 	}
@@ -89,17 +114,25 @@ func applyProofEvent(states map[string]proofState, ev testEvent) {
 	}
 	key := proofKey(ev.Package, ev.Test)
 	state := states[key]
-	if state.req == nil {
-		state.req, state.deny = map[string]bool{}, map[string]bool{}
+	if state.marks == nil {
+		state.marks = map[string]bool{}
 	}
 	state.passed = state.passed || ev.Action == "pass"
 	if ev.Action == "output" {
-		for _, id := range idRe.FindAllString(ev.Output, -1) {
-			state.req[id] = state.req[id] || strings.Contains(ev.Output, "TRACE_REQ "+id)
-			state.deny[id] = state.deny[id] || strings.Contains(ev.Output, "TRACE_DENY "+id)
+		for _, marker := range proofMarker.FindAllString(ev.Output, -1) {
+			state.marks[marker] = true
 		}
 	}
 	states[key] = state
+	if parent, _, nested := strings.Cut(ev.Test, "/"); nested && ev.Action == "pass" {
+		parentKey := proofKey(ev.Package, parent)
+		root := states[parentKey]
+		if root.marks == nil {
+			root.marks = map[string]bool{}
+		}
+		maps.Copy(root.marks, state.marks)
+		states[parentKey] = root
+	}
 }
 
 func proofKey(pkg, test string) string { return pkg + "#" + test }

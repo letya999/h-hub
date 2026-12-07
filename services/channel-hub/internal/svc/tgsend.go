@@ -8,8 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
+	cv1 "github.com/letya999/h-hub/contracts/channel/v1"
 	credv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	tv1 "github.com/letya999/h-hub/contracts/task/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
@@ -51,7 +53,7 @@ func (r inputRow) telegramLanguage() locale.Lang {
 // tgToken fetches the live bot token for a provider call — same
 // lease path the poller uses.
 func (ad *tgAdapter) tgToken(ctx context.Context) (string, error) {
-	c, err := ad.credClient(ctx)
+	c, err := ad.s.brokerClient(ctx, nil)
 	if err != nil {
 		return "", err
 	}
@@ -82,7 +84,7 @@ func (ad *tgAdapter) sendTelegram(ctx context.Context, id string) (bool, error) 
 	if err != nil {
 		return false, fmt.Errorf("tg send begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
+	defer tx.Rollback()
 	d, err := lockTelegramDelivery(ctx, tx, id)
 	if err != nil {
 		return false, err
@@ -119,7 +121,7 @@ func (ad *tgAdapter) postTelegram(ctx context.Context, id, tok string, chat int6
 	if err != nil {
 		return false, fmt.Errorf("tg post begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
+	defer tx.Rollback()
 	d, err := lockTelegramDelivery(ctx, tx, id)
 	if err != nil {
 		return false, err
@@ -198,11 +200,11 @@ func (ad *tgAdapter) tgSendByKind(ctx context.Context, tx *sql.Tx, tok string, d
 // routes the typed reply.
 func (ad *tgAdapter) tgSendRequest(ctx context.Context, tx *sql.Tx, tok string, d deliveryRow, chat int64) error {
 	var (
-		requestID string
-		opts      []byte
+		requestID, credentialRequest string
+		opts                         []byte
 	)
-	err := tx.QueryRowContext(ctx, `SELECT request_id,options FROM request_links
-		WHERE delivery_id=$1`, d.id).Scan(&requestID, &opts)
+	err := tx.QueryRowContext(ctx, `SELECT request_id,options,browser_request FROM request_links
+		WHERE delivery_id=$1`, d.id).Scan(&requestID, &opts, &credentialRequest)
 	if err != nil {
 		return fmt.Errorf("tg request link: %w", err)
 	}
@@ -210,9 +212,17 @@ func (ad *tgAdapter) tgSendRequest(ctx context.Context, tx *sql.Tx, tok string, 
 	if err := json.Unmarshal(opts, &options); err != nil {
 		return fmt.Errorf("tg request options: %w", err)
 	}
+	var formURL string
+	if strings.HasPrefix(requestID, cv1.CredentialFormPrefix) && len(options) == 2 {
+		options, formURL = options[:1], options[1]
+	}
+	text := d.body
+	if id, ok := strings.CutPrefix(requestID, cv1.BrowserPairingPrefix); ok && credentialRequest != "" {
+		text = locale.T(locale.FromText(d.body, locale.EN), "form.pair-code", "code", (credv1.BrowserPairing{ID: id}).Code())
+	}
 	receipt, err := ad.api.sendRequest(ctx, tok, tgRequestMsg{
-		Chat: chat, Topic: d.topic, Text: d.body,
-		RequestID: requestID, Options: options})
+		Chat: chat, Topic: d.topic, Text: text,
+		RequestID: requestID, Options: options, FormURL: formURL})
 	if err != nil {
 		return err
 	}
@@ -288,7 +298,7 @@ func (ad *tgAdapter) tgStatusPass(ctx context.Context, r inputRow, phaseKey stri
 	if err != nil {
 		return fmt.Errorf("tg progress begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
+	defer tx.Rollback()
 	waiting, err := lockWaitingIntake(ctx, tx, r.id)
 	if err != nil || !waiting {
 		return err
@@ -373,24 +383,12 @@ func (ad *tgAdapter) tgPhoto(ctx context.Context, intakeID string) (bool, error)
 	if err != nil {
 		return false, err
 	}
-	client, resolved, err := ad.s.taskClient(ctx, r.channel, r.external)
-	if err != nil {
-		return false, err
-	}
-	conv, err := channelConversation(ad.s, ctx, conversationAddress(r))
-	if err != nil {
-		return false, err
-	}
 	input := r.body
 	if input == "" {
 		input = "photo"
 	}
-	job, err := client.CreateJob(ctx, tv1.CreateJobReq{
-		Space: resolved.Space, Conversation: conv.Conversation, Input: input, Idem: r.id,
+	err = ad.s.createIntakeJob(ctx, r, tv1.CreateJobReq{Input: input,
 		Attachments: []tv1.Attachment{
 			{Mime: "image/jpeg", Data: base64.StdEncoding.EncodeToString(data)}}})
-	if err != nil {
-		return false, fmt.Errorf("create job: %w", err)
-	}
-	return true, ad.s.waitJob(ctx, r, job.ID)
+	return err == nil, err
 }

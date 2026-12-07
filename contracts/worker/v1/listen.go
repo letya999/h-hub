@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"syscall"
@@ -30,7 +31,7 @@ func ListenWorkerSocket(path string) (*net.UnixListener, error) {
 // ServeWorkerSocket accepts connection challenges until the worker shuts down.
 func ServeWorkerSocket(ctx context.Context, listener *net.UnixListener, token string, report func(error)) error {
 	stop := context.AfterFunc(ctx, func() {
-		listener.Close() //nolint:errcheck // unblock accept on shutdown
+		listener.Close()
 	})
 	defer stop()
 	for {
@@ -48,7 +49,7 @@ func ServeWorkerSocket(ctx context.Context, listener *net.UnixListener, token st
 }
 
 func sendWorkerConn(ctx context.Context, unix *net.UnixConn, token string) error {
-	defer unix.Close() //nolint:errcheck // best-effort close
+	defer net.Conn(unix).Close()
 	ctx, cancel := context.WithTimeout(ctx, connectionTimeout)
 	defer cancel()
 	at, _ := ctx.Deadline()
@@ -64,7 +65,7 @@ func sendWorkerConn(ctx context.Context, unix *net.UnixConn, token string) error
 	if err != nil {
 		return fmt.Errorf("open worker loopback: %w", err)
 	}
-	defer tcp.Close() //nolint:errcheck // best-effort close
+	defer tcp.Close()
 	return transferWorkerConn(unix, tcp, connectionProof(token, challenge[:]))
 }
 
@@ -77,7 +78,7 @@ func transferWorkerConn(unix *net.UnixConn, tcp net.Conn, proof []byte) error {
 	if err != nil {
 		return fmt.Errorf("duplicate worker loopback: %w", err)
 	}
-	defer file.Close() //nolint:errcheck // best-effort close
+	defer io.ReadCloser(file).Close()
 	if _, _, err := unix.WriteMsgUnix(proof, syscall.UnixRights(int(file.Fd())), nil); err != nil {
 		return fmt.Errorf("send worker TCP connection: %w", err)
 	}

@@ -44,6 +44,10 @@ func assertHermesConfig(t *testing.T, config map[string]any) {
 	if !numeric || model["base_url"] != "http://127.0.0.1:8643/v1" || contextLength != 262144 {
 		t.Fatalf("Hermes context or loopback drifted: %+v", model)
 	}
+	memory := configObject(t, config, "memory")
+	if memory["memory_enabled"] != false || memory["user_profile_enabled"] != false || memory["provider"] != "" {
+		t.Fatalf("native Hermes memory is enabled: %+v", memory)
+	}
 }
 
 func assertConfigReadOnly(t *testing.T, dir string) {
@@ -71,6 +75,9 @@ func TestWriteConfigRejectsUnownedNativeRisk(t *testing.T) {
 		{"process without owner acceptance", thv1.ProjectionResp{Native: []string{"terminal"}}, "process limits"},
 		{"external service without owner acceptance", thv1.ProjectionResp{Native: []string{"discord"}}, "external-service limits"},
 		{"inert native", thv1.ProjectionResp{Native: []string{"show_tip"}}, ""},
+		{"native memory with explicit risk acceptance", thv1.ProjectionResp{
+			Native: []string{"memory"}, NativeAccept: map[string]bool{"memory": true},
+		}, "native Hermes memory is disabled"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

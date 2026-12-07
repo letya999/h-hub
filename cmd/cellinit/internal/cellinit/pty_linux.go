@@ -19,7 +19,7 @@ func openPTY(cols, rows int) (master, slave *os.File, err error) {
 	}
 	defer func() {
 		if err != nil {
-			master.Close() //nolint:errcheck // best-effort close
+			closeWorkerHandle(master)
 		}
 	}()
 	var unlock int32
@@ -37,7 +37,7 @@ func openPTY(cols, rows int) (master, slave *os.File, err error) {
 		return nil, nil, fmt.Errorf("open pty slave: %w", err)
 	}
 	if err = setWinSize(slave, cols, rows); err != nil {
-		slave.Close() //nolint:errcheck // best-effort close
+		closeWorkerHandle(slave)
 		return nil, nil, err
 	}
 	return master, slave, nil

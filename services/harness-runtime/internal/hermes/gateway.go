@@ -2,6 +2,7 @@
 package hermes
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
@@ -15,6 +16,7 @@ import (
 	"os/exec"
 	"time"
 
+	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	"github.com/letya999/h-hub/shared/proctree"
 )
 
@@ -24,6 +26,29 @@ type Gateway struct {
 	key    string
 	client *http.Client
 	stream *http.Client
+}
+
+// PublishConnectors updates the plugin registry before Hermes constructs an agent for the turn.
+func (g *Gateway) PublishConnectors(ctx context.Context, tools []thv1.ToolInfo) error {
+	raw, err := json.Marshal(tools)
+	if err != nil {
+		return fmt.Errorf("encode live connector tools: %w", err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://127.0.0.1:8644/catalog", bytes.NewReader(raw))
+	if err != nil {
+		return fmt.Errorf("build live connector request: %w", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+g.key)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := g.client.Do(req)
+	if err != nil {
+		return fmt.Errorf("publish live connector tools: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		return fmt.Errorf("publish live connector tools: HTTP %d", resp.StatusCode)
+	}
+	return nil
 }
 
 // Start runs the upstream executable with only the environment it needs.
@@ -98,7 +123,7 @@ func (g *Gateway) healthy(req *http.Request) bool {
 	if err != nil {
 		return false
 	}
-	defer resp.Body.Close() //nolint:errcheck // response has been consumed
+	defer resp.Body.Close()
 	var health struct{ Status, Platform string }
 	return resp.StatusCode == http.StatusOK && json.NewDecoder(resp.Body).Decode(&health) == nil &&
 		health.Platform == "hermes-agent" && health.Status == "ok"

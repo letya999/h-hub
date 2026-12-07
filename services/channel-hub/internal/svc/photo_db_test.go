@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -51,6 +52,9 @@ func idStub(t *testing.T) *httptest.Server {
 			return idv1.IssueServiceTokenResp{Token: "svc-tk", ExpiresAt: time.Now().Add(time.Hour).Unix()}, nil
 		},
 		Resolve: func(_ context.Context, r idv1.ResolveReq) (idv1.ResolveResp, error) {
+			if r.Channel == "mock" && r.External == "mock-form-owner" {
+				return idv1.ResolveResp{Owner: "mock-owner", Space: "mock-space"}, nil
+			}
 			if r.Channel != "telegram" || r.External != "480637186" {
 				return idv1.ResolveResp{}, herrors.New(herrors.CodeNotFound, "err.not-found")
 			}
@@ -95,14 +99,19 @@ func credStub(t *testing.T) *httptest.Server {
 // request so the test can pin the idempotency key.
 func taskStub(t *testing.T, got *tv1.CreateJobReq) *httptest.Server {
 	t.Helper()
-	ops := tv1.Ops(tv1.Handlers{ChannelConversation: channelConversationStub, CreateJob: func(_ context.Context,
+	return taskWithCreate(t, func(_ context.Context,
 		r tv1.CreateJobReq) (tv1.CreateJobResp, error) {
 		*got = r
 		if r.Space == "" || r.Conversation == "" || r.Input == "" || r.Idem == "" {
 			return tv1.CreateJobResp{}, herrors.New(herrors.CodeInvalid, "err.missing-input")
 		}
 		return tv1.CreateJobResp{ID: "job-photo", State: "queued"}, nil
-	}})
+	})
+}
+
+func taskWithCreate(t *testing.T, create func(context.Context, tv1.CreateJobReq) (tv1.CreateJobResp, error)) *httptest.Server {
+	t.Helper()
+	ops := tv1.Ops(tv1.Handlers{ChannelConversation: channelConversationStub, CreateJob: create})
 	mux := http.NewServeMux()
 	for op, h := range ops {
 		mux.Handle("/v1/"+op, httpapi.Handle(taskStubToken(op), h))
@@ -110,6 +119,39 @@ func taskStub(t *testing.T, got *tv1.CreateJobReq) *httptest.Server {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	return srv
+}
+
+func TestMissingJobSpaceIsReportedOnceInChat(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	db, selfKey := schemaDB(t)
+	var calls atomic.Int32
+	task := taskWithCreate(t, func(_ context.Context, _ tv1.CreateJobReq) (tv1.CreateJobResp, error) {
+		calls.Add(1)
+		return tv1.CreateJobResp{}, herrors.New(herrors.CodeNotFound, "err.not-found")
+	})
+	s := New("channel-hub", db, Deps{IdentityURL: idStub(t).URL, TaskURL: task.URL,
+		TG: NewTGAPI(tgStub(t).URL), SelfKey: selfKey, Now: time.Now})
+	up := normalizeUpdate(rawText(9005, 480637186, 480637186, "проверь статус"))
+	if err := s.tg.admitUpdate(ctx, up); err != nil {
+		t.Fatal(err)
+	}
+	var id string
+	if err := db.QueryRowContext(ctx, `SELECT id FROM inbound_updates WHERE update_id='9005'`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := s.dispatch(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var body string
+	if err := db.QueryRowContext(ctx, `SELECT body FROM deliveries WHERE intake_id=$1 AND kind='text'`, id).Scan(&body); err != nil {
+		t.Fatal(err)
+	}
+	if calls.Load() != 1 || !strings.Contains(body, "Привязанное пространство недоступно") {
+		t.Fatalf("CreateJob called %d times; chat text %q", calls.Load(), body)
+	}
 }
 
 // schemaDB provisions the migrated schema and a signing key shared by
@@ -321,13 +363,26 @@ func TestTelegramPhotoNoVisionRefused(t *testing.T) {
 // string, not the internal error code.
 func TestTelegramFailedJobLocalizedAnswer(t *testing.T) {
 	t.Parallel()
+	for _, tc := range []struct{ result, kind, answer string }{
+		{"unavailable: err.unavailable", "text", "The request ended in failed."},
+		{tv1.OwnerRequestExpired, "answer", "The confirmation expired. Send the request again to get a new confirmation."},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			t.Parallel()
+			assertFailedJobAnswer(t, tc.result, tc.kind, tc.answer)
+		})
+	}
+}
+
+func assertFailedJobAnswer(t *testing.T, result, kind, want string) {
+	t.Helper()
 	ctx := context.Background()
 	db, selfKey := schemaDB(t)
 	s := New("channel-hub", db, Deps{
 		IdentityURL: idStub(t).URL,
 		BrokerURL:   credStub(t).URL,
 		TaskURL: taskStubDone(t, tv1.JobInfo{ID: "job-f1", Done: true,
-			State: "failed", Result: "unavailable: err.unavailable"}).URL,
+			State: "failed", Result: result}).URL,
 		TG:      NewTGAPI(tgStub(t).URL),
 		SelfKey: selfKey,
 		Now:     time.Now,
@@ -350,10 +405,16 @@ func TestTelegramFailedJobLocalizedAnswer(t *testing.T) {
 	}
 	var body string
 	if err := db.QueryRowContext(ctx,
-		`SELECT body FROM deliveries WHERE intake_id=$1 AND kind='text'`, id).Scan(&body); err != nil {
+		`SELECT body FROM deliveries WHERE intake_id=$1 AND kind=$2`, id, kind).Scan(&body); err != nil {
 		t.Fatalf("delivery: %v", err)
 	}
-	if strings.Contains(body, "unavailable") || !strings.Contains(body, "failed") {
-		t.Fatalf("answer body: %q", body)
+	if body != want {
+		t.Fatalf("answer body: got %q, want %q", body, want)
+	}
+	if kind == "answer" {
+		var n int
+		if err := db.QueryRowContext(ctx, `SELECT count(*) FROM deliveries WHERE intake_id=$1 AND body='Failed.'`, id).Scan(&n); err != nil || n != 0 {
+			t.Fatalf("approval expiry queued %d extra failure statuses: %v", n, err)
+		}
 	}
 }

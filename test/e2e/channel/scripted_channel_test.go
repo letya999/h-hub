@@ -52,7 +52,7 @@ func scriptedLongAnswer(t *testing.T, f *warmChannel) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer res.Body.Close() //nolint:errcheck // test response close
+	defer res.Body.Close()
 	if res.StatusCode != http.StatusNoContent {
 		t.Fatalf("unused script steps: %s", res.Status)
 	}

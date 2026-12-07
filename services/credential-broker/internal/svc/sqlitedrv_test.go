@@ -53,7 +53,7 @@ func TestCipherReopenReadWrite(t *testing.T) {
 	if err != nil {
 		t.Fatalf("reopen: %v", err)
 	}
-	defer db.Close() //nolint:errcheck // best-effort close
+	defer db.Close()
 	var name, sealed string
 	var blob []byte
 	if err := db.QueryRowContext(ctx,
@@ -97,7 +97,7 @@ func TestSnapshotOverwritesExisting(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	defer db.Close() //nolint:errcheck // best-effort close
+	defer db.Close()
 	s := &Server{db: db, deps: Deps{DBPath: path}}
 	if _, err := s.snapshot(ctx, credv1.SnapshotReq{}); err != nil {
 		t.Fatalf("first snapshot: %v", err)
@@ -123,7 +123,7 @@ func TestCipherWrongKeyRefuses(t *testing.T) {
 		"r", "n", "api-key"); err != nil {
 		t.Fatalf("write: %v", err)
 	}
-	db.Close() //nolint:errcheck // best-effort close
+	db.Close()
 	db, err = Open(ctx, path, other)
 	if err == nil {
 		var one int
@@ -131,7 +131,7 @@ func TestCipherWrongKeyRefuses(t *testing.T) {
 		_ = one
 	}
 	if err == nil {
-		db.Close() //nolint:errcheck // best-effort close
+		db.Close()
 		t.Fatal("wrong key opened the encrypted database")
 	}
 }

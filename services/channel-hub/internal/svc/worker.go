@@ -101,20 +101,28 @@ func (s *Server) dispatch(ctx context.Context, id string) error {
 	if answered, err := (&requestOps{s}).tryAnswer(ctx, r); answered || err != nil {
 		return err
 	}
+	return s.createIntakeJob(ctx, r, tv1.CreateJobReq{Input: r.body})
+}
+
+func (s *Server) createIntakeJob(ctx context.Context, r inputRow, req tv1.CreateJobReq) error {
 	client, resolved, err := s.taskClient(ctx, r.channel, r.external)
 	if herrors.CodeOf(err) == herrors.CodeNotFound {
-		return s.completeText(ctx, r, locale.T(locale.EN, "channel.link-required"),
+		return s.completeText(ctx, r, locale.T(r.telegramLanguage(), "channel.link-required"),
 			"channel.phase.refused")
 	}
 	if err != nil {
 		return err
 	}
-	conv, err := channelConversation(s, ctx, conversationAddress(r))
+	conv, err := channelConversation(ctx, s.sub, s.deps, conversationAddress(r))
 	if err != nil {
 		return err
 	}
-	job, err := client.CreateJob(ctx, tv1.CreateJobReq{Space: resolved.Space, Conversation: conv.Conversation,
-		Input: r.body, Idem: r.id})
+	req.Space, req.Conversation, req.Idem = resolved.Space, conv.Conversation, r.id
+	job, err := client.CreateJob(ctx, req)
+	if herrors.CodeOf(err) == herrors.CodeNotFound {
+		return s.completeText(ctx, r, locale.T(r.telegramLanguage(), "channel.job-space-unavailable"),
+			"channel.phase.refused")
+	}
 	if err != nil {
 		return fmt.Errorf("create job: %w", err)
 	}
@@ -137,21 +145,22 @@ func (s *Server) routeKind(ctx context.Context, r inputRow) (bool, error) {
 	return false, nil
 }
 
-// interceptSecret answers a KEY=value-looking message with the safe
-// input path and queues the provider-side delete; the body never
-// reaches a job.
+// interceptSecret points intercepted chat input to its approved form.
 func interceptSecret(ctx context.Context, s *Server, r inputRow) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("secret begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
+	defer tx.Rollback()
+	transition := fsm.Request{ID: r.id, Event: "complete", Actor: "channel-hub"}
+	if r.channel == "telegram" {
+		transition.Effects = []fsm.Effect{{Topic: "tg-delete", Payload: []byte(r.id)}}
+	}
 	hook := func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
 		return enqueueDeliveries(ctx, s, tx, r, []cv1.OutMessage{{
 			Kind: "text", Body: locale.T(locale.EN, "channel.secret-hint")}})
 	}
-	if err := s.intake.Transition(ctx, tx, fsm.Request{ID: r.id, Event: "complete",
-		Actor: "channel-hub", Effects: []fsm.Effect{{Topic: "tg-delete", Payload: []byte(r.id)}}}, hook); err != nil {
+	if err := s.intake.Transition(ctx, tx, transition, hook); err != nil {
 		return fmt.Errorf("secret intake: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -190,7 +199,7 @@ func dispatchPhoto(ctx context.Context, s *Server, r inputRow) error {
 	if err != nil {
 		return fmt.Errorf("photo begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
+	defer tx.Rollback()
 	if err := s.intake.Transition(ctx, tx, fsm.Request{ID: r.id, Event: "photo-fetch",
 		Actor: "channel-hub", Effects: []fsm.Effect{{Topic: "tg-photo", Payload: []byte(r.id)}}}, nil); err != nil {
 		return fmt.Errorf("photo intake: %w", err)
@@ -206,7 +215,7 @@ func (s *Server) waitJob(ctx context.Context, r inputRow, job string) error {
 	if err != nil {
 		return fmt.Errorf("wait begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
+	defer tx.Rollback()
 	hook := func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
 		if _, err := tx.ExecContext(ctx, `UPDATE inbound_updates SET job_id=$1 WHERE id=$2`, job, r.id); err != nil {
 			return fmt.Errorf("record job: %w", err)
@@ -252,11 +261,18 @@ func (s *Server) pollJob(ctx context.Context, id string) (bool, error) {
 		}
 		return false, nil
 	}
-	answer := job.Job.Result
-	if job.Job.State != "succeeded" || answer == "" {
-		answer = locale.T(r.telegramLanguage(), "channel.job-failed", "state", job.Job.State)
+	return true, completeJob(ctx, s, r, job.Job)
+}
+
+func completeJob(ctx context.Context, s *Server, r inputRow, job tv1.JobInfo) error {
+	answer := job.Result
+	if job.State == "failed" && answer == tv1.OwnerRequestExpired {
+		return s.completeText(ctx, r, locale.T(r.telegramLanguage(), "channel.approval-expired"))
 	}
-	return true, s.completeText(ctx, r, answer, phaseKey(job.Job.State))
+	if job.State != "succeeded" || answer == "" {
+		answer = locale.T(r.telegramLanguage(), "channel.job-failed", "state", job.State)
+	}
+	return s.completeText(ctx, r, answer, phaseKey(job.State))
 }
 
 // phaseKey maps a job state onto the status-message vocabulary; the
@@ -292,7 +308,7 @@ func (s *Server) completeText(ctx context.Context, r inputRow, answer string, ph
 	if err != nil {
 		return fmt.Errorf("complete begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
+	defer tx.Rollback()
 	hook := func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
 		return enqueueDeliveries(ctx, s, tx, r, parts)
 	}
@@ -355,7 +371,7 @@ func sendMockDelivery(ctx context.Context, s *Server, id string) error {
 	if err != nil {
 		return fmt.Errorf("send begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
+	defer tx.Rollback()
 	var state string
 	if err := tx.QueryRowContext(ctx, `SELECT state FROM fsm.machines WHERE kind='delivery' AND id=$1`, id).Scan(&state); err != nil {
 		return fmt.Errorf("delivery state: %w", err)

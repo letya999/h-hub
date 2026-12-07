@@ -29,7 +29,7 @@ func reserve(ctx context.Context, db *sql.DB, a reservation) error {
 	if err != nil {
 		return fmt.Errorf("reserve begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
+	defer tx.Rollback()
 	day := time.Now().UTC().Truncate(24 * time.Hour)
 	if err := bump(ctx, tx, `INSERT INTO usage_daily(owner, day, reserved)
 		VALUES ($1,$2,$3) ON CONFLICT (owner,day) DO UPDATE
@@ -84,7 +84,7 @@ func settle(ctx context.Context, db *sql.DB, a settlement) error {
 	if err != nil {
 		return fmt.Errorf("settle begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
+	defer tx.Rollback()
 	day, err := runDay(ctx, tx, a.run)
 	if err != nil {
 		return err

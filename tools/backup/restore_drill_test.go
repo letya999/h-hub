@@ -8,16 +8,14 @@ import (
 	"testing"
 
 	"github.com/letya999/h-hub/internal/descriptor"
+	"github.com/letya999/h-hub/shared/secretscan"
 )
 
-// A spec compiled by current code renders tool_url, so the restored
-// runtime dials tool-hub on every turn; without a drill container the
-// projection call fails and the restore probe turns refuse. The drill
-// must carry every service a rendered config can name.
+// The restored runtime needs every service named by its rendered config.
 func TestRestoreDrillRunsToolHub(t *testing.T) {
 	t.Parallel()
 	script := readBackupScript(t, "restore-drill.sh")
-	if !regexp.MustCompile(`services="[^"]*tool-hub`).MatchString(script) {
+	if !regexp.MustCompile(`recovery_services="[^"]*tool-hub`).MatchString(readBackupScript(t, "keyring.sh")) {
 		t.Fatal("tool-hub missing from the key-volume service list")
 	}
 	for _, want := range []string{
@@ -31,15 +29,10 @@ func TestRestoreDrillRunsToolHub(t *testing.T) {
 	}
 }
 
-// The backup's most valuable payload is the sealed secrets base, so
-// the drill must open it: credential-broker boots on the restored
-// snapshot with the backed-up key (a boot means cipher_version matched
-// and the base opened), then its connection listing is diffed against
-// the listing the backup recorded. Secret values are never read.
 func TestRestoreDrillRunsCredentialBroker(t *testing.T) {
 	t.Parallel()
 	script := readBackupScript(t, "restore-drill.sh")
-	if !regexp.MustCompile(`services="[^"]*credential-broker`).MatchString(script) {
+	if !regexp.MustCompile(`recovery_services="[^"]*credential-broker`).MatchString(readBackupScript(t, "keyring.sh")) {
 		t.Fatal("credential-broker missing from the key-volume service list")
 	}
 	for _, want := range []string{
@@ -48,6 +41,7 @@ func TestRestoreDrillRunsCredentialBroker(t *testing.T) {
 		"broker-snapshot.db",
 		"broker-db-key",
 		"broker-connections.txt",
+		"recovery-serve",
 		"secret list",
 	} {
 		if !strings.Contains(script, want) {
@@ -56,8 +50,6 @@ func TestRestoreDrillRunsCredentialBroker(t *testing.T) {
 	}
 }
 
-// The drill can diff restored connections only if backup.sh records
-// the listing next to the snapshot.
 func TestBackupRecordsConnectionListing(t *testing.T) {
 	t.Parallel()
 	script := readBackupScript(t, "backup.sh")
@@ -76,23 +68,33 @@ func TestRestoreDrillKeepsWorkspaceAndProjectionsWithTheirOwners(t *testing.T) {
 	const projectionMount = `-v "$projections:$projection_path"`
 	spawn := drillRunBlock(lines, "spawn-controller")
 	toolHub := drillRunBlock(lines, "tool-hub")
+	if !strings.Contains(spawn, `"$worker_sockets:/run/hhub-worker-slots"`) ||
+		!strings.Contains(drillRunBlock(lines, "egress-gateway"), "--network-alias egress-control") {
+		t.Fatal("restore drill must give spawn-controller its worker sockets and egress its listen address")
+	}
 	if strings.Contains(spawn, projectionMount) || strings.Contains(spawn, workspaceMount) {
 		t.Fatalf("spawn-controller restore mounts: %q", spawn)
 	}
 	if !strings.Contains(toolHub, workspaceMount) || !strings.Contains(toolHub, projectionMount) {
 		t.Fatalf("tool-hub restore mounts: %q", toolHub)
 	}
-	split := strings.Index(script, `sh /src/tools/upgrade/skill-projections-transfer.sh "$workspace" "$projections"`)
+	restore := strings.Index(script, `workspace_archive revision-restore "$projections"`)
 	boot := strings.Index(script, `--name "$toolhub" --network "$net"`)
-	if split < 0 || boot < 0 || split >= boot {
-		t.Fatal("co-stored projections must be transferred before tool-hub starts")
+	if restore < 0 || boot < 0 || restore >= boot {
+		t.Fatal("skill revisions must be restored before tool-hub starts")
 	}
 }
 
 func TestBackupChecksumsUserAndRevisionArchives(t *testing.T) {
 	t.Parallel()
 	backup := readBackupScript(t, "backup.sh")
+	for _, marker := range []string{"one", "two"} {
+		if secretscan.Contains("remember marker " + marker + "-backup-20261207T204136Z") {
+			t.Fatalf("the channel rejected the synthetic %s marker", marker)
+		}
+	}
 	for _, want := range []string{
+		`probe="backup-$stamp"`,
 		`workspace_archive user-capture "$workspace_volume" > "$dest/workspace.tar.gz"`,
 		`capture_skill_files "$dest" "$projection_volume"`,
 		"workspace-format workspace.tar.gz skill-revisions.tar.gz",
@@ -103,10 +105,13 @@ func TestBackupChecksumsUserAndRevisionArchives(t *testing.T) {
 	}
 	restore := readBackupScript(t, "restore-drill.sh")
 	for _, want := range []string{
-		"2) verify_backup_member skill-projections.tar.gz",
-		"3) verify_backup_member skill-revisions.tar.gz",
+		"verify_backup_member workspace-format",
+		`test "$(cat "$dir/workspace-format")" = 3`,
+		"verify_backup_member workspace.tar.gz",
+		"verify_backup_member skill-revisions.tar.gz",
+		"verify_backup_member skill-probe",
 		`workspace_archive user-restore "$workspace" < "$dir/workspace.tar.gz"`,
-		`workspace_archive projection-restore "$projections" < "$dir/skill-projections.tar.gz"`,
+		`workspace_archive revision-restore "$projections" < "$dir/skill-revisions.tar.gz"`,
 	} {
 		if !strings.Contains(restore, want) {
 			t.Fatalf("restore-drill.sh missing %q", want)
@@ -114,17 +119,15 @@ func TestBackupChecksumsUserAndRevisionArchives(t *testing.T) {
 	}
 }
 
-func TestRestoreDrillVerifiesDumpsAndCompletesOfflineRegistryCutover(t *testing.T) {
+func TestRestoreDrillVerifiesDatabaseAndSkillRevisionsBeforeBoot(t *testing.T) {
 	t.Parallel()
 	script := readBackupScript(t, "restore-drill.sh")
 	last := -1
 	for _, step := range []string{
 		`verify_backup_member "db/$db.dump"`,
 		`pg_restore -U postgres`,
-		`workspace_archive projection-restore "$projections"`,
-		`--entrypoint /src/skill-transfer "hhub-dev@$(cat /src/deploy/dev-image.ref)" cutover`,
-		`test "$(docker inspect -f '{{.State.ExitCode}}' "$registry_tool")" = 0`,
-		`skill-files "$skill_file_mode"`,
+		`workspace_archive revision-restore "$projections"`,
+		`skill-files verify`,
 		`--name "$spawn" --network "$net"`,
 		`--name "$toolhub" --network "$net"`,
 	} {
@@ -134,15 +137,13 @@ func TestRestoreDrillVerifiesDumpsAndCompletesOfflineRegistryCutover(t *testing.
 		}
 		last = index
 	}
+	if !strings.Contains(script, `registry_tool="hhub-restore-probe-passport-$id"`) || !strings.Contains(script, `docker rm -f "$operator_conf" "$registry_tool"`) {
+		t.Fatal("restore drill must name the passport probe and clean it up on failure")
+	}
 }
 
-// A drilled service boots a current image whose config refuses
-// startup when a required env is missing; because the drill runs
-// containers with -d --rm the dead container erases itself and the
-// readiness loop fails with "No such container", far from the cause.
-// Every env key the descriptor declares for a drilled service must
-// reach its docker run block. identity-hub is exempt on purpose: it
-// boots the N-1 image with the previous release's requirements.
+// Check the descriptor's environment contract before a service's
+// startup failure can be mistaken for a restore timeout.
 func TestRestoreDrillCarriesDeclaredEnv(t *testing.T) {
 	t.Parallel()
 	script := readBackupScript(t, "restore-drill.sh")
@@ -202,13 +203,4 @@ func drillRunBlock(lines []string, service string) string {
 		}
 	}
 	return b.String()
-}
-
-func scriptContents(t *testing.T, name string) string {
-	t.Helper()
-	data, err := os.ReadFile(name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(data)
 }

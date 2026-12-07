@@ -49,7 +49,7 @@ func digestOf(parts ...string) string {
 func (f *Fake) create(_ context.Context, r CreateSpaceReq) (CreateSpaceResp, error) {
 	var out CreateSpaceResp
 	if err := herrors.Require(r.Name != "", "err.invalid-arg"); err != nil {
-		return out, err //nolint:wrapcheck // shared error form
+		return out, err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -65,7 +65,7 @@ func (f *Fake) get(_ context.Context, r GetSpaceReq) (GetSpaceResp, error) {
 	defer f.mu.Unlock()
 	s, ok := f.spaces[r.ID]
 	if !ok || s.Owner != f.owner {
-		return GetSpaceResp{}, herrors.New(herrors.CodeNotFound, "err.not-found").With("id", r.ID) //nolint:wrapcheck // shared error form
+		return GetSpaceResp{}, herrors.New(herrors.CodeNotFound, "err.not-found").With("id", r.ID)
 	}
 	return GetSpaceResp{Space: *s}, nil
 }
@@ -75,7 +75,7 @@ func (f *Fake) destroy(_ context.Context, r DestroySpaceReq) (DestroySpaceResp, 
 	defer f.mu.Unlock()
 	s, ok := f.spaces[r.ID]
 	if !ok || s.Owner != f.owner {
-		return DestroySpaceResp{}, herrors.New(herrors.CodeNotFound, "err.not-found").With("id", r.ID) //nolint:wrapcheck // shared error form
+		return DestroySpaceResp{}, herrors.New(herrors.CodeNotFound, "err.not-found").With("id", r.ID)
 	}
 	delete(f.spaces, r.ID)
 	return DestroySpaceResp{OK: true}, nil
@@ -86,7 +86,7 @@ func (f *Fake) ensure(_ context.Context, r EnsureRuntimeReq) (EnsureRuntimeResp,
 	defer f.mu.Unlock()
 	s, ok := f.spaces[r.Space]
 	if !ok {
-		return EnsureRuntimeResp{}, herrors.New(herrors.CodeNotFound, "err.not-found").With("id", r.Space) //nolint:wrapcheck // shared error form
+		return EnsureRuntimeResp{}, herrors.New(herrors.CodeNotFound, "err.not-found").With("id", r.Space)
 	}
 	s.Runtime = "rt_fake"
 	s.Endpoint = "http://fake-runtime:9000"
@@ -99,7 +99,7 @@ func (f *Fake) resolve(_ context.Context, r ResolveSpecReq) (ResolveSpecResp, er
 	defer f.mu.Unlock()
 	s, ok := f.spaces[r.Space]
 	if !ok {
-		return ResolveSpecResp{}, herrors.New(herrors.CodeNotFound, "err.not-found").With("id", r.Space) //nolint:wrapcheck // shared error form
+		return ResolveSpecResp{}, herrors.New(herrors.CodeNotFound, "err.not-found").With("id", r.Space)
 	}
 	return ResolveSpecResp{Spec: "spec:" + s.Name, Digest: s.Digest, Owner: s.Owner}, nil
 }
@@ -117,7 +117,7 @@ func (f *Fake) setModel(_ context.Context, r SetModelReq) (SetModelResp, error) 
 	defer f.mu.Unlock()
 	s, ok := f.spaces[r.Space]
 	if !ok || s.Owner != f.owner {
-		return SetModelResp{}, herrors.New(herrors.CodeNotFound, "err.not-found").With("id", r.Space) //nolint:wrapcheck // shared error form
+		return SetModelResp{}, herrors.New(herrors.CodeNotFound, "err.not-found").With("id", r.Space)
 	}
 	if !modelRoutes[r.Default] {
 		return SetModelResp{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg")

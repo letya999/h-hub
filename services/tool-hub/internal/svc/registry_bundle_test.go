@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	regwire "github.com/letya999/h-hub/contracts/toolhub/registry"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,14 +24,14 @@ func TestBundledSkillRequiresCompletePinnedArchive(t *testing.T) {
 	if err := os.WriteFile(bundle, raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	archive, image, err := readSkillBundle(dir, "harness-bundled")
+	archive, image, err := regwire.ReadSkillBundle(os.DirFS(dir), "harness-bundled")
 	if err != nil || image != pin || !bytes.Equal(archive["example/SKILL.md"], contents) {
 		t.Fatalf("pinned archive: %q %+v %v", image, archive, err)
 	}
 	if err := os.WriteFile(bundle, raw[:len(raw)-1], 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := readSkillBundle(dir, "harness-bundled"); err == nil {
+	if _, _, err := regwire.ReadSkillBundle(os.DirFS(dir), "harness-bundled"); err == nil {
 		t.Fatal("incomplete bundle was published")
 	}
 }

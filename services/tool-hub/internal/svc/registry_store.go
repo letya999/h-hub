@@ -9,7 +9,6 @@ import (
 	"io/fs"
 	"maps"
 	"os"
-	"path"
 	"slices"
 	"strings"
 
@@ -17,6 +16,8 @@ import (
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	"github.com/letya999/h-hub/shared/auth"
 	herrors "github.com/letya999/h-hub/shared/errors"
+	"github.com/letya999/h-hub/shared/store"
+	"github.com/letya999/h-hub/shared/workspacefs"
 )
 
 const platformSkill = "hhub-platform"
@@ -33,34 +34,25 @@ type storedSkill struct {
 }
 
 func ensureSkillStore(ctx context.Context, db *sql.DB, space skillSpace, root *os.Root) error {
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("begin skill import: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // closed by commit
-	var raw []byte
-	if err := tx.QueryRowContext(ctx, `INSERT INTO skill_imports(space,sources) VALUES($1,'{}')
+	return store.ExecTransaction(ctx, db, func(tx *sql.Tx) error {
+		var raw []byte
+		if err := tx.QueryRowContext(ctx, `INSERT INTO skill_imports(space,sources) VALUES($1,'{}')
         ON CONFLICT(space) DO UPDATE SET space=excluded.space RETURNING sources`, space.id).Scan(&raw); err != nil {
-		return fmt.Errorf("lock skill import: %w", err)
-	}
-	if string(raw) == "false" {
-		return herrors.New(herrors.CodeNotFound, "err.not-found")
-	}
-	if string(raw) != "null" {
-		if err := importSpaceSkills(ctx, tx, space, root, raw); err != nil {
-			return err
+			return fmt.Errorf("lock skill import: %w", err)
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE skill_imports SET sources='null' WHERE space=$1`, space.id); err != nil {
-			return fmt.Errorf("record skill import: %w", err)
+		if string(raw) == "false" {
+			return herrors.New(herrors.CodeNotFound, "err.not-found")
 		}
-	}
-	if err := installConnectorSkill(ctx, tx, space); err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit skill import: %w", err)
-	}
-	return nil
+		if string(raw) != "null" {
+			if err := importSpaceSkills(ctx, tx, space, root, raw); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, `UPDATE skill_imports SET sources='null' WHERE space=$1`, space.id); err != nil {
+				return fmt.Errorf("record skill import: %w", err)
+			}
+		}
+		return installConnectorSkill(ctx, tx, space)
+	})
 }
 
 func purgeRegistrySpace(ctx context.Context, tx *sql.Tx, space string) error {
@@ -97,25 +89,29 @@ func importSpaceSkills(ctx context.Context, tx *sql.Tx, space skillSpace, root *
 
 func installConnectorSkill(ctx context.Context, tx *sql.Tx, space skillSpace) error {
 	const name = "hhub-connectors"
+	doc, err := platformFS.ReadFile("platform/skills/" + name + "/" + thv1.SkillFile)
+	if err != nil {
+		return fmt.Errorf("read connector skill: %w", err)
+	}
+	item, err := newStoredSkill(name, "platform", skillTree{thv1.SkillFile: doc})
+	if err != nil {
+		return err
+	}
 	var installed bool
-	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM skill_revisions
-		WHERE space=$1 AND name=$2 AND origin='platform')`, space.id, name).Scan(&installed); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM skill_selections
+		WHERE space=$1 AND name=$2 AND origin='platform' AND revision=$3)`, space.id, name, item.entry.Revision).Scan(&installed); err != nil {
 		return fmt.Errorf("inspect connector skill: %w", err)
 	}
 	if installed {
 		return nil
 	}
-	doc, err := platformFS.ReadFile("platform/skills/" + name + "/" + thv1.SkillFile)
-	if err != nil {
-		return fmt.Errorf("read connector skill: %w", err)
-	}
-	return installInitialSkill(ctx, tx, space, name, skillTree{thv1.SkillFile: doc})
+	return publishStoredSkill(ctx, tx, space, item)
 }
 
 func importFlatSkills(ctx context.Context, tx *sql.Tx, space skillSpace, root *os.Root) error {
-	files, err := boundedDirectory(root, ".")
+	files, err := workspacefs.BoundedDirectory(root, ".")
 	if err != nil {
-		return err
+		return fmt.Errorf("list flat skills: %w", err)
 	}
 	for _, file := range files {
 		if !flatSkillFile(file) {
@@ -162,9 +158,8 @@ func installInitialSkill(ctx context.Context, tx *sql.Tx, space skillSpace, name
 }
 
 func newStoredSkill(name, origin string, tree skillTree) (storedSkill, error) {
-	entry, err := skillEntryFrom(name, tree, strings.HasPrefix(origin, "harness-"))
-	entry.Origin = origin
-	return storedSkill{entry: entry, tree: tree}, err
+	entry, err := thv1.InspectSkillOrigin(name, origin, tree)
+	return storedSkill{entry: entry, tree: tree}, herrors.Context("new stored skill", err)
 }
 
 func saveSkillRevision(ctx context.Context, tx *sql.Tx, space skillSpace, item storedSkill) error {
@@ -172,7 +167,7 @@ func saveSkillRevision(ctx context.Context, tx *sql.Tx, space skillSpace, item s
 	if err != nil {
 		return err
 	}
-	defer root.Close() //nolint:errcheck // publication syncs the durable files
+	defer root.Close()
 	if err := saveSkillRevisionFiles(root, item.entry.Revision, item.tree); err != nil {
 		return err
 	}
@@ -227,7 +222,7 @@ func readStoredSkill(space skillSpace, row *sql.Row) (storedSkill, error) {
 	if err != nil {
 		return item, err
 	}
-	defer root.Close() //nolint:errcheck // read-only directory
+	defer root.Close()
 	item.tree, err = readSkillRevisionFiles(root, item.entry.Revision)
 	return item, err
 }
@@ -253,37 +248,14 @@ func registrySkillResource(s *Server, ctx context.Context, req thv1.SkillResourc
 	if err != nil {
 		return out, err
 	}
-	if err := validateSkillResource(req.SkillResource); err != nil {
-		return out, err
+	if err := req.Validate(); err != nil {
+		return out, fmt.Errorf("validate skill resource: %w", err)
 	}
 	out, err = loadSkillResource(ctx, s, req)
 	if req.Name == platformSkill && req.Path == "" {
 		out.Capabilities = spec.capabilities
 	}
 	return out, err
-}
-
-func readSkillResource(item storedSkill, req thv1.SkillResourceReq) (thv1.SkillResourceResp, error) {
-	out := thv1.SkillResourceResp{Root: path.Join(thv1.SkillWorkspace, item.entry.Name), Entry: item.entry}
-	if req.Path == "" {
-		out.Data = item.tree[thv1.SkillFile]
-		out.Files = slices.Sorted(maps.Keys(item.tree))
-		return out, nil
-	}
-	if !thv1.ValidSkillPath(req.Path) || req.Revision == "" {
-		return out, fileRefusal("err.invalid-arg")
-	}
-	data, ok := item.tree[req.Path]
-	if !ok || req.SkillResource.Offset > len(data) {
-		return out, herrors.New(herrors.CodeNotFound, "err.not-found")
-	}
-	const chunk = 48 << 10
-	end := min(req.SkillResource.Offset+chunk, len(data))
-	out.Data = data[req.SkillResource.Offset:end]
-	if end < len(data) {
-		out.NextOffset = end
-	}
-	return out, nil
 }
 
 func registrySkillScope(s *Server, ctx context.Context, scope thv1.SkillInventoryReq) (specView, error) {
@@ -313,19 +285,6 @@ func requireSkillMount(w sv1.WorkspacePolicy) error {
 	}
 	if !slices.ContainsFunc(w.Layout.Nodes, func(n sv1.WorkspaceNode) bool { return n.Path == sv1.WorkspaceSkillRoot }) {
 		return fileRefusal("err.workspace-outside")
-	}
-	return nil
-}
-
-func validateSkillResource(r thv1.SkillResource) error {
-	if !thv1.ValidSkillName(r.Name) || r.Offset < 0 {
-		return fileRefusal("err.invalid-arg")
-	}
-	if r.Path == "" {
-		return nil
-	}
-	if !thv1.ValidSkillPath(r.Path) || r.Revision == "" {
-		return fileRefusal("err.invalid-arg")
 	}
 	return nil
 }

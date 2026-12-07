@@ -71,7 +71,7 @@ func (rep *runReporter) applyEvent(ctx context.Context, runID string, e tv1.RunE
 	if err != nil {
 		return fmt.Errorf("begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
+	defer tx.Rollback()
 	inserted, err := appendEvent(ctx, tx, runID, e)
 	if err != nil {
 		return err
@@ -208,6 +208,10 @@ func (rep *runReporter) settle(ctx context.Context, tx *sql.Tx, runID string, e 
 	if err != nil {
 		return fmt.Errorf("release effect: %w", err)
 	}
+	effects := []fsm.Effect{{Topic: "release-runtime", Payload: release}}
+	if e.Kind == "final-ok" && rep.s.deps.MemoryURL != "" {
+		effects = append(effects, fsm.Effect{Topic: "memory-turn", Payload: []byte(runID)})
+	}
 	hook := func(ctx context.Context, tx *sql.Tx, ch fsm.Change) error {
 		if err := releaseRun(ctx, tx, runID); err != nil {
 			return err
@@ -228,7 +232,7 @@ func (rep *runReporter) settle(ctx context.Context, tx *sql.Tx, runID string, e 
 	}
 	if err := rep.s.runM.Transition(ctx, tx, fsm.Request{
 		ID: runID, Event: "settle", Actor: "runtime", At: rep.s.deps.Now(),
-		Effects: []fsm.Effect{{Topic: "release-runtime", Payload: release}}}, hook); err != nil {
+		Effects: effects}, hook); err != nil {
 		return fmt.Errorf("settle: %w", err)
 	}
 	return nil

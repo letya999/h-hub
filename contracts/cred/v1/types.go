@@ -24,6 +24,7 @@ type AcquireResp struct {
 	Lease     string            `json:"lease"`
 	ExpiresAt int64             `json:"expires_at"`
 	Fields    map[string]string `json:"fields"`
+	Decision  string            `json:"decision,omitempty"`
 }
 
 // RevokeReq ends a lease early; the caller keeps no copy.

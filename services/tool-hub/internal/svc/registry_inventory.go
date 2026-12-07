@@ -8,6 +8,7 @@ import (
 
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
+	"github.com/letya999/h-hub/shared/store"
 )
 
 const skillCatalogQuery = `
@@ -33,15 +34,15 @@ func registrySkillInventory(s *Server, ctx context.Context, r thv1.SkillInventor
 
 func querySkillInventory(ctx context.Context, db *sql.DB, r thv1.SkillInventoryReq) (thv1.SkillInventoryResp, error) {
 	var out thv1.SkillInventoryResp
-	limit, err := skillPageLimit(r)
+	limit, err := r.PageLimit()
 	if err != nil {
-		return out, err
+		return out, fmt.Errorf("validate skill catalog page: %w", err)
 	}
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 	if err != nil {
 		return out, fmt.Errorf("begin catalog snapshot: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // read-only snapshot
+	defer tx.Rollback()
 	revision, err := visibleSkillRevision(ctx, tx, r.Space)
 	if err != nil {
 		return out, err
@@ -54,7 +55,6 @@ func querySkillInventory(ctx context.Context, db *sql.DB, r thv1.SkillInventoryR
 	if err != nil {
 		return out, fmt.Errorf("query skill catalog: %w", err)
 	}
-	defer rows.Close() //nolint:errcheck // read-only cursor
 	out.Packages, out.Total, err = readSkillMetadata(rows)
 	if err != nil {
 		return out, err
@@ -67,16 +67,13 @@ func querySkillInventory(ctx context.Context, db *sql.DB, r thv1.SkillInventoryR
 }
 
 func readSkillMetadata(rows *sql.Rows) ([]thv1.SkillEntry, int, error) {
-	entries := []thv1.SkillEntry{}
 	total := 0
-	for rows.Next() {
+	entries, err := store.CollectRows(rows, []thv1.SkillEntry{}, func(row store.RowScanner) (thv1.SkillEntry, error) {
 		var item thv1.SkillEntry
-		if err := rows.Scan(&item.Name, &item.Description, &item.Revision, &item.Origin, &total); err != nil {
-			return nil, 0, fmt.Errorf("scan skill metadata: %w", err)
-		}
-		entries = append(entries, item)
-	}
-	if err := rows.Err(); err != nil {
+		err := row.Scan(&item.Name, &item.Description, &item.Revision, &item.Origin, &total)
+		return item, err
+	})
+	if err != nil {
 		return nil, 0, fmt.Errorf("read skill metadata: %w", err)
 	}
 	return entries, total, nil
@@ -89,15 +86,4 @@ func visibleSkillRevision(ctx context.Context, tx *sql.Tx, space string) (string
 		return "", fmt.Errorf("compute catalog revision: %w", err)
 	}
 	return revision, nil
-}
-
-func skillPageLimit(r thv1.SkillInventoryReq) (int, error) {
-	if len(r.Query) > 256 || r.Offset < 0 || r.Offset > 10000 || r.Limit < 0 || r.Limit > 100 {
-		return 0, fileRefusal("err.invalid-arg")
-	}
-	limit := r.Limit
-	if limit == 0 {
-		limit = 50
-	}
-	return limit, nil
 }

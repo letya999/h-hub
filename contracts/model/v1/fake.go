@@ -39,7 +39,7 @@ func (f *Fake) Handlers() Handlers {
 func (f *Fake) complete(_ context.Context, r CompleteReq) (CompleteResp, error) {
 	var out CompleteResp
 	if err := herrors.Require(r.Run != "" && len(r.Request) > 0, "err.invalid-arg"); err != nil {
-		return out, err //nolint:wrapcheck // shared error form
+		return out, err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -51,7 +51,7 @@ func (f *Fake) complete(_ context.Context, r CompleteReq) (CompleteResp, error) 
 		"usage": map[string]int64{"prompt_tokens": 10, "completion_tokens": 90, "total_tokens": 100},
 	})
 	if err != nil {
-		return out, err //nolint:wrapcheck // shared error form
+		return out, herrors.Context("complete", err)
 	}
 	return CompleteResp{Response: body}, nil
 }

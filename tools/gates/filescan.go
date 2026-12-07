@@ -8,13 +8,18 @@ import (
 )
 
 // NoStateJSON rejects .json/.jsonl files (enforcement.md section 3:
-// state never lives in JSON files).
+// state never lives in JSON files). Reviewed recipe artifacts are data,
+// not state, and only the flat recipes folder may carry them.
 func NoStateJSON(root string) error {
 	return walk(root, func(rel string, d fs.DirEntry) error {
-		if !d.IsDir() && hasExt(rel, ".json", ".jsonl") {
-			return fmt.Errorf("json-state: %s", rel)
+		if d.IsDir() || !hasExt(rel, ".json", ".jsonl") {
+			return nil
 		}
-		return nil
+		if strings.HasPrefix(rel, "recipes/") && strings.HasSuffix(rel, ".json") &&
+			!strings.Contains(strings.TrimPrefix(rel, "recipes/"), "/") {
+			return nil
+		}
+		return fmt.Errorf("json-state: %s", rel)
 	})
 }
 

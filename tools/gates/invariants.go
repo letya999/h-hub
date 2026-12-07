@@ -17,15 +17,19 @@ type invariantRow struct {
 }
 
 var scenarioRe = regexp.MustCompile(`\]\(\.\./([^)#]+_test\.go)#(Test[A-Za-z0-9_]+)\)`)
-var deferredRe = regexp.MustCompile(`^deferred:(?:(?:S?[0-9]+[a-z]?)(?:,S?[0-9]+[a-z]?)*|unscheduled)$`)
 
-func invariantRows(root string) (map[string]invariantRow, error) {
+func invariantRows(root string, verifyEvidence bool) (map[string]invariantRow, error) {
 	data, err := os.ReadFile(filepath.Join(root, "docs", "proof.md"))
 	if err != nil {
 		return nil, fmt.Errorf("trace: read register: %w", err)
 	}
 	rows := map[string]invariantRow{}
 	for n, line := range strings.Split(string(data), "\n") {
+		if verifyEvidence && passingProofLabel.MatchString(line) {
+			if err := checkPassingProof(root, line); err != nil {
+				return nil, fmt.Errorf("trace: proof line %d: %w", n+1, err)
+			}
+		}
 		if !strings.HasPrefix(line, "| `") {
 			continue
 		}
@@ -52,7 +56,7 @@ func parseInvariantRow(line string) (string, invariantRow, error) {
 	if m := scenarioRe.FindStringSubmatch(cells[4]); m != nil {
 		row.file, row.test = m[1], m[2]
 	}
-	if row.owner == "" || row.deny == "" || (row.status != "proved" && !deferredRe.MatchString(row.status)) {
+	if row.owner == "" || row.deny == "" || (row.status != "proved" && row.status != "deferred") {
 		return "", invariantRow{}, fmt.Errorf("incomplete row %s", id)
 	}
 	if row.status == "proved" && row.test == "" {
@@ -62,85 +66,37 @@ func parseInvariantRow(line string) (string, invariantRow, error) {
 }
 
 func checkRegister(root string, rows map[string]invariantRow,
-	adrs map[string]map[string]bool, caps map[string]bool) error {
-	if err := checkDeclared(rows, adrs, caps); err != nil {
-		return err
-	}
-	phases, err := proofPhases(root)
-	if err != nil {
-		return err
+	declared map[string]bool) error {
+	for id := range declared {
+		if _, ok := rows[id]; !ok {
+			return fmt.Errorf("trace: unregistered %s", id)
+		}
 	}
 	for id, row := range rows {
-		if err := checkID(id, adrs, caps); err != nil {
-			return err
+		if !declared[id] {
+			return fmt.Errorf("trace: undeclared %s", id)
 		}
 		if row.test != "" {
 			if err := checkScenario(root, id, row); err != nil {
 				return err
 			}
 		}
-		if err := checkProofPhase(id, row.status, phases); err != nil {
-			return err
-		}
 	}
 	return nil
 }
 
-func checkProofPhase(id, status string, phases map[string]bool) error {
-	assigned, deferred := strings.CutPrefix(status, "deferred:")
-	if !deferred {
-		return nil
+func declaredIDs(adrs map[string]string, caps map[string]bool) map[string]bool {
+	ids := make(map[string]bool, len(adrs)+len(caps)+len(sysIDs))
+	for id := range sysIDs {
+		ids["sys."+id] = true
 	}
-	for _, phase := range strings.Split(assigned, ",") {
-		if !phases[phase] {
-			return fmt.Errorf("trace: %s is assigned to unknown phase %s", id, phase)
-		}
+	for id := range caps {
+		ids["cap."+id] = true
 	}
-	return nil
-}
-
-func proofPhases(root string) (map[string]bool, error) {
-	data, err := os.ReadFile(filepath.Join(root, "docs", "phases", "plan.md"))
-	if err != nil {
-		return nil, fmt.Errorf("trace: read phase plan: %w", err)
+	for id := range adrs {
+		ids[id] = true
 	}
-	phases := map[string]bool{}
-	for _, line := range strings.Split(string(data), "\n") {
-		cells := markdownCells(line)
-		if len(cells) >= 2 && cells[0] != "Phase" && cells[0] != "---" {
-			phases[cells[0]] = true
-		}
-	}
-	return phases, nil
-}
-
-func checkDeclared(rows map[string]invariantRow, adrs map[string]map[string]bool,
-	caps map[string]bool) error {
-	if err := checkDeclaredSys(rows); err != nil {
-		return err
-	}
-	for slug, invs := range adrs {
-		for inv := range invs {
-			if _, ok := rows["adr."+slug+"."+inv]; !ok {
-				return fmt.Errorf("trace: unregistered adr.%s.%s", slug, inv)
-			}
-		}
-	}
-	for name := range caps {
-		if _, ok := rows["cap."+name]; !ok {
-			return fmt.Errorf("trace: unregistered cap.%s", name)
-		}
-	}
-	return nil
-}
-
-func checkDeclaredSys(rows map[string]invariantRow) error {
-	for slug := range sysIDs {
-		if _, ok := rows["sys."+slug]; !ok {
-			return fmt.Errorf("trace: unregistered sys.%s", slug)
-		}
-	}
-	return nil
+	return ids
 }
 
 func checkScenario(root, id string, row invariantRow) error {

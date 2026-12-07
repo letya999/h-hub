@@ -6,13 +6,38 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
 
+	channelv1 "github.com/letya999/h-hub/contracts/channel/v1"
+	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
+	"github.com/letya999/h-hub/shared/locale"
 	"github.com/letya999/h-hub/shared/testkit"
 )
+
+func TestTelegramOAuthLinkBindsTheReviewedProfile(t *testing.T) {
+	t.Parallel()
+	profile := &cv1.OAuthProfile{Resource: "https://provider.example/mcp"}
+	binding := &cv1.ConnectorBinding{Request: "req-reviewed-oauth", Recipe: "remote:provider@1", Owner: "owner", Space: "space", Scope: profile.Scope()}
+	r := channelv1.DeliverRequestReq{Request: "form-" + binding.Request, Owner: binding.Owner, Form: binding, OAuth: profile}
+	if !validCredentialForm(r) {
+		t.Fatal("approved profile could not open a form")
+	}
+	origin := &url.URL{Scheme: "http", Host: "127.0.0.1:18719"}
+	opts := credentialFormOptions(origin, locale.RU, r, "paired-browser-ticket")
+	link, err := url.Parse(opts[1])
+	if err != nil || opts[0] != "Войти" || link.Host != origin.Host || link.Path != "/connector-form/"+binding.Request ||
+		link.Fragment != "paired-browser-ticket" || link.RawQuery != "lang=ru" {
+		t.Fatalf("invalid paired OAuth button: %v", err)
+	}
+	profile.Resource += "/other"
+	if validCredentialForm(r) {
+		t.Fatal("unapproved profile could start browser sign-in")
+	}
+}
 
 func TestTelegramAlreadyAppliedEdit(t *testing.T) {
 	t.Parallel()
@@ -26,6 +51,49 @@ func TestTelegramAlreadyAppliedEdit(t *testing.T) {
 	}
 	if _, err := api.sendMessage(t.Context(), "fixture", 42, "", "same answer"); err == nil {
 		t.Fatal("a refused send was acknowledged")
+	}
+}
+
+func TestTelegramCredentialFormOpensFirstPartyPage(t *testing.T) {
+	t.Parallel()
+	const form = "https://forms.example/connector-form/req-connector-test"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Chat   int64 `json:"chat_id"`
+			Markup struct {
+				Rows [][]struct {
+					Text     string
+					URL      string
+					Callback string `json:"callback_data"`
+				} `json:"inline_keyboard"`
+			} `json:"reply_markup"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		} else if body.Chat != 42 || len(body.Markup.Rows) != 1 || len(body.Markup.Rows[0]) != 1 ||
+			body.Markup.Rows[0][0].URL != form || body.Markup.Rows[0][0].Callback != "" {
+			t.Error("credential link was not sent as one private browser button")
+		}
+		if _, err := io.WriteString(w, `{"ok":true,"result":{"message_id":1}}`); err != nil {
+			t.Error(err)
+		}
+	}))
+	defer srv.Close()
+	receipt, err := NewTGAPI(srv.URL).sendRequest(t.Context(), "fixture", tgRequestMsg{
+		Chat: 42, Text: "Enter GitHub token", FormURL: form, Options: []string{"Open"}})
+	if err != nil || receipt != 1 {
+		t.Fatalf("send form: %d %v", receipt, err)
+	}
+}
+
+func TestLoopbackCredentialFormsAreAvailableOnlyToMock(t *testing.T) {
+	t.Parallel()
+	telegram := reqTarget{channel: "telegram", chat: "42", external: "42"}
+	mock := reqTarget{channel: "mock", external: "test-owner"}
+	if credentialFormChannel(telegram, true) || !credentialFormChannel(telegram, false) ||
+		!credentialFormChannel(mock, true) || credentialFormChannel(mock, false) ||
+		credentialFormChannel(reqTarget{channel: "mock"}, true) {
+		t.Fatal("credential forms admitted the wrong origin and channel pair")
 	}
 }
 
@@ -49,7 +117,9 @@ func TestLongRequestIsOneDocumentWithChoices(t *testing.T) {
 		} else {
 			checkQuestionDocument(t, r, text)
 		}
-		io.WriteString(w, `{"ok":true,"result":{"message_id":1}}`) //nolint:errcheck // test response
+		if _, err := io.WriteString(w, `{"ok":true,"result":{"message_id":1}}`); err != nil {
+			t.Error(err)
+		}
 	}))
 	defer srv.Close()
 	receipt, err := NewTGAPI(srv.URL).sendRequest(context.Background(), "test", tgRequestMsg{
@@ -66,7 +136,7 @@ func checkQuestionDocument(t *testing.T, r *http.Request, want string) {
 		t.Error(err)
 		return
 	}
-	defer f.Close() //nolint:errcheck // test upload
+	defer io.ReadCloser(f).Close()
 	b, err := io.ReadAll(f)
 	if err != nil || string(b) != want {
 		t.Errorf("document did not preserve the full question: %v", err)

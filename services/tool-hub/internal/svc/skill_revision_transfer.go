@@ -5,30 +5,24 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+
+	"github.com/letya999/h-hub/shared/store"
 )
 
 func TransferSkillRevisions(ctx context.Context, db *sql.DB, volume string, verifyOnly bool) (int, error) {
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, fmt.Errorf("begin skill file verification: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // closed by commit
-	if _, err := tx.ExecContext(ctx, "LOCK TABLE skill_revisions IN SHARE ROW EXCLUSIVE MODE"); err != nil {
-		return 0, fmt.Errorf("lock skill revisions: %w", err)
-	}
-	count, err := verifyRevisions(ctx, tx, volume, verifyOnly)
-	if err != nil {
-		return 0, err
-	}
-	if !verifyOnly {
+	return store.Transaction(ctx, db, func(tx *sql.Tx) (int, error) {
+		if _, err := tx.ExecContext(ctx, "LOCK TABLE skill_revisions IN SHARE ROW EXCLUSIVE MODE"); err != nil {
+			return 0, fmt.Errorf("lock skill revisions: %w", err)
+		}
+		count, err := verifyRevisions(ctx, tx, volume, verifyOnly)
+		if err != nil || verifyOnly {
+			return count, err
+		}
 		if _, err := tx.ExecContext(ctx, "UPDATE skill_revisions SET file_digest=revision WHERE file_digest IS NULL"); err != nil {
 			return 0, fmt.Errorf("mark verified skill files: %w", err)
 		}
-	}
-	if err := tx.Commit(); err != nil {
-		return 0, fmt.Errorf("commit skill file verification: %w", err)
-	}
-	return count, nil
+		return count, nil
+	})
 }
 
 func verifyRevisions(ctx context.Context, tx *sql.Tx, volume string, verifyOnly bool) (int, error) {
@@ -38,7 +32,7 @@ func verifyRevisions(ctx context.Context, tx *sql.Tx, volume string, verifyOnly 
 	if err != nil {
 		return 0, fmt.Errorf("enumerate skill revisions: %w", err)
 	}
-	defer rows.Close() //nolint:errcheck // Rows.Err checks iteration
+	defer rows.Close()
 	count := 0
 	for rows.Next() {
 		var space, revision string
@@ -66,7 +60,7 @@ func verifyRevision(volume, space, revision string, content []byte) error {
 	if err != nil {
 		return err
 	}
-	defer root.Close() //nolint:errcheck // read-only handle, saveSkillRevisionFiles syncs before return
+	defer root.Close()
 	if content == nil {
 		_, err := readSkillRevisionFiles(root, revision)
 		return err

@@ -36,6 +36,7 @@ type Deadline struct {
 type Spec struct {
 	Kind      string
 	Schema    string // table schema; empty means "fsm"
+	SQLite    bool   // use prefixed tables and Unix-second deadlines
 	Final     []string
 	LongLived []string
 	Edges     []Edge
@@ -51,6 +52,7 @@ type edgeKey struct {
 type Machine struct {
 	kind      string
 	schema    string
+	sqlite    bool
 	final     map[string]bool
 	longLived map[string]bool
 	edges     map[edgeKey]Edge
@@ -65,6 +67,7 @@ func New(s Spec) (*Machine, error) {
 	m := &Machine{
 		kind:      s.Kind,
 		schema:    s.Schema,
+		sqlite:    s.SQLite,
 		final:     set(s.Final),
 		longLived: set(s.LongLived),
 		edges:     map[edgeKey]Edge{},
@@ -80,7 +83,7 @@ func New(s Spec) (*Machine, error) {
 	if err := checkSchema(m.schema); err != nil {
 		return nil, err
 	}
-	collectStates(m, s)
+	collectStates(m.states, s)
 	for _, e := range s.Edges {
 		if err := m.checkEdge(e); err != nil {
 			return nil, err
@@ -111,26 +114,26 @@ func set(ss []string) map[string]bool {
 	return out
 }
 
-func collectStates(m *Machine, s Spec) {
+func collectStates(states map[string]bool, s Spec) {
 	for st := range s.Deadlines {
-		m.states[st] = true
+		states[st] = true
 	}
 	for _, e := range s.Edges {
-		m.states[e.From] = true
-		m.states[e.To] = true
+		states[e.From] = true
+		states[e.To] = true
 	}
-	for st := range m.final {
-		m.states[st] = true
+	for _, st := range s.Final {
+		states[st] = true
 	}
-	for st := range m.longLived {
-		m.states[st] = true
+	for _, st := range s.LongLived {
+		states[st] = true
 	}
 }
 
 func (m *Machine) checkEdge(e Edge) error {
 	err := herrors.Require(e.Event != "" && e.From != "" && e.To != "", "err.invalid-arg")
 	if err != nil {
-		return err //nolint:wrapcheck // shared error form
+		return err
 	}
 	if m.final[e.From] {
 		return specErr("from", e.From, "edge out of final")
@@ -158,8 +161,8 @@ func (m *Machine) checkDeadline(st string, d Deadline) error {
 // specErr builds a spec-validation error in the shared form. Details
 // carry the offending field and the reason.
 func specErr(key, val, reason string) error {
-	return herrors.New(herrors.CodeInvalid, "err.machine-state"). //nolint:wrapcheck // shared error form
-									With(key, val).With("reason", reason)
+	return herrors.New(herrors.CodeInvalid, "err.machine-state").
+		With(key, val).With("reason", reason)
 }
 
 // Kind returns the machine kind.
@@ -172,7 +175,12 @@ func (m *Machine) Terminal(state string) bool { return m.final[state] || m.longL
 func (m *Machine) Schema() string { return m.schema }
 
 // table qualifies a table name with the machine's schema.
-func (m *Machine) table(name string) string { return m.schema + "." + name }
+func (m *Machine) table(name string) string {
+	if m.sqlite {
+		return m.schema + "_" + name
+	}
+	return m.schema + "." + name
+}
 
 // checkSchema validates a schema name for SQL interpolation.
 func checkSchema(name string) error {
@@ -186,14 +194,14 @@ func checkSchema(name string) error {
 // identity, and the outbox effects to commit with it. At overrides the
 // clock used to arm the next deadline (zero means the wall clock).
 // A nonzero DeadlineLimit caps the next deadline at the earlier of
-// the limit and any previous deadline.
+// the limit and any previous deadline. Deadline can override the TTL.
 type Request struct {
-	ID            string
-	Event         string
-	Actor         string
-	At            time.Time
-	DeadlineLimit time.Time
-	Effects       []Effect
+	ID                      string
+	Event                   string
+	Actor                   string
+	At                      time.Time
+	DeadlineLimit, Deadline time.Time
+	Effects                 []Effect
 }
 
 // Change describes a committed transition for hooks.

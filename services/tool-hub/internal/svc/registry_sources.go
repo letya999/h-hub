@@ -4,17 +4,17 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"maps"
+	regwire "github.com/letya999/h-hub/contracts/toolhub/registry"
 	"net/http"
+	"os"
 	"path"
-	"slices"
-	"strings"
 
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	"github.com/letya999/h-hub/shared/auth"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
+	"github.com/letya999/h-hub/shared/store"
 )
 
 func mountRegistry(s *Server, mux *http.ServeMux) {
@@ -89,18 +89,7 @@ func mutateSkillSource(s *Server, ctx context.Context, space skillSpace, r thv1.
 func withSkillSourceTx(s *Server, ctx context.Context, run func(*sql.Tx) error) error {
 	skillWrites.Lock()
 	defer skillWrites.Unlock()
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("begin skill source change: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // closed by commit
-	if err := run(tx); err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit skill source change: %w", err)
-	}
-	return nil
+	return store.ExecTransaction(ctx, s.db, run)
 }
 
 func withRegistryMutation(s *Server, ctx context.Context, space string, run func(*sql.Tx) error) error {
@@ -158,16 +147,16 @@ func chooseSkillSource(ctx context.Context, tx *sql.Tx, space skillSpace, r thv1
 
 func harnessSkillSource(s *Server, ctx context.Context, space skillSpace, r thv1.SkillSourceReq) (thv1.SkillSourceResp, error) {
 	var out thv1.SkillSourceResp
-	archive, image, err := readSkillBundle("/usr/share/hhub/skill-bundle", r.Source)
+	archive, image, err := regwire.ReadSkillBundle(os.DirFS("/usr/share/hhub/skill-bundle"), r.Source)
 	if err != nil {
-		return out, err
+		return out, fmt.Errorf("read harness skill source: %w", err)
 	}
 	out.Image = image
 	if r.Action == "install" {
 		out.Candidates, err = installFromArchive(s, ctx, space, r, archive)
 		return out, err
 	}
-	out.Candidates, out.Rejected = listImageSkills(r.Source, archive)
+	out.Candidates, out.Rejected = regwire.ListImageSkills(r.Source, archive)
 	return out, nil
 }
 
@@ -176,7 +165,7 @@ func installFromArchive(s *Server, ctx context.Context, space skillSpace, r thv1
 	if !thv1.ValidSkillPath(r.Folder) || name == platformSkill {
 		return nil, fileRefusal("err.invalid-arg")
 	}
-	tree := packageInArchive(archive, r.Folder)
+	tree := regwire.PackageInArchive(archive, r.Folder)
 	if len(tree) == 0 {
 		return nil, herrors.New(herrors.CodeNotFound, "err.not-found")
 	}
@@ -187,37 +176,8 @@ func installFromArchive(s *Server, ctx context.Context, space skillSpace, r thv1
 	return []thv1.SkillCandidate{{Entry: item.entry, Folder: r.Folder}}, installHarnessSkill(s, ctx, space, item)
 }
 
-func listImageSkills(source string, archive skillTree) ([]thv1.SkillCandidate, []string) {
-	var found []thv1.SkillCandidate
-	var rejected []string
-	for _, file := range slices.Sorted(maps.Keys(archive)) {
-		if path.Base(file) != thv1.SkillFile {
-			continue
-		}
-		dir := path.Dir(file)
-		item, err := newStoredSkill(path.Base(dir), source, packageInArchive(archive, dir))
-		if err != nil {
-			rejected = append(rejected, dir)
-			continue
-		}
-		found = append(found, thv1.SkillCandidate{Entry: item.entry, Folder: dir})
-	}
-	return found, rejected
-}
-
 func installHarnessSkill(s *Server, ctx context.Context, space skillSpace, skill storedSkill) error {
 	return withRegistryMutation(s, ctx, space.id, func(tx *sql.Tx) error {
 		return publishStoredSkill(ctx, tx, space, skill)
 	})
-}
-
-func packageInArchive(archive skillTree, folder string) skillTree {
-	tree := skillTree{}
-	for file, data := range archive {
-		rel, ok := strings.CutPrefix(file, folder+"/")
-		if ok {
-			tree[rel] = data
-		}
-	}
-	return tree
 }

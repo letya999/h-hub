@@ -5,6 +5,7 @@ package lifecycle
 import (
 	"crypto/rand"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -117,7 +118,7 @@ func installConfinementProbe(t *testing.T, container string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer binary.Close() //nolint:errcheck // read-only input
+	defer io.ReadCloser(binary).Close()
 	copy := exec.CommandContext(t.Context(), "docker", "exec", "-i", container, "sh", "-ec",
 		"printf sentinel >/run/hhub/proof-sentinel; cat >/workspace/bin/terminal-proof; chmod 700 /workspace/bin/terminal-proof")
 	copy.Stdin = binary

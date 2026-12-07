@@ -11,7 +11,12 @@ CREATE TABLE IF NOT EXISTS jobs (
     result       text NOT NULL DEFAULT '',
     created      timestamptz NOT NULL DEFAULT now(),
     UNIQUE (owner, idem),
-    UNIQUE (owner, space, conversation, conv_seq)
+    UNIQUE (owner, space, conversation, conv_seq),
+    -- Model parts staged by the input channel.
+    attachments jsonb,
+    -- Link only. The request's state belongs to tool-hub (sys.seam-onesided).
+    owner_request text NOT NULL DEFAULT '',
+    user_turn boolean NOT NULL DEFAULT false
 );
 
 CREATE TABLE IF NOT EXISTS conversations (
@@ -33,7 +38,8 @@ CREATE TABLE IF NOT EXISTS runs (
     runtime      text NOT NULL DEFAULT '',
     endpoint     text NOT NULL DEFAULT '',
     digest       text NOT NULL DEFAULT '',
-    created      timestamptz NOT NULL DEFAULT now()
+    created      timestamptz NOT NULL DEFAULT now(),
+    claim_released_at timestamptz
 );
 
 CREATE TABLE IF NOT EXISTS run_events (
@@ -51,3 +57,25 @@ CREATE TABLE IF NOT EXISTS holds (
     note   text NOT NULL DEFAULT '',
     epoch  bigint NOT NULL DEFAULT 0
 );
+
+CREATE UNIQUE INDEX runs_one_claim_per_conversation
+ON runs (owner, space, conversation)
+WHERE claim_released_at IS NULL;
+
+CREATE TABLE operator_alerts (
+    key text PRIMARY KEY,
+    code text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE channel_conversations (
+    ordinal      bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    channel      text NOT NULL CHECK (channel IN ('mock', 'telegram')),
+    peer         text NOT NULL,
+    topic        text NOT NULL,
+    conversation text NOT NULL,
+    UNIQUE (channel, peer, topic, conversation)
+);
+CREATE INDEX channel_conversations_address
+    ON channel_conversations (channel, peer, topic, ordinal DESC);
+CREATE INDEX channel_conversations_id ON channel_conversations (conversation);

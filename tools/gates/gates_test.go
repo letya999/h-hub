@@ -21,9 +21,11 @@ func TestRepo(t *testing.T) {
 	for _, g := range All {
 		t.Run(g.Name, func(t *testing.T) {
 			t.Parallel()
-			if err := g.Run(root); err != nil {
-				t.Error(err)
+			if g.Name == "fix-needs-test" && *commitHead != "" {
+				checkExpectedRefusal(t, checkRange(root, *commitBase, *commitHead), "")
+				return
 			}
+			checkExpectedRefusal(t, g.Run(root), "")
 		})
 	}
 }
@@ -40,19 +42,18 @@ var broken = map[string][]string{
 	"env-no-secrets":     {"env-secrets-compose", "env-secrets-file"},
 	"passport-schema":    {"passport-schema"},
 	"capabilities":       {"capabilities", "capabilities-grants", "toolset-capability"},
-	"docs":               {"docs-agents", "docs-testlink", "docs-testlink-bracket", "docs-readme"},
+	"docs":               {"docs-testlink", "docs-testlink-bracket", "docs-readme"},
 	"docs-budget":        {"docs-budget"},
 	"ownership-coverage": {"ownership-coverage", "ownership-duplicate"},
 	"dead-edge":          {"dead-edge"},
 	"single-decision":    {"single-decision"},
-	"brief-owners":       {"brief-owners"},
 	"trace":              {"trace", "trace-invariant"},
 	"test-hygiene":       {"test-hygiene"},
-	"miglint":            {"miglint-drop", "miglint-state"},
+	"miglint":            {"miglint-drop", "miglint-state", "miglint-state-quoted"},
 	"sql-eol":            {"sql-eol"},
 	"module-ban":         {"module-ban"},
 	"blob-size":          {"blob-size"},
-	"fix-needs-test":     {"fix-needs-test", "fix-needs-test-blind", "fix-needs-test-breaking"},
+	"fix-needs-test":     {"fix-needs-test", "fix-needs-test-blind", "fix-needs-test-breaking", "owner-decision-mixed", "owner-decision-missing"},
 	"cron-alert":         {"cron-alert"},
 }
 

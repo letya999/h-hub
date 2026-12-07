@@ -26,9 +26,9 @@ func createJob(ctx context.Context, tx *sql.Tx, j jobRow) error {
 		return fmt.Errorf("conversation cursor: %w", err)
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO jobs
-		(id, owner, space, conversation, input, idem, conv_seq, attachments)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,NULLIF($8,'')::jsonb)`,
-		j.id, j.owner, j.space, j.conv, j.input, j.idem, seq, j.attach)
+		(id, owner, space, conversation, input, idem, conv_seq, attachments, user_turn)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,NULLIF($8,'')::jsonb,$9)`,
+		j.id, j.owner, j.space, j.conv, j.input, j.idem, seq, j.attach, j.userTurn)
 	if err != nil {
 		return fmt.Errorf("insert job: %w", err)
 	}
@@ -59,6 +59,7 @@ type jobRow struct {
 	idem         string
 	ownerRequest string
 	attach       string // raw jsonb of [{mime,data}], '' when absent
+	userTurn     bool
 }
 
 // A committed result and its machine state must come from one snapshot.
@@ -78,8 +79,8 @@ func scanJobInfo(row interface{ Scan(...any) error }) (tv1.JobInfo, error) {
 func getJob(ctx context.Context, db *sql.DB, owner, space, id string) (tv1.JobInfo, error) {
 	j, err := scanJobInfo(db.QueryRowContext(ctx, ownedJobInfo+" AND j.id=$3", owner, space, id))
 	if errors.Is(err, sql.ErrNoRows) {
-		return j, herrors.New(herrors.CodeNotFound, "err.not-found"). //nolint:wrapcheck // shared error form
-										With("job", id)
+		return j, herrors.New(herrors.CodeNotFound, "err.not-found").
+			With("job", id)
 	}
 	if err != nil {
 		return j, fmt.Errorf("get job: %w", err)
@@ -92,7 +93,7 @@ func listJobs(ctx context.Context, db *sql.DB, owner, space string) ([]tv1.JobIn
 	if err != nil {
 		return nil, fmt.Errorf("list jobs: %w", err)
 	}
-	defer rows.Close() //nolint:errcheck // best-effort close
+	defer rows.Close()
 	out := []tv1.JobInfo{}
 	for rows.Next() {
 		j, err := scanJobInfo(rows)
@@ -194,8 +195,8 @@ func getRun(ctx context.Context, db *sql.DB, id string) (runRow, error) {
 		runtime, endpoint, digest FROM runs WHERE id=$1`, id).Scan(
 		&r.id, &r.job, &r.owner, &r.space, &r.conv, &r.runtime, &r.endpoint, &r.digest)
 	if errors.Is(err, sql.ErrNoRows) {
-		return r, herrors.New(herrors.CodeNotFound, "err.not-found"). //nolint:wrapcheck // shared error form
-										With("run", id)
+		return r, herrors.New(herrors.CodeNotFound, "err.not-found").
+			With("run", id)
 	}
 	if err != nil {
 		return r, fmt.Errorf("get run: %w", err)
@@ -248,7 +249,7 @@ func runEvents(ctx context.Context, db *sql.DB, run string, from int64) ([]event
 	if err != nil {
 		return nil, fmt.Errorf("events: %w", err)
 	}
-	defer rows.Close() //nolint:errcheck // best-effort close
+	defer rows.Close()
 	var out []eventRow
 	for rows.Next() {
 		var e eventRow
@@ -267,20 +268,6 @@ type eventRow struct {
 	seq  int64
 	kind string
 	data string
-}
-
-// lastEventData returns the newest journal payload for a run.
-func lastEventData(ctx context.Context, tx *sql.Tx, run string) (string, error) {
-	var data string
-	err := tx.QueryRowContext(ctx, `SELECT data FROM run_events
-		WHERE run=$1 ORDER BY seq DESC LIMIT 1`, run).Scan(&data)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	if err != nil {
-		return "", fmt.Errorf("last event: %w", err)
-	}
-	return data, nil
 }
 
 // setHold upserts the hold row and bumps its epoch.
@@ -331,11 +318,13 @@ type waitingJob struct {
 // waitingJobs lists every job in waiting_owner with its request id.
 func waitingJobs(ctx context.Context, db *sql.DB) ([]waitingJob, error) {
 	rows, err := db.QueryContext(ctx, `SELECT j.id, j.owner_request, j.conversation FROM jobs j
-		JOIN fsm.machines m ON m.kind='job' AND m.id=j.id AND m.state='waiting_owner'`)
+		JOIN fsm.machines m ON m.kind='job' AND m.id=j.id AND m.state='waiting_owner'
+		WHERE NOT EXISTS (SELECT 1 FROM runs r WHERE r.job=j.id AND r.owner=j.owner AND r.space=j.space
+			AND r.conversation=j.conversation AND r.claim_released_at IS NULL)`)
 	if err != nil {
 		return nil, fmt.Errorf("waiting jobs: %w", err)
 	}
-	defer rows.Close() //nolint:errcheck // best-effort close
+	defer rows.Close()
 	var out []waitingJob
 	for rows.Next() {
 		var w waitingJob

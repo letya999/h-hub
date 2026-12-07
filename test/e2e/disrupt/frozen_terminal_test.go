@@ -51,16 +51,16 @@ func TestFrozenTerminalSessionSurvivesToolHubRestart(t *testing.T) {
 }
 
 func frozenSessionTool(t *testing.T, scope OwnerSpace) func(string, string, any, any) {
-	t.Helper()
-	digest, run := activateFaultTerminal(t, scope), Idem("freeze-restart-run")
-	token := MintRunToken(t, scope, Idem("freeze-restart-job"), run, digest)
-	client := &thv1.Client{T: thv1.HTTP{C: httpapi.NewClientTimeout(ToolURL, token, 15*time.Second)}}
+	digest := activateFaultTerminal(t, scope)
 	return func(tool, mark string, args, out any) {
 		t.Helper()
 		raw, err := json.Marshal(args)
 		if err != nil {
 			t.Fatal(err)
 		}
+		run := Idem("freeze-restart-run", mark)
+		token := MintRunToken(t, scope, Idem("freeze-restart-job", mark), run, digest)
+		client := &thv1.Client{T: thv1.HTTP{C: httpapi.NewClientTimeout(ToolURL, token, 15*time.Second)}}
 		res, err := client.Invoke(t.Context(), thv1.InvokeReq{Run: run, Digest: digest, Toolset: "terminal",
 			Tool: tool, Key: Idem("freeze-restart", mark), Arguments: raw})
 		if err != nil {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 
+	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	"github.com/letya999/h-hub/shared/httpapi"
 )
 
@@ -48,18 +49,31 @@ type AlertResp struct {
 // front of its addressee. Addressing resolves Conversation first,
 // then Channel+External; Kind renders the form (buttons or numbered
 // text) without channel-hub knowing what is asked.
+const CredentialFormKind = "credential-form"
+const CredentialFormPrefix = "form-"
+const BrowserPairingKind = "credential-browser"
+const BrowserPairingPrefix = "pair-"
+const FirstAccountReviewKind = "credential-account-review"
+const FirstAccountReviewPrefix = "account-"
+
 type DeliverRequestReq struct {
-	Request      string   `json:"request"`
-	Owner        string   `json:"owner"`
-	Kind         string   `json:"kind"`
-	Prompt       string   `json:"prompt"`
-	Options      []string `json:"options,omitempty"`
-	Deadline     int64    `json:"deadline"`
-	Conversation string   `json:"conversation,omitempty"`
-	Channel      string   `json:"channel,omitempty"`
-	External     string   `json:"external,omitempty"`
-	Chat         string   `json:"chat,omitempty"`
-	Topic        string   `json:"topic,omitempty"`
+	Request        string                   `json:"request"`
+	Owner          string                   `json:"owner"`
+	Kind           string                   `json:"kind"`
+	Prompt         string                   `json:"prompt"`
+	Options        []string                 `json:"options,omitempty"`
+	Deadline       int64                    `json:"deadline"`
+	Conversation   string                   `json:"conversation,omitempty"`
+	Channel        string                   `json:"channel,omitempty"`
+	External       string                   `json:"external,omitempty"`
+	Chat           string                   `json:"chat,omitempty"`
+	Topic          string                   `json:"topic,omitempty"`
+	Form           *cv1.ConnectorBinding    `json:"form,omitempty"`
+	FormPlan       cv1.ConnectorBindingPlan `json:"form_plan,omitzero"`
+	FormDefinition cv1.FormDefinition       `json:"form_definition,omitzero"`
+	OAuth          *cv1.OAuthProfile        `json:"oauth,omitempty"`
+	Pairing        *cv1.BrowserPairing      `json:"pairing,omitempty"`
+	AccountReview  *cv1.FirstAccountReview  `json:"account_review,omitempty"`
 }
 type DeliverRequestResp struct {
 	Delivery string `json:"delivery"`
@@ -80,6 +94,7 @@ type Handlers struct {
 	Alert          func(context.Context, AlertReq) (AlertResp, error)
 	DeliverRequest func(context.Context, DeliverRequestReq) (DeliverRequestResp, error)
 	RetractRequest func(context.Context, RetractRequestReq) (RetractRequestResp, error)
+	PublishStatus  func(context.Context, PublishStatusReq) (PublishStatusResp, error)
 }
 
 func Ops(h Handlers) map[string]httpapi.Handler {
@@ -88,7 +103,8 @@ func Ops(h Handlers) map[string]httpapi.Handler {
 		"ReadOutbox":     op(h.ReadOutbox),
 		"Alert":          op(h.Alert),
 		"DeliverRequest": op(h.DeliverRequest),
-		"RetractRequest": op(h.RetractRequest)}
+		"RetractRequest": op(h.RetractRequest),
+		"PublishStatus":  op(h.PublishStatus)}
 }
 
 func op[Req, Resp any](fn func(context.Context, Req) (Resp, error)) httpapi.Handler {

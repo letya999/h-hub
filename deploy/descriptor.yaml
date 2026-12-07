@@ -1,4 +1,9 @@
 version: 1
+catalog_sources:
+  mcp_registry: https://registry.modelcontextprotocol.io/v0.1/servers/
+  toolhive: https://raw.githubusercontent.com/stacklok/toolhive-catalog/main/
+  smithery: https://www.smithery.ai/servers/
+  docker_artifact: docker.io/mcp/docker-mcp-catalog:latest
 # Single source of truth for the service inventory (rules 3, 7-11).
 # Ceilings are initial values pending first measured builds (blueprint 7).
 postgres:
@@ -23,9 +28,10 @@ volumes:
   - name: keys-model-gateway
   - name: keys-tool-hub
   - name: keys-memory-hub
+  - name: keys-egress-gateway
+  - name: local-mcp-sockets
+  - name: keys-ingress-gateway
   - name: keys-credential-broker
-  - name: test-docker-data
-  - name: test-docker-sock
 infrastructure:
   - name: scripted-model
     profile: test
@@ -34,19 +40,6 @@ infrastructure:
     cpu: 1.0
     pids: 128
     networks: [hhub]
-  - name: test-dockerd
-    profile: test
-    image: docker:29-dind@sha256:fbbc96e0af32cdc190aff92ba97a1281a115351a723afe21af78879cc55126b0
-    mem: 512m
-    cpu: 1.0
-    pids: 512
-    privileged: true
-    command: [dockerd, -H, unix:///run/test-docker/docker.sock]
-    healthcheck: test -S /run/test-docker/docker.sock
-    networks: [hhub]
-    volumes:
-      - {name: test-docker-data, path: /var/lib/docker, rw: true}
-      - {name: test-docker-sock, path: /run/test-docker, rw: true}
   - name: cliproxy
     profile: cliproxy
     image: ${CLIPROXY_IMAGE:-cliproxy-pin-not-set}
@@ -93,6 +86,9 @@ services:
       - name: hhub-render
         path: /render
         rw: true
+      - name: hhub-space-worker-sockets
+        path: /run/hhub-worker-slots
+        rw: true
     edges:
       - to: credential-broker
         ops: [Acquire, AcquireSkill, Revoke]
@@ -102,6 +98,8 @@ services:
         ops: [Projection, NotifyProjection, PrepareWorkspace, PurgeWorkspace, PrepareSkillWorker]
       - to: harness-runtime
         ops: [PrepareRestart]
+      - to: egress-gateway
+        ops: [FetchPackage]
   - name: identity-hub
     endpoint: http://identity-hub:9000
     zone: control
@@ -146,6 +144,8 @@ services:
         ops: [SubmitRun, CancelRun]
       - to: tool-hub
         ops: [GetRequest, BindRequest]
+      - to: memory-hub
+        ops: [Extract]
   - name: harness-runtime
     zone: space
     deploy: false
@@ -194,7 +194,6 @@ services:
         path: /etc/hhub
       - name: hhub-space-worker-sockets
         path: /run/hhub-worker-slots
-        rw: true
       - name: hhub-workspace
         path: /workspace-data
         rw: true
@@ -203,15 +202,19 @@ services:
         rw: true
     edges:
       - to: spawn-controller
-        ops: [ResolveSpec, EditConfig, RestartRequest, ClaimWorker, PinWorkerImage, WorkerLease, VerifyWorker]
+        ops: [ResolveSpec, EditConfig, RestartRequest, ClaimWorker, PinWorkerImage, WorkerLease, VerifyWorker, BuildPackage]
       - to: identity-hub
         ops: [Resolve]
       - to: channel-hub
-        ops: [DeliverRequest, RetractRequest]
+        ops: [DeliverRequest, PublishStatus, RetractRequest]
       - to: task-engine
         ops: [GetRequestTurn]
       - to: memory-hub
-        ops: [Stage, Publish, Recall]
+        ops: [Stage, Publish, Recall, Remember]
+      - to: egress-gateway
+        ops: [ReadCatalog, ResolveImage, RemoteMCP, SSHExec, FileExec, ConnectorRead, WebSearch, ControlProxyLease]
+      - to: credential-broker
+        ops: [ConnectorFormState, SettleConnectorForm, ForgetConnectorCredential, RetireConnectorForm, SealWorkerCredential, ObserveConnectorUse]
   - name: memory-hub
     endpoint: http://memory-hub:9000
     zone: agent
@@ -220,14 +223,20 @@ services:
     mem: 192m
     cpu: 0.5
     pids: 256
-    env: [HHUB_SUB, HHUB_DSN, HHUB_KEYS, HHUB_MEMORY_VAULT]
+    env: [HHUB_SUB, HHUB_DSN, HHUB_KEYS, HHUB_MEMORY_VAULT, HHUB_ENDPOINTS]
     volumes:
       - name: keys-memory-hub
         path: /etc/hhub
       - name: memory-vault
         path: /memory-vault
         rw: true
-    edges: []
+    edges:
+      - to: model-gateway
+        ops: [Complete]
+      - to: spawn-controller
+        ops: [ResolveSpec]
+      - to: tool-hub
+        ops: [CreateRequest]
   - name: channel-hub
     endpoint: http://channel-hub:9000
     zone: edge
@@ -241,6 +250,7 @@ services:
       - HHUB_DSN
       - HHUB_KEYS
       - HHUB_ENDPOINTS
+      - HHUB_FORM_ORIGIN
     volumes:
       - name: keys-channel-hub
         path: /etc/hhub
@@ -254,20 +264,26 @@ services:
       - to: model-gateway
         ops: [Usage, Routes]
       - to: credential-broker
-        ops: [Acquire, Revoke]
+        ops: [Acquire, Revoke, OpenConnectorForm, DecideConnectorBrowser, RejectConnectorAccount]
         credential_refs:
           - cred://builtin/platform/telegram-bot-token
       - to: tool-hub
         ops: [AnswerRequest, ListConnectors, DeleteConnector]
   - name: ingress-gateway
+    endpoint: http://ingress-gateway:9000
     zone: edge
+    deploy: true
     database: none
     mem: 64m
     cpu: 0.25
     pids: 128
-    env: []
-    volumes: []
-    edges: []
+    env: [HHUB_SUB, HHUB_KEYS, HHUB_ENDPOINTS, HHUB_FORM_ORIGIN]
+    volumes:
+      - name: keys-ingress-gateway
+        path: /etc/hhub
+    edges:
+      - to: credential-broker
+        ops: [ConnectorFormView, SubmitConnectorForm, ConnectorFormAccounts, StartConnectorOAuth, CompleteConnectorOAuth]
   - name: credential-broker
     endpoint: http://credential-broker:9000
     zone: secret
@@ -282,22 +298,39 @@ services:
       - HHUB_DB_PATH
       - HHUB_DB_KEY
       - HHUB_KEK_PATH
+      - HHUB_ENDPOINTS
     volumes:
       - name: keys-credential-broker
         path: /etc/hhub
       - name: broker-data
         path: /data
         rw: true
-    edges: []
+    edges:
+      - to: egress-gateway
+        ops: [OAuthProvider]
+      - to: tool-hub
+        ops: [ConnectorFormProgress]
+      - to: spawn-controller
+        ops: [CheckGrant]
   - name: egress-gateway
+    endpoint: http://egress-gateway:9000
     zone: egress
+    deploy: true
     database: none
     mem: 64m
     cpu: 0.25
     pids: 128
-    env: []
-    volumes: []
-    edges: []
+    env: [HHUB_SUB, HHUB_KEYS, HHUB_ENDPOINTS, HHUB_CATALOG_SOURCES, HHUB_EGRESS_PRIVATE_MCP, HHUB_EGRESS_LOCAL_MCP, HHUB_EGRESS_PRIVATE_PEERS, HHUB_EGRESS_WEB_SEARCH, HHUB_FORM_ORIGIN]
+    volumes:
+      - name: keys-egress-gateway
+        path: /etc/hhub
+      - name: local-mcp-sockets
+        path: /run/hhub-local-mcp
+    edges:
+      - to: credential-broker
+        ops: [Acquire, Revoke, AcquireConnector, ObserveConnectorUse]
+        credential_refs:
+          - cred://builtin/platform/web-search
   - name: model-gateway
     endpoint: http://model-gateway:9000
     zone: egress
@@ -333,10 +366,12 @@ clients:
         ops: [CreateSpace, GetSpace, DestroySpace, DrainRuntime,
               SubmitLayers, Preview, Activate, Rollback, Explain]
       - to: tool-hub
-        ops: [SkillSource, RecipeImport, ListConnectors, DeleteConnector]
+        ops: [SkillSource, RecipeImport, RecipeExport, ListConnectors, DeleteConnector]
       - to: channel-hub
         ops: [Inject, ReadOutbox]
       - to: model-gateway
         ops: [Usage, Routes]
+      - to: memory-hub
+        ops: [Tidy]
       - to: credential-broker
         ops: [SetSecret, ListConnections, Snapshot, SetSkillCredential, BindSkill]

@@ -20,11 +20,14 @@ are operator exits). Launch hardening: pinned digest, `cap-drop ALL`,
 read-only rootfs, non-root uid, limits, tmpfs, network per descriptor
 edges only. Space-zone containers get no Postgres route and no
 connection env.
+Compose retains the selected adapter image in a completed deployment
+container. Spawn Controller starts after that container verifies the
+adapter executable. On local startup, restore a missing pinned Hermes
+base and rebuild only the missing local adapter target.
 The current tuning values are warm TTL 15 minutes to reuse a started
 container, busy deadline 11 minutes to bound a stuck turn, starting
 deadline 90 seconds for image/start latency, and draining deadline 60
-seconds for cleanup. These are adjustable policy values, not proof
-thresholds; phase 3 carries the owner-ratified defaults in code.
+seconds for cleanup. The code carries these adjustable policy defaults.
 
 ## Rejected
 
@@ -38,3 +41,4 @@ thresholds; phase 3 carries the owner-ratified defaults in code.
 - adr.spawn-runtime.intent-first — `TestRuntimeIntent` (e2e)
 - adr.spawn-runtime.space-no-db — `TestSpaceNoDB` (e2e)
 - adr.spawn-runtime.digest-pins-image — `TestSpecDigestBindsImage`
+- The deployment dependency is checked by `TestComposeRetainsHarnessImageBeforeStartingSpawn`.

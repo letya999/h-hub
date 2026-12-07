@@ -3,7 +3,7 @@ name: check
 on:
   pull_request: {}
   push:
-    branches: [main]
+    branches: ['**']
   workflow_call:
     inputs:
       rehearsal:
@@ -19,7 +19,6 @@ jobs:
   changes:
     runs-on: ubuntu-latest
     outputs:
-      full: ${{ steps.plan.outputs.full }}
       code: ${{ steps.plan.outputs.code }}
       e2e: ${{ steps.plan.outputs.e2e }}
       groups: ${{ steps.plan.outputs.groups }}
@@ -27,15 +26,18 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           fetch-depth: 0
+      - run: bash tools/ci/plan-test.sh
+      - run: bash tools/ci/result-test.sh
+      - run: sh tools/ci/restore-test.sh
       - uses: dorny/paths-filter@de90cc6fb38fc0963ad72b210f1f284cd68cea36
         if: github.event_name == 'pull_request'
         id: paths
         with:
           filters: .github/ci-paths.yml
-          list-files: json
       - id: plan
         env:
           EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
           CHANGED: ${{ toJSON(steps.paths.outputs) }}
         run: bash tools/ci/plan.sh
 
@@ -53,9 +55,9 @@ jobs:
         env:
           GHCR_TOKEN: ${{ github.token }}
         run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-      - run: bash tools/ci/images.sh "$GITHUB_SHA"
+      - run: bash tools/ci/measure.sh image-build out/images bash tools/ci/images.sh "$GITHUB_SHA"
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-      - run: bash tools/ci/fork-images.sh
+      - run: bash tools/ci/measure.sh image-build out/images bash tools/ci/fork-images.sh
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -79,10 +81,11 @@ jobs:
       - name: Static gates and changed secrets
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          POLICY_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
           CODE_CHANGED: ${{ needs.changes.outputs.code }}
         run: |
           bash tools/ci/dev-image.sh
-          docker run --init --rm -v "$PWD:/src:ro" hhub-dev:local sh tools/ci/check.sh static
+          docker run --init --rm -e BASE -e POLICY_HEAD -v "$PWD:/src:ro" hhub-dev:local sh tools/ci/check.sh static
           if [[ "$CODE_CHANGED" == true ]]; then
             docker run --init --rm -v "$PWD:/src:ro" hhub-dev:local sh tools/ci/e2e-coverage.sh
           fi
@@ -150,9 +153,13 @@ jobs:
         env:
           GHCR_TOKEN: ${{ github.token }}
         run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-      - run: bash tools/ci/pull.sh out/images/images.tsv
-      - run: sh tools/ci/stack.sh
-      - run: bash tools/ci/run-e2e.sh "$GROUP"
+      - run: bash tools/ci/measure.sh image-pull "out/$GROUP" bash tools/ci/pull.sh out/images/images.tsv
+        env:
+          GROUP: ${{ matrix.group }}
+      - run: bash tools/ci/measure.sh stand-startup "out/$GROUP" sh tools/ci/stack.sh
+        env:
+          GROUP: ${{ matrix.group }}
+      - run: bash tools/ci/measure.sh test-execution "out/$GROUP" bash tools/ci/run-e2e.sh "$GROUP"
         env:
           GROUP: ${{ matrix.group }}
       - name: Capture failed stack
@@ -200,9 +207,15 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         if: needs.changes.outputs.code == 'true'
+        continue-on-error: true
         with:
           pattern: tests-*
           path: out/reports
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: needs.build.result == 'success'
+        with:
+          name: images
+          path: out/reports/images
       - name: Aggregate required jobs
         env:
           RESULTS: ${{ toJSON(needs) }}
@@ -216,10 +229,15 @@ jobs:
       - name: Verify executed evidence
         if: needs.changes.outputs.code == 'true'
         env:
-          FULL: ${{ needs.changes.outputs.full }}
           GROUP_MATRIX: ${{ needs.changes.outputs.groups }}
         run: |
+          set -o pipefail
           bash tools/ci/dev-image.sh
           selected_groups=$(jq -r '.[]' <<< "$GROUP_MATRIX")
-          docker run --init --rm -e FULL -e HHUB_E2E_GROUPS="$selected_groups" -v "$PWD:/src:ro" hhub-dev:local \
-            sh tools/ci/trace.sh out/reports
+          trace_log="$RUNNER_TEMP/trace.log"
+          if ! docker run --init --rm -e HHUB_E2E_GROUPS="$selected_groups" -v "$PWD:/src:ro" hhub-dev:local \
+            sh tools/ci/trace.sh out/reports 2>&1 | tee "$trace_log"; then
+            printf '\n**Evidence check failed**\n\n' >> "$GITHUB_STEP_SUMMARY"
+            tail -n 8 "$trace_log" | sed 's/^/    /' >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi

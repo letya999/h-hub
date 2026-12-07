@@ -20,9 +20,7 @@ type PrepareSkillWorkerResp struct {
 }
 
 func (c *Client) PrepareSkillWorker(ctx context.Context, req PrepareSkillWorkerReq) (PrepareSkillWorkerResp, error) {
-	var out PrepareSkillWorkerResp
-	err := c.call(ctx, "PrepareSkillWorker", req, &out)
-	return out, err
+	return call(ctx, c, "PrepareSkillWorker", req, new(PrepareSkillWorkerResp))
 }
 
 func SkillWorkerOps(prepare func(context.Context, PrepareSkillWorkerReq) (PrepareSkillWorkerResp, error)) map[string]httpapi.Handler {

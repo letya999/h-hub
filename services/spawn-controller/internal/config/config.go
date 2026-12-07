@@ -15,16 +15,17 @@ import (
 
 // C is the service configuration: the declared env list.
 type C struct {
-	Sub         string  // HHUB_SUB
-	DSN         string  // HHUB_DSN
-	Keys        string  // HHUB_KEYS: service.key, pubs/, edges
-	DockerSock  string  // HHUB_DOCKER_SOCK: engine socket path
-	RuntimeImg  string  // HHUB_RUNTIME_IMAGE: pinned harness image
-	HermesImage string  // official release packaged with the controller
-	ModelURL    string  // model gateway route from HHUB_ENDPOINTS
-	TaskURL     string  // task-engine route from HHUB_ENDPOINTS
-	BrokerURL   string  // credential-broker route from HHUB_ENDPOINTS
-	ToolURL     string  // tool-hub route from HHUB_ENDPOINTS
+	Sub         string // HHUB_SUB
+	DSN         string // HHUB_DSN
+	Keys        string // HHUB_KEYS: service.key, pubs/, edges
+	DockerSock  string // HHUB_DOCKER_SOCK: engine socket path
+	RuntimeImg  string // HHUB_RUNTIME_IMAGE: pinned harness image
+	HermesImage string // official release packaged with the controller
+	ModelURL    string // model gateway route from HHUB_ENDPOINTS
+	TaskURL     string // task-engine route from HHUB_ENDPOINTS
+	BrokerURL   string // credential-broker route from HHUB_ENDPOINTS
+	ToolURL     string // tool-hub route from HHUB_ENDPOINTS
+	EgressURL   string
 	Storage     Storage // HHUB_STORAGE: render and workspace volume mappings
 	IdentityURL string  // identity-hub route from HHUB_ENDPOINTS
 	NetworkName string  // HHUB_NETWORK: internal network for runtimes
@@ -60,13 +61,14 @@ func Env() (C, error) {
 	}
 	c.Storage = storage
 	t, err := endpoints.Required(os.Getenv("HHUB_ENDPOINTS"),
-		"identity-hub", "task-engine", "model-gateway", "credential-broker", "tool-hub")
+		"identity-hub", "task-engine", "model-gateway", "credential-broker", "tool-hub", "egress-gateway")
 	if err != nil {
 		return c, fmt.Errorf("spawn endpoints: %w", err)
 	}
 	c.IdentityURL, c.TaskURL = t["identity-hub"], t["task-engine"]
 	c.ModelURL, c.BrokerURL = t["model-gateway"], t["credential-broker"]
 	c.ToolURL = t["tool-hub"]
+	c.EgressURL = t["egress-gateway"]
 	hermes, err := hermesImage()
 	if err != nil {
 		return c, err

@@ -21,13 +21,13 @@ func SocketPath(slot int) string {
 
 func SocketVolume(installation string) string { return "hhub_" + installation + "-worker-sockets" }
 
-// PrepareSlots creates the private mount directories before tool-hub admits work.
+// PrepareSlots creates the private mount directories before the controller admits work.
 func PrepareSlots(maxTotal int) error {
 	root, err := os.OpenRoot(SocketRoot)
 	if err != nil {
 		return fmt.Errorf("open worker socket volume: %w", err)
 	}
-	defer root.Close() //nolint:errcheck // best-effort close
+	defer root.Close()
 	for slot := 1; slot <= maxTotal; slot++ {
 		dir := SlotDirectory(slot)
 		if err := root.MkdirAll(dir, 0o755); err != nil {

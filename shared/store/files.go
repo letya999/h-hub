@@ -16,19 +16,42 @@ var (
 	ErrFileSize = errors.New("file exceeds its byte limit")
 )
 
+// ReadOptionalBoundedFile reads an installation file if present.
+func ReadOptionalBoundedFile(dir, name string, limit int) ([]byte, error) {
+	root, err := os.OpenRoot(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("open optional file directory: %w", err)
+	}
+	data, readErr := ReadBoundedFile(root, name, limit, false)
+	if errors.Is(readErr, fs.ErrNotExist) {
+		readErr = nil
+	}
+	return data, errors.Join(readErr, root.Close())
+}
+
 // ReadBoundedFile reads a regular file within a root and refuses leaf symlinks.
 func ReadBoundedFile(root *os.Root, name string, limit int, singleLink bool) ([]byte, error) {
-	file, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
+	named, err := root.Lstat(name)
+	if err != nil {
+		return nil, fmt.Errorf("stat file name: %w", err)
+	}
+	if !named.Mode().IsRegular() {
+		return nil, ErrFileKind
+	}
+	file, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, fmt.Errorf("open file: %w", err)
 	}
-	defer file.Close() //nolint:errcheck // read-only descriptor
+	defer io.ReadCloser(file).Close()
 	info, err := file.Stat()
 	if err != nil {
 		return nil, fmt.Errorf("stat file: %w", err)
 	}
 	stat, ok := info.Sys().(*syscall.Stat_t)
-	if !info.Mode().IsRegular() || (singleLink && (!ok || stat.Nlink != 1)) {
+	if !os.SameFile(named, info) || !info.Mode().IsRegular() || (singleLink && (!ok || stat.Nlink != 1)) {
 		return nil, ErrFileKind
 	}
 	data, err := io.ReadAll(io.LimitReader(file, int64(limit)+1))

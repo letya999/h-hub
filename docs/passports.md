@@ -14,8 +14,8 @@ it is an ordered list of roles in data, not a code constant, so new
 roles (org, agent) join without a format change. A lower layer only
 narrows the effective result of its parent.
 
-The platform layer ships inside the spawn-controller binary together
-with the `assistant` and `restricted` templates a space starts from.
+The `restricted` template grants only `tools.use`. Select targets in
+`tools.connectors` to make their tools visible.
 
 ## Leaf registry
 
@@ -55,10 +55,9 @@ spawn-controller. A grant is exactly one name: no conditions, no
 scopes. A tool cites capabilities from the catalog and cannot extend
 it; a passport naming an absent capability is invalid.
 
-The agent neither sees nor edits its grants (rule 5). The catalog and
-the toolset registry are cross-checked at build time by the
-capabilities gate, so a tool citing an unknown capability fails the
-build, not the runtime.
+The agent neither sees nor edits its grants. The capabilities gate checks the catalog against the
+toolset registry at build time. Connector credential bindings add a check after passport admission and
+confer no grant.
 
 Admission is evaluated at call time against the current digest: a
 call without the grant is refused and the tool is absent from the

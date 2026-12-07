@@ -7,10 +7,12 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 
+	hv1 "github.com/letya999/h-hub/contracts/harness/v1"
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	"github.com/letya999/h-hub/services/spawn-controller/internal/backend"
@@ -101,19 +103,14 @@ func TestCatalogRefreshIsQueuedOnceAndPreservesQuarantine(t *testing.T) {
 	s := fixture.s
 	space, runtime := newID("space"), newID("rt")
 	seedRuntimeState(t, ctx, s, space, runtime, "quarantined")
-	req := sv1.RestartReq{Space: space, Digest: "digest", Key: "catalog", CatalogChanged: true}
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tx.Rollback() //nolint:errcheck // the test owns this transaction
+	req := sv1.RestartReq{Space: space, Digest: "retired-digest", Key: "catalog", CatalogChanged: true}
 	for range 2 {
-		if err := queueRestart(ctx, tx, restartIdle, req); err != nil {
-			t.Fatal(err)
+		if res, err := acceptRestart(s.db, ctx, req); err != nil || !res.OK {
+			t.Fatalf("catalog refresh with superseded digest: %+v %v", res, err)
 		}
 	}
-	if err := tx.Commit(); err != nil {
-		t.Fatal(err)
+	if _, err := acceptRestart(s.db, ctx, sv1.RestartReq{Space: space, Digest: req.Digest, Key: req.Key}); herrors.CodeOf(err) != herrors.CodeNotFound {
+		t.Fatalf("normal restart accepted retired digest: %v", err)
 	}
 	var effects int
 	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM fsm.outbox WHERE machine_id=$1 AND topic=$2`, space, restartIdle).Scan(&effects); err != nil || effects != 1 {
@@ -125,6 +122,40 @@ func TestCatalogRefreshIsQueuedOnceAndPreservesQuarantine(t *testing.T) {
 	state, err := s.runM.State(ctx, db, runtime)
 	if err != nil || state != "quarantined" {
 		t.Fatalf("catalog refresh released runtime quarantine: %s, %v", state, err)
+	}
+}
+
+func TestCatalogRefreshRestartsRuntimeWithOldPassport(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	fixture, db, key := ensureSvc(t, ctx)
+	s := fixture.s
+	s.deps.SelfKey = key
+	s.deps.Storage.Render.Path = t.TempDir()
+	mux := http.NewServeMux()
+	const token = "restart-fixture"
+	mux.HandleFunc("POST /v1/IssueServiceToken", func(w http.ResponseWriter, _ *http.Request) {
+		httpapi.WriteJSON(w, idv1.IssueServiceTokenResp{Token: token})
+	})
+	harness := hv1.Handlers{PrepareRestart: func(_ context.Context, req hv1.PrepareRestartReq) (hv1.PrepareRestartResp, error) {
+		return hv1.PrepareRestartResp{Idle: !req.CatalogOnly, LiveCatalog: req.CatalogOnly}, nil
+	}}
+	mux.HandleFunc("/v1/PrepareRestart", httpapi.Handle(token, hv1.Ops(harness)["PrepareRestart"]))
+	peer := httptest.NewServer(mux)
+	defer peer.Close()
+	s.deps.Identity = peer.URL
+	space, runtime := newID("space"), newID("rt")
+	seedRuntimeState(t, ctx, s, space, runtime, "warm")
+	const oldDigest = "old-passport"
+	if _, err := db.ExecContext(ctx, "UPDATE runtimes SET digest=$2, endpoint=$3 WHERE id=$1", runtime, oldDigest, peer.URL); err != nil {
+		t.Fatal(err)
+	}
+	req := sv1.RestartReq{Space: space, Digest: oldDigest, Key: "catalog", CatalogChanged: true}
+	if err := restartWhenIdle(s, ctx, req); err != nil {
+		t.Fatal(err)
+	}
+	if state, err := s.runM.State(ctx, db, runtime); err != nil || state != "draining" {
+		t.Fatalf("old runtime state = %q, want draining, error = %v", state, err)
 	}
 }
 
@@ -154,7 +185,7 @@ func drainAfterFinalRelease(t *testing.T, actor string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer release.Rollback() //nolint:errcheck // release the lock on test failure
+	defer release.Rollback()
 	var holder int
 	if err := release.QueryRowContext(ctx, "SELECT pg_backend_pid()").Scan(&holder); err != nil {
 		t.Fatal(err)
@@ -166,7 +197,7 @@ func drainAfterFinalRelease(t *testing.T, actor string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { drain.Rollback() }) //nolint:errcheck // after releasing the blocker
+	t.Cleanup(func() { drain.Rollback() })
 	done := make(chan error, 1)
 	go func() {
 		_, err := drainRuntimeTx(s, ctx, drain, space, actor)
@@ -195,7 +226,7 @@ func seedRuntimeActor(t *testing.T, ctx context.Context, s *Server, space, runti
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
+	defer tx.Rollback()
 	if err := insertSpace(ctx, tx, spaceRow{id: space, owner: "owner-a", name: space,
 		template: "default", spec: mustJSON(Passports{Stack: StackPassport{Image: s.deps.Hermes}}), digest: "digest"}); err != nil {
 		t.Fatal(err)
@@ -236,7 +267,7 @@ func TestReclaimDropsMissingContainer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback() //nolint:errcheck // the test owns this transaction
+	defer tx.Rollback()
 	if err := setContainer(ctx, tx, id, "dead", "http://dead"); err != nil {
 		t.Fatal(err)
 	}

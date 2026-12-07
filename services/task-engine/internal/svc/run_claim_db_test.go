@@ -80,7 +80,7 @@ func insertClaim(ctx context.Context, db *sql.DB, schema string, barrier claimBa
 		barrier.ready <- err
 		return fmt.Errorf("begin claim: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
+	defer tx.Rollback()
 	if _, err := tx.ExecContext(ctx, "SET LOCAL search_path TO "+schema); err != nil {
 		barrier.ready <- err
 		return fmt.Errorf("claim schema: %w", err)

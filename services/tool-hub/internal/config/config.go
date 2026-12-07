@@ -6,24 +6,23 @@ import (
 	"os"
 	"path"
 
-	"github.com/letya999/h-hub/shared/endpoints"
-
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
+	"github.com/letya999/h-hub/shared/endpoints"
 )
 
 type C struct {
 	Sub, DSN, Keys, IdentityURL, SpawnURL, ChannelURL, TaskURL, MemoryURL string
 	WorkspaceDir                                                          string
+	EgressURL                                                             string
+	BrokerURL                                                             string
 	SkillProjectionsDir                                                   string
 	Workers                                                               wv1.Policy
 }
 
 func Env() (C, error) {
 	c := C{Sub: os.Getenv("HHUB_SUB"), DSN: os.Getenv("HHUB_DSN"), Keys: os.Getenv("HHUB_KEYS")}
-	for _, v := range []string{c.Sub, c.DSN, c.Keys} {
-		if v == "" {
-			return c, fmt.Errorf("tool config: HHUB_SUB, HHUB_DSN and HHUB_KEYS required")
-		}
+	if c.Sub == "" || c.DSN == "" || c.Keys == "" {
+		return c, fmt.Errorf("tool config: HHUB_SUB, HHUB_DSN and HHUB_KEYS required")
 	}
 	c.WorkspaceDir = os.Getenv("HHUB_WORKSPACE_DIR")
 	if err := checkWorkspaceMount(c.WorkspaceDir); err != nil {
@@ -34,18 +33,18 @@ func Env() (C, error) {
 		return c, err
 	}
 	t, err := endpoints.Required(os.Getenv("HHUB_ENDPOINTS"),
-		"identity-hub", "spawn-controller", "channel-hub", "task-engine", "memory-hub")
+		"identity-hub", "spawn-controller", "channel-hub", "task-engine", "memory-hub", "egress-gateway", "credential-broker")
 	if err != nil {
 		return c, fmt.Errorf("tool endpoints: %w", err)
 	}
 	c.IdentityURL, c.SpawnURL = t["identity-hub"], t["spawn-controller"]
 	c.ChannelURL, c.TaskURL = t["channel-hub"], t["task-engine"]
 	c.MemoryURL = t["memory-hub"]
-	workers, err := readWorkerPolicy()
+	c.EgressURL, c.BrokerURL = t["egress-gateway"], t["credential-broker"]
+	c.Workers, err = readWorkerPolicy()
 	if err != nil {
 		return c, err
 	}
-	c.Workers = workers
 	return c, nil
 }
 
@@ -60,7 +59,7 @@ func checkWorkspaceMount(dir string) error {
 	if err != nil {
 		return fmt.Errorf("open workspace mount: %w", err)
 	}
-	defer root.Close() //nolint:errcheck // directory handle
+	defer root.Close()
 	return checkSkillTransfer(root)
 }
 

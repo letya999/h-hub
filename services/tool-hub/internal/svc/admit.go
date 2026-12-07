@@ -2,9 +2,10 @@ package svc
 
 import (
 	"context"
-	"slices"
+	"fmt"
 
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
+	mv1 "github.com/letya999/h-hub/contracts/memory/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
@@ -13,11 +14,12 @@ import (
 // admission is one decided call: the bound run claims, the ledger
 // receipt and the verdict.
 type admission struct {
-	toolset    toolset
+	ts         toolset
 	claims     idv1.RunClaims
 	receipt    thv1.Receipt
 	allowed    bool
 	specDigest string
+	memory     mv1.Limits
 }
 
 // admit decides one call and writes its receipt: the run token binds
@@ -31,41 +33,34 @@ func (s *Server) admit(ctx context.Context, run, digest,
 	if err != nil {
 		return admission{}, err
 	}
+	return admitClaims(ctx, s, claims, tsName, name)
+}
+
+func admitClaims(ctx context.Context, s *Server, claims idv1.RunClaims, tsName, name string) (admission, error) {
 	spec, specDigest, err := toolSpec(s, ctx, claims.Space, tsName)
 	if err != nil {
 		return admission{}, err
 	}
-	selected, err := spec.toolsCatalog().selectedToolsets(spec.Tools)
+	selected, err := spec.toolsCatalog().SelectedToolsets(spec.Tools)
 	if err != nil {
-		return admission{}, err
+		return admission{}, fmt.Errorf("select admitted toolsets: %w", err)
 	}
-	grants := map[string]bool{}
-	for _, g := range spec.Grants.Allow {
-		grants[g] = true
-	}
-	allowed, caps, reason := spec.toolsCatalog().decideToolRights(selected, grants, tsName, name)
+	allowed, caps, reason := spec.toolsCatalog().DecideToolRights(selected, spec.granted(), tsName, name)
 	receipt, err := s.record(ctx, receiptRow{
 		space: claims.Space, run: claims.Run, job: claims.Job,
-		reqDigest: digest, specDigest: specDigest,
+		reqDigest: claims.Digest, specDigest: specDigest,
 		toolset: tsName, tool: name, caps: caps,
 		allowed: allowed, reason: reason})
 	if err != nil {
 		return admission{}, err
 	}
-	return admission{toolset: spec.toolsCatalog()[tsName], claims: claims, receipt: receipt, allowed: allowed, specDigest: specDigest}, nil
+	return admission{ts: spec.toolsCatalog()[tsName], claims: claims, receipt: receipt, allowed: allowed, specDigest: specDigest, memory: spec.Config.Memory}, nil
 }
 
 // runClaims binds the run token to the request: the token must name
 // this run and digest and carry tool-hub in its audience.
 func (s *Server) runClaims(ctx context.Context, run, digest string) (idv1.RunClaims, error) {
-	p := httpapi.PrincipalFrom(ctx)
-	if p == nil {
-		return idv1.RunClaims{}, herrors.New(herrors.CodeForbidden, "err.forbidden")
-	}
-	if !slices.Contains(p.Aud, s.sub) {
-		return idv1.RunClaims{}, herrors.New(herrors.CodeForbidden, "err.forbidden")
-	}
-	c, err := idv1.ParseRunClaims(p.Payload)
+	c, err := idv1.RunScope(httpapi.PrincipalFrom(ctx), s.sub)
 	if err != nil || c.Run != run || c.Digest != digest {
 		return idv1.RunClaims{}, herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}

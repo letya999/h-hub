@@ -21,7 +21,7 @@ func loadRecipes(f *descriptor.File, file string) error {
 	if err != nil {
 		return fmt.Errorf("read approved OCI profiles: %w", err)
 	}
-	defer input.Close() //nolint:errcheck // read-only file
+	defer io.ReadCloser(input).Close()
 	decoder := yaml.NewDecoder(input)
 	decoder.KnownFields(true)
 	var profiles map[string]wv1.Profile

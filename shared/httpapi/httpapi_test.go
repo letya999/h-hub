@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	herrors "github.com/letya999/h-hub/shared/errors"
+	"github.com/letya999/h-hub/shared/locale"
 )
 
 type echo struct {
@@ -69,8 +70,24 @@ func TestErrorFormRoundTrip(t *testing.T) {
 	if !errors.As(err, &e) {
 		t.Fatalf("want shared error, got %v", err)
 	}
-	if e.Code != herrors.CodeStale || !e.Retryable {
+	if e.Code != herrors.CodeStale || e.Key != "err.stale" || !e.Retryable {
 		t.Fatalf("e=%+v", e)
+	}
+}
+
+func TestErrorArgumentsSurviveTheWire(t *testing.T) {
+	t.Parallel()
+	_, c := srv(t, func(_ http.ResponseWriter, _ *http.Request) error {
+		return herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("field", "recipe")
+	})
+	refusal := Normalize(c.Do(context.Background(), "GET", "/x", nil, nil))
+	if refusal == nil || refusal.Key != "err.invalid-arg" || refusal.Message != "invalid argument recipe" ||
+		ErrorMessage(locale.RU, refusal) != "некорректный аргумент recipe" {
+		t.Fatalf("wire refusal = %+v", refusal)
+	}
+	missing := herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+	if got := ErrorMessage(locale.EN, missing); got != "invalid argument" {
+		t.Fatalf("missing optional parameter rendered as %q", got)
 	}
 }
 

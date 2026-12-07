@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -31,10 +32,11 @@ var sysIDs = map[string]bool{
 }
 
 var (
-	reqLineRe = regexp.MustCompile(`\b(req:|requires:|testkit\.(Req|Deny)\()`)
-	idRe      = regexp.MustCompile(`\b(adr|cap|sys)\.[a-z0-9_-]+(\.[a-z0-9_-]+)*`)
-	adrFileRe = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}-([a-z0-9-]+)\.md$`)
-	adrInvRe  = regexp.MustCompile(`\badr\.[a-z0-9-]+\.[a-z0-9-]+\b`)
+	reqLineRe     = regexp.MustCompile(`\b(req:|requires:|testkit\.(Req|Deny)\()`)
+	idRe          = regexp.MustCompile(`\b(adr|cap|sys)\.[a-z0-9_-]+(\.[a-z0-9_-]+)*`)
+	adrFileRe     = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}-([a-z0-9-]+)\.md$`)
+	adrInvRe      = regexp.MustCompile(`\badr\.[a-z0-9-]+\.[a-z0-9-]+\b`)
+	adrTransferRe = regexp.MustCompile("(?m)^Owns transferred invariant `(adr\\.[a-z0-9-]+\\.[a-z0-9-]+)`\\.\\r?$")
 )
 
 // Trace checks every declared ID against the register and test references.
@@ -43,20 +45,18 @@ func Trace(root string) error {
 	if err != nil {
 		return err
 	}
-	if err := indexCondensedDecisions(root, adrs); err != nil {
-		return err
-	}
-	rows, err := invariantRows(root)
+	rows, err := invariantRows(root, true)
 	if err != nil {
 		return err
 	}
-	caps, err := capabilityNames(root)
-	if err != nil {
+	caps, err := loadCapabilities(root)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if err := checkRegister(root, rows, adrs, caps); err != nil {
-		return err
-	}
+	return errors.Join(checkRegister(root, rows, declaredIDs(adrs, caps)), checkTraceReferences(root, rows))
+}
+
+func checkTraceReferences(root string, rows map[string]invariantRow) error {
 	return findInFiles(root, []string{"_test.go", ".yaml", ".yml"}, func(rel, line string, n int) error {
 		if !reqLineRe.MatchString(line) {
 			return nil
@@ -70,104 +70,45 @@ func Trace(root string) error {
 	})
 }
 
-func checkID(id string, adrs map[string]map[string]bool,
-	caps map[string]bool) error {
-	parts := strings.SplitN(id, ".", 2)
-	if len(parts) != 2 {
-		return fmt.Errorf("invalid trace ID %s", id)
-	}
-	switch parts[0] {
-	case "sys":
-		return checkSysID(parts[1], id)
-	case "adr":
-		return checkADRID(id, parts[1], adrs)
-	case "cap":
-		if !caps[parts[1]] {
-			return fmt.Errorf("unknown capability %s", id)
-		}
-		return nil
-	default:
-		return fmt.Errorf("unknown trace class %s", id)
-	}
-}
-
-func checkSysID(slug, id string) error {
-	if !sysIDs[slug] {
-		return fmt.Errorf("unknown system invariant %s", id)
-	}
-	return nil
-}
-
-func checkADRID(id, tail string, adrs map[string]map[string]bool) error {
-	parts := strings.SplitN(tail, ".", 2)
-	invs, ok := adrs[parts[0]]
-	if !ok {
-		return fmt.Errorf("unknown ADR %s", id)
-	}
-	if len(parts) != 2 || adrInvRe.FindString(id) != id || (invs != nil && !invs[parts[1]]) {
-		return fmt.Errorf("ADR %s declares no invariant %s", parts[0], id)
-	}
-	return nil
-}
-
-func indexCondensedDecisions(root string, adrs map[string]map[string]bool) error {
-	data, err := os.ReadFile(filepath.Join(root, "docs", "decisions.md"))
-	if err != nil {
-		return fmt.Errorf("trace: read decisions: %w", err)
-	}
-	for _, line := range strings.Split(string(data), "\n") {
-		cells := markdownCells(line)
-		if len(cells) != 3 || !strings.HasPrefix(cells[1], "`") {
-			continue
-		}
-		slug := strings.Trim(cells[1], "`")
-		if _, retained := adrs[slug]; !retained {
-			adrs[slug] = nil // The proof register owns invariant names for condensed ADRs.
-		}
-	}
-	return nil
-}
-
-// capabilityNames resolves the catalog for cap.* ids; roots without
-// a catalog (gate unit tests) carry no capabilities.
-func capabilityNames(root string) (map[string]bool, error) {
-	names, err := loadCapabilities(root)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return map[string]bool{}, nil
-		}
-		return nil, err
-	}
-	return names, nil
-}
-
-// adrIndex maps each ADR slug to the invariant IDs it declares. An
-// invariant exists only when the ADR text contains its full
-// adr.<slug>.<invariant> token.
-func adrIndex(root string) (map[string]map[string]bool, error) {
+// adrIndex maps each invariant to the ADR that declares or explicitly takes ownership of it.
+func adrIndex(root string) (map[string]string, error) {
 	dir := filepath.Join(root, "adr")
 	entries, err := os.ReadDir(dir)
-	if os.IsNotExist(err) {
-		return map[string]map[string]bool{}, nil
-	}
-	if err != nil {
+	if err != nil && !os.IsNotExist(err) {
 		return nil, fmt.Errorf("trace: read adr dir: %w", err)
 	}
-	out := map[string]map[string]bool{}
+	out := map[string]string{}
+	slugs := map[string]bool{}
 	for _, e := range entries {
 		m := adrFileRe.FindStringSubmatch(e.Name())
 		if m == nil {
 			continue
 		}
+		slug := m[1]
+		if slugs[slug] {
+			return nil, fmt.Errorf("trace: duplicate ADR %s", slug)
+		}
+		slugs[slug] = true
 		body, err := os.ReadFile(filepath.Join(dir, e.Name()))
 		if err != nil {
 			return nil, fmt.Errorf("trace: read %s: %w", e.Name(), err)
 		}
-		invs := map[string]bool{}
-		for _, tok := range adrInvRe.FindAllString(string(body), -1) {
-			invs[strings.SplitN(tok, ".", 3)[2]] = true
+		for _, id := range adrDeclarations(string(body), slug) {
+			if previous := out[id]; previous != "" && previous != e.Name() {
+				return nil, fmt.Errorf("trace: invariant %s declared by both %s and %s", id, previous, e.Name())
+			}
+			out[id] = e.Name()
 		}
-		out[m[1]] = invs
 	}
 	return out, nil
+}
+
+func adrDeclarations(body, slug string) []string {
+	declared := slices.DeleteFunc(adrInvRe.FindAllString(body, -1), func(id string) bool {
+		return !strings.HasPrefix(id, "adr."+slug+".")
+	})
+	for _, transfer := range adrTransferRe.FindAllStringSubmatch(body, -1) {
+		declared = append(declared, transfer[1])
+	}
+	return declared
 }

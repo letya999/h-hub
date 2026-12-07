@@ -36,8 +36,8 @@ func getSpace(ctx context.Context, db *sql.DB, owner, id string) (spaceRow, erro
 		spec, digest FROM spaces WHERE owner=$1 AND id=$2`,
 		owner, id).Scan(&s.id, &s.owner, &s.name, &s.template, &s.spec, &s.digest)
 	if errors.Is(err, sql.ErrNoRows) {
-		return s, herrors.New(herrors.CodeNotFound, "err.not-found"). //nolint:wrapcheck // shared error form
-										With("space", id)
+		return s, herrors.New(herrors.CodeNotFound, "err.not-found").
+			With("space", id)
 	}
 	if err != nil {
 		return s, fmt.Errorf("get space: %w", err)
@@ -76,8 +76,8 @@ func getSpaceAny(ctx context.Context, db *sql.DB, id string) (spaceRow, error) {
 		spec, digest FROM spaces WHERE id=$1`, id).Scan(
 		&s.id, &s.owner, &s.name, &s.template, &s.spec, &s.digest)
 	if errors.Is(err, sql.ErrNoRows) {
-		return s, herrors.New(herrors.CodeNotFound, "err.not-found"). //nolint:wrapcheck // shared error form
-										With("space", id)
+		return s, herrors.New(herrors.CodeNotFound, "err.not-found").
+			With("space", id)
 	}
 	if err != nil {
 		return s, fmt.Errorf("get space: %w", err)
@@ -113,21 +113,6 @@ func insertRuntime(ctx context.Context, tx *sql.Tx, r runtimeRow) error {
 		return fmt.Errorf("insert runtime: %w", err)
 	}
 	return nil
-}
-
-func getRuntime(ctx context.Context, db *sql.DB, id string) (runtimeRow, error) {
-	var r runtimeRow
-	err := db.QueryRowContext(ctx, `SELECT id, space, digest, container,
-		endpoint FROM runtimes WHERE id=$1`, id).Scan(
-		&r.id, &r.space, &r.digest, &r.container, &r.endpoint)
-	if errors.Is(err, sql.ErrNoRows) {
-		return r, herrors.New(herrors.CodeNotFound, "err.not-found"). //nolint:wrapcheck // shared error form
-										With("runtime", id)
-	}
-	if err != nil {
-		return r, fmt.Errorf("get runtime: %w", err)
-	}
-	return r, nil
 }
 
 // runtimeForSpace returns the space's latest runtime, "" when none.

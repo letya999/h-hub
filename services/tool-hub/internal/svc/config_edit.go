@@ -26,9 +26,5 @@ func (s *Server) invokeConfigEdit(ctx context.Context, c toolCall) (json.RawMess
 	if err != nil {
 		return nil, fmt.Errorf("edit config: %w", err)
 	}
-	raw, err := json.Marshal(r)
-	if err != nil {
-		return nil, fmt.Errorf("config edit result: %w", err)
-	}
-	return raw, nil
+	return marshalJSON(r, nil)
 }

@@ -10,12 +10,13 @@ import (
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	"github.com/letya999/h-hub/services/spawn-controller/internal/backend"
+	herrors "github.com/letya999/h-hub/shared/errors"
 )
 
 const workspaceStorage = sv1.WorkspaceSubtree
 
 func (w WorkspacePassport) validateLayout() error {
-	return (sv1.WorkspacePolicy{Layout: w.Layout, Writable: w.Writable}).Validate() //nolint:wrapcheck // contract error
+	return herrors.Context("validate layout", (sv1.WorkspacePolicy{Layout: w.Layout, Writable: w.Writable}).Validate())
 }
 
 // mountNodes resolves modes once for the container, explain and files.

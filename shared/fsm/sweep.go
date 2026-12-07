@@ -24,19 +24,20 @@ func (m *Machine) DueRows(ctx context.Context, db *sql.DB, now time.Time, limit 
 	rows, err := db.QueryContext(ctx, `SELECT id, state, deadline_at, deadline_event, deadline_actor
 		FROM `+m.table("machines")+`
 		WHERE kind=$1 AND deadline_at IS NOT NULL AND deadline_at <= $2
-		ORDER BY deadline_at LIMIT $3`, m.kind, now, limit)
+		ORDER BY deadline_at LIMIT $3`, m.kind, m.deadlineValue(&now), limit)
 	if err != nil {
 		return nil, fmt.Errorf("due rows: %w", err)
 	}
-	defer rows.Close() //nolint:errcheck // best-effort close
+	defer rows.Close()
 	var out []DueRow
 	for rows.Next() {
 		var r DueRow
+		var at deadlineTime
 		var ev, ac sql.NullString
-		if err := rows.Scan(&r.ID, &r.State, &r.DeadlineAt, &ev, &ac); err != nil {
+		if err := rows.Scan(&r.ID, &r.State, &at, &ev, &ac); err != nil {
 			return nil, fmt.Errorf("scan due: %w", err)
 		}
-		r.DeadlineEvent, r.DeadlineActor = ev.String, ac.String
+		r.DeadlineAt, r.DeadlineEvent, r.DeadlineActor = at.Time, ev.String, ac.String
 		out = append(out, r)
 	}
 	if err := rows.Err(); err != nil {
@@ -53,9 +54,9 @@ func (m *Machine) SweepRow(ctx context.Context, db *sql.DB, id string, now time.
 	if err != nil {
 		return false, fmt.Errorf("sweep begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
+	defer tx.Rollback()
 	var state, event, actor string
-	var at sql.NullTime
+	var at deadlineTime
 	var ev, ac sql.NullString
 	var version int64
 	err = tx.QueryRowContext(ctx, `SELECT state, deadline_at, deadline_event,

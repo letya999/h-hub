@@ -5,6 +5,7 @@ package channel
 import (
 	"crypto/rand"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -23,9 +24,12 @@ func TestReferenceMCPConnectors(t *testing.T) {
 	}
 	f := newWorkspaceProof(t, "reference_mcp_"+Nonce)
 	f.activate("user", `{"grants":{"allow":["tools.use","workspace.read","workspace.write"]}}`)
-	f.activate("platform", `{"tools":{"core":["connectors","ownerreq","files"]},"grants":{"allow":["tools.use","connectors.manage","workspace.read","workspace.write"]}}`)
-	active := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","workspace.read","workspace.write"]},"config":{"approvals":{"mode":"ask"}}}`)
+	f.activate("platform", `{"tools":{"core":["connectors","ownerreq","files"]},"grants":{"allow":["tools.use","connectors.manage","connectors.use","connectors.review","workspace.read","workspace.write"]}}`)
+	active := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.use","connectors.review","workspace.read","workspace.write"]},"config":{"approvals":{"mode":"ask"}},"tools":{"connectors":["reference-clock","reference-files","reference-memory"]}}`)
 	for _, server := range servers {
+		_, ref, _ := strings.Cut(server.Recipe, ":")
+		name, _, _ := strings.Cut(ref, "@")
+		server.Recipe = importReferenceRecipe(t, name).Ref()
 		approveConnector(f, server.Target, server.Recipe, server.Target)
 		verifyReferenceConnector(t, f, server)
 		checks := referenceToolChecks(server.Target)
@@ -33,7 +37,13 @@ func TestReferenceMCPConnectors(t *testing.T) {
 			t.Fatalf("no tool check for %s", server.Target)
 		}
 		checkReferenceHermesTools(t, f, "offered-"+server.Target, checks[0].name, true)
-		f.script("exercise-"+server.Target, checks)
+		if len(checks) > 1 {
+			actual := strings.TrimPrefix(checks[0].name, "conn_"+server.Target+"_")
+			approveTestConnectorWrite(t, f, active.Digest, actual, checks[0])
+			f.script("verify-write-"+server.Target, checks[1:])
+		} else {
+			f.script("exercise-"+server.Target, checks)
+		}
 		deleteConnectorAndVerifyZero(t, f, active.Digest, server.Target, checks[0].name)
 		checkReferenceHermesTools(t, f, "revoked-"+server.Target, checks[0].name, false)
 	}
@@ -52,7 +62,7 @@ func checkReferenceHermesTools(t *testing.T, f *workspaceProof, mark, tool strin
 	for _, message := range out.Messages {
 		if message.Seq == f.cursor && strings.HasPrefix(message.Body, prefix) {
 			names := strings.Split(strings.TrimSuffix(strings.TrimPrefix(message.Body, prefix), "]"), ",")
-			if containsString(names, tool) != want {
+			if slices.Contains(names, tool) != want {
 				t.Fatalf("Hermes tools after %s: %s", mark, message.Body)
 			}
 			return

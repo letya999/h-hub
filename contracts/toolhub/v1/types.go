@@ -70,7 +70,7 @@ func (r ProjectionReq) Validate() error {
 	if r.Run != "" && r.Space != "" {
 		return herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
-	return herrors.Require(r.Digest != "" && (r.Run != "" || r.Space != ""), "err.invalid-arg") //nolint:wrapcheck // contract error
+	return herrors.Require(r.Digest != "" && (r.Run != "" || r.Space != ""), "err.invalid-arg")
 }
 
 // EmptyProjection preserves the reason for a tools-only refusal across HTTP.
@@ -88,12 +88,13 @@ func IsEmptyProjection(err error) bool {
 // a run can see its spec moved under it. An empty projection is
 // refused by the service rather than answered with two empty lists.
 type ProjectionResp struct {
-	Native       []string        `json:"native,omitempty"`
-	NativeAccept map[string]bool `json:"native_accept,omitempty"`
-	Catalog      []ToolInfo      `json:"catalog,omitempty"` // selected definitions for the host renderer
-	Digest       string          `json:"digest"`
-	Core         []ToolInfo      `json:"core"`
-	Extended     []ToolInfo      `json:"extended"`
+	Native           []string        `json:"native,omitempty"`
+	NativeAccept     map[string]bool `json:"native_accept,omitempty"`
+	Catalog          []ToolInfo      `json:"catalog,omitempty"`           // selected definitions for the host renderer
+	ActiveConnectors []string        `json:"active_connectors,omitempty"` // host renderer only
+	Digest           string          `json:"digest"`
+	Core             []ToolInfo      `json:"core"`
+	Extended         []ToolInfo      `json:"extended"`
 }
 
 // InvokeReq runs one call through the executor after admission.
@@ -110,8 +111,9 @@ type InvokeReq struct {
 
 // InvokeResp is the executor result plus the admission receipt.
 type InvokeResp struct {
-	Result  json.RawMessage `json:"result"`
-	Receipt Receipt         `json:"receipt"`
+	Result        json.RawMessage `json:"result"`
+	Receipt       Receipt         `json:"receipt"`
+	OwnerApproval bool            `json:"owner_approval,omitempty"`
 }
 
 // Handlers is the server-side operation table.
@@ -129,6 +131,7 @@ type Handlers struct {
 func Ops(h Handlers) map[string]httpapi.Handler {
 	return map[string]httpapi.Handler{
 		"RecipeImport":     op(h.Connectors.RecipeImport),
+		"RecipeExport":     op(h.Connectors.RecipeExport),
 		"ListConnectors":   op(h.Connectors.ListConnectors),
 		"DeleteConnector":  op(h.Connectors.DeleteConnector),
 		"AdmitCall":        op(h.AdmitCall),

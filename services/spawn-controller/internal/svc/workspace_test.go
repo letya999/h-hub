@@ -34,7 +34,7 @@ func TestWorkspaceMountModesDriveExplain(t *testing.T) {
 		{Path: "/docs/out", Subpath: "workspaces/space-1/docs/out"},
 	}
 	mounts, err := acceptWorkspaceMounts("space-1", w.mountNodes(), plan, "projections")
-	if err != nil || len(mounts) != 2 || !mounts[0].ReadOnly || mounts[1].ReadOnly {
+	if err != nil || len(mounts) != 2 || [2]bool{mounts[0].ReadOnly, mounts[1].ReadOnly} != [2]bool{true, false} {
 		t.Fatalf("unexpected workspace mounts: %+v, %v", mounts, err)
 	}
 	checkWorkspaceTree(t, w.tree())

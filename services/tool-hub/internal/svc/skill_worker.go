@@ -26,9 +26,9 @@ func prepareSkillWorker(s *Server, ctx context.Context, r thv1.PrepareSkillWorke
 	if err != nil {
 		return out, err
 	}
-	slots, err := skillSlots(item.tree, r.Skill.Script)
+	slots, err := thv1.SkillSlots(item.tree, r.Skill.Script)
 	if err != nil {
-		return out, err
+		return out, fmt.Errorf("inspect worker skill slots: %w", err)
 	}
 	return thv1.PrepareSkillWorkerResp{
 		Subpath: path.Join(sv1.WorkspaceSubtree, r.Space, thv1.SkillRevisionDirectory, r.Skill.Revision),

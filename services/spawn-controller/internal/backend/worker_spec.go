@@ -1,22 +1,27 @@
 package backend
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/http"
 	"path"
 	"regexp"
+	"strings"
 
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 )
 
 // WorkerLaunch contains controller-derived paths and a locally approved image.
 type WorkerLaunch struct {
-	Ref          WorkerRef
-	Profile      wv1.Profile
-	Adapter      string
-	WorkspaceVol string
-	Workspace    []WorkspaceMount
-	Slot         int
+	Ref              WorkerRef
+	Profile          wv1.Profile
+	Adapter          string
+	WorkspaceVol     string
+	Workspace        []WorkspaceMount
+	Slot             int
+	CredentialIssuer string
 }
 
 var imageID = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
@@ -48,7 +53,61 @@ func (d *Docker) CreateAndStartWorker(ctx context.Context, l WorkerLaunch) (stri
 		return "", fmt.Errorf("invalid worker launch specification")
 	}
 	spec := workerSpec(d.network, l)
+	if err := selectCLIProgram(&spec, l.Profile); err != nil {
+		return "", err
+	}
+	var image struct{ Config struct{ Env []string } }
+	if err := d.req(ctx, http.MethodGet, "/images/"+l.Profile.Image+"/json", nil, &image); err != nil {
+		return "", fmt.Errorf("inspect pinned worker image: %w", err)
+	}
+	if oci := l.Profile.OCI; oci != nil && oci.Executor == "mcp" && (len(oci.Environment) != 0 || oci.CredentialEnv != "") {
+		if err := selectMCPEnvironment(&spec, *oci, image.Config.Env, l.Profile.Entrypoint); err != nil {
+			return "", err
+		}
+	}
+	spec.Env = runtimeEnv(spec.Env, image.Config.Env)
 	return d.ensureStarted(ctx, workerName(d.network, l.Ref.Key), spec)
+}
+
+func selectCLIProgram(spec *createReq, profile wv1.Profile) error {
+	if oci := profile.OCI; oci != nil && oci.Command != nil {
+		program, err := json.Marshal(wv1.CLIProgram{Command: *oci.Command, CredentialEnv: oci.CredentialEnv})
+		if err != nil {
+			return fmt.Errorf("encode reviewed CLI worker command: %w", err)
+		}
+		spec.Entrypoint = []string{profile.Entrypoint, "cli-reviewed", string(program)}
+	}
+	return nil
+}
+
+func selectMCPEnvironment(spec *createReq, oci wv1.OCI, imageEnv []string, entrypoint string) error {
+	program := wv1.MCPProgram{Argv: oci.Argv, CredentialEnv: oci.CredentialEnv, Environment: oci.Environment}
+	if oci.Executor != "mcp" || !program.Valid() {
+		return fmt.Errorf("invalid reviewed STDIO environment")
+	}
+	env, err := wv1.MCPEnvironment(program.Environment, imageEnv)
+	if err != nil {
+		return fmt.Errorf("select reviewed image environment: %w", err)
+	}
+	spec.Env = append(spec.Env, env...)
+	raw, err := json.Marshal(program)
+	if err != nil {
+		return fmt.Errorf("encode reviewed STDIO command: %w", err)
+	}
+	spec.Entrypoint = []string{entrypoint, "mcp-reviewed", string(raw)}
+	return nil
+}
+
+// applyProxyLease puts only leased connectors on the proxy's isolated network.
+func applyProxyLease(spec *createReq, oci *wv1.OCI, space string) {
+	if oci.ProxyLease == "" {
+		return
+	}
+	network := strings.TrimSuffix(space, "-space") + "-connectors"
+	spec.HostConfig.NetworkMode = network
+	proxy := "http://lease:" + oci.ProxyLease + "@egress-gateway:9080"
+	spec.Env = append(spec.Env, "HTTPS_PROXY="+proxy, "https_proxy="+proxy,
+		"HTTP_PROXY="+proxy, "http_proxy="+proxy, "NODE_USE_ENV_PROXY=1")
 }
 
 func validWorkerResources(l WorkerLaunch) bool {
@@ -88,7 +147,13 @@ func workerSpec(installation string, l WorkerLaunch) createReq {
 		},
 	}
 	if recipe := l.Profile.OCI; recipe != nil {
-		spec.Entrypoint = append([]string{l.Profile.Entrypoint, recipe.Executor}, recipe.Argv...)
+		if recipe.CredentialEnv != "" {
+			spec.Env = append(spec.Env, wv1.WorkerCredentialIssuer+"="+l.CredentialIssuer)
+		}
+		spec.WorkingDir = cmp.Or(recipe.WorkDir, "/workspace")
+		applyProxyLease(&spec, recipe, installation)
+		prefix := []string{l.Profile.Entrypoint, recipe.Executor}
+		spec.Entrypoint = append(prefix, recipe.Argv...)
 		spec.HostConfig.Mounts = append(spec.HostConfig.Mounts, mount{Type: "image", Source: l.Adapter,
 			Target: "/cellinit", ReadOnly: true, ImageOptions: &mountPath{Subpath: "cellinit"}})
 	}

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	herrors "github.com/letya999/h-hub/shared/errors"
+	"github.com/letya999/h-hub/shared/log"
 )
 
 // Client is the shared outbound HTTP plumbing: bearer token, default
@@ -48,6 +49,7 @@ type Call struct {
 	Resp   any
 	Limit  int64
 	Key    string
+	Header http.Header
 }
 
 // Do performs a JSON request with the default body limit.
@@ -63,21 +65,30 @@ func (c *Client) DoLimit(ctx context.Context, call Call) error {
 	if err != nil {
 		return err
 	}
-	defer res.Body.Close() //nolint:errcheck // best-effort close
+	defer res.Body.Close()
 	return c.readResult(res, call.Resp, call.Limit)
 }
 
 func (c *Client) open(ctx context.Context, call Call) (*http.Response, error) {
-	body, err := marshal(call.Req)
+	body, err := json.Marshal(call.Req)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("marshal: %w", err)
+	}
+	if call.Req == nil {
+		body = nil
 	}
 	r, err := http.NewRequestWithContext(ctx, call.Method, c.base+call.Path, bytes.NewReader(body))
 	if err != nil {
 		return nil, fmt.Errorf("request: %w", err)
 	}
+	if call.Header != nil {
+		r.Header = call.Header.Clone()
+	}
 	r.Header.Set("Authorization", "Bearer "+c.token)
 	r.Header.Set("Content-Type", "application/json")
+	if id := log.RequestID(ctx); requestIDPattern.MatchString(id) {
+		r.Header.Set("X-Request-Id", id)
+	}
 	if call.Key != "" {
 		r.Header.Set("Idempotency-Key", call.Key)
 	}
@@ -86,17 +97,6 @@ func (c *Client) open(ctx context.Context, call Call) (*http.Response, error) {
 		return nil, herrors.Wrap(herrors.CodeUnavailable, "err.unavailable", err)
 	}
 	return res, nil
-}
-
-func marshal(req any) ([]byte, error) {
-	if req == nil {
-		return nil, nil
-	}
-	b, err := json.Marshal(req)
-	if err != nil {
-		return nil, fmt.Errorf("marshal: %w", err)
-	}
-	return b, nil
 }
 
 func (c *Client) readResult(res *http.Response, resp any, limit int64) error {
@@ -123,7 +123,8 @@ func decodeError(res *http.Response) error {
 	if err := dec.Decode(&env); err != nil {
 		return herrors.New(herrors.CodeUnavailable, "err.unavailable")
 	}
-	e := herrors.New(herrors.Code(env.Err.Code), env.Err.Message)
+	e := herrors.New(herrors.Code(env.Err.Code), env.Err.Key)
+	e.Message = env.Err.Message
 	e.Retryable = env.Err.Retryable
 	e.Details = env.Err.Details
 	e.Args = env.Err.Args

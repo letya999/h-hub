@@ -2,29 +2,14 @@
 
 Status: accepted (owner decision, 2026-11-22).
 
-## Context
+Use `shared/seal` AES-256-GCM for identity signing seeds and credentials. Bind `purpose + kid` as
+authenticated data so sealed blobs cannot move across purposes or keys. `hubctl init` writes the 32-byte
+KEK outside Docker volumes and services load it by path. A sealed value contains nonce and ciphertext.
 
-Identity signing seeds and later credential-broker values must be
-encrypted at rest with one mechanism, not per-service crypto.
-
-## Decision
-
-`shared/seal` seals secrets with AES-256-GCM. AAD binds every value to
-`purpose + kid`, so a blob cannot be replayed under another purpose or
-key id. The KEK is a 32-byte file created by `hubctl init`, stored on
-the host outside Docker volumes; services load it by path. Explicit
-installation backups include the KEK and the broker database key
-(owner decision, phase 5): a backup must restore a working
-installation on its own, so the backup artifact — kept outside the
-repository — is the protected object. Output is `nonce || ciphertext`
-and never contains plaintext or the key.
-
-## Rejected
-
-- libsodium / age: extra dependency for no gain over stdlib GCM here.
-- KEK inside a volume or the database: every casual copy of the data
-  would silently carry the key alongside. The explicit backup artifact
-  is the deliberate, protected exception.
+Installation backups contain the KEK and SQLCipher key for complete recovery. Protect the complete
+bundle outside the repository, following the [keyring recovery target](2026-12-03-keyring-recovery.md).
+Storing the KEK with the live data would place it in ordinary data copies. Separate crypto dependencies
+add no benefit here.
 
 ## Invariants
 

@@ -28,7 +28,7 @@ func (d *dispatcher) claim(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
+	defer tx.Rollback()
 	j, err := claimable(ctx, tx)
 	if err != nil {
 		return "", err
@@ -143,13 +143,17 @@ func (d *dispatcher) awaitRuntime(ctx context.Context, sc *sv1.Client,
 }
 
 func (d *dispatcher) mintRun(ctx context.Context, j jobRow, runID, digest string) (idv1.MintRunTokenResp, error) {
+	var userTurn bool
+	if err := d.s.db.QueryRowContext(ctx, `SELECT user_turn FROM jobs WHERE id=$1`, j.id).Scan(&userTurn); err != nil {
+		return idv1.MintRunTokenResp{}, fmt.Errorf("read run admission origin: %w", err)
+	}
 	tok, err := d.s.toks.Token(ctx, "identity-hub")
 	if err != nil {
 		return idv1.MintRunTokenResp{}, fmt.Errorf("service token: %w", err)
 	}
 	res, err := d.s.identityClient(tok).MintRunToken(ctx, idv1.MintRunTokenReq{
 		Job: j.id, Run: runID, Space: j.space, Owner: j.owner,
-		Digest: digest, Aud: []string{"harness-runtime", "task-engine",
+		Digest: digest, UserTurn: userTurn, Conversation: j.conv, Aud: []string{"harness-runtime", "task-engine",
 			"model-gateway", "tool-hub"},
 	})
 	if err != nil {
@@ -166,7 +170,7 @@ func (d *dispatcher) bindRun(ctx context.Context, j jobRow, runID, digest string
 	if err != nil {
 		return fmt.Errorf("begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
+	defer tx.Rollback()
 	if err := insertRun(ctx, tx, runRow{
 		id: runID, job: j.id, owner: j.owner, space: j.space,
 		conv: j.conv, runtime: rt.Runtime, endpoint: rt.Endpoint, digest: digest}); err != nil {
@@ -200,7 +204,7 @@ func (d *dispatcher) withJobTx(ctx context.Context, jobID, event, actor string,
 	if err != nil {
 		return fmt.Errorf("begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
+	defer tx.Rollback()
 	if err := d.s.jobM.Transition(ctx, tx, fsm.Request{
 		ID: jobID, Event: event, Actor: actor, At: d.s.deps.Now()}, hook); err != nil {
 		return fmt.Errorf("%s: %w", event, err)

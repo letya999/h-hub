@@ -25,7 +25,7 @@ embedded products were.
 
 ## Versions
 
-- `0.0.x` — phased construction of this vision; one phase per release.
+- `0.0.x` — incremental implementation of this vision.
 - `0.1.0` — the vision accepted by live work of 3+ users.
 - `1.0.0` — a live company of 10+ users.
 
@@ -44,16 +44,17 @@ glossary with one owner per term.
   addressee is the user whose action is asked.
 - Tools closed by default — including native harness tools — and opened
   by passport; admission by grants; toolset -> executor -> provider; a
-  reviewed operator recipe catalog; MCP (remote by URL including
-  private by user approval, container, bounded CLI); web search through
+  reviewed MCP and CLI from GitHub, OCI, MCP registries or direct URLs.
+  Build a pinned recipe for owner approval. Slack and Google Workspace use
+  OAuth. Personal Telegram uses QR and optional 2FA. Web search through
   a provider; SSH by grant; one terminal worker for PTY, REPL, long-running commands,
   freeze/reclaim and the Go, Python, Node.js and Rust toolchains.
 - Memory: vault, ingest, BM25, governed writer, pre-turn context,
   consolidation by system assignment.
 - Proactivity: assignments (schedule, poll, signed webhook, gates with
   sandboxed scripts, assignment folder) under a user attention budget.
-- Secrets outside the model plane: credential-broker with form and
-  pairing, its own egress gateway, verified binding.
+- Secrets outside the model plane with paired forms, reusable private connector accounts,
+  scoped egress, encrypted storage and Linux system keychain support.
 - Model path: model-gateway is the only exit to models, with spend
   ceilings and `models` passport routes; real LLM through CLIProxyAPI.
 - An extension mechanism at declared points; `hubctl` a thin contract
@@ -87,11 +88,9 @@ core, with its own e2e and an update of this page in the same change.
 - A model-judge in gates, long-wait streaming.
 - Conversation steer and interrupt, document conversion, context
   editing, named sessions.
-- Team-shareable connectors, git-installed skills, user self-service
-  MCP installs (operator-only until 0.1.0).
+- Team-shareable connectors and git-installed skills.
 - External memory providers and mirrors, replay/import, org-brain,
   vector search.
-- Narrowing on top of unconditional capabilities: egress site
-  allowlists, SSH host allowlists, connector accounts.
+- Additional narrowing on top of unconditional capabilities includes egress site and SSH host allowlists.
 - Dependency license scanning (first external publication), locales
   beyond ru/en.

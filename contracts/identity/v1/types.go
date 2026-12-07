@@ -53,12 +53,6 @@ func ScopeFrom(ctx context.Context) (OwnerClaims, error) {
 	return ParseOwnerClaims(p.Payload)
 }
 
-// OwnerFrom returns the owner from a verified request principal.
-func OwnerFrom(ctx context.Context) (string, error) {
-	c, err := ScopeFrom(ctx)
-	return c.Owner, err
-}
-
 // ActAsReq asks identity to issue an owner-scoped token.
 type ActAsReq struct {
 	Owner string `json:"owner"`
@@ -75,15 +69,17 @@ type ActAsResp struct {
 // RunClaims is the run-token payload (purpose "run"): the launch is
 // bound to the space, job, run and spec digest it was admitted under.
 type RunClaims struct {
-	Sub    string   `json:"sub"`
-	Job    string   `json:"job"`
-	Run    string   `json:"run"`
-	Space  string   `json:"space"`
-	Owner  string   `json:"owner"`
-	Digest string   `json:"digest"`
-	Aud    []string `json:"aud"`
-	Exp    int64    `json:"exp"`
-	Kid    string   `json:"kid"`
+	Sub          string   `json:"sub"`
+	Job          string   `json:"job"`
+	Run          string   `json:"run"`
+	Space        string   `json:"space"`
+	Owner        string   `json:"owner"`
+	Digest       string   `json:"digest"`
+	Aud          []string `json:"aud"`
+	Exp          int64    `json:"exp"`
+	Kid          string   `json:"kid"`
+	UserTurn     bool     `json:"user_turn,omitempty"`
+	Conversation string   `json:"conversation,omitempty"`
 }
 
 // ParseRunClaims extracts run claims from a verified principal payload.
@@ -122,12 +118,14 @@ func CanonicalProof(sub, aud, nonce string) []byte {
 // MintRunTokenReq asks for a run token; the caller must hold a service
 // token (edge task-engine -> identity-hub).
 type MintRunTokenReq struct {
-	Job    string   `json:"job"`
-	Run    string   `json:"run"`
-	Space  string   `json:"space"`
-	Owner  string   `json:"owner"`
-	Digest string   `json:"digest"`
-	Aud    []string `json:"aud"`
+	Job          string   `json:"job"`
+	Run          string   `json:"run"`
+	Space        string   `json:"space"`
+	Owner        string   `json:"owner"`
+	Digest       string   `json:"digest"`
+	Aud          []string `json:"aud"`
+	UserTurn     bool     `json:"user_turn,omitempty"`
+	Conversation string   `json:"conversation,omitempty"`
 }
 
 // MintRunTokenResp carries the minted run token.

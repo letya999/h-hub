@@ -18,7 +18,7 @@ type terminalSessionRow struct {
 	open                                         bool
 }
 
-func saveTerminalSession(s *Server, ctx context.Context, c toolCall, target terminalWorker, raw json.RawMessage) error {
+func saveTerminalSession(db *sql.DB, ctx context.Context, c toolCall, target terminalWorker, raw json.RawMessage) error {
 	var res wv1.ExecResp
 	if err := json.Unmarshal(raw, &res); err != nil {
 		return fmt.Errorf("decode terminal session result: %w", err)
@@ -26,7 +26,7 @@ func saveTerminalSession(s *Server, ctx context.Context, c toolCall, target term
 	if res.Session == "" {
 		return nil
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO terminal_sessions
+	_, err := db.ExecContext(ctx, `INSERT INTO terminal_sessions
 		(id,owner,space,worker,generation,digest,cursor) VALUES ($1,$2,$3,$4,$5,$6,$7)
 		ON CONFLICT (id) DO UPDATE SET cursor=EXCLUDED.cursor, open=true`,
 		res.Session, c.claims.Owner, c.claims.Space, target.worker.Worker, target.worker.Generation, c.specDigest, res.Cursor)
@@ -36,9 +36,9 @@ func saveTerminalSession(s *Server, ctx context.Context, c toolCall, target term
 	return nil
 }
 
-func loadTerminalSession(s *Server, ctx context.Context, c toolCall, id string) (terminalSessionRow, error) {
+func loadTerminalSession(db *sql.DB, ctx context.Context, c toolCall, id string) (terminalSessionRow, error) {
 	var row terminalSessionRow
-	err := s.db.QueryRowContext(ctx, `SELECT id,owner,space,worker,generation,digest,cursor,open
+	err := db.QueryRowContext(ctx, `SELECT id,owner,space,worker,generation,digest,cursor,open
 		FROM terminal_sessions WHERE id=$1`, id).Scan(&row.id, &row.owner, &row.space,
 		&row.worker, &row.generation, &row.digest, &row.cursor, &row.open)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -58,7 +58,7 @@ func loadTerminalSession(s *Server, ctx context.Context, c toolCall, id string) 
 
 var errUnknownTerminalSession = herrors.New(herrors.CodeInvalid, "err.unknown-session")
 
-func updateTerminalSession(s *Server, ctx context.Context, row terminalSessionRow, raw json.RawMessage, close bool) error {
+func updateTerminalSession(db *sql.DB, ctx context.Context, row terminalSessionRow, raw json.RawMessage, close bool) error {
 	var res wv1.SessionResp
 	if err := json.Unmarshal(raw, &res); err != nil {
 		return fmt.Errorf("decode terminal session operation: %w", err)
@@ -71,7 +71,7 @@ func updateTerminalSession(s *Server, ctx context.Context, row terminalSessionRo
 	if close {
 		open = false
 	}
-	_, err := s.db.ExecContext(ctx, "UPDATE terminal_sessions SET cursor=$2, open=$3 WHERE id=$1", row.id, cursor, open)
+	_, err := db.ExecContext(ctx, "UPDATE terminal_sessions SET cursor=$2, open=$3 WHERE id=$1", row.id, cursor, open)
 	if err != nil {
 		return fmt.Errorf("update terminal session: %w", err)
 	}

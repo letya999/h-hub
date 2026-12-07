@@ -31,7 +31,7 @@ func TestRunCanFinishBeforeSubmitReturns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback() //nolint:errcheck // test rollback after commit
+	defer tx.Rollback()
 	if _, err := tx.ExecContext(ctx, `INSERT INTO jobs(id,owner,space,conversation,input,idem,conv_seq)
 		VALUES($1,'o','s','c','hi',$1,1)`, jobID); err != nil {
 		t.Fatal(err)

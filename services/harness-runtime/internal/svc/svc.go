@@ -7,6 +7,7 @@ import (
 	"crypto/ed25519"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -44,7 +45,7 @@ type Admission struct {
 	allowed    map[string]string
 	projected  []thv1.ToolInfo
 	language   locale.Lang
-	memoryRefs []string
+	memoryPlan memorySelection
 	fault      error
 	done       bool
 	expires    int64
@@ -58,6 +59,7 @@ type Server struct {
 	sub            string
 	deps           Deps
 	mu             sync.Mutex
+	catalogMu      sync.Mutex
 	admit          map[string]*Admission
 	probeAdmission *Admission
 	changed        chan struct{}
@@ -72,7 +74,7 @@ func New(sub string, deps Deps) *Server {
 // Mux mounts /v1 ops and /healthz. Every op is run-token verified.
 func (s *Server) Mux() *http.ServeMux {
 	mux := http.NewServeMux()
-	ops := hv1.Ops(s.handlers())
+	ops := hv1.Ops(hv1.Handlers{SubmitRun: s.submitRun, CancelRun: s.cancelRun, PrepareRestart: s.prepareRestart})
 	for name, op := range ops {
 		op := op
 		verifier := httpapi.RunVerifier(s.deps.Issuer, s.deps.Now)
@@ -94,12 +96,7 @@ func (s *Server) Mux() *http.ServeMux {
 
 type principalKey struct{}
 
-func (s *Server) handlers() hv1.Handlers {
-	return hv1.Handlers{SubmitRun: s.submitRun, CancelRun: s.cancelRun, PrepareRestart: s.prepareRestart}
-}
-
-// claims binds the caller's run token to the request: purpose, aud,
-// and the claims must name this run.
+// claims verifies that the caller names the admitted run.
 func (s *Server) claims(ctx context.Context, run string) (idv1.RunClaims, error) {
 	p, ok := ctx.Value(principalKey{}).(httpapi.Principal)
 	if !ok {
@@ -115,8 +112,7 @@ func (s *Server) claims(ctx context.Context, run string) (idv1.RunClaims, error)
 	return c, nil
 }
 
-// submitRun creates the admission row — the only writer. The caller's
-// headers never propagate; the runner starts detached.
+// submitRun creates an admission for the detached runner.
 func (s *Server) submitRun(ctx context.Context, r hv1.SubmitRunReq) (hv1.SubmitRunResp, error) {
 	c, err := s.claims(ctx, r.Run)
 	if err != nil {
@@ -154,6 +150,9 @@ func (s *Server) prepareRestart(_ context.Context, r hv1.PrepareRestartReq) (hv1
 	if r.Space != s.deps.Rendered.Space || r.Key == "" {
 		return hv1.PrepareRestartResp{}, herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
+	if r.CatalogOnly {
+		return hv1.PrepareRestartResp{LiveCatalog: true}, nil
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, a := range s.admit {
@@ -177,7 +176,7 @@ func (s *Server) cancelRun(ctx context.Context, r hv1.CancelRunReq) (hv1.CancelR
 	if !ok {
 		nf := herrors.New(herrors.CodeNotFound, "err.not-found").
 			With("run", r.Run)
-		return hv1.CancelRunResp{}, nf //nolint:wrapcheck // shared error form
+		return hv1.CancelRunResp{}, nf
 	}
 	a.stop()
 	return hv1.CancelRunResp{OK: true}, nil
@@ -187,10 +186,8 @@ func (s *Server) cancelRun(ctx context.Context, r hv1.CancelRunReq) (hv1.CancelR
 type bearerKey struct{}
 
 func bearer(r *http.Request) string {
-	const pre = "Bearer "
-	h := r.Header.Get("Authorization")
-	if len(h) > len(pre) && h[:len(pre)] == pre {
-		return h[len(pre):]
+	if token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
+		return token
 	}
 	return ""
 }

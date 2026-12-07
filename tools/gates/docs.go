@@ -1,6 +1,7 @@
 package gates
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -9,40 +10,19 @@ import (
 	"strings"
 )
 
-const agentsMaxLines = 120
-
 var (
-	// A test reference is a Go test name in backticks or in markdown
-	// link text. The uppercase after Test follows Go's own test-name
-	// rule, so prose like [Tests](...) is not a reference.
+	// Backticks and link text recognize Go's test naming convention.
 	testRefRe = regexp.MustCompile("`Test[A-Z][A-Za-z0-9_]*`|\\[Test[A-Z][A-Za-z0-9_]*\\]")
 	testDefRe = regexp.MustCompile(`func\s+(Test[A-Za-z0-9_]+)\s*\(`)
 )
 
-// Docs checks agent instructions, test references and service ownership links.
+// Docs checks test references and service ownership links.
 func Docs(root string) error {
-	if err := agentsLen(root); err != nil {
-		return err
-	}
 	defs, err := testDefs(root)
 	if err != nil {
 		return err
 	}
-	if err := testLinks(root, defs); err != nil {
-		return err
-	}
-	return serviceReadmes(root)
-}
-
-func agentsLen(root string) error {
-	data, err := os.ReadFile(filepath.Join(root, "AGENTS.md"))
-	if err != nil {
-		return fmt.Errorf("docs: %w", err)
-	}
-	if n := documentLines(data); n > agentsMaxLines {
-		return fmt.Errorf("docs: AGENTS.md has %d lines, max %d", n, agentsMaxLines)
-	}
-	return nil
+	return errors.Join(testLinks(root, defs), serviceReadmes(root))
 }
 
 func testDefs(root string) (map[string]bool, error) {
@@ -56,16 +36,9 @@ func testDefs(root string) (map[string]bool, error) {
 	return defs, err
 }
 
-// testLinks resolves test references against defined tests. Phase
-// files under docs/phases are dated process records — briefs, reports,
-// reviews — that quote the evidence of their commit; a later rename
-// must not force rewriting that history, so they are exempt. Current
-// truth (root docs, adr, READMEs) is always checked.
+// testLinks resolves Markdown test references against defined tests.
 func testLinks(root string, defs map[string]bool) error {
 	return findInFiles(root, []string{".md"}, func(rel, line string, n int) error {
-		if strings.HasPrefix(rel, "docs/phases/") {
-			return nil
-		}
 		for _, m := range testRefRe.FindAllString(line, -1) {
 			name := strings.Trim(m, "`[]")
 			if !defs[name] {

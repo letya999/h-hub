@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
@@ -26,8 +27,8 @@ func layerAuth(scope idv1.OwnerClaims, sp spaceRow, role string) error {
 			return herrors.New(herrors.CodeForbidden, "err.forbidden")
 		}
 	default:
-		return herrors.New(herrors.CodeInvalid, "err.invalid-arg"). //nolint:wrapcheck // shared error form
-										With("role", role)
+		return herrors.New(herrors.CodeInvalid, "err.invalid-arg").
+			With("role", role)
 	}
 	return nil
 }
@@ -62,8 +63,8 @@ func submitLayersOp(s *Server, ctx context.Context, r sv1.SubmitLayersReq) (sv1.
 	if err != nil {
 		return sv1.SubmitLayersResp{}, fmt.Errorf("begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
-	rev, seq, err := storeRevision(s, ctx, tx, revRow{
+	defer tx.Rollback()
+	rev, seq, err := storeRevision(ctx, tx, revRow{
 		space: sp.id, role: r.Role,
 		author: scope.Sub, at: s.deps.Now()}, docs)
 	if err != nil {
@@ -84,7 +85,7 @@ func submitLayersOp(s *Server, ctx context.Context, r sv1.SubmitLayersReq) (sv1.
 
 // storeRevision overlays patch leaves onto the role's latest
 // revision and inserts the result as a new immutable revision.
-func storeRevision(s *Server, ctx context.Context, tx *sql.Tx, r revRow, patch DocSet) (string, int, error) {
+func storeRevision(ctx context.Context, tx *sql.Tx, r revRow, patch DocSet) (string, int, error) {
 	if _, err := spaceForUpdate(ctx, tx, r.space); err != nil {
 		return "", 0, err
 	}
@@ -150,7 +151,7 @@ func activateOp(s *Server, ctx context.Context, r sv1.ActivateReq) (sv1.Activate
 	if err != nil {
 		return sv1.ActivateResp{}, fmt.Errorf("begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
+	defer tx.Rollback()
 	cur, err := spaceForUpdate(ctx, tx, sp.id)
 	if err != nil {
 		return sv1.ActivateResp{}, err
@@ -197,7 +198,7 @@ func applyCompiled(s *Server, ctx context.Context, tx *sql.Tx, cur spaceRow, can
 		return "", err
 	}
 	candidate.effect = effect
-	if err := applySpecTx(s, ctx, tx, cur, candidate); err != nil {
+	if err := applySpecTx(s.deps.Now, ctx, tx, cur, candidate); err != nil {
 		return "", err
 	}
 	cur.digest = candidate.digest
@@ -223,7 +224,7 @@ func rollbackOp(s *Server, ctx context.Context, r sv1.RollbackReq) (sv1.Rollback
 	if err != nil {
 		return sv1.RollbackResp{}, fmt.Errorf("begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
+	defer tx.Rollback()
 	cur, err := spaceForUpdate(ctx, tx, sp.id)
 	if err != nil {
 		return sv1.RollbackResp{}, err
@@ -323,17 +324,16 @@ type specApply struct {
 	author  string
 }
 
-// applySpecTx stores the effective spec, logs the activation and CAS-
-// updates the space's digest — the pointer move is one statement.
-func applySpecTx(s *Server, ctx context.Context, tx *sql.Tx, sp spaceRow, a specApply) error {
+// applySpecTx records both the effective spec and the activation before moving the digest.
+func applySpecTx(now func() time.Time, ctx context.Context, tx *sql.Tx, sp spaceRow, a specApply) error {
 	raw, err := json.Marshal(a.spec)
 	if err != nil {
 		return fmt.Errorf("spec marshal: %w", err)
 	}
-	if err := insertSpec(ctx, tx, sp.id, a, s.deps.Now()); err != nil {
+	if err := insertSpec(ctx, tx, sp.id, a, now()); err != nil {
 		return err
 	}
-	if err := insertActivation(ctx, tx, sp.id, a, s.deps.Now()); err != nil {
+	if err := insertActivation(ctx, tx, sp.id, a, now()); err != nil {
 		return err
 	}
 	res, err := tx.ExecContext(ctx, `UPDATE spaces SET spec=$2, digest=$3 WHERE id=$1`,
@@ -372,6 +372,6 @@ func applyEffectTx(s *Server, ctx context.Context, tx *sql.Tx, sp spaceRow, effe
 
 // staleErr is the shared refusal for CAS and digest mismatches.
 func staleErr(key, v string) error {
-	return herrors.New(herrors.CodeStale, "err.stale"). //nolint:wrapcheck // shared error form
-								With(key, v)
+	return herrors.New(herrors.CodeStale, "err.stale").
+		With(key, v)
 }

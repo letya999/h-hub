@@ -3,7 +3,6 @@ package svc
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -30,6 +29,7 @@ func invokeMemory(s *Server, ctx context.Context, c toolCall) (json.RawMessage, 
 	args := struct {
 		mv1.Change
 		Query string `json:"query"`
+		Line  string `json:"line"`
 	}{}
 	if err := json.Unmarshal(c.args, &args); err != nil {
 		return nil, herrors.Wrap(herrors.CodeInvalid, "err.invalid-arg", err)
@@ -39,31 +39,26 @@ func invokeMemory(s *Server, ctx context.Context, c toolCall) (json.RawMessage, 
 		return nil, err
 	}
 	scope := mv1.Scope{Owner: c.claims.Owner, Space: c.claims.Space}
-	if c.name == memorySearch {
-		if strings.TrimSpace(args.Query) == "" {
+	switch c.name {
+	case memorySearch, "memory_view":
+		if strings.TrimSpace(args.Query) == "" && args.Path == "" {
 			return nil, herrors.New(herrors.CodeInvalid, "err.missing-input")
 		}
-		return memoryReferences(ctx, peer, mv1.RecallReq{Scope: scope, Query: args.Query})
+		return memoryReferences(ctx, peer, mv1.RecallReq{Scope: scope, Query: args.Query, Path: args.Path})
+	case "memory_remember":
+		return rememberFact(ctx, s, peer, c, mv1.RememberReq{Scope: scope, Path: args.Path, Line: args.Line, Summary: args.Summary})
 	}
-	change := args.Change
-	if c.name == "memory_capture" {
-		change.Kind = mv1.Capture
-	}
-	if c.name == "memory_propose" && change.Kind == mv1.Capture {
-		return nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
-	}
-	req := mv1.StageReq{Scope: scope, Change: change, Job: c.claims.Job, Run: c.claims.Run}
-	key, err := stagedChangeKey(c.name, change)
+	req := thv1.MemoryChange(scope, args.Change, c.claims, c.memory)
+	key, err := req.IdempotencyKey()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("identify memory change: %w", err)
 	}
 	proposal, err := peer.Stage(ctx, req, key)
 	if err != nil {
 		return nil, fmt.Errorf("stage memory: %w", err)
 	}
-	lang := locale.FromCode(c.language)
 	approval, err := ownerreq.ApproveHumanAction(s.oreq, ctx, c.claims, ownerreq.ActionProposal{
-		Durable: true, Key: c.name + ":" + proposal.ID + ":" + proposal.Hash, Prompt: memoryPreview(lang, change.Kind, proposal),
+		Durable: true, Key: c.name + ":" + proposal.ID + ":" + proposal.Hash, Prompt: thv1.MemoryPreview(locale.FromCode(c.language), req.Kind, proposal),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("request memory approval: %w", err)
@@ -71,24 +66,18 @@ func invokeMemory(s *Server, ctx context.Context, c toolCall) (json.RawMessage, 
 	return ownerRequestResult(approval)
 }
 
-func stagedChangeKey(tool string, change mv1.Change) (string, error) {
-	raw, err := json.Marshal(change)
+func rememberFact(ctx context.Context, s *Server, peer mv1.Client, c toolCall, r mv1.RememberReq) (json.RawMessage, error) {
+	r.Job, r.Run, r.Origin, r.UserTurn, r.Limits = c.claims.Job, c.claims.Run, c.claims.Conversation, c.claims.UserTurn, c.memory
+	tainted, err := runTainted(ctx, s, c)
 	if err != nil {
-		return "", fmt.Errorf("encode memory change key: %w", err)
+		return nil, err
 	}
-	sum := sha256.Sum256(raw)
-	return tool + ":" + hex.EncodeToString(sum[:]), nil
-}
-
-func memoryPreview(lang locale.Lang, kind string, p mv1.Proposal) string {
-	key := "tool.memory.save"
-	switch kind {
-	case mv1.Replace:
-		key = "tool.memory.replace"
-	case mv1.Forget:
-		key = "tool.memory.forget"
+	r.Tainted = tainted
+	key := fmt.Sprintf("remember:%x", sha256.Sum256(c.args))
+	if _, err := peer.Remember(ctx, r, key); err != nil {
+		return nil, fmt.Errorf("remember fact: %w", err)
 	}
-	return locale.T(lang, key, "before", p.Before, "after", p.After)
+	return fmt.Appendf(nil, `{"saved":%t,"queued":%t}`, !r.Tainted, r.Tainted), nil
 }
 
 func memoryReferences(ctx context.Context, peer mv1.Client, req mv1.RecallReq) (json.RawMessage, error) {
@@ -96,13 +85,11 @@ func memoryReferences(ctx context.Context, peer mv1.Client, req mv1.RecallReq) (
 	if err != nil {
 		return nil, fmt.Errorf("search memory: %w", err)
 	}
-	raw, err := json.Marshal(struct {
-		Refs []string `json:"memory_refs"`
-	}{res.References()})
+	link, err := res.HistoryLink()
 	if err != nil {
-		return nil, fmt.Errorf("encode recall references: %w", err)
+		return nil, fmt.Errorf("project memory history: %w", err)
 	}
-	return raw, nil
+	return link, nil
 }
 
 func memoryContext(s *Server, ctx context.Context, req thv1.MemoryContextReq) (mv1.RecallResp, error) {
@@ -117,7 +104,8 @@ func memoryContext(s *Server, ctx context.Context, req thv1.MemoryContextReq) (m
 	if err != nil {
 		return mv1.RecallResp{}, err
 	}
-	res, err := peer.Recall(ctx, mv1.RecallReq{Scope: mv1.Scope{Owner: a.claims.Owner, Space: a.claims.Space}, Query: req.Query, Refs: req.Refs})
+	scope := mv1.Scope{Owner: a.claims.Owner, Space: a.claims.Space}
+	res, err := peer.Recall(ctx, req.RecallFor(scope, a.claims.Run))
 	if err != nil {
 		return res, fmt.Errorf("resolve memory context: %w", err)
 	}
@@ -126,7 +114,7 @@ func memoryContext(s *Server, ctx context.Context, req thv1.MemoryContextReq) (m
 
 func publishMemoryAction(s *Server, ctx context.Context, a ownerreq.ApprovedAction) (string, error) {
 	parts := strings.Split(a.Key, ":")
-	if len(parts) != 3 || (parts[0] != "memory_capture" && parts[0] != "memory_propose") {
+	if len(parts) != 3 || parts[0] != "memory_change" {
 		return "", fmt.Errorf("invalid memory approval binding")
 	}
 	allowed, err := currentMemoryRight(ctx, s, a.Space, parts[0])
@@ -137,10 +125,16 @@ func publishMemoryAction(s *Server, ctx context.Context, a ownerreq.ApprovedActi
 	if err != nil {
 		return "", err
 	}
-	_, err = peer.Publish(ctx, mv1.PublishReq{Scope: mv1.Scope{Owner: a.Owner, Space: a.Space},
+	res, err := peer.Publish(ctx, mv1.PublishReq{Scope: mv1.Scope{Owner: a.Owner, Space: a.Space},
 		Job: a.Job, Proposal: parts[1], Hash: parts[2], Approval: a.Request,
 		StartBy: a.AcceptedAt.Add(mv1.StartWithin).Unix(), ExistingOnly: !allowed})
 	if err == nil {
+		if res.Purged {
+			return "channel.memory-source-erased", nil
+		}
+		if res.Erased {
+			return "channel.memory-erased", nil
+		}
 		return "channel.memory-saved", nil
 	}
 	switch herrors.CodeOf(err) {
@@ -159,14 +153,10 @@ func currentMemoryRight(ctx context.Context, s *Server, space, tool string) (boo
 		return false, err
 	}
 	catalog := spec.toolsCatalog()
-	selected, err := catalog.selectedToolsets(spec.Tools)
+	selected, err := catalog.SelectedToolsets(spec.Tools)
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("select memory toolsets: %w", err)
 	}
-	grants := map[string]bool{}
-	for _, grant := range spec.Grants.Allow {
-		grants[grant] = true
-	}
-	allowed, _, _ := catalog.decideToolRights(selected, grants, "memory", tool)
+	allowed, _, _ := catalog.DecideToolRights(selected, spec.granted(), "memory", tool)
 	return allowed, nil
 }

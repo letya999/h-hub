@@ -12,6 +12,7 @@ import (
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
 	"github.com/letya999/h-hub/shared/log"
+	"github.com/letya999/h-hub/shared/store"
 )
 
 var terminalMachine = newTerminalMachine()
@@ -36,14 +37,14 @@ func newTerminalMachine() *fsm.Machine {
 	return m
 }
 
-type terminalClock struct{ now func() time.Time }
+type hubClock struct{ now func() time.Time }
 
-func (c terminalClock) Now() time.Time { return c.now() }
+func (c hubClock) Now() time.Time { return c.now() }
 
-func terminalResult(s *Server, ctx context.Context, call terminalCall) (json.RawMessage, bool, error) {
+func terminalResult(db *sql.DB, ctx context.Context, call terminalCall) (json.RawMessage, bool, error) {
 	var raw []byte
 	var digest, state string
-	err := s.db.QueryRowContext(ctx, `SELECT t.digest, t.result, m.state FROM terminal_calls t
+	err := db.QueryRowContext(ctx, `SELECT t.digest, t.result, m.state FROM terminal_calls t
 		JOIN fsm.machines m ON m.id=t.id AND m.kind='terminal-call' WHERE t.id=$1`,
 		call.id).Scan(&digest, &raw, &state)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -61,44 +62,35 @@ func terminalResult(s *Server, ctx context.Context, call terminalCall) (json.Raw
 	return raw, true, nil
 }
 
-func terminalReplay(s *Server, ctx context.Context, call terminalCall) (json.RawMessage, error) {
-	raw, found, err := terminalResult(s, ctx, call)
+func terminalReplay(db *sql.DB, ctx context.Context, call terminalCall) (json.RawMessage, error) {
+	raw, found, err := terminalResult(db, ctx, call)
 	if !found && err == nil {
 		return nil, terminalUncertain(nil)
 	}
 	return raw, err
 }
 
-func beginTerminal(s *Server, ctx context.Context, call terminalCall) (bool, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return false, fmt.Errorf("begin terminal dispatch: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
-	var id string
-	err = tx.QueryRowContext(ctx, `INSERT INTO terminal_calls (id,digest) VALUES ($1,$2)
-		ON CONFLICT (id) DO NOTHING RETURNING id`, call.id, call.digest).Scan(&id)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, fmt.Errorf("insert terminal dispatch: %w", err)
-	}
-	if err := recordTerminalAttempt(s, ctx, tx, id); err != nil {
-		return false, err
-	}
-	if err := tx.Commit(); err != nil {
-		return false, fmt.Errorf("commit terminal dispatch: %w", err)
-	}
-	return true, nil
+func beginTerminal(db *sql.DB, now func() time.Time, ctx context.Context, call terminalCall) (bool, error) {
+	return store.Transaction(ctx, db, func(tx *sql.Tx) (bool, error) {
+		var id string
+		err := tx.QueryRowContext(ctx, `INSERT INTO terminal_calls (id,digest) VALUES ($1,$2)
+			ON CONFLICT (id) DO NOTHING RETURNING id`, call.id, call.digest).Scan(&id)
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		if err != nil {
+			return false, fmt.Errorf("insert terminal dispatch: %w", err)
+		}
+		return true, recordTerminalAttempt(now, ctx, tx, id)
+	})
 }
 
-func recordTerminalAttempt(s *Server, ctx context.Context, tx *sql.Tx, id string) error {
-	if err := terminalMachine.Create(ctx, tx, terminalClock{s.deps.Now},
+func recordTerminalAttempt(now func() time.Time, ctx context.Context, tx *sql.Tx, id string) error {
+	if err := terminalMachine.Create(ctx, tx, hubClock{now},
 		fsm.CreateReq{ID: id, Initial: "prepared", Actor: "invoke"}); err != nil {
 		return fmt.Errorf("create terminal call: %w", err)
 	}
-	req := fsm.Request{ID: id, Event: "dispatch", Actor: "invoke", At: s.deps.Now(),
+	req := fsm.Request{ID: id, Event: "dispatch", Actor: "invoke", At: now(),
 		Effects: []fsm.Effect{{Topic: "execute-terminal-once", Payload: []byte("{}")}}}
 	// Claim the delivery in this transaction. A lost response never requeues the command.
 	if err := terminalMachine.Transition(ctx, tx, req, func(ctx context.Context, tx *sql.Tx, ch fsm.Change) error {
@@ -114,31 +106,22 @@ func recordTerminalAttempt(s *Server, ctx context.Context, tx *sql.Tx, id string
 }
 
 func finishTerminal(s *Server, ctx context.Context, call terminalCall, result json.RawMessage, runErr error) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("begin terminal settlement: %w", err)
-	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
 	event := "finish"
 	if herrors.CodeOf(runErr) == herrors.CodeUncertain {
 		event = "expire"
 	}
 	req := fsm.Request{ID: call.id, Event: event, Actor: "invoke", At: s.deps.Now()}
-	if err := terminalMachine.Transition(ctx, tx, req, func(ctx context.Context, tx *sql.Tx, ch fsm.Change) error {
-		if _, err := tx.ExecContext(ctx, "UPDATE terminal_calls SET result=$2 WHERE id=$1", ch.ID, result); err != nil {
-			return fmt.Errorf("store terminal result: %w", err)
-		}
-		return nil
-	}); err != nil {
-		return fmt.Errorf("settle terminal state: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit terminal settlement: %w", err)
-	}
-	return nil
+	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error {
+		return terminalMachine.Transition(ctx, tx, req, func(ctx context.Context, tx *sql.Tx, ch fsm.Change) error {
+			if _, err := tx.ExecContext(ctx, "UPDATE terminal_calls SET result=$2 WHERE id=$1", ch.ID, result); err != nil {
+				return fmt.Errorf("store terminal result: %w", err)
+			}
+			return nil
+		})
+	})
 }
 
-func sweepTerminals(s *Server, ctx context.Context, l *log.L) {
+func sweepTerminals(db *sql.DB, now func() time.Time, ctx context.Context, l *log.L) {
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	for {
@@ -146,7 +129,7 @@ func sweepTerminals(s *Server, ctx context.Context, l *log.L) {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			if _, err := terminalMachine.Sweep(ctx, s.db, s.deps.Now(), 32, nil); err != nil {
+			if _, err := terminalMachine.Sweep(ctx, db, now(), 32, nil); err != nil {
 				l.Error(ctx, "terminal call sweep", err)
 			}
 		}

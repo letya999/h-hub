@@ -6,7 +6,7 @@ capture_skill_files() (
   replies="$dest/.skill-snapshot-replies"
   mkfifo "$requests"
   exec 3<>"$requests"
-  docker exec -i postgres psql -X -U postgres -d tool_hub -Atq -v ON_ERROR_STOP=1 <&3 >"$replies" &
+  docker exec -i "${source_pg:-postgres}" psql -X -U postgres -d tool_hub -Atq -v ON_ERROR_STOP=1 <&3 >"$replies" &
   waiter=$!
   unlock() {
     printf '%s\n' '\q' >&3
@@ -24,7 +24,7 @@ capture_skill_files() (
     echo 'could not lock the database snapshot of skill files' >&2
     exit 1
   fi
-  docker exec postgres pg_dump -U postgres -Fc tool_hub > "$dest/db/tool_hub.dump"
+  docker exec "${source_pg:-postgres}" pg_dump -U postgres -Fc tool_hub > "$dest/db/tool_hub.dump"
   workspace_archive revision-capture "$volume" > "$dest/skill-revisions.tar.gz"
   unlock
   trap - EXIT

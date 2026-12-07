@@ -10,6 +10,8 @@ import (
 
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
+	"github.com/letya999/h-hub/shared/store"
+	"github.com/letya999/h-hub/shared/workspacefs"
 )
 
 const registrySkillDir = "skills"
@@ -29,7 +31,7 @@ func ensureRegistrySpace(s *Server, ctx context.Context, space string) error {
 	if err != nil {
 		return err
 	}
-	defer root.Close() //nolint:errcheck // directory handle
+	defer root.Close()
 	if seed != "null" {
 		if err := seedRegistrySpace(s, ctx, space, root); err != nil {
 			return err
@@ -43,18 +45,19 @@ func seedRegistrySpace(s *Server, ctx context.Context, space string, root *os.Ro
 	if err != nil {
 		return err
 	}
-	defer skills.Close() //nolint:errcheck // directory handle
+	defer skills.Close()
 	return ensureSkillStore(ctx, s.db, skillSpace{id: space, volume: s.deps.SkillProjectionsDir}, skills)
 }
 
 func ensureRegistrySkillDir(root *os.Root) (*os.Root, error) {
-	if err := refuseWorkspaceLinks(root, registrySkillDir); err != nil {
-		return nil, err
+	if err := workspacefs.RefuseLinks(root, registrySkillDir); err != nil {
+		return nil, fmt.Errorf("check skill directory: %w", err)
 	}
 	if err := root.MkdirAll(registrySkillDir, 0o755); err != nil {
-		return nil, workspaceIO(err)
+		return nil, fmt.Errorf("create skill directory: %w", workspacefs.IOError(err))
 	}
-	return openWorkspaceNode(root, registrySkillDir)
+	wrappedValue, operationErr := workspacefs.OpenNode(root, registrySkillDir)
+	return wrappedValue, herrors.Context("ensure registry skill dir", operationErr)
 }
 
 func reconcileRegistrySkills(ctx context.Context, db *sql.DB, space string, root *os.Root) error {
@@ -70,7 +73,7 @@ func reconcileRegistrySkills(ctx context.Context, db *sql.DB, space string, root
 }
 
 func scanSkillSelections(rows *sql.Rows) (map[string]string, error) {
-	defer rows.Close() //nolint:errcheck // read-only cursor
+	defer rows.Close()
 	visible := make(map[string]string)
 	for rows.Next() {
 		var name, revision string
@@ -93,7 +96,7 @@ func reconcileSkillView(root *os.Root, visible map[string]string) error {
 	if err != nil {
 		return err
 	}
-	defer skills.Close() //nolint:errcheck // directory handle
+	defer skills.Close()
 	for name, revision := range visible {
 		if err := publishSkillView(root, name, revision); err != nil {
 			return err
@@ -105,13 +108,13 @@ func reconcileSkillView(root *os.Root, visible map[string]string) error {
 func removeUnselectedSkillProjections(root *os.Root, visible map[string]string) error {
 	entries, err := fs.ReadDir(root.FS(), ".")
 	if err != nil {
-		return workspaceIO(err)
+		return fmt.Errorf("list projected skills: %w", workspacefs.IOError(err))
 	}
 	for _, entry := range entries {
 		name := entry.Name()
 		if visible[name] == "" && (thv1.ValidSkillName(name) || strings.HasPrefix(name, ".hhub-stage-")) {
 			if err := root.RemoveAll(name); err != nil {
-				return workspaceIO(err)
+				return fmt.Errorf("remove unselected skill: %w", workspacefs.IOError(err))
 			}
 		}
 	}
@@ -143,19 +146,11 @@ func RestoreSkillViews(ctx context.Context, db *sql.DB, volume string) error {
 }
 
 func scanImportedSpaces(rows *sql.Rows) ([]string, error) {
-	defer rows.Close() //nolint:errcheck // Rows.Err checks iteration
-	var spaces []string
-	for rows.Next() {
+	return store.CollectRows(rows, nil, func(row store.RowScanner) (string, error) {
 		var space string
-		if err := rows.Scan(&space); err != nil {
-			return nil, fmt.Errorf("scan imported skill space: %w", err)
-		}
-		spaces = append(spaces, space)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("read imported skill spaces: %w", err)
-	}
-	return spaces, nil
+		err := row.Scan(&space)
+		return space, err
+	})
 }
 
 func rebuildSkillView(ctx context.Context, db *sql.DB, volume, space string) error {
@@ -163,12 +158,12 @@ func rebuildSkillView(ctx context.Context, db *sql.DB, volume, space string) err
 	if err != nil {
 		return err
 	}
-	defer root.Close() //nolint:errcheck // directory handle
+	defer root.Close()
 	skills, err := ensureRegistrySkillDir(root)
 	if err != nil {
 		return err
 	}
-	defer skills.Close() //nolint:errcheck // directory handle
+	defer skills.Close()
 	if err := ensureSkillStore(ctx, db, skillSpace{id: space, volume: volume}, skills); err != nil {
 		return err
 	}

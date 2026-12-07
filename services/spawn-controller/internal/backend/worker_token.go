@@ -61,13 +61,16 @@ func workerExecInput(d *Docker, ctx context.Context, ref WorkerRef, operation, t
 	}
 	var status struct {
 		Running  bool
-		ExitCode int
+		ExitCode *int
 	}
 	if err := d.req(ctx, http.MethodGet, "/exec/"+url.PathEscape(exec.ID)+"/json", nil, &status); err != nil {
 		return fmt.Errorf("observe worker token delivery: %w", err)
 	}
-	if status.Running || status.ExitCode != 0 {
-		return fmt.Errorf("worker token delivery exit code %d, running=%t", status.ExitCode, status.Running)
+	if status.Running || status.ExitCode == nil {
+		return errors.New("worker token delivery did not finish")
+	}
+	if *status.ExitCode != 0 {
+		return fmt.Errorf("worker token delivery exit code %d", *status.ExitCode)
 	}
 	return nil
 }
@@ -79,7 +82,7 @@ func writeExec(d *Docker, ctx context.Context, id, data string) error {
 	if err != nil {
 		return fmt.Errorf("connect Docker exec: %w", err)
 	}
-	defer conn.Close() //nolint:errcheck // best-effort close
+	defer conn.Close()
 	deadline, _ := ctx.Deadline()
 	if err := conn.SetDeadline(deadline); err != nil {
 		return fmt.Errorf("bound Docker exec: %w", err)
@@ -108,7 +111,7 @@ func writeExecStream(ctx context.Context, stream *net.UnixConn, id, data string)
 	if err != nil {
 		return fmt.Errorf("read Docker exec handshake: %w", err)
 	}
-	defer res.Body.Close() //nolint:errcheck // best-effort close
+	defer res.Body.Close()
 	if res.StatusCode != http.StatusSwitchingProtocols {
 		return fmt.Errorf("Docker exec handshake status %d", res.StatusCode)
 	}
@@ -118,7 +121,10 @@ func writeExecStream(ctx context.Context, stream *net.UnixConn, id, data string)
 	if err := stream.CloseWrite(); err != nil {
 		return fmt.Errorf("close Docker exec input: %w", err)
 	}
-	if _, err := io.Copy(io.Discard, io.LimitReader(reader, 4096)); err != nil {
+	// Docker Desktop can leave the output stream open after the exec exits.
+	var timeout net.Error
+	if _, err := io.Copy(io.Discard, io.LimitReader(reader, 4096)); err != nil &&
+		(!errors.As(err, &timeout) || !timeout.Timeout()) {
 		return fmt.Errorf("complete worker token delivery: %w", err)
 	}
 	return nil

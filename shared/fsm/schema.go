@@ -20,18 +20,20 @@ func EnsureSchema(ctx context.Context, db *sql.DB, schema string) error {
 	if err := checkSchema(schema); err != nil {
 		return err
 	}
-	conn, err := db.Conn(ctx)
+	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("fsm schema conn: %w", err)
+		return fmt.Errorf("begin fsm schema: %w", err)
 	}
-	defer conn.Close() //nolint:errcheck // best-effort close
-	if _, err := conn.ExecContext(ctx, "SELECT pg_advisory_lock(735715)"); err != nil {
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(735715)"); err != nil {
 		return fmt.Errorf("fsm schema lock: %w", err)
 	}
-	defer conn.ExecContext(ctx, "SELECT pg_advisory_unlock(735715)") //nolint:errcheck // best-effort unlock
 	ddl := strings.ReplaceAll(schemaSQL, "{{schema}}", schema)
-	if _, err := conn.ExecContext(ctx, ddl); err != nil {
+	if _, err := tx.ExecContext(ctx, ddl); err != nil {
 		return fmt.Errorf("fsm schema: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit fsm schema: %w", err)
 	}
 	return nil
 }

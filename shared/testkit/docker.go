@@ -56,7 +56,7 @@ func (d *Docker) req(ctx context.Context, method, path string, body, out any) er
 	if err != nil {
 		return fmt.Errorf("docker %s %s: %w", method, path, err)
 	}
-	defer res.Body.Close() //nolint:errcheck // best-effort close
+	defer res.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(res.Body, 8<<20))
 	if err != nil {
 		return fmt.Errorf("docker read: %w", err)
@@ -229,7 +229,7 @@ func (d *Docker) Logs(ctx context.Context, id string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("docker logs: %w", err)
 	}
-	defer res.Body.Close() //nolint:errcheck // best-effort close
+	defer res.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 	if err != nil {
 		return "", fmt.Errorf("docker logs read: %w", err)

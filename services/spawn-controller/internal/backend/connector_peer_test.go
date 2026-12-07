@@ -1,0 +1,165 @@
+package backend
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
+	"github.com/letya999/h-hub/shared/testkit"
+)
+
+func TestWorkerPeerLaunchKeepsReviewedEnvironmentName(t *testing.T) {
+	t.Parallel()
+	const issuer = "credential-broker-public-key"
+	launch := WorkerLaunch{WorkspaceVol: "workspace", Slot: 1, CredentialIssuer: issuer, Profile: wv1.Profile{
+		Entrypoint: "/cellinit",
+		OCI:        &wv1.OCI{Executor: "mcp", Argv: []string{"/app/mcp", "--stdio"}, CredentialEnv: "EXAMPLE_ACCESS_KEY"},
+	}}
+	spec := workerSpec("hhub", launch)
+	var program wv1.MCPProgram
+	if err := selectMCPEnvironment(&spec, *launch.Profile.OCI, nil, launch.Profile.Entrypoint); err != nil || spec.Entrypoint[1] != "mcp-reviewed" || json.Unmarshal([]byte(spec.Entrypoint[2]), &program) != nil ||
+		program.CredentialEnv != "EXAMPLE_ACCESS_KEY" {
+		t.Fatalf("unexpected peer entrypoint %q", spec.Entrypoint)
+	}
+	if spec.HostConfig.NetworkMode != "none" || !slices.Equal(spec.Env, []string{"PATH=/usr/local/bin:/usr/bin:/bin", wv1.WorkerCredentialIssuer + "=" + issuer}) {
+		t.Fatal("peer launch unexpectedly changed network isolation or Docker environment")
+	}
+	launch.Profile.OCI.WorkDir = "/app"
+	if spec.WorkingDir != "/workspace" || workerSpec("hhub", launch).WorkingDir != "/app" {
+		t.Fatal("worker ignored its default or reviewed working directory")
+	}
+	launch.Profile.OCI.ProxyLease = "hhub_connector-egress.payload.sig"
+	spec = workerSpec("hhub-space", launch)
+	if spec.HostConfig.NetworkMode != "hhub-connectors" {
+		t.Fatalf("a leased connector selected %q", spec.HostConfig.NetworkMode)
+	}
+	proxy := "http://lease:" + launch.Profile.OCI.ProxyLease + "@egress-gateway:9080"
+	if !slices.Equal(spec.Env, []string{"PATH=/usr/local/bin:/usr/bin:/bin", wv1.WorkerCredentialIssuer + "=" + issuer,
+		"HTTPS_PROXY=" + proxy, "https_proxy=" + proxy, "HTTP_PROXY=" + proxy, "http_proxy=" + proxy, "NODE_USE_ENV_PROXY=1"}) {
+		t.Fatal("leased worker changed the proxy environment")
+	}
+}
+
+func TestWorkerExecCanInspectExitWhenOutputStaysOpen(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "docker.sock")
+	listener, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := make(chan error, 1)
+	done := make(chan struct{})
+	finished := make(chan struct{})
+	t.Cleanup(func() {
+		close(done)
+		if err := listener.Close(); err != nil {
+			t.Error(err)
+		}
+		<-finished
+	})
+	go func() {
+		defer close(finished)
+		conn, err := listener.Accept()
+		if err != nil {
+			result <- err
+			return
+		}
+		defer func() {
+			if err := conn.Close(); err != nil {
+				t.Error(err)
+			}
+		}()
+		err = mockOpenExecStream(conn)
+		result <- err
+		<-done
+	}()
+	ctx, cancel := context.WithTimeout(t.Context(), 750*time.Millisecond)
+	defer cancel()
+	if err := writeExec(&Docker{sock: path}, ctx, "exec-id", "fixture"); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-result; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func mockOpenExecStream(conn net.Conn) error {
+	reader := bufio.NewReader(conn)
+	req, err := http.ReadRequest(reader)
+	if err != nil {
+		return fmt.Errorf("read exec request: %w", err)
+	}
+	if _, err := io.Copy(io.Discard, req.Body); err != nil {
+		return fmt.Errorf("read exec request body: %w", err)
+	}
+	if _, err := io.WriteString(conn, "HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\n"); err != nil {
+		return fmt.Errorf("write exec upgrade: %w", err)
+	}
+	payload, err := io.ReadAll(reader)
+	if err != nil {
+		return fmt.Errorf("read exec input: %w", err)
+	}
+	if string(payload) != "fixture" {
+		return fmt.Errorf("unexpected exec input %q", payload)
+	}
+	return nil
+}
+
+func TestWorkerReopensSameIntentWithImageEnvironment(t *testing.T) {
+	t.Parallel()
+	image := "sha256:" + strings.Repeat("a", 64)
+	launch := WorkerLaunch{Ref: WorkerRef{Key: "worker-key", Generation: "generation"}, WorkspaceVol: "workspace", Slot: 1,
+		Profile: wv1.Profile{Image: image, Entrypoint: "/cellinit", Memory: 1, CPU: 1, PIDs: 1}}
+	config := workerSpec("hhub", launch)
+	config.Env = append(config.Env, "SSL_CERT_FILE")
+	inspect, err := json.Marshal(map[string]any{
+		"Id": "existing-worker", "Config": config, "HostConfig": config.HostConfig, "State": map[string]bool{"Running": true},
+		"NetworkSettings": map[string]any{"Networks": map[string]any{"none": struct{}{}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &Docker{network: "hhub", hc: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Path {
+		case "/images/" + image + "/json":
+			return dockerResponse(200, `{"Config":{"Env":["PATH=/image","SSL_CERT_FILE=/image/certs"]}}`), nil
+		case "/containers/" + workerName("hhub", launch.Ref.Key) + "/json":
+			return dockerResponse(200, string(inspect)), nil
+		default:
+			return nil, fmt.Errorf("unexpected Docker operation %s %s", r.Method, r.URL.Path)
+		}
+	})}}
+	id, err := d.CreateAndStartWorker(t.Context(), launch)
+	if err != nil || id != "existing-worker" {
+		t.Fatalf("existing generation could not be reused: %q %v", id, err)
+	}
+}
+
+func TestWorkerOnlySelectsReviewedImageEnvironment(t *testing.T) {
+	t.Parallel()
+	const invariant = "adr.mcp-inventory-admission.review-boundary"
+	testkit.Req(t, invariant)
+	oci := wv1.OCI{Executor: "mcp", Argv: []string{"/program"}, CredentialEnv: "API_KEY", Environment: []string{"APP_REGION"}}
+	image := []string{"APP_REGION=fixture-region", "API_KEY=fixture-image-default", "HOST_FIXTURE=from-image", "PATH=/image"}
+	spec := createReq{Env: []string{"PATH=/usr/local/bin:/usr/bin:/bin"}}
+	if err := selectMCPEnvironment(&spec, oci, image, "/cellinit"); err != nil {
+		t.Fatal(err)
+	}
+	env := runtimeEnv(spec.Env, image)
+	want := []string{"PATH=/usr/local/bin:/usr/bin:/bin", "APP_REGION=fixture-region", "API_KEY", "HOST_FIXTURE"}
+	testkit.Deny(t, invariant, slices.Equal(env, want) && spec.Entrypoint[1] == "mcp-reviewed")
+	oci.Environment = []string{"API_KEY"}
+	testkit.Deny(t, invariant, selectMCPEnvironment(&spec, oci, image, "/cellinit") != nil)
+	oci.Environment = []string{"MISSING_KEY"}
+	testkit.Deny(t, invariant, selectMCPEnvironment(&spec, oci, image, "/cellinit") != nil)
+}

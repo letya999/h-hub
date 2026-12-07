@@ -8,6 +8,7 @@ import (
 	"maps"
 	"path"
 	"slices"
+	"strings"
 	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
@@ -106,4 +107,10 @@ func SkillTreeDigest(tree map[string][]byte) (string, error) {
 	}
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:]), nil
+}
+
+func InspectSkillOrigin(name, origin string, tree map[string][]byte) (SkillEntry, error) {
+	entry, err := InspectSkill(name, tree, strings.HasPrefix(origin, "harness-"))
+	entry.Origin = origin
+	return entry, err
 }

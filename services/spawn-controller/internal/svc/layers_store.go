@@ -128,8 +128,8 @@ func activationRevisions(ctx context.Context, tx *sql.Tx, space, digest string) 
 		WHERE space=$1 AND digest=$2 ORDER BY seq DESC LIMIT 1`,
 		space, digest).Scan(&raw)
 	if err != nil {
-		return nil, herrors.New(herrors.CodeNotFound, "err.not-found"). //nolint:wrapcheck // shared error form
-										With("digest", digest)
+		return nil, herrors.New(herrors.CodeNotFound, "err.not-found").
+			With("digest", digest)
 	}
 	var revs map[string]string
 	if err := json.Unmarshal(raw, &revs); err != nil {
@@ -197,7 +197,7 @@ func ensureLayers(s *Server, ctx context.Context, sp spaceRow) error {
 	if err != nil {
 		return fmt.Errorf("begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
+	defer tx.Rollback()
 	if err := migrateLayers(s, ctx, tx, sp, docs); err != nil {
 		return err
 	}
@@ -230,7 +230,7 @@ func migrateLayers(s *Server, ctx context.Context, tx *sql.Tx, sp spaceRow, docs
 	if err != nil {
 		return err
 	}
-	return applySpecTx(s, ctx, tx, sp, specApply{
+	return applySpecTx(s.deps.Now, ctx, tx, sp, specApply{
 		chain: chain, spec: cand.spec, digest: cand.digest,
 		explain: cand.explain, effect: "live", author: "migrate",
 	})

@@ -20,11 +20,17 @@ on one Linux host with Docker and Postgres.
 - `contracts/` — wire contracts, clients and fakes.
 - `services/` — binaries and internal code by service.
 - `tools/` — repository gates, meta-test, proof runner, archtest.
-- [docs](docs/ownership.md) — ownership, product vision, decisions, proof,
-  passports, threat model, engineering pitfalls and the phase plan.
-- [adr/](adr/) — retained architecture decisions.
+- [docs](docs/ownership.md) — ownership, product vision, proof, passports,
+  threat model and engineering pitfalls.
+- [adr/](adr/) — architecture decisions.
 
 ## Checks
+
+For a local Telegram credential form, set `HHUB_FORM_ORIGIN` to
+`http://127.0.0.1:18719` and `HHUB_FORM_BIND_PORT` to `18719` before
+starting Compose. Open the button from Telegram on the Docker host.
+The form port is bound to loopback. Remote browsers use a configured HTTPS
+origin instead.
 
 `just fast` runs lint and race tests against a persistent test Postgres.
 Targeted e2e run in pinned Linux tooling. GitHub runs the same test groups

@@ -31,7 +31,7 @@ func TestCredentialManifestRejectsPlatformSlot(t *testing.T) {
 	t.Parallel()
 	tree := skillTree{"scripts/render.py": []byte("print(1)"),
 		"hhub.skill.yaml": []byte("scripts:\n  scripts/render.py:\n    credentials: [HHUB_PRIVATE]\n")}
-	if _, err := skillSlots(tree, "scripts/render.py"); err == nil {
+	if _, err := thv1.SkillSlots(tree, "scripts/render.py"); err == nil {
 		t.Fatal("platform credential slot accepted")
 	}
 }
@@ -40,7 +40,7 @@ func TestSkillDiffListsOnlyChangedFiles(t *testing.T) {
 	t.Parallel()
 	before := skillTree{"same.md": []byte("same"), "gone.md": []byte("old"), "changed.md": []byte("old")}
 	after := skillTree{"same.md": []byte("same"), "changed.md": []byte("different"), "new.md": []byte("new")}
-	if got := diffSkillFiles(before, after); !slices.Equal(got, []string{"changed.md", "gone.md", "new.md"}) {
+	if got := thv1.DiffSkillFiles(before, after); !slices.Equal(got, []string{"changed.md", "gone.md", "new.md"}) {
 		t.Fatalf("changed files = %v", got)
 	}
 }

@@ -40,7 +40,7 @@ func run(ctx context.Context, l *log.L) error {
 	if err != nil {
 		return fmt.Errorf("store: %w", err)
 	}
-	defer db.Close() //nolint:errcheck // best-effort close
+	defer db.Close()
 	if err := fsm.EnsureSchema(ctx, db, "fsm"); err != nil {
 		return fmt.Errorf("fsm schema: %w", err)
 	}
@@ -68,6 +68,7 @@ func run(ctx context.Context, l *log.L) error {
 		SpawnURL:    cfg.SpawnURL,
 		ChannelURL:  cfg.ChannelURL,
 		ToolURL:     cfg.ToolURL,
+		MemoryURL:   cfg.MemoryURL,
 		Issuer:      issuer,
 		SelfKey:     key,
 		EdgeTab:     tab.For(cfg.Sub),

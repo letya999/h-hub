@@ -17,8 +17,8 @@ import (
 var migRe = regexp.MustCompile(`^(\d{4})_([a-z0-9_]+)\.sql$`)
 
 func migErr(key, val, reason string) error {
-	return herrors.New(herrors.CodeInvalid, "err.migration"). //nolint:wrapcheck // shared error form
-									With(key, val).With("reason", reason)
+	return herrors.New(herrors.CodeInvalid, "err.migration").
+		With(key, val).With("reason", reason)
 }
 
 type migration struct {
@@ -43,24 +43,12 @@ func Migrate(ctx context.Context, db *sql.DB, fsys fs.FS, dir string) error {
 	return applyMigrations(ctx, db, migs)
 }
 
-// MigrateThrough applies and verifies a released prefix, leaving subsequent migrations to the service.
-func MigrateThrough(ctx context.Context, db *sql.DB, fsys fs.FS, dir string, last int) error {
-	migs, err := readMigrations(fsys, dir)
-	if err != nil {
-		return err
-	}
-	if last < 1 || last > len(migs) {
-		return migErr("dir", dir, "unknown migration boundary")
-	}
-	return applyMigrations(ctx, db, migs[:last])
-}
-
 func applyMigrations(ctx context.Context, db *sql.DB, migs []migration) error {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
+	defer tx.Rollback()
 	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(735714)"); err != nil {
 		return fmt.Errorf("advisory lock: %w", err)
 	}
@@ -144,7 +132,7 @@ func appliedSet(ctx context.Context, tx *sql.Tx) (map[int]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read applied: %w", err)
 	}
-	defer rows.Close() //nolint:errcheck // best-effort close
+	defer rows.Close()
 	out := map[int]string{}
 	for rows.Next() {
 		var num int

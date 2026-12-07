@@ -6,8 +6,11 @@ package log
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io"
+	"log"
 	"sync"
 	"time"
 )
@@ -25,6 +28,17 @@ const (
 func WithRequestID(ctx context.Context, id string) context.Context {
 	return context.WithValue(ctx, keyRequestID, id)
 }
+
+// Correlate derives an opaque request ID from a durable request key.
+func Correlate(ctx context.Context, key string) context.Context {
+	if key == "" {
+		return ctx
+	}
+	id := sha256.Sum256([]byte(key))
+	return WithRequestID(ctx, hex.EncodeToString(id[:]))
+}
+
+func RequestID(ctx context.Context) string { return ctxID(ctx, keyRequestID) }
 
 // WithRunID tags the context with a run identifier.
 func WithRunID(ctx context.Context, id string) context.Context {
@@ -108,7 +122,9 @@ func (l *L) write(ctx context.Context, level, msg string, err error, kv []any) {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.out.Write(append(b, '\n')) //nolint:errcheck // best-effort sink
+	if _, err := l.out.Write(append(b, '\n')); err != nil {
+		log.Print("write structured log failed")
+	}
 }
 
 func ctxID(ctx context.Context, k ctxKey) string {

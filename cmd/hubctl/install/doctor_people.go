@@ -21,12 +21,12 @@ func checkPrincipalSpacePairs(ctx context.Context, adminDSN string) error {
 	if err != nil {
 		return fmt.Errorf("identity pair DB: %w", err)
 	}
-	defer idDB.Close() //nolint:errcheck // read-only close
+	defer idDB.Close()
 	spDB, err := store.Connect(ctx, spDSN)
 	if err != nil {
 		return fmt.Errorf("space pair DB: %w", err)
 	}
-	defer spDB.Close() //nolint:errcheck // read-only close
+	defer spDB.Close()
 	principals, err := pairRows(ctx, idDB, `SELECT id,space FROM principals`)
 	if err != nil {
 		return err
@@ -57,7 +57,7 @@ func pairRows(ctx context.Context, db *sql.DB, query string) (map[string]string,
 	if err != nil {
 		return nil, fmt.Errorf("pair query: %w", err)
 	}
-	defer rows.Close() //nolint:errcheck // read-only close
+	defer rows.Close()
 	out := map[string]string{}
 	for rows.Next() {
 		var owner, space string

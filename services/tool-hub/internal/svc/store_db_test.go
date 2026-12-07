@@ -15,11 +15,11 @@ import (
 	"github.com/letya999/h-hub/shared/testkit"
 )
 
-// toolDB is a migrated scratch schema for admission tests.
+// toolDB isolates the fixed FSM schema as well as ToolHub tables.
 func toolDB(t *testing.T) (context.Context, *sql.DB) {
 	t.Helper()
-	ctx := context.Background()
-	db, _ := testkit.TempSchema(t, ctx, "pgx", testkit.DSN())
+	ctx := t.Context()
+	db, _ := testkit.TempDatabase(t)
 	if err := fsm.EnsureSchema(ctx, db, "fsm"); err != nil {
 		t.Fatal(err)
 	}

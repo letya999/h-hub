@@ -54,7 +54,7 @@ func spaceWorkerIDs(ctx context.Context, tx *sql.Tx, space string) ([]string, er
 	if err != nil {
 		return nil, fmt.Errorf("list space workers: %w", err)
 	}
-	defer rows.Close() //nolint:errcheck // best-effort close
+	defer rows.Close()
 	var keys []string
 	for rows.Next() {
 		var id string

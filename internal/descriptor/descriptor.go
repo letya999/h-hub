@@ -10,19 +10,23 @@ import (
 	"slices"
 	"strings"
 
+	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 	"gopkg.in/yaml.v3"
 
 	"github.com/letya999/h-hub/shared/endpoints"
+	herrors "github.com/letya999/h-hub/shared/errors"
 )
 
 type File struct {
-	Version        int       `yaml:"version"`
-	Postgres       Postgres  `yaml:"postgres"`
-	Volumes        []Volume  `yaml:"volumes"`
-	Infrastructure []Infra   `yaml:"infrastructure"`
-	Services       []Service `yaml:"services"`
-	Clients        []Client  `yaml:"clients"`
+	CatalogSources ev1.CatalogSources    `yaml:"catalog_sources"`
+	WebSearch      ev1.WebSearchProvider `yaml:"web_search"`
+	Version        int                   `yaml:"version"`
+	Postgres       Postgres              `yaml:"postgres"`
+	Volumes        []Volume              `yaml:"volumes"`
+	Infrastructure []Infra               `yaml:"infrastructure"`
+	Services       []Service             `yaml:"services"`
+	Clients        []Client              `yaml:"clients"`
 }
 
 type Postgres struct {
@@ -131,6 +135,9 @@ func (f *File) Validate() error {
 	if f.Version != 1 {
 		return fmt.Errorf("descriptor: version must be 1, got %d", f.Version)
 	}
+	if err := f.WebSearch.Validate(); err != nil {
+		return fmt.Errorf("descriptor web search: %w", err)
+	}
 	if !imageRe.MatchString(f.Postgres.Image) {
 		return fmt.Errorf("descriptor: postgres image must be digest-pinned")
 	}
@@ -210,7 +217,7 @@ func (i Infra) validateNetworks() error {
 
 func (s Service) checkWorkers() error {
 	if s.Name == "spawn-controller" {
-		return s.Workers.Validate() //nolint:wrapcheck // descriptor validation passes through the precise field error
+		return herrors.Context("check workers", s.Workers.Validate())
 	}
 	if !s.Workers.Empty() {
 		return fmt.Errorf("descriptor: %s cannot own worker limits", s.Name)

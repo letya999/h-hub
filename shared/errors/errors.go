@@ -4,6 +4,7 @@
 package errors
 
 import (
+	"cmp"
 	stderrors "errors"
 	"fmt"
 	"net/http"
@@ -31,12 +32,13 @@ type Error struct {
 	Code      Code           `json:"code"`
 	Retryable bool           `json:"retryable"`
 	Key       string         `json:"message"`
+	Message   string         `json:"-"`
 	Args      map[string]any `json:"args,omitempty"`
 	Details   map[string]any `json:"details,omitempty"`
 	cause     error
 }
 
-func (e *Error) Error() string { return fmt.Sprintf("%s: %s", e.Code, e.Key) }
+func (e *Error) Error() string { return fmt.Sprintf("%s: %s", e.Code, cmp.Or(e.Message, e.Key)) }
 func (e *Error) Unwrap() error { return e.cause }
 
 // Is matches sentinel errors of the same code so callers can use
@@ -124,4 +126,12 @@ func Require(ok bool, key string) error {
 		return nil
 	}
 	return New(CodeInvalid, key)
+}
+
+// Context adds operation context without losing the cause or changing a nil result.
+func Context(operation string, err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("%s: %w", operation, err)
 }

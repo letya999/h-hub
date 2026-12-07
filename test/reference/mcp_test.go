@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"net/url"
 	"testing"
+
+	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 )
 
 func TestOfficialRegistrySnapshots(t *testing.T) {
@@ -19,6 +21,19 @@ func TestOfficialRegistrySnapshots(t *testing.T) {
 			t.Parallel()
 			checkSnapshot(t, server.Snapshot)
 		})
+	}
+}
+
+func TestAcceptanceRecipesValidateAsArtifacts(t *testing.T) {
+	t.Parallel()
+	recipes := Recipes()
+	if len(recipes) != 6 {
+		t.Fatalf("acceptance recipes=%d", len(recipes))
+	}
+	for name, recipe := range recipes {
+		if err := (thv1.RecipeArtifact{Recipe: recipe}).Validate(); err != nil {
+			t.Fatalf("acceptance recipe %s is not importable: %v", name, err)
+		}
 	}
 }
 

@@ -24,6 +24,8 @@ func (e *approvalEngine) image(r *http.Request) (*http.Response, error) {
 			return dockerResponse(404, `{}`), nil
 		}
 		return dockerResponse(200, `{"Id":"`+e.id+`"}`), nil
+	case "/images/" + e.id + "/json":
+		return dockerResponse(200, `{"Id":"`+e.id+`","Config":{"Env":["PATH=/image","SSL_CERT_FILE=/image/certs"]}}`), nil
 	case "/images/create":
 		if r.Method != http.MethodPost || r.URL.Query().Get("fromImage") != e.name || r.URL.Query().Get("tag") != e.digest {
 			return nil, fmt.Errorf("unapproved registry request %s %s", r.Method, r.URL)

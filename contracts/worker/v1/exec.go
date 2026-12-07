@@ -117,7 +117,7 @@ func (r ExecReq) validateTiming() error {
 }
 
 func invalidSlot(slot string) error {
-	return herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("slot", slot) //nolint:wrapcheck // shared error form
+	return herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("slot", slot)
 }
 
 func validArgs(args []string) bool {

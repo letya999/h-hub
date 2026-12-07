@@ -60,7 +60,7 @@ func freezeInactiveWorker(s *Server, ctx context.Context, l *log.L, c backend.Wo
 	if err != nil || paused {
 		return nil //nolint:nilerr // already frozen or uninspectable
 	}
-	active, err := workerRunningSession(s, ctx, w)
+	active, err := workerRunningSession(ctx, w, workerToken(s.deps.SelfKey, w.Generation))
 	if err != nil {
 		return fmt.Errorf("inspect worker activity: %w", err)
 	}
@@ -77,8 +77,7 @@ func freezeInactiveWorker(s *Server, ctx context.Context, l *log.L, c backend.Wo
 	return nil
 }
 
-func workerRunningSession(s *Server, ctx context.Context, w worker.Record) (bool, error) {
-	token := workerToken(s.deps.SelfKey, w.Generation)
+func workerRunningSession(ctx context.Context, w worker.Record, token string) (bool, error) {
 	peer := wv1.NewHTTPClient(wv1.SocketPath(w.Slot), token, 1500*time.Millisecond)
 	var list wv1.ListResp
 	if err := peer.DoLimit(ctx, httpapi.Call{Method: http.MethodPost, Path: wv1.ListPath,

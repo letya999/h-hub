@@ -1,6 +1,7 @@
 package svc
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -44,10 +45,8 @@ func startWorker(s *Server, ctx context.Context, w worker.Record) error {
 	if err := s.deps.Docker.InstallHardening(ctx, launch.Ref, hardening); err != nil {
 		return fmt.Errorf("install worker hardening policy: %w", err)
 	}
-	if recipe := launch.Profile.OCI; recipe != nil && recipe.Executor == "cli" {
-		if err := deliverCLI(s, ctx, w, recipe); err != nil {
-			return err
-		}
+	if err := deliverCLI(s, ctx, w, launch.Profile.OCI); err != nil {
+		return err
 	}
 	if len(plan.lease.slots) > 0 {
 		if err := deliverSkillCredentials(s, ctx, w, launch.Ref, plan.lease); err != nil {
@@ -112,12 +111,13 @@ func workerLaunch(s *Server, ctx context.Context, w worker.Record) (workerPlan, 
 	if err != nil {
 		return out, err
 	}
+	scope := w.Scope
 	if p.OCI != nil {
-		mounts = skillWorkerMounts(doc, "oci", mounts)
+		scope = cmp.Or(scope, "oci")
 	}
 	out.launch = backend.WorkerLaunch{Ref: backend.WorkerRef{Key: w.ID, Generation: w.Generation},
 		Profile: p, Adapter: s.deps.WorkerPolicy.Profiles["terminal"].Image, WorkspaceVol: s.deps.Storage.Workspace.Volume,
-		Workspace: skillWorkerMounts(doc, w.Scope, mounts), Slot: w.Slot}
+		Workspace: skillWorkerMounts(doc, scope, mounts), Slot: w.Slot, CredentialIssuer: s.deps.BrokerIssuer}
 	if w.Scope != "" && p.OCI == nil {
 		if err := appendSkillWorker(s, ctx, w, &out); err != nil {
 			return out, err
@@ -132,16 +132,13 @@ func workerToken(key []byte, generation string) string {
 	return hex.EncodeToString(tag.Sum(nil))
 }
 
-// workerHardening renders the Landlock workspace layout for cellinit:
-// read-write mounts are the only writable workspace paths; read-only
-// mounts stay reachable but immutable.
 func workerHardening(l backend.WorkerLaunch) (string, error) {
 	policy := struct {
 		RO []string `json:"ro"`
 		RW []string `json:"rw"`
 	}{RO: []string{}, RW: []string{"/workspace"}}
 	if l.Profile.OCI != nil {
-		policy.RO = append(policy.RO, "/app")
+		policy.RO = append(policy.RO, "/app", "/server")
 	}
 	for _, m := range l.Workspace {
 		target := "/workspace" + m.Path

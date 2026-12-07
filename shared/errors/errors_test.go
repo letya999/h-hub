@@ -76,10 +76,10 @@ func TestIsByCode(t *testing.T) {
 
 func TestRequire(t *testing.T) {
 	t.Parallel()
-	if err := Require(true, "err.invalid"); err != nil {
+	if err := Require(true, "err.invalid-arg"); err != nil {
 		t.Fatal("require true must pass")
 	}
-	err := Require(false, "err.invalid")
+	err := Require(false, "err.invalid-arg")
 	var e *Error
 	if !stderrors.As(err, &e) || e.Code != CodeInvalid {
 		t.Fatalf("require false code=%v", err)

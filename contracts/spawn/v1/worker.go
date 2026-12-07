@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+
+	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 )
 
@@ -24,7 +26,6 @@ const (
 	PinWorkerImageOp = "PinWorkerImage"
 )
 
-// AdmissionBody covers the operation and wire body with one signature.
 func (r ClaimWorkerReq) AdmissionBody(operation string) ([]byte, error) {
 	r.Admission = ""
 	data, err := json.Marshal(r)
@@ -35,12 +36,14 @@ func (r ClaimWorkerReq) AdmissionBody(operation string) ([]byte, error) {
 }
 
 type ClaimWorkerResp struct {
-	Worker     string `json:"worker"`
-	Generation string `json:"generation"`
-	Lease      string `json:"lease"`
-	Ready      bool   `json:"ready"`
-	SocketSlot int    `json:"socket_slot,omitempty"`
-	Token      string `json:"token,omitempty"`
+	Worker     string               `json:"worker"`
+	Generation string               `json:"generation"`
+	Lease      string               `json:"lease"`
+	Ready      bool                 `json:"ready"`
+	SocketSlot int                  `json:"socket_slot,omitempty"`
+	Token      string               `json:"token,omitempty"`
+	Recipient  *cv1.WorkerRecipient `json:"recipient,omitempty"`
+	Proof      string               `json:"proof,omitempty"`
 }
 
 type WorkerLeaseReq struct {
@@ -62,7 +65,6 @@ type WorkerLeaseResp struct {
 	OK bool `json:"ok"`
 }
 
-// VerifyWorkerReq verifies one worker key or seals and verifies a connector scope.
 type VerifyWorkerReq struct {
 	Owner  string `json:"owner"`
 	Space  string `json:"space"`
@@ -70,7 +72,6 @@ type VerifyWorkerReq struct {
 	Scope  string `json:"scope,omitempty"`
 }
 
-// VerifyWorkerResp is the owning service's absence verdict; Detail explains a negative.
 type VerifyWorkerResp struct {
 	Absent bool   `json:"absent"`
 	Detail string `json:"detail,omitempty"`
@@ -81,27 +82,37 @@ type WorkerHandlers struct {
 	Lease  func(context.Context, WorkerLeaseReq) (WorkerLeaseResp, error)
 	Verify func(context.Context, VerifyWorkerReq) (VerifyWorkerResp, error)
 	Pin    func(context.Context, ClaimWorkerReq) (struct{}, error)
+	Build  func(context.Context, wv1.PackageLock) (PackageImage, error)
+}
+
+type PackageImage struct {
+	Image string `json:"image"`
+}
+
+func BuildPackage(ctx context.Context, c *Client, lock wv1.PackageLock) (PackageImage, error) {
+	var out PackageImage
+	err := call(c.T, ctx, "BuildPackage", lock, &out)
+	return out, err
 }
 
 func (c *Client) PinWorkerImage(ctx context.Context, r ClaimWorkerReq) error {
-	return call(c, ctx, "PinWorkerImage", r, nil)
+	return call(c.T, ctx, "PinWorkerImage", r, nil)
 }
 
 func (c *Client) ClaimWorker(ctx context.Context, r ClaimWorkerReq) (ClaimWorkerResp, error) {
 	var out ClaimWorkerResp
-	err := call(c, ctx, "ClaimWorker", r, &out)
+	err := call(c.T, ctx, "ClaimWorker", r, &out)
 	return out, err
 }
 
 func (c *Client) WorkerLease(ctx context.Context, r WorkerLeaseReq) (WorkerLeaseResp, error) {
 	var out WorkerLeaseResp
-	err := call(c, ctx, "WorkerLease", r, &out)
+	err := call(c.T, ctx, "WorkerLease", r, &out)
 	return out, err
 }
 
-// VerifyWorker checks absence at the owning service.
 func (c *Client) VerifyWorker(ctx context.Context, r VerifyWorkerReq) (VerifyWorkerResp, error) {
 	var out VerifyWorkerResp
-	err := call(c, ctx, "VerifyWorker", r, &out)
+	err := call(c.T, ctx, "VerifyWorker", r, &out)
 	return out, err
 }

@@ -5,6 +5,8 @@ package locale
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -35,11 +37,7 @@ func FromCode(code string) Lang {
 // Lookup resolves a catalog key for a language. The boolean reports
 // whether the key exists.
 func Lookup(lang Lang, key string) (string, bool) {
-	cat, ok := catalogs[lang]
-	if !ok {
-		return "", false
-	}
-	s, ok := cat[key]
+	s, ok := catalogs[lang][key]
 	return s, ok
 }
 
@@ -64,22 +62,10 @@ func T(lang Lang, key string, args ...any) string {
 
 // Langs lists every language the catalogs cover.
 func Langs() []Lang {
-	out := make([]Lang, 0, len(catalogs))
-	for l := range catalogs {
-		out = append(out, l)
-	}
-	return out
+	return slices.Collect(maps.Keys(catalogs))
 }
 
 // Catalog exposes one language's key set for parity tests.
 func Catalog(lang Lang) map[string]string {
-	cat, ok := catalogs[lang]
-	if !ok {
-		return nil
-	}
-	out := make(map[string]string, len(cat))
-	for k, v := range cat {
-		out[k] = v
-	}
-	return out
+	return maps.Clone(catalogs[lang])
 }

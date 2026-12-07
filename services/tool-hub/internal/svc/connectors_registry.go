@@ -4,328 +4,417 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path"
-	"regexp"
+	"io/fs"
 	"slices"
-	"strings"
+	"time"
 
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
-	"gopkg.in/yaml.v3"
+	"github.com/letya999/h-hub/shared/fsm"
+	"github.com/letya999/h-hub/shared/store"
 )
 
-type registryDocument struct {
-	Servers []json.RawMessage `json:"servers"`
-}
-
-type registryEnvelope struct {
-	Server registryServer `json:"server"`
-}
-
-type registryServer struct {
-	Name        string         `json:"name"`
-	Title       string         `json:"title"`
-	Description string         `json:"description"`
-	Version     string         `json:"version"`
-	Packages    []registryPkg  `json:"packages"`
-	Meta        map[string]any `json:"_meta"`
-}
-
-type registryPkg struct {
-	RegistryType string `json:"registryType"`
-	Identifier   string `json:"identifier"`
-	RuntimeHint  string `json:"runtimeHint"`
-	RuntimeArgs  []struct {
-		Default string `json:"default"`
-	} `json:"runtimeArguments"`
-	Transport struct {
-		Type string `json:"type"`
-	} `json:"transport"`
-	Environment []struct {
-		Name     string `json:"name"`
-		IsSecret bool   `json:"isSecret"`
-	} `json:"environmentVariables"`
-}
-
-func readRegistry(source string) ([]registryServer, error) {
-	file := "platform/registries/" + source + ".registry"
-	data, err := platformFS.ReadFile(file)
+func putRecipe(ctx context.Context, db recipeWriter, r *thv1.Recipe) error {
+	raw, err := json.Marshal(r)
 	if err != nil {
-		return nil, fmt.Errorf("registry fixture %s: %w", source, err)
+		return fmt.Errorf("recipe encode: %w", err)
 	}
-	var doc registryDocument
-	if err := json.Unmarshal(data, &doc); err != nil {
-		return nil, fmt.Errorf("registry fixture %s parse: %w", source, err)
-	}
-	out := make([]registryServer, 0, len(doc.Servers))
-	for _, raw := range doc.Servers {
-		var envelope registryEnvelope
-		if err := json.Unmarshal(raw, &envelope); err == nil && envelope.Server.Name != "" {
-			out = append(out, envelope.Server)
-			continue
-		}
-		var direct registryServer
-		if err := json.Unmarshal(raw, &direct); err == nil && direct.Name != "" {
-			out = append(out, direct)
-		}
-	}
-	return out, nil
-}
-
-type recipeRef struct {
-	registry, name, version string
-}
-
-func parseRecipeRef(raw string) (recipeRef, error) {
-	head, version, ok := strings.Cut(raw, "@")
-	registry, name, ok2 := strings.Cut(head, ":")
-	if !ok || !ok2 || registry == "" || name == "" || version == "" || strings.Contains(version, "@") {
-		return recipeRef{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("field", "recipe") //nolint:wrapcheck // shared error form
-	}
-	return recipeRef{registry: registry, name: name, version: version}, nil
-}
-
-func recipeKey(r thv1.Recipe) string {
-	return r.Registry + ":" + r.Name + "@" + r.Version
-}
-
-func registryRecord(source, name, version string) (registryServer, error) {
-	servers, err := readRegistry(source)
-	if err != nil {
-		return registryServer{}, err
-	}
-	for _, server := range servers {
-		if server.Name == name && server.Version == version {
-			return server, nil
-		}
-	}
-	return registryServer{}, herrors.New(herrors.CodeNotFound, "err.not-found").With("kind", "recipe") //nolint:wrapcheck // shared error form
-}
-
-var imageDigestPin = regexp.MustCompile(`^[a-z0-9]+([.-][a-z0-9]+)*(:[0-9]+)?(/[a-z0-9]+([._-]+[a-z0-9]+)*)+@sha256:[0-9a-f]{64}$`)
-
-// draftRecipe derives the launch data from the structured record only. Every
-// collection that affects the digest is sorted before encoding.
-func draftRecipe(source string, server registryServer) (thv1.Recipe, error) {
-	selected, err := selectOCIRecipePackage(server.Packages)
-	if err != nil {
-		return thv1.Recipe{}, err
-	}
-	tools, err := reviewedRecipeTools(recipeRef{registry: source, name: server.Name, version: server.Version})
-	if err != nil {
-		return thv1.Recipe{}, err
-	}
-	out := thv1.Recipe{Registry: source, Name: server.Name, Version: server.Version,
-		Description: server.Description, Image: selected.Identifier, Executor: "mcp",
-		Argv:  append([]string{selected.RuntimeHint}, runtimeDefaults(selected)...),
-		Tools: tools, Hosts: registryHosts(server.Meta), SecretFields: recipeSecretFields(selected)}
-	out.Digest = recipeDigest(out)
-	return out, nil
-}
-
-func selectOCIRecipePackage(packages []registryPkg) (*registryPkg, error) {
-	var selected *registryPkg
-	for i := range packages {
-		p := &packages[i]
-		if p.RegistryType != "oci" || p.Transport.Type != "stdio" {
-			continue
-		}
-		if selected != nil {
-			return nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("field", "packages") //nolint:wrapcheck // shared error form
-		}
-		selected = p
-	}
-	if selected == nil || !imageDigestPin.MatchString(selected.Identifier) || !path.IsAbs(selected.RuntimeHint) {
-		return nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("field", "oci") //nolint:wrapcheck // shared error form
-	}
-	return selected, nil
-}
-
-func reviewedRecipeTools(ref recipeRef) (map[string]string, error) {
-	data, err := platformFS.ReadFile("platform/registry-tools.yaml")
-	if err != nil {
-		return nil, fmt.Errorf("read tool grants: %w", err)
-	}
-	var reviews map[string]map[string]string
-	if err := yaml.Unmarshal(data, &reviews); err != nil {
-		return nil, fmt.Errorf("parse tool grants: %w", err)
-	}
-	out := reviews[ref.registry+":"+ref.name+"@"+ref.version]
-	if len(out) == 0 {
-		return nil, herrors.New(herrors.CodeForbidden, "err.forbidden")
-	}
-	return out, nil
-}
-
-func recipeSecretFields(p *registryPkg) []string {
-	out := []string{}
-	for _, env := range p.Environment {
-		if env.IsSecret && env.Name != "" {
-			out = append(out, env.Name)
-		}
-	}
-	slices.Sort(out)
-	return slices.Compact(out)
-}
-
-func runtimeDefaults(p *registryPkg) []string {
-	out := make([]string, 0, len(p.RuntimeArgs))
-	for _, arg := range p.RuntimeArgs {
-		if arg.Default != "" {
-			out = append(out, arg.Default)
-		}
-	}
-	return out
-}
-
-func registryHosts(meta map[string]any) []string {
-	hosts := outboundHosts(meta)
-	for _, entry := range meta {
-		if child, ok := entry.(map[string]any); ok {
-			hosts = append(hosts, registryHosts(child)...)
-		}
-	}
-	slices.Sort(hosts)
-	return slices.Compact(hosts)
-}
-
-func outboundHosts(m map[string]any) []string {
-	permissions, ok := m["permissions"].(map[string]any)
-	if !ok {
+	err = db.QueryRowContext(ctx, `INSERT INTO recipe_catalog(registry,name,version,digest,recipe)
+		VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING RETURNING digest`,
+		r.Registry, r.Name, r.Version, r.Digest, raw).Scan(&r.Digest)
+	if err == nil {
 		return nil
 	}
-	network, ok := permissions["network"].(map[string]any)
-	if !ok {
-		return nil
+	if !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("recipe import store: %w", err)
 	}
-	outbound, ok := network["outbound"].(map[string]any)
-	if !ok {
-		return nil
-	}
-	list, ok := outbound["allow_host"].([]any)
-	if !ok {
-		return nil
-	}
-	out := make([]string, 0, len(list))
-	for _, item := range list {
-		if host, ok := item.(string); ok {
-			out = append(out, host)
-		}
-	}
-	return out
-}
-
-func recipeDigest(r thv1.Recipe) string {
-	copy := r
-	copy.Digest = ""
-	raw, err := json.Marshal(copy)
-	if err != nil {
-		panic("recipe digest: " + err.Error())
-	}
-	sum := sha256.Sum256(raw)
-	return hex.EncodeToString(sum[:])
-}
-
-type operatorRecipeFile struct {
-	Recipes []thv1.Recipe `yaml:"recipes"`
-}
-
-func operatorCatalog() ([]thv1.Recipe, error) {
-	data, err := platformFS.ReadFile("platform/operator-recipes.yaml")
-	if err != nil {
-		return nil, fmt.Errorf("operator recipe catalog: %w", err)
-	}
-	var doc operatorRecipeFile
-	if err := yaml.Unmarshal(data, &doc); err != nil {
-		return nil, fmt.Errorf("operator recipe catalog parse: %w", err)
-	}
-	for i := range doc.Recipes {
-		doc.Recipes[i].Digest = recipeDigest(doc.Recipes[i])
-	}
-	return doc.Recipes, nil
-}
-
-// SeedOperatorRecipes installs the bundled approved recipes in the catalog.
-func SeedOperatorRecipes(ctx context.Context, db *sql.DB) error {
-	recipes, err := operatorCatalog()
+	current, err := loadRecipe(ctx, db, r.Ref())
 	if err != nil {
 		return err
 	}
-	for _, recipe := range recipes {
-		if err := putRecipe(ctx, db, recipe); err != nil {
+	if current.ContentDigest() != r.ContentDigest() {
+		return herrors.New(herrors.CodeConflict, "err.stale")
+	}
+	r.Digest = current.Digest
+	return nil
+}
+
+type recipeWriter interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+func loadRecipe(ctx context.Context, db recipeWriter, key string) (thv1.Recipe, error) {
+	ref, err := thv1.ParseRecipeRef(key)
+	if err != nil {
+		return thv1.Recipe{}, fmt.Errorf("read recipe reference: %w", err)
+	}
+	var raw []byte
+	err = db.QueryRowContext(ctx, `SELECT recipe FROM recipe_catalog WHERE registry=$1 AND name=$2 AND version=$3`,
+		ref.Registry, ref.Name, ref.Version).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return thv1.Recipe{}, herrors.New(herrors.CodeNotFound, "err.not-found").With("kind", "recipe")
+	}
+	if err != nil {
+		return thv1.Recipe{}, fmt.Errorf("read recipe: %w", err)
+	}
+	wrappedValue, operationErr := thv1.DecodeRecipe(raw)
+	return wrappedValue, herrors.Context("load recipe", operationErr)
+}
+
+func catalogRecipes(ctx context.Context, db *sql.DB, state string) ([]thv1.Recipe, error) {
+	rows, err := db.QueryContext(ctx, `SELECT recipe `+recipeCatalogJoin+`
+		WHERE m.state=$1`, state)
+	if err != nil {
+		return nil, fmt.Errorf("list installed recipes: %w", err)
+	}
+	return store.CollectRows(rows, nil, func(row store.RowScanner) (thv1.Recipe, error) {
+		var raw []byte
+		if err := row.Scan(&raw); err != nil {
+			return thv1.Recipe{}, err
+		}
+		return thv1.DecodeRecipe(raw)
+	})
+}
+
+func installedRecipes(ctx context.Context, db *sql.DB) ([]thv1.Recipe, error) {
+	return catalogRecipes(ctx, db, recipePublished)
+}
+
+type recipeRevision struct {
+	recipe                                    thv1.Recipe
+	state, source, sourceRevision, supersedes string
+	differences                               []string
+}
+
+func (r recipeRevision) matchesDraft(digest string) bool {
+	return r.state == recipePublished || r.state == recipeDraft && r.recipe.Digest == digest
+}
+
+const recipeCatalogJoin = `FROM recipe_catalog r JOIN fsm.machines m ON m.kind='connector-recipe' AND m.id=r.recipe_ref `
+const recipeRevisionSelect = `SELECT r.recipe,m.state,r.source_key,r.source_revision,COALESCE(r.supersedes,''),r.differences ` + recipeCatalogJoin
+
+func readRecipeRevision(row store.RowScanner) (recipeRevision, error) {
+	var r recipeRevision
+	var raw, diff []byte
+	err := row.Scan(&raw, &r.state, &r.source, &r.sourceRevision, &r.supersedes, &diff)
+	if errors.Is(err, sql.ErrNoRows) {
+		return r, herrors.New(herrors.CodeNotFound, "err.not-found")
+	}
+	if err != nil {
+		return r, fmt.Errorf("read recipe revision: %w", err)
+	}
+	r.recipe, err = thv1.DecodeRecipe(raw)
+	if err != nil {
+		return r, fmt.Errorf("read recipe content: %w", err)
+	}
+	if err := json.Unmarshal(diff, &r.differences); err != nil {
+		return r, fmt.Errorf("read recipe differences: %w", err)
+	}
+	return r, nil
+}
+
+func recipeRevisionByRef(ctx context.Context, db recipeWriter, key string) (recipeRevision, error) {
+	if _, err := thv1.ParseRecipeRef(key); err != nil {
+		return recipeRevision{}, fmt.Errorf("read recipe reference: %w", err)
+	}
+	return readRecipeRevision(db.QueryRowContext(ctx, recipeRevisionSelect+"WHERE r.recipe_ref=$1", key))
+}
+
+func publishedRecipe(ctx context.Context, db recipeWriter, source string) (recipeRevision, error) {
+	r, err := readRecipeRevision(db.QueryRowContext(ctx, recipeRevisionSelect+"WHERE r.source_key=$1 AND m.state='published' ORDER BY r.reviewed_at DESC, r.version DESC LIMIT 1", source))
+	return r, err
+}
+
+func lockRecipeSource(ctx context.Context, tx *sql.Tx, source string) error {
+	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtextextended($1,2))", source); err != nil {
+		return fmt.Errorf("serialize recipe source: %w", err)
+	}
+	return nil
+}
+
+type recipeDraftInput struct {
+	recipe   thv1.Recipe
+	now      time.Time
+	source   string
+	revision bool
+	catalog  bool
+}
+
+func recordRecipeDraft(ctx context.Context, tx *sql.Tx, in recipeDraftInput) (recipeRevision, error) {
+	r := in.recipe
+	source, err := recipeSource(ctx, tx, in)
+	if err != nil {
+		return recipeRevision{}, err
+	}
+	content := r.ContentDigest()
+	if err := lockRecipeSource(ctx, tx, source); err != nil {
+		return recipeRevision{}, err
+	}
+	base, err := publishedRecipe(ctx, tx, source)
+	if err != nil && herrors.CodeOf(err) != herrors.CodeNotFound {
+		return base, err
+	}
+	if matchesPublishedRevision(base, r, content, in.catalog) {
+		return base, nil
+	}
+	current, err := findRecipeDraft(ctx, tx, &r, draftIdentity{content: content, base: recipeBaseRef(base), revised: in.revision})
+	if herrors.CodeOf(err) != herrors.CodeNotFound {
+		return current, err
+	}
+	r.Digest = r.ContentDigest()
+	draft := recipeRevision{recipe: r, state: recipeDraft, source: source, sourceRevision: content}
+	if base.state != "" {
+		draft.supersedes, draft.differences = base.recipe.Ref(), thv1.RecipeDifferences(base.recipe, r)
+	}
+	return draft, insertRecipeDraft(ctx, tx, &draft, in.now)
+}
+
+func recipeSource(ctx context.Context, tx *sql.Tx, in recipeDraftInput) (string, error) {
+	if in.source != "" {
+		return in.source, nil
+	}
+	r := in.recipe
+	source := r.Registry + ":" + r.Name
+	if r.Registry != "platform" {
+		return source, nil
+	}
+	err := tx.QueryRowContext(ctx, `SELECT source_key FROM recipe_catalog
+		WHERE registry='platform' AND name=$1 ORDER BY created_at,version LIMIT 1`, r.Name).Scan(&source)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("read shipped recipe source: %w", err)
+	}
+	return source, nil
+}
+
+func matchesPublishedRevision(base recipeRevision, r thv1.Recipe, content string, catalog bool) bool {
+	if base.state != recipePublished {
+		return false
+	}
+	return base.sourceRevision == content || catalog && base.sourceRevision == "" &&
+		base.recipe.Ref() == r.Ref() && thv1.MatchesCatalogLaunch(base.recipe, r)
+}
+
+type draftIdentity struct {
+	content, base string
+	revised       bool
+}
+
+func findRecipeDraft(ctx context.Context, tx *sql.Tx, r *thv1.Recipe, identity draftIdentity) (recipeRevision, error) {
+	current, err := recipeRevisionByRef(ctx, tx, r.Ref())
+	retired := herrors.CodeOf(err) == herrors.CodeInvalid
+	if err != nil && (!retired || !identity.revised) {
+		return current, err
+	}
+	if !retired && (current.sourceRevision == identity.content || current.recipe.ContentDigest() == identity.content) &&
+		(current.state != recipeDraft || current.supersedes == identity.base) {
+		return current, nil
+	}
+	if !identity.revised {
+		return current, herrors.New(herrors.CodeConflict, "err.stale")
+	}
+	suffix := sha256.Sum256([]byte(identity.content + identity.base))
+	r.Version = r.Version[:min(len(r.Version), 148)] + fmt.Sprintf("+revision.%x", suffix[:8])
+	current, err = recipeRevisionByRef(ctx, tx, r.Ref())
+	if err == nil && current.sourceRevision != identity.content {
+		return current, herrors.ErrStale
+	}
+	return current, err
+}
+
+func insertRecipeDraft(ctx context.Context, tx *sql.Tx, draft *recipeRevision, now time.Time) error {
+	r := &draft.recipe
+	if err := putRecipe(ctx, tx, r); err != nil {
+		return err
+	}
+	diff, err := json.Marshal(draft.differences)
+	if err != nil {
+		return fmt.Errorf("encode recipe differences: %w", err)
+	}
+	provenance := r.Source.URL
+	if provenance == "" {
+		provenance = r.Ref()
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE recipe_catalog SET source_key=$2, provenance=$3, source_revision=$4,
+	supersedes=NULLIF($5,''), differences=$6 WHERE recipe_ref=$1`,
+		r.Ref(), draft.source, provenance, draft.sourceRevision, draft.supersedes, diff); err != nil {
+		return fmt.Errorf("record recipe provenance: %w", err)
+	}
+	if err := recipeMachine.Create(ctx, tx, hubClock{func() time.Time { return now }},
+		fsm.CreateReq{ID: r.Ref(), Initial: recipeDraft, Actor: "tool-hub"}); err != nil {
+		return fmt.Errorf("open recipe draft: %w", err)
+	}
+	return nil
+}
+
+type recipePublication struct {
+	recipe                thv1.Recipe
+	draftDigest, reviewer string
+	grants                []string
+	now                   time.Time
+}
+
+func publishRecipe(ctx context.Context, tx *sql.Tx, p recipePublication) error {
+	if p.reviewer == "" || !slices.Contains(p.grants, "connectors.review") {
+		return herrors.New(herrors.CodeForbidden, "err.tool-denied")
+	}
+	return transitionRecipePublication(ctx, tx, p)
+}
+
+func transitionRecipePublication(ctx context.Context, tx *sql.Tx, p recipePublication) error {
+	draft, err := recipeRevisionByRef(ctx, tx, p.recipe.Ref())
+	if err != nil {
+		return err
+	}
+	if err := lockRecipeSource(ctx, tx, draft.source); err != nil {
+		return err
+	}
+	draft, err = recipeRevisionByRef(ctx, tx, p.recipe.Ref())
+	if err != nil {
+		return err
+	}
+	if draft.state == recipePublished && draft.recipe.Digest == p.recipe.Digest {
+		return nil
+	}
+	if draft.state != recipeDraft || draft.recipe.Digest != p.draftDigest || len(p.recipe.Inventory.Tools) == 0 {
+		return herrors.ErrStale
+	}
+	if err := supersedeRecipeSource(ctx, tx, draft, p); err != nil {
+		return err
+	}
+	return stepRecipe(ctx, tx, fsm.Request{ID: p.recipe.Ref(), Event: "publish", Actor: p.reviewer, At: p.now}, &p.recipe)
+}
+
+func recipeBaseRef(base recipeRevision) string {
+	if base.state == recipePublished {
+		return base.recipe.Ref()
+	}
+	return ""
+}
+
+func supersedeRecipeSource(ctx context.Context, tx *sql.Tx, draft recipeRevision, p recipePublication) error {
+	base, err := publishedRecipe(ctx, tx, draft.source)
+	if err != nil && herrors.CodeOf(err) != herrors.CodeNotFound {
+		return err
+	}
+	if recipeBaseRef(base) != draft.supersedes {
+		return herrors.ErrStale
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT recipe_ref `+recipeCatalogJoin+`
+		WHERE r.source_key=$1 AND m.state='published' ORDER BY r.version`, draft.source)
+	if err != nil {
+		return fmt.Errorf("read recipes to supersede: %w", err)
+	}
+	refs, err := store.CollectRows(rows, nil, func(row store.RowScanner) (string, error) {
+		var ref string
+		err := row.Scan(&ref)
+		return ref, err
+	})
+	if err != nil {
+		return fmt.Errorf("list recipes to supersede: %w", err)
+	}
+	for _, ref := range refs {
+		if err := stepRecipe(ctx, tx, fsm.Request{ID: ref, Event: "replace", Actor: p.reviewer, At: p.now}, nil); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func putRecipe(ctx context.Context, db *sql.DB, r thv1.Recipe) error {
-	raw, err := json.Marshal(r)
+func retireRecipe(ctx context.Context, tx *sql.Tx, key, actor string, now time.Time) error {
+	r, err := recipeRevisionByRef(ctx, tx, key)
 	if err != nil {
-		return fmt.Errorf("recipe encode: %w", err)
+		return err
 	}
-	result, err := db.ExecContext(ctx, `INSERT INTO recipe_catalog(registry,name,version,digest,recipe)
-		VALUES($1,$2,$3,$4,$5) ON CONFLICT(registry,name,version) DO UPDATE
-		SET digest=recipe_catalog.digest WHERE recipe_catalog.digest=excluded.digest`,
-		r.Registry, r.Name, r.Version, r.Digest, raw)
+	if err := lockRecipeSource(ctx, tx, r.source); err != nil {
+		return err
+	}
+	current, err := recipeRevisionByRef(ctx, tx, key)
+	if err != nil || current.state == "retired" {
+		return err
+	}
+	return recipeMachine.Transition(ctx, tx, fsm.Request{ID: key, Event: "retire", Actor: actor, At: now}, nil)
+}
+
+func stepRecipe(ctx context.Context, tx *sql.Tx, req fsm.Request, published *thv1.Recipe) error {
+	if published == nil {
+		return recipeMachine.Transition(ctx, tx, req, nil)
+	}
+	return recipeMachine.Transition(ctx, tx, req, func(ctx context.Context, tx *sql.Tx, change fsm.Change) error {
+		raw, err := json.Marshal(published)
+		if err != nil {
+			return fmt.Errorf("encode published recipe: %w", err)
+		}
+		_, err = tx.ExecContext(ctx, `UPDATE recipe_catalog SET reviewed_by=$2, reviewed_at=$3, recipe=$4, digest=$5
+			WHERE recipe_ref=$1`, change.ID, req.Actor, req.At, raw, published.Digest)
+		if err != nil {
+			return fmt.Errorf("record reviewed recipe: %w", err)
+		}
+		return nil
+	})
+}
+
+func requirePublishedRecipe(ctx context.Context, tx *sql.Tx, key string) error {
+	var state string
+	err := tx.QueryRowContext(ctx, "SELECT m.state "+recipeCatalogJoin+"WHERE r.recipe_ref=$1 FOR SHARE OF m", key).Scan(&state)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && state != recipePublished {
+		return herrors.ErrStale
+	}
 	if err != nil {
-		return fmt.Errorf("recipe import store: %w", err)
-	}
-	count, err := result.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("recipe import result: %w", err)
-	}
-	if count == 0 {
-		return herrors.New(herrors.CodeConflict, "err.stale")
+		return fmt.Errorf("check recipe admission: %w", err)
 	}
 	return nil
 }
 
-func loadRecipe(ctx context.Context, db *sql.DB, key string) (thv1.Recipe, error) {
-	ref, err := parseRecipeRef(key)
-	if err != nil {
-		return thv1.Recipe{}, err
+func recordShippedRecipes(ctx context.Context, tx *sql.Tx, recipes []thv1.Recipe, now time.Time) error {
+	for _, recipe := range recipes {
+		if err := recordShippedRecipe(ctx, tx, recipe, now); err != nil {
+			return err
+		}
 	}
-	var raw []byte
-	err = db.QueryRowContext(ctx, `SELECT recipe FROM recipe_catalog WHERE registry=$1 AND name=$2 AND version=$3`,
-		ref.registry, ref.name, ref.version).Scan(&raw)
-	if errors.Is(err, sql.ErrNoRows) {
-		return thv1.Recipe{}, herrors.New(herrors.CodeNotFound, "err.not-found").With("kind", "recipe") //nolint:wrapcheck // shared error form
-	}
-	if err != nil {
-		return thv1.Recipe{}, fmt.Errorf("read recipe: %w", err)
-	}
-	var out thv1.Recipe
-	if err := json.Unmarshal(raw, &out); err != nil {
-		return thv1.Recipe{}, fmt.Errorf("recipe decode: %w", err)
-	}
-	return out, nil
+	return nil
 }
 
-func installedRecipes(ctx context.Context, db *sql.DB) ([]thv1.Recipe, error) {
-	rows, err := db.QueryContext(ctx, "SELECT recipe FROM recipe_catalog")
+func recordShippedRecipe(ctx context.Context, tx *sql.Tx, recipe thv1.Recipe, now time.Time) error {
+	source := ""
+	if recipe.Registry != "platform" {
+		source = recipe.Registry + ":" + recipe.Name
+	}
+	if recipe.Source.URL == "" {
+		recipe.Source.URL = recipe.Ref()
+	}
+	recipe.Registry = "platform"
+	if !recipe.Compatible() {
+		return herrors.New(herrors.CodeInvalid, "err.invalid-arg")
+	}
+	r, err := recordRecipeDraft(ctx, tx, recipeDraftInput{recipe: recipe, now: now, source: source, revision: true})
+	if err != nil || r.state != recipeDraft || r.supersedes != "" {
+		return err
+	}
+	var prior bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM recipe_catalog WHERE source_key=$1 AND reviewed_at IS NOT NULL)`,
+		r.source).Scan(&prior); err != nil {
+		return fmt.Errorf("check previous release review: %w", err)
+	}
+	if prior {
+		return nil
+	}
+	return stepRecipe(ctx, tx, fsm.Request{ID: r.recipe.Ref(), Event: "publish", Actor: "release-review", At: now}, &r.recipe)
+}
+
+// LoadShippedRecipes validates the folder before recording any release artifact.
+func LoadShippedRecipes(ctx context.Context, db *sql.DB, folder fs.FS, now time.Time) error {
+	recipes, err := thv1.ReadRecipeFolder(folder)
 	if err != nil {
-		return nil, fmt.Errorf("list installed recipes: %w", err)
+		return fmt.Errorf("read release artifacts: %w", err)
 	}
-	defer rows.Close() //nolint:errcheck // read-only rows
-	var out []thv1.Recipe
-	for rows.Next() {
-		var raw []byte
-		if err := rows.Scan(&raw); err != nil {
-			return nil, fmt.Errorf("read installed recipe: %w", err)
-		}
-		var recipe thv1.Recipe
-		if err := json.Unmarshal(raw, &recipe); err != nil {
-			return nil, fmt.Errorf("decode installed recipe: %w", err)
-		}
-		out = append(out, recipe)
+	if len(recipes) == 0 {
+		return nil
 	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("list installed recipes: %w", err)
-	}
-	return out, nil
+	return store.ExecTransaction(ctx, db, func(tx *sql.Tx) error {
+		return recordShippedRecipes(ctx, tx, recipes, now)
+	})
 }

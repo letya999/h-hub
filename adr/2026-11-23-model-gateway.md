@@ -1,6 +1,6 @@
 # model-gateway: relay, ceilings and accounting
 
-Status: accepted (owner decision, phase 6 closeout).
+Status: accepted.
 
 ## Context
 
@@ -37,6 +37,9 @@ CLIProxyAPI is the real upstream: pinned image on the egress network
 credential-broker as `cred://builtin/platform/cliproxy-key`, its OAuth
 session in cliproxy-auth. The scripted model rides the same route
 shape for checks and CI.
+The local `cliproxy-up` command records the opt-in in
+`.local/cliproxy-<project>.yaml`. Later `just up` uses that overlay and
+enables the profile in the same Compose project.
 
 ## Rejected
 
@@ -55,3 +58,7 @@ shape for checks and CI.
 - adr.model-gateway.route-key-lease — `TestRouteKeyLeasesFromBroker` (unit)
 - adr.model-gateway.spec-per-call — `TestModelChannelCommands` (e2e)
 - adr.model-gateway.run-token-bound — `TestForgedRunTokenRefused` (e2e)
+
+## Owner decision
+
+2026-12-07. Retire GitHub Live checks. Nightly uses the scripted model.

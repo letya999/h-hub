@@ -11,9 +11,7 @@ func SkillSourceOp(handle func(context.Context, SkillSourceReq) (SkillSourceResp
 }
 
 func ChangeSkillSource(c *Client, ctx context.Context, req SkillSourceReq) (SkillSourceResp, error) {
-	var out SkillSourceResp
-	err := c.call(ctx, "SkillSource", req, &out)
-	return out, err
+	return call(ctx, c, "SkillSource", req, new(SkillSourceResp))
 }
 
 const (
