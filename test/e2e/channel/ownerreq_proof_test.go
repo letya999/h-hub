@@ -131,8 +131,8 @@ func TestOwnerApprovalOutcomes(t *testing.T) {
 	mark := "appr"
 	f := newWorkspaceProof(t, "mock_orp_"+mark+Nonce)
 	f.activate("user", `{"grants":{"allow":["tools.use"]}}`)
-	f.activate("platform", `{"tools":{"core":["probe","ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage","connectors.review"]}}`)
-	f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.review"]},"config":{"approvals":{"mode":"ask"}},"tools":{"connectors":["approval-yes","approval-no"]}}`)
+	f.activate("platform", `{"tools":{"core":["probe","ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage","connectors.use","connectors.review"]}}`)
+	f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.use","connectors.review"]},"config":{"approvals":{"mode":"ask"}},"tools":{"connectors":["approval-yes","approval-no"]}}`)
 	recipe := importReferenceRecipe(t, "reference-time").Ref()
 	owner := f.scope.Owner
 	cl := svcToolClient(t, "task-engine", mark)

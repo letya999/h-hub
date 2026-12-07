@@ -72,10 +72,10 @@ func newKeyringProof(t *testing.T) keyringProof {
 	}
 	s := connectorFormTestBroker(t)
 	b := cv1.ConnectorBinding{Request: "request-keyring-managed", Owner: "alice", Space: "space-keyring",
-		Recipe: "remote:keyring-fixture@1", Scope: "approved-keyring-use", Fields: "api_key", Capability: "connectors.manage"}
-	p := cv1.ConnectorBindingPlan{Connector: "connector-keyring-managed", Digest: strings.Repeat("a", 64), Requirement: "api",
+		Recipe: "remote:keyring-fixture@1", Scope: "approved-keyring-use", Fields: "api_key", Capability: "connectors.use"}
+	p := cv1.ConnectorBindingPlan{Target: "fixture", Connector: "connector-keyring-managed", Digest: strings.Repeat("a", 64), Requirement: "api",
 		Provider: "https://fixture.example", Purpose: strings.Repeat("b", 64), Destination: "https://fixture.example/mcp",
-		Operation: "mcp", Consumer: "egress-gateway", Capabilities: "connectors.manage"}
+		Operation: "mcp", Consumer: "egress-gateway", Capabilities: "connectors.use"}
 	b.Pin = p.Pin()
 	external := keyring.ExternalItem{Source: "system", Owner: b.Owner, Space: b.Space, Provider: p.Provider, Purpose: p.Purpose}
 	good, missing := external, external

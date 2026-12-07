@@ -124,7 +124,7 @@ func (s *Server) invoke(ctx context.Context, r thv1.InvokeReq) (thv1.InvokeResp,
 		return replay, err
 	}
 	external := d.ts.Executor != "" || strings.HasPrefix(r.Tool, "conn_")
-	if external && !slices.EqualFunc(d.receipt.Caps, []string{".read"}, strings.HasSuffix) || slices.Contains(reviewedEffects, r.Tool) {
+	if external && !strings.HasSuffix(projectedConnectorDef(c).Capability, ".read") || slices.Contains(reviewedEffects, r.Tool) {
 		pending, err := approveToolEffect(ctx, s, c, ownerreq.ActionProposal{})
 		if pending != nil || err != nil {
 			return thv1.InvokeResp{Result: pending, Receipt: d.receipt, OwnerApproval: pending != nil}, err

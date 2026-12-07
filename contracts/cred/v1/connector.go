@@ -109,7 +109,7 @@ type SettleConnectorFormReq struct {
 
 type AcquireConnectorReq struct {
 	Binding                       ConnectorBinding
-	Verify                        bool
+	Verify, InspectInventory      bool
 	Destination, Operation, Route string
 }
 

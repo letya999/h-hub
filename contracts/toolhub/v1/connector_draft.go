@@ -316,8 +316,8 @@ type BeginConnectorResult struct {
 	Error     string            `json:"error,omitempty"`
 }
 
-func ConnectorReadyMessage(selection Selection, target string) string {
-	if !selection.SelectsConnector(target) {
+func ConnectorReadyMessage(selection Selection, target string, grants []string) string {
+	if !selection.SelectsConnector(target) || !slices.Contains(grants, ConnectorUse) {
 		return "channel.connector-unselected"
 	}
 	return "channel.connector-ready"

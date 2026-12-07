@@ -22,11 +22,11 @@ func (c Client) ConnectorFormAccounts(ctx context.Context, r SubmitConnectorForm
 
 // ConnectorBindingPlan is the approved use, including the account compatibility key.
 type ConnectorBindingPlan struct {
-	Connector, Digest, Requirement string
-	Provider, Purpose              string
-	Destination, Operation         string
-	Consumer                       string
-	WorkerPin, Capabilities        string `json:",omitempty"`
+	Connector, Target, Digest, Requirement string
+	Provider, Purpose                      string
+	Destination, Operation                 string
+	Consumer                               string
+	WorkerPin, Capabilities                string `json:",omitempty"`
 }
 
 type ConnectorPin struct {
@@ -49,11 +49,12 @@ func (b ConnectorBinding) EqualIntake(other ConnectorBinding) bool {
 	return b == other
 }
 
+var connectorTarget = regexp.MustCompile(`^[a-z0-9-]+$`)
 var credentialDigest = regexp.MustCompile(`^[a-f0-9]{64}$`)
 var credentialAccount = regexp.MustCompile(`^account-[a-zA-Z0-9]{16,64}$`)
 
 func (p ConnectorBindingPlan) Valid() bool {
-	return ValidConnectorRequest(p.Connector) && credentialDigest.MatchString(p.Digest) &&
+	return ValidConnectorRequest(p.Connector) && connectorTarget.MatchString(p.Target) && credentialDigest.MatchString(p.Digest) &&
 		connectorField.MatchString(p.Requirement) && credentialDigest.MatchString(p.Purpose) &&
 		validPlanText(p.Provider) && validPlanText(p.Destination) && validPlanText(p.Operation) &&
 		p.Consumer == "egress-gateway" && len(p.Capabilities) <= 1024 &&

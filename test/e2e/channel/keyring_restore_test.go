@@ -26,8 +26,8 @@ func TestRestoreDrillReconcilesLiveKeyringBindings(t *testing.T) {
 	serveFormMCP(t, formPeer{name: peer, header: "Bearer " + secret})
 	f := newWorkspaceProof(t, "credential-restore-"+Nonce)
 	f.activate("user", `{"grants":{"allow":["tools.use"]}}`)
-	f.activate("platform", `{"tools":{"core":["probe","ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage","connectors.review"]}}`)
-	p := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.review"]},"config":{"approvals":{"mode":"ask"}},"tools":{"connectors":["restorekeep","restorerevoke","restoreexternal"]}}`)
+	f.activate("platform", `{"tools":{"core":["probe","ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage","connectors.use","connectors.review"]}}`)
+	p := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.use","connectors.review"]},"config":{"approvals":{"mode":"ask"}},"tools":{"connectors":["restorekeep","restorerevoke","restoreexternal"]}}`)
 	endpoint := "https://" + peer + ".mcp.hhub.invalid/mcp"
 	retained := bindForRestore(t, f, p.Digest, "restorekeep", endpoint, secret)
 	revoked := bindForRestore(t, f, p.Digest, "restorerevoke", endpoint, secret)

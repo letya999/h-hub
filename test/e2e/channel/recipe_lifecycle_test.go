@@ -46,8 +46,8 @@ func recipeLifecycleOwner(t *testing.T, owner, target string, review bool) (*wor
 	t.Helper()
 	f := newWorkspaceProof(t, owner)
 	f.activate("user", `{"grants":{"allow":["tools.use"]}}`)
-	f.activate("platform", `{"tools":{"core":["probe","ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage","connectors.review"]}}`)
-	grants := []string{"tools.use", "connectors.manage"}
+	f.activate("platform", `{"tools":{"core":["probe","ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage","connectors.use","connectors.review"]}}`)
+	grants := []string{"tools.use", "connectors.manage", "connectors.use"}
 	if review {
 		grants = append(grants, "connectors.review")
 	}

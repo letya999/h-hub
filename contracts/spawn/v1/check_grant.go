@@ -3,8 +3,8 @@ package v1
 import "context"
 
 type CheckGrantReq struct {
-	Owner, Space string
-	Capabilities []string
+	Owner, Space, ConnectorTarget string
+	Capabilities                  []string
 }
 
 type CheckGrantResp struct {

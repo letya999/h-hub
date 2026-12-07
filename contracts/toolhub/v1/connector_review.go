@@ -36,11 +36,12 @@ type ConnectorReview struct {
 
 func (r *ConnectorReview) SelectConnectionTools(grants []string, selected bool) {
 	r.connectionTools = make(map[string]string)
-	if selected {
-		for tool, grant := range r.Recipe.Inventory.Tools {
-			if slices.Contains(grants, grant) {
-				r.connectionTools[tool] = grant
-			}
+	if !selected || !slices.Contains(grants, ConnectorUse) {
+		return
+	}
+	for tool, capability := range r.Recipe.Inventory.Tools {
+		if grant := connectorToolGrant(capability); slices.Contains(grants, grant) {
+			r.connectionTools[tool] = grant
 		}
 	}
 }
@@ -99,18 +100,6 @@ func (r ConnectorReview) DiscoveredTools(prior, inventory string, schemas map[st
 	}
 	r.Recipe.Inventory.Descriptions = descriptions
 	return r, nil
-}
-
-func ConnectorReviewGranted(r Recipe, installed bool, grants []string) bool {
-	if !installed {
-		return slices.Contains(grants, "connectors.review")
-	}
-	for _, capability := range r.Inventory.Tools {
-		if slices.Contains(grants, capability) {
-			return true
-		}
-	}
-	return false
 }
 
 func (r ConnectorReview) Preview(lang locale.Lang) (string, string, error) {

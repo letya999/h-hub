@@ -42,7 +42,7 @@ func expiryForm(t *testing.T, s connectorFormOps, name string) cv1.SubmitConnect
 	t.Helper()
 	b := cv1.ConnectorBinding{Request: "expiry-" + name, Owner: "owner", Space: "space",
 		Recipe: "remote:proof@1", Scope: "scope-" + name, Fields: "api_key"}
-	plan := cv1.ConnectorBindingPlan{Connector: "connector-" + name, Digest: strings.Repeat("a", 64),
+	plan := cv1.ConnectorBindingPlan{Target: "fixture", Connector: "connector-" + name, Digest: strings.Repeat("a", 64),
 		Requirement: "api", Provider: "https://issuer.example", Purpose: strings.Repeat("b", 64),
 		Destination: "https://issuer.example/mcp", Operation: "mcp", Consumer: "egress-gateway"}
 	form := openAccountForm(t, s, b, plan)

@@ -127,7 +127,7 @@ Egress zone · Postgres. Route model requests and enforce spend ceilings.
 
 Secret zone · SQLCipher. Hold secrets and issue short-lived leases.
 
-- Credential versions, audit events, boot metadata and skill credential bindings. Resolves and revokes scoped leases.
+- Owns credentials, audit, boot metadata and skill bindings. Connector leases recheck grants and selection.
 - Boundary. Tool-hub admits tools and spawn-controller supervises work. Neither owns raw credential storage.
 - Owns paired intake, credential versions and bindings. Connector v1 assigns OAuth and the QR, 2FA and
   15-minute expiry states of the form to credential-broker. The credential binding pins the

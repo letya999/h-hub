@@ -33,8 +33,8 @@ func TestTrustedCLIUsesApprovedCredentialFile(t *testing.T) {
 	ref := installFileProofRecipe(t)
 	f := newWorkspaceProof(t, "file-credential-"+Nonce)
 	f.activate("user", `{"grants":{"allow":["tools.use"]}}`)
-	f.activate("platform", `{"tools":{"core":["ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage","connectors.review"]}}`)
-	p := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.review"]},"tools":{"connectors":["fileproof"]}}`)
+	f.activate("platform", `{"tools":{"core":["ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage","connectors.use","connectors.review"]}}`)
+	p := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.use","connectors.review"]},"tools":{"connectors":["fileproof"]}}`)
 	input := f.load("connect-file", []workspaceStep{
 		{Calls: []workspaceCall{{"connectors_begin", fmt.Sprintf(`{"recipe":%q,"target":"fileproof"}`, ref)}}},
 		{ToolResult: `"state":"pending"`, Respond: "File credential review pending."},

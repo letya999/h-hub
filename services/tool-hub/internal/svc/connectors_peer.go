@@ -15,7 +15,7 @@ import (
 )
 
 func useConnectorPeer(ctx context.Context, s *Server, conn connectorRow, in connectorWorkerCall, use func(string) (json.RawMessage, error)) (json.RawMessage, error) {
-	plan := thv1.CredentialPlan(in.recipe, conn.id)
+	plan := thv1.CredentialPlan(in.recipe, conn.id, conn.target)
 	if in.recipe.WorkerProfile().WorkerCredentialPin() == "" {
 		return use("")
 	}
@@ -28,7 +28,7 @@ func useConnectorPeer(ctx context.Context, s *Server, conn connectorRow, in conn
 	}
 	lease, err := broker.SealWorkerCredential(ctx, cv1.WorkerCredentialReq{Recipient: *in.worker.Recipient, Proof: in.worker.Proof, Fields: workerFields(in.recipe),
 		AcquireConnectorReq: cv1.AcquireConnectorReq{Binding: thv1.ConnectorOperationBinding(in.recipe, connectorBinding(conn), in.actual),
-			Destination: plan.Destination, Operation: plan.Operation}})
+			Destination: plan.Destination, Operation: plan.Operation, InspectInventory: in.actual == ""}})
 	if err != nil {
 		return nil, fmt.Errorf("seal connector credential: %w", err)
 	}

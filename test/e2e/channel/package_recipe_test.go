@@ -84,8 +84,8 @@ func checkGitLaunch(t *testing.T, ref, commit string) {
 	t.Helper()
 	f := newWorkspaceProof(t, "git-package-"+Nonce)
 	f.activate("user", `{"grants":{"allow":["tools.use"]}}`)
-	f.activate("platform", `{"tools":{"core":["ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage","connectors.review"]}}`)
-	active := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.review"]},"tools":{"connectors":["gitsource"]}}`)
+	f.activate("platform", `{"tools":{"core":["ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage","connectors.use","connectors.review"]}}`)
+	active := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.use","connectors.review"]},"tools":{"connectors":["gitsource"]}}`)
 	const git = "https://github.com/octocat/Hello-World/tree/"
 	client, run := probeClient(t, f, active.Digest)
 	args := fmt.Sprintf(`{"recipe":%q,"target":"unreviewed"}`, git+strings.Repeat("a", 40))

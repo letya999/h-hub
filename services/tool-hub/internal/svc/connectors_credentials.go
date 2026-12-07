@@ -93,7 +93,7 @@ func connectorOriginForm(a ownerreq.ApprovedAction, b cv1.ConnectorBinding, now 
 
 func connectorBinding(conn connectorRow) cv1.ConnectorBinding {
 	return thv1.PinConnectorBinding(cv1.ConnectorBinding{Request: conn.request, Owner: conn.owner, Space: conn.space,
-		Recipe: conn.key, Scope: conn.credentialScope, Fields: conn.fields}, conn.id, conn.draft)
+		Recipe: conn.key, Scope: conn.credentialScope, Fields: conn.fields}, conn.id, conn.target, conn.draft)
 }
 
 func connectorBroker(ctx context.Context, s *Server) (cv1.Client, error) {

@@ -20,7 +20,7 @@ func TestCredentialPlanSeparatesLaunchFromAccountCompatibility(t *testing.T) {
 	access.RemoteEndpoint, access.Origin = "", "https://api.example"
 	local.Transport, local.Packaging = "stdio", RecipePackaging{Kind: "oci", Image: "image"}
 	local.Requirements = []RecipeRequirement{HTTPRequirement(&access, "TOKEN")}
-	a, b := CredentialPlan(remote, "connector-remote"), CredentialPlan(local, "connector-local")
+	a, b := CredentialPlan(remote, "connector-remote", "remote"), CredentialPlan(local, "connector-local", "local")
 	if !a.Valid() || !b.Valid() || a.Provider != b.Provider || a.Purpose != b.Purpose {
 		t.Fatal("the same credential use was incompatible across transports")
 	}
@@ -29,7 +29,7 @@ func TestCredentialPlanSeparatesLaunchFromAccountCompatibility(t *testing.T) {
 	}
 	access.Headers = map[string]string{"Authorization": "other_token"}
 	local.Requirements = []RecipeRequirement{HTTPRequirement(&access, "TOKEN")}
-	if got := CredentialPlan(local, "connector-local"); got.Purpose == b.Purpose {
+	if got := CredentialPlan(local, "connector-local", "local"); got.Purpose == b.Purpose {
 		t.Fatal("a different credential schema reused the same account purpose")
 	}
 }
@@ -40,7 +40,7 @@ func TestReviewRendersCredentialFormFromApprovedRecipe(t *testing.T) {
 	access := ev1.ConnectorAccess{ConnectorDestination: ev1.ConnectorDestination{Kind: ev1.DestinationHTTPRead, Origin: "https://api.example"},
 		ConnectorApplication: ev1.ConnectorApplication{Headers: map[string]string{"Authorization": "token"}}}
 	requirement := HTTPRequirement(&access, "TOKEN")
-	review := ConnectorReview{Recipe: Recipe{Requirements: []RecipeRequirement{requirement}}}
+	review := ConnectorReview{Target: "fixture", Recipe: Recipe{Requirements: []RecipeRequirement{requirement}}}
 	delivery := review.FormDelivery(cv1.ConnectorBinding{Request: "fixture", Owner: "owner"}, "connector", "chat", 60, locale.EN)
 	definition := delivery.FormDefinition
 	if len(definition.Fields) != 1 || definition.Fields[0].ID != "token" ||

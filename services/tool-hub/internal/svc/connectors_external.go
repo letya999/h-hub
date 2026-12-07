@@ -178,7 +178,7 @@ func reviewRights(ctx context.Context, s *Server, owner, space string, review *t
 		err.Args = map[string]any{"part": "launch"}
 		return spec, err
 	}
-	if !thv1.ConnectorReviewGranted(review.Recipe, review.Installed, spec.Grants.Allow) {
+	if !review.Installed && !slices.Contains(spec.Grants.Allow, "connectors.review") {
 		return spec, herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
 	if review.Installed {
@@ -292,7 +292,7 @@ func connectReviewedImage(ctx context.Context, s *Server, a ownerreq.ApprovedAct
 		return "", err
 	}
 	if conn.state == "live" {
-		return finishConnectorAttempt(ctx, s, conn, thv1.ConnectorReadyMessage(spec.Tools, conn.target))
+		return finishConnectorAttempt(ctx, s, conn, thv1.ConnectorReadyMessage(spec.Tools, conn.target, spec.Grants.Allow))
 	}
 	if !review.DiscoversOAuth() {
 		return continueConnectorAttempt(ctx, s, a, *review, conn)
@@ -370,7 +370,7 @@ func activateReviewedConnector(ctx context.Context, s *Server, a ownerreq.Approv
 	if err := persistConnectorActivation(ctx, s, probe); err != nil {
 		return "", err
 	}
-	return finishConnectorAttempt(ctx, s, conn, thv1.ConnectorReadyMessage(spec.Tools, conn.target))
+	return finishConnectorAttempt(ctx, s, conn, thv1.ConnectorReadyMessage(spec.Tools, conn.target, spec.Grants.Allow))
 }
 
 func applyRecipeRetirement(ctx context.Context, s *Server, a ownerreq.ApprovedAction, review thv1.ConnectorReview) (string, error) {

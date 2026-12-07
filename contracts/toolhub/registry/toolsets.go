@@ -106,7 +106,7 @@ func (c ToolCatalog) projectSection(names []string, selected, grants map[string]
 			continue
 		}
 		for _, t := range c[tsName].Tools {
-			if grants[t.Capability] {
+			if t.permitted(grants) {
 				out = append(out, t.Info(tsName))
 			}
 		}
@@ -144,10 +144,17 @@ func (c ToolCatalog) DecideToolRights(selected map[string]bool, grants map[strin
 		return false, nil, "err.tool-denied"
 	}
 	caps = []string{t.Capability}
-	if !selected[tsName] || !grants[t.Capability] {
+	if t.ConnectorID != "" && t.Capability != thv1.ConnectorUse {
+		caps = append(caps, thv1.ConnectorUse)
+	}
+	if !selected[tsName] || !t.permitted(grants) {
 		return false, caps, "err.tool-denied"
 	}
 	return true, caps, ""
+}
+
+func (t ToolDefinition) permitted(grants map[string]bool) bool {
+	return grants[t.Capability] && (t.ConnectorID == "" || grants[thv1.ConnectorUse])
 }
 
 func (t Toolset) matchesExecutor(executor string) bool {

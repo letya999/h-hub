@@ -37,7 +37,14 @@ func ProjectConnectorTools(recipe Recipe, tools, schemas json.RawMessage) ([]Con
 		if len(input) == 0 {
 			return nil, fmt.Errorf("connector tool %s has no input schema", actual)
 		}
-		out = append(out, ConnectorProjection{Name: projected, Tool: actual, Capability: capability, Schema: input})
+		out = append(out, ConnectorProjection{Name: projected, Tool: actual, Capability: connectorToolGrant(capability), Schema: input})
 	}
 	return out, nil
+}
+
+func connectorToolGrant(capability string) string {
+	if capability == "tools.use" || capability == "connectors.manage" {
+		return ConnectorUse
+	}
+	return capability
 }

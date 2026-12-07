@@ -32,8 +32,8 @@ func TestConnectorLifecycle(t *testing.T) {
 	without := f.activate("user", `{"grants":{"allow":["tools.use"]},"config":{"approvals":{"mode":"ask"}}}`)
 	checkConnectorProjection(t, f, without.Digest, "connectors_search", false)
 	f.denyCall(without.Digest, "connectors", "connectors_search", "cap.connectors.manage")
-	f.activate("platform", `{"tools":{"core":["probe","ownerreq","connectors","skills"]},"grants":{"allow":["tools.use","connectors.manage","connectors.review","gitlab.read","skills.read"]}}`)
-	activation := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.review","gitlab.read","skills.read"]},"config":{"approvals":{"mode":"ask"}},"tools":{"connectors":["clock","gitlab","broken"]}}`)
+	f.activate("platform", `{"tools":{"core":["probe","ownerreq","connectors","skills"]},"grants":{"allow":["tools.use","connectors.manage","connectors.use","connectors.review","gitlab.read","skills.read"]}}`)
+	activation := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.use","connectors.review","gitlab.read","skills.read"]},"config":{"approvals":{"mode":"ask"}},"tools":{"connectors":["clock","gitlab","broken"]}}`)
 	digest := activation.Digest
 	requireConnectorRefusal(f, digest, "connectors_begin",
 		fmt.Sprintf(`{"recipe":%q,"target":"unapproved"}`, "toolhive:io.github.stacklok/time@unreviewed-"+Nonce), herrors.CodeNotFound)
@@ -336,8 +336,8 @@ func TestConnectorBatchRemoval(t *testing.T) {
 	testkit.Req(t, "cap.connectors.manage")
 	f := newWorkspaceProof(t, "batch_remove_"+Nonce)
 	f.activate("user", `{"grants":{"allow":["tools.use"]}}`)
-	f.activate("platform", `{"tools":{"core":["ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage","connectors.review"]}}`)
-	digest := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.review"]},"config":{"approvals":{"mode":"auto"}},"tools":{"connectors":["clock-a","clock-b","clock-c","clock-d","clock-e","clock-f","clock-solo"]}}`).Digest
+	f.activate("platform", `{"tools":{"core":["ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage","connectors.use","connectors.review"]}}`)
+	digest := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.use","connectors.review"]},"config":{"approvals":{"mode":"auto"}},"tools":{"connectors":["clock-a","clock-b","clock-c","clock-d","clock-e","clock-f","clock-solo"]}}`).Digest
 	ref := importReferenceRecipe(t, "reference-time").Ref()
 	names := []string{"clock-a", "clock-b", "clock-c", "clock-d", "clock-e", "clock-f"}
 	for _, name := range names {

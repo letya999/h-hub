@@ -2,6 +2,9 @@ package v1
 
 import "slices"
 
+// ConnectorUse permits calls to explicitly selected connectors.
+const ConnectorUse = "connectors.use"
+
 // Selection is the tools passport's selection and executor policy.
 type Selection struct {
 	Core       []string                `json:"core" yaml:"core"`

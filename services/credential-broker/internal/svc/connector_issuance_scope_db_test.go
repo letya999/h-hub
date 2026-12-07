@@ -35,6 +35,7 @@ func TestConnectorLeaseChecksUseAndCurrentGrant(t *testing.T) {
 		func(r *cv1.AcquireConnectorReq) { r.Binding.Pin.Digest = strings.Repeat("c", 64) },
 		func(r *cv1.AcquireConnectorReq) { r.Destination = "https://another.example/mcp" },
 		func(r *cv1.AcquireConnectorReq) { r.Operation = "GET" },
+		func(r *cv1.AcquireConnectorReq) { r.Binding.Capability = "" },
 	} {
 		trial := req
 		changed(&trial)
@@ -47,6 +48,13 @@ func TestConnectorLeaseChecksUseAndCurrentGrant(t *testing.T) {
 	}
 	assertConnectorOutcomeEvidence(t, s, client, got.Decision)
 	granted.Store(false)
+	inspect := req
+	inspect.InspectInventory, inspect.Binding.Capability = true, ""
+	assertConnectorLeaseRefused(t, client, inspect)
+	inspect.Route = ""
+	if got, err := client.AcquireConnector(t.Context(), inspect); err != nil || got.Fields["api_key"] != secret {
+		t.Fatalf("authorized inventory inspection was refused: %v", err)
+	}
 	assertConnectorLeaseRefused(t, client, req)
 }
 
@@ -127,10 +135,10 @@ func stagedConnectorIssueFixture(t *testing.T) (connectorFormOps, cv1.AcquireCon
 	t.Helper()
 	s := connectorFormTestBroker(t)
 	b := cv1.ConnectorBinding{Request: "request-approved-lease", Owner: "alice", Space: "space-a",
-		Recipe: "remote:fixture@1", Scope: "approved-use", Fields: "api_key", Capability: "connectors.manage"}
-	p := cv1.ConnectorBindingPlan{Connector: "connector-approved-lease", Digest: strings.Repeat("a", 64), Requirement: "api",
+		Recipe: "remote:fixture@1", Scope: "approved-use", Fields: "api_key", Capability: "connectors.use"}
+	p := cv1.ConnectorBindingPlan{Target: "fixture", Connector: "connector-approved-lease", Digest: strings.Repeat("a", 64), Requirement: "api",
 		Provider: "https://fixture.example", Purpose: strings.Repeat("b", 64), Destination: "https://fixture.example/mcp",
-		Operation: "mcp", WorkerPin: strings.Repeat("d", 64), Consumer: "egress-gateway", Capabilities: "connectors.manage,tools.use"}
+		Operation: "mcp", WorkerPin: strings.Repeat("d", 64), Consumer: "egress-gateway", Capabilities: "connectors.use,workspace.read"}
 	b.Pin = p.Pin()
 	input := openAccountForm(t, s, b, p)
 	secret := rand.Text()
@@ -153,7 +161,8 @@ func connectorLeaseClients(t *testing.T, s connectorFormOps) (cv1.Client, cv1.Cl
 	granted := &atomic.Bool{}
 	granted.Store(true)
 	s.deps.CheckGrant = func(_ context.Context, r sv1.CheckGrantReq) (sv1.CheckGrantResp, error) {
-		if slices.Contains(r.Capabilities, "tools.use") || granted.Load() {
+		if r.ConnectorTarget == "" && slices.Equal(r.Capabilities, []string{"connectors.manage"}) ||
+			granted.Load() && r.ConnectorTarget == "fixture" && slices.Equal(r.Capabilities, []string{"connectors.use"}) {
 			return sv1.CheckGrantResp{Passport: "fixture-current-passport"}, nil
 		}
 		return sv1.CheckGrantResp{}, herrors.New(herrors.CodeForbidden, "err.tool-denied")

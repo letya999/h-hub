@@ -40,7 +40,7 @@ func (c Credentials) remoteAuthorized(ctx context.Context, r ev1.RemoteReq, clie
 		return ev1.RemoteResp{}, herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
 	a := r.Authorization
-	lease := cv1.AcquireConnectorReq{Binding: a.Binding, Verify: a.Verify, Destination: r.URL, Operation: "mcp", Route: r.Tool}
+	lease := cv1.AcquireConnectorReq{Binding: a.Binding, Verify: a.Verify, InspectInventory: !a.Verify && r.Tool == "", Destination: r.URL, Operation: "mcp", Route: r.Tool}
 	return withConnectorLease(ctx, c, lease, func(fields map[string]string) (ev1.RemoteResp, error) {
 		return useAuthorizedRemote(ctx, r, client, access, fields)
 	})

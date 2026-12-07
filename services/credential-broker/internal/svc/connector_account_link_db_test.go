@@ -18,13 +18,18 @@ func TestReusedConnectorAccountSurvivesOtherBindingRevocation(t *testing.T) {
 	ctx := t.Context()
 	first := cv1.ConnectorBinding{Request: "request-account-first", Owner: "alice", Space: "workspace-a",
 		Recipe: "remote:proof@1", Scope: "first-approved-peer", Fields: "api_key"}
-	plan := cv1.ConnectorBindingPlan{Connector: "connector-account-first", Digest: strings.Repeat("a", 64), Requirement: "api",
+	plan := cv1.ConnectorBindingPlan{Target: "primary", Connector: "connector-account-first", Digest: strings.Repeat("a", 64), Requirement: "api",
 		Provider: "https://issuer.example", Purpose: strings.Repeat("c", 64), Destination: "https://issuer.example/first",
-		Operation: "mcp", Consumer: "egress-gateway"}
+		Operation: "mcp", Consumer: "egress-gateway", Capabilities: "connectors.use"}
 	secret := rand.Text()
 	form := openAccountForm(t, s, first, plan)
 	sealBrokerForm(t, s, &form, map[string]string{"api_key": secret})
 	activateAccountForm(t, s, first, form, cv1.ProviderAccount("verified-owner"))
+	firstLease := cv1.AcquireConnectorReq{Binding: first, Destination: plan.Destination, Operation: plan.Operation}
+	firstLease.Binding.Pin, firstLease.Binding.Capability = plan.Pin(), "connectors.use"
+	if _, err := s.acquireConnector(ctx, firstLease); err != nil {
+		t.Fatalf("original binding could not acquire its version: %v", err)
+	}
 	ready, err := s.loadConnectorForm(ctx, first.Request)
 	if err != nil || ready.version.account == "" {
 		t.Fatalf("read the published account: %v", err)
@@ -33,7 +38,7 @@ func TestReusedConnectorAccountSurvivesOtherBindingRevocation(t *testing.T) {
 	checkForeignAccountRejected(t, s, first, plan, ref)
 	second := first
 	second.Request, second.Recipe, second.Scope = "request-account-second", "remote:alternate@1", "second-approved-peer"
-	plan.Connector, plan.Digest, plan.Destination = "connector-account-second", strings.Repeat("b", 64), "https://issuer.example/second"
+	plan.Connector, plan.Target, plan.Digest, plan.Destination = "connector-account-second", "alternate", strings.Repeat("b", 64), "https://issuer.example/second"
 	form = openAccountForm(t, s, second, plan)
 	choices, err := s.connectorFormAccounts(ctx, form)
 	if err != nil || len(choices.Accounts) != 1 || choices.Accounts[0].Ref != ref {
@@ -58,10 +63,10 @@ func TestReusedConnectorAccountSurvivesOtherBindingRevocation(t *testing.T) {
 		}
 	}()
 	reopened := connectorFormOps{New("credential-broker", db, s.deps, nil)}
-	if _, err := reopened.acquireConnector(ctx, cv1.AcquireConnectorReq{Binding: first}); herrors.CodeOf(err) != herrors.CodeForbidden {
+	if _, err := reopened.acquireConnector(ctx, firstLease); herrors.CodeOf(err) != herrors.CodeForbidden {
 		t.Fatalf("revoked binding acquired a version: %v", err)
 	}
-	second.Pin = plan.Pin()
+	second.Pin, second.Capability = plan.Pin(), "connectors.use"
 	lease, err := reopened.acquireConnector(ctx, cv1.AcquireConnectorReq{
 		Binding: second, Destination: plan.Destination, Operation: plan.Operation,
 	})

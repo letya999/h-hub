@@ -121,7 +121,7 @@ func currentRecoveryDecision(ctx context.Context, s *Server, f connectorForm, pi
 		return recoveryDecision{}, false
 	}
 	grant, err := s.deps.CheckGrant(ctx, sv1.CheckGrantReq{
-		Owner: f.binding.Owner, Space: f.binding.Space, Capabilities: connectorLeaseCapabilities(f),
+		Owner: f.binding.Owner, Space: f.binding.Space, ConnectorTarget: f.plan.Target, Capabilities: connectorLeaseCapabilities(f),
 	})
 	if err != nil || grant.Passport == "" {
 		return recoveryDecision{}, false

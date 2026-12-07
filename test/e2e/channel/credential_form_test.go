@@ -62,8 +62,8 @@ func checkMockFormConnector(t *testing.T, peer formPeer) {
 	canaries = append(canaries, strings.TrimPrefix(strings.TrimPrefix(peer.header, "Basic "), "Bearer "))
 	finish := watchCredentialCanary(f, canaries)
 	f.activate("user", `{"grants":{"allow":["tools.use"]}}`)
-	f.activate("platform", `{"tools":{"core":["probe","ownerreq","connectors","files"]},"grants":{"allow":["tools.use","connectors.manage","connectors.review","workspace.read","workspace.write"]}}`)
-	active := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.review","workspace.read","workspace.write"]},"config":{"approvals":{"mode":"auto"}},"tools":{"connectors":["proofbridge-bearer","proofbridge-basic"]}}`)
+	f.activate("platform", `{"tools":{"core":["probe","ownerreq","connectors","files"]},"grants":{"allow":["tools.use","connectors.manage","connectors.use","connectors.review","workspace.read","workspace.write"]}}`)
+	active := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.use","connectors.review","workspace.read","workspace.write"]},"config":{"approvals":{"mode":"auto"}},"tools":{"connectors":["proofbridge-bearer","proofbridge-basic"]}}`)
 	target := "proofbridge-" + peer.auth
 	tool := "conn_" + target + "_verified_value"
 	checkReferenceHermesTools(t, f, "before-form", tool, false)

@@ -21,7 +21,7 @@ func TestConnectorReviewRejectsMissingOrChangedEvidence(t *testing.T) {
 	testkit.Req(t, recipeEvidence)
 	f := newWorkspaceProof(t, "recipe-evidence-"+Nonce)
 	f.activate("user", `{"grants":{"allow":["tools.use"]}}`)
-	f.activate("platform", `{"tools":{"core":["ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage","connectors.review"]}}`)
+	f.activate("platform", `{"tools":{"core":["ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage","connectors.use","connectors.review"]}}`)
 	active := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.review"]}}`)
 	refuseUnsupportedRecipeEvidence(t, f, active.Digest)
 	refuseChangedRecipeRevision(t, f)

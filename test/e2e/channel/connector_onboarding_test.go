@@ -132,8 +132,8 @@ func onboardingOwner(t *testing.T, name, targets string) (*workspaceProof, strin
 	t.Helper()
 	f := newWorkspaceProof(t, name)
 	f.activate("user", `{"grants":{"allow":["tools.use"]}}`)
-	f.activate("platform", `{"tools":{"core":["ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage","connectors.review"]}}`)
-	spec := f.activate("user", fmt.Sprintf(`{"grants":{"allow":["tools.use","connectors.manage","connectors.review"]},"config":{"approvals":{"mode":"ask"}},"tools":{"connectors":%s}}`, targets))
+	f.activate("platform", `{"tools":{"core":["ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage","connectors.use","connectors.review"]}}`)
+	spec := f.activate("user", fmt.Sprintf(`{"grants":{"allow":["tools.use","connectors.manage","connectors.use","connectors.review"]},"config":{"approvals":{"mode":"ask"}},"tools":{"connectors":%s}}`, targets))
 	warmConnectorHarness(t, f.scope.Space, spec.Digest)
 	return f, spec.Digest
 }

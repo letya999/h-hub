@@ -2,6 +2,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -55,7 +56,7 @@ func catalogPins(in io.Reader, out io.Writer) error {
 			continue
 		}
 		pin := row.RecoveryPin
-		pin.Digest = thv1.CredentialPlan(recipe, pin.Connector).Digest
+		pin.Digest = cmp.Or(recipe.Digest, recipe.ContentDigest())
 		pins = append(pins, pin)
 	}
 	if err := json.NewEncoder(out).Encode(pins); err != nil {

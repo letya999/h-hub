@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"net/url"
 	"slices"
 	"strings"
@@ -67,7 +66,7 @@ func (r ConnectorReview) FormDelivery(b cv1.ConnectorBinding, connector, convers
 	}
 	return channelv1.DeliverRequestReq{Request: channelv1.CredentialFormPrefix + b.Request,
 		Owner: b.Owner, Kind: channelv1.CredentialFormKind, Prompt: locale.T(lang, key), Deadline: deadline,
-		Conversation: conversation, Form: &b, OAuth: oauth, FormPlan: CredentialPlan(r.Recipe, connector), FormDefinition: definition}
+		Conversation: conversation, Form: &b, OAuth: oauth, FormPlan: CredentialPlan(r.Recipe, connector, r.Target), FormDefinition: definition}
 }
 
 func BrowserConfirmationDelivery(b cv1.ConnectorBinding, pair *cv1.BrowserPairing, conversation string, lang locale.Lang) channelv1.DeliverRequestReq {
@@ -92,7 +91,7 @@ func FirstAccountDelivery(b cv1.ConnectorBinding, review *cv1.FirstAccountReview
 }
 
 // CredentialPlan binds the form to the approved use. Compatibility excludes launch and transport.
-func CredentialPlan(r Recipe, connector string) cv1.ConnectorBindingPlan {
+func CredentialPlan(r Recipe, connector, target string) cv1.ConnectorBindingPlan {
 	if len(r.Requirements) != 1 {
 		return cv1.ConnectorBindingPlan{}
 	}
@@ -110,7 +109,7 @@ func CredentialPlan(r Recipe, connector string) cv1.ConnectorBindingPlan {
 	}
 	destination, operation, _ := credentialRecipient(r)
 	return cv1.ConnectorBindingPlan{
-		Connector: connector, Digest: cmp.Or(r.Digest, r.ContentDigest()), Requirement: req.ID,
+		Connector: connector, Target: target, Digest: cmp.Or(r.Digest, r.ContentDigest()), Requirement: req.ID,
 		Provider: credentialProvider(r), Purpose: fmt.Sprintf("%x", sha256.Sum256(shape)),
 		Destination: destination, Operation: operation, Consumer: "egress-gateway",
 		Capabilities: credentialCapabilities(r), WorkerPin: r.WorkerProfile().WorkerCredentialPin(),
@@ -118,20 +117,24 @@ func CredentialPlan(r Recipe, connector string) cv1.ConnectorBindingPlan {
 }
 
 func credentialCapabilities(r Recipe) string {
-	capabilities := slices.Sorted(maps.Values(r.Inventory.Tools))
+	capabilities := make([]string, 0, len(r.Inventory.Tools))
+	for _, value := range r.Inventory.Tools {
+		capabilities = append(capabilities, connectorToolGrant(value))
+	}
+	slices.Sort(capabilities)
 	return strings.Join(slices.Compact(capabilities), ",")
 }
 
-func PinConnectorBinding(b cv1.ConnectorBinding, connector string, draft []byte) cv1.ConnectorBinding {
+func PinConnectorBinding(b cv1.ConnectorBinding, connector, target string, draft []byte) cv1.ConnectorBinding {
 	recipe, err := DecodeRecipe(draft)
 	if err == nil {
-		b.Pin = CredentialPlan(recipe, connector).Pin()
+		b.Pin = CredentialPlan(recipe, connector, target).Pin()
 	}
 	return b
 }
 
 func ConnectorOperationBinding(r Recipe, b cv1.ConnectorBinding, tool string) cv1.ConnectorBinding {
-	b.Capability = r.Inventory.Tools[tool]
+	b.Capability = connectorToolGrant(r.Inventory.Tools[tool])
 	return b
 }
 

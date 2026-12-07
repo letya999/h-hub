@@ -164,7 +164,7 @@ func assertOriginPlan(t *testing.T, template Recipe, origin, connector string) c
 	if definition.Recipient.Authority != origin || len(definition.Fields) != 1 || definition.Fields[0].ID != "STORE_KEY" {
 		t.Fatalf("secret form lost the configured recipient: %+v", definition)
 	}
-	return CredentialPlan(r, connector)
+	return CredentialPlan(r, connector, "fixture")
 }
 
 func TestInstalledRecipeApprovalNamesTheExactRevision(t *testing.T) {
@@ -176,6 +176,10 @@ func TestInstalledRecipeApprovalNamesTheExactRevision(t *testing.T) {
 		Inventory: RecipeInventory{Tools: map[string]string{"read": "workspace.read", "write": "workspace.write"}}}
 	review := ConnectorReview{Target: "fixture", Passport: "live-passport", Installed: true, Recipe: recipe}
 	review.SelectConnectionTools([]string{"workspace.read"}, true)
+	if len(review.connectionTools) != 0 {
+		t.Fatal("the connection offer showed a tool without connectors.use")
+	}
+	review.SelectConnectionTools([]string{ConnectorUse, "workspace.read"}, true)
 	key, prompt, err := review.Preview(locale.FromCode("en"))
 	if err != nil || strings.Contains(key, argv) || !strings.Contains(prompt, recipe.Ref()) {
 		t.Fatalf("installed recipe did not produce a bounded approval: %v", err)

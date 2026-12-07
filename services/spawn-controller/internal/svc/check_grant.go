@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
+	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
 )
 
@@ -29,8 +30,12 @@ func checkGrantOp(db *sql.DB, ctx context.Context, r sv1.CheckGrantReq) (sv1.Che
 		return out, err
 	}
 	allowed := slices.ContainsFunc(r.Capabilities, func(capability string) bool { return slices.Contains(p.Grants.Allow, capability) })
-	if !allowed || !slices.Contains(p.Grants.Allow, "tools.use") {
+	if !allowed || !allowsConnectorGrant(p, r.ConnectorTarget) {
 		return out, herrors.New(herrors.CodeForbidden, "err.tool-denied")
 	}
 	return sv1.CheckGrantResp{Passport: space.digest}, nil
+}
+
+func allowsConnectorGrant(p Passports, target string) bool {
+	return target == "" || p.Tools.SelectsConnector(target) && slices.Contains(p.Grants.Allow, thv1.ConnectorUse)
 }

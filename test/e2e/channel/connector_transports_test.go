@@ -84,8 +84,8 @@ func checkTransportTool(t *testing.T, ref, target, tool, marker string) {
 	t.Helper()
 	f := newWorkspaceProof(t, target+"-"+Nonce)
 	f.activate("user", `{"grants":{"allow":["tools.use"]}}`)
-	f.activate("platform", `{"tools":{"core":["ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage","connectors.review"]}}`)
-	f.activate("user", fmt.Sprintf(`{"grants":{"allow":["tools.use","connectors.manage","connectors.review"]},"tools":{"connectors":[%q]}}`, target))
+	f.activate("platform", `{"tools":{"core":["ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage","connectors.use","connectors.review"]}}`)
+	f.activate("user", fmt.Sprintf(`{"grants":{"allow":["tools.use","connectors.manage","connectors.use","connectors.review"]},"tools":{"connectors":[%q]}}`, target))
 	input := f.load("connect-"+target, []workspaceStep{
 		{Calls: []workspaceCall{{"connectors_begin", fmt.Sprintf(`{"recipe":%q,"target":%q}`, ref, target)}}},
 		{ToolResult: `"state":"pending"`, Respond: "Transport review pending."},

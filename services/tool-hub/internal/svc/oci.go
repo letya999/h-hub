@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"time"
 
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
@@ -43,11 +44,11 @@ func resolveToolsetSpec(ctx context.Context, s *Server, in toolsetResolve) (spec
 	spec := in.spec
 	name := in.name
 	kind := spec.Tools.Executor(name)
-	if name == "connectors" && kind == "toolhub" {
+	if name == "connectors" && kind == "toolhub" && slices.Contains(spec.Grants.Allow, thv1.ConnectorUse) {
 		ts, err := connectorToolset(ctx, s, in.space, spec.Tools)
 		return cloneCatalogWithConnectors(spec, ts), err
 	}
-	if kind != "mcp" && kind != "cli" {
+	if !slices.Contains([]string{"mcp", "cli"}, kind) {
 		return spec, nil
 	}
 	recipe := s.deps.WorkerProfiles[name].OCI

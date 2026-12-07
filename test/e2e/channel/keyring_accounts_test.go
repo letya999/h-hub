@@ -23,8 +23,8 @@ func TestConnectorAccountsSurviveIndependentRevocation(t *testing.T) {
 	serveFormMCP(t, formPeer{name: peerName, header: "Bearer " + secret})
 	f := newWorkspaceProof(t, "credential-account-"+Nonce)
 	f.activate("user", `{"grants":{"allow":["tools.use"]}}`)
-	f.activate("platform", `{"tools":{"core":["probe","ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage","connectors.review"]}}`)
-	p := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.review"]},"config":{"approvals":{"mode":"ask"}},"tools":{"connectors":["primary","alternate"]}}`)
+	f.activate("platform", `{"tools":{"core":["probe","ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage","connectors.use","connectors.review"]}}`)
+	p := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.use","connectors.review"]},"config":{"approvals":{"mode":"ask"}},"tools":{"connectors":["primary","alternate"]}}`)
 	endpoint := "https://" + peerName + ".mcp.hhub.invalid/mcp"
 	first := accountFormOffer(t, f, "primary", endpoint)
 	submitMockForm(t, first.link, "http://"+first.link.Host, map[string]string{"api_key": secret}, http.StatusNoContent)

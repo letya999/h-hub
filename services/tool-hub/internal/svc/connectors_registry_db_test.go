@@ -14,6 +14,7 @@ import (
 	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/fsm"
 	"github.com/letya999/h-hub/shared/store"
+	"github.com/letya999/h-hub/shared/testkit"
 )
 
 func TestConnectorProjectionGuidesWithInstalledLocalRecipeReferences(t *testing.T) {
@@ -70,10 +71,23 @@ func TestRecipeVersionRetainsApprovedDigest(t *testing.T) {
 	}
 }
 
-func TestConnectorProjectionRequiresExplicitSelection(t *testing.T) {
+func publishCatalogFixture(t *testing.T, db *sql.DB, recipe thv1.Recipe) {
+	t.Helper()
+	r := stageRecipeForTest(t, db, recipe)
+	if err := store.ExecTransaction(t.Context(), db, func(tx *sql.Tx) error {
+		return stepRecipe(t.Context(), tx, fsm.Request{ID: r.recipe.Ref(), Event: "publish", Actor: "test-fixture", At: time.Now()}, &r.recipe)
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestToolsUseNeverAuthorizesConnectors(t *testing.T) {
 	t.Parallel()
+	testkit.Req(t, "cap.connectors.use")
 	ctx, db := toolDB(t)
 	recipe := recipeLifecycleFixture()
+	recipe.Inventory.Tools["read"] = "tools.use"
+	recipe.Digest = recipe.ContentDigest()
 	publishCatalogFixture(t, db, recipe)
 	s := &Server{db: db}
 	conn, err := createConnector(ctx, db, connectorMachine(), connectorCreate{owner: "owner", space: "space", target: "clock",
@@ -86,24 +100,36 @@ func TestConnectorProjectionRequiresExplicitSelection(t *testing.T) {
 		Schemas: map[string]json.RawMessage{"read": json.RawMessage(`{"type":"object"}`)}}); err != nil {
 		t.Fatal(err)
 	}
-	for _, targets := range [][]string{nil, {}, {"another-clock"}, {"clock"}} {
-		projected, err := connectorToolset(ctx, s, "space", thv1.Selection{Connectors: targets})
+	cases := []struct {
+		name            string
+		grants, targets []string
+		allowed         bool
+	}{
+		{name: "platform and lifecycle grants", grants: []string{"tools.use", "connectors.manage"}, targets: []string{"clock"}},
+		{name: "missing target selection", grants: []string{thv1.ConnectorUse}},
+		{name: "empty target selection", grants: []string{thv1.ConnectorUse}, targets: []string{}},
+		{name: "different target selection", grants: []string{thv1.ConnectorUse}, targets: []string{"other"}},
+		{name: "invocation grant and selected target", grants: []string{thv1.ConnectorUse}, targets: []string{"clock"}, allowed: true},
+	}
+	for _, tc := range cases {
+		spec := specView{Grants: grantsView{Allow: tc.grants}, Tools: thv1.Selection{Core: []string{"connectors"}, Connectors: tc.targets}}
+		resolved, err := resolveToolsetSpec(ctx, s, toolsetResolve{spec: spec, space: "space", name: "connectors"})
 		if err != nil {
 			t.Fatal(err)
 		}
-		visible := slices.ContainsFunc(projected.Tools, func(tool toolDef) bool { return tool.Name == invocation })
-		if want := slices.Contains(targets, "clock"); visible != want {
-			t.Errorf("targets %q projected connector = %v, want %v", targets, visible, want)
+		catalog := resolved.toolsCatalog()
+		grants := resolved.granted()
+		projection, err := catalog.Project(resolved.Tools, grants)
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-}
-
-func publishCatalogFixture(t *testing.T, db *sql.DB, recipe thv1.Recipe) {
-	t.Helper()
-	r := stageRecipeForTest(t, db, recipe)
-	if err := store.ExecTransaction(t.Context(), db, func(tx *sql.Tx) error {
-		return stepRecipe(t.Context(), tx, fsm.Request{ID: r.recipe.Ref(), Event: "publish", Actor: "test-fixture", At: time.Now()}, &r.recipe)
-	}); err != nil {
-		t.Fatal(err)
+		visible := slices.ContainsFunc(projection.Core, func(tool thv1.ToolInfo) bool { return tool.Name == invocation })
+		allowed, _, _ := catalog.DecideToolRights(map[string]bool{"connectors": true}, grants, "connectors", invocation)
+		if allowed != tc.allowed || visible != tc.allowed {
+			t.Errorf("%s: projected=%v admitted=%v, want %v", tc.name, visible, allowed, tc.allowed)
+		}
+		if !tc.allowed {
+			testkit.Deny(t, "cap.connectors.use", !allowed && !visible)
+		}
 	}
 }

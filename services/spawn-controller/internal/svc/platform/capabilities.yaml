@@ -37,7 +37,10 @@ capabilities:
     why: A script lease needs separate consent and a scoped broker binding.
   - name: connectors.manage
     summary: Manage owner-scoped connector lifecycle.
-    why: Connector installation, projection, invocation and deletion are privileged lifecycle actions.
+    why: Installing and removing a connector changes its registered resources.
+  - name: connectors.use
+    summary: Use explicitly selected owner connectors.
+    why: Connector calls act on external systems under the owner's account.
   - name: connectors.review
     summary: Approve new external connector recipes as the designated installer.
     why: An owner-scoped binding grant cannot approve new executable content.
