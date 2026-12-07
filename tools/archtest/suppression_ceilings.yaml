@@ -219,7 +219,5 @@
   gocritic: 1
 "tools/devenv/main.go":
   errcheck: 1
-"tools/skill-transfer/main.go":
-  forbidigo: 1
 "tools/tracecheck/main.go":
   errcheck: 1
