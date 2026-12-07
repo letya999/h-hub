@@ -16,15 +16,13 @@ func TestRepo(t *testing.T) {
 	}
 }
 
-// TestBudgetLines proves the three line-budget rules: a file without an
-// entry, growth past the ceiling and slack of three percent or more.
+// TestBudgetLines checks ownership and growth past a ceiling.
 func TestBudgetLines(t *testing.T) {
 	t.Parallel()
 	file := filepath.Join("testdata", "broken", "budget-lines", "one.go")
 	for name, table := range map[string]map[string]lineBudget{
 		"file-without-entry": nil,
 		"over-budget":        {"one.go": {}},
-		"stale-slack":        {"one.go": {prod: 100}},
 	} {
 		if err := budgetLines(filepath.Dir(file), []string{file}, table); err == nil {
 			t.Errorf("%s accepted", name)

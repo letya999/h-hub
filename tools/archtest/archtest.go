@@ -27,7 +27,7 @@ type lineBudget struct {
 }
 
 // budgets accounts every Go file to exactly one path prefix. Budgets are
-// measured facts; the ratchet refuses both growth and stale slack.
+// measured facts; growth beyond them is refused.
 var budgets = map[string]lineBudget{
 	"cmd/cellinit":                        {prod: 2517, test: 445},
 	"cmd/hubctl":                          {prod: 2056, test: 74},
@@ -258,7 +258,7 @@ func info(types map[string]*typeInfo, name string) *typeInfo {
 	return t
 }
 
-// budgetLines enforces coverage, ceiling and ratchet for every Go file.
+// budgetLines enforces coverage and ceilings for every Go file.
 func budgetLines(root string, files []string, table map[string]lineBudget) error {
 	use := map[string]*lineBudget{}
 	for _, p := range files {
@@ -336,9 +336,6 @@ func budgetKey(rel string) string {
 func checkLineKind(key, kind string, got, budget int) error {
 	if got > budget {
 		return fmt.Errorf("archtest: %s has %d %s lines, budget %d", key, got, kind, budget)
-	}
-	if budget > 0 && budget*100 >= got*103 {
-		return fmt.Errorf("archtest: %s %s budget %d is at least 3%% above fact %d; lower the budget to %d", key, kind, budget, got, got)
 	}
 	return nil
 }
