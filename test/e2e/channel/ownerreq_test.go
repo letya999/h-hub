@@ -42,8 +42,12 @@ func (f *warmChannel) ownerRoundTrip(t *testing.T, mark, tool, args, question, r
 	t.Helper()
 	sid := "orq" + strings.ReplaceAll(Idem(mark), ".", "")
 	ownerScenario(t, sid, tool, args, answer, final)
+	started := time.Now()
 	f.inject(t, "ask-"+mark, "scenario:"+sid+" go", 0)
 	cursor := WaitMock(t, f.owner, f.cursor, question, 3*time.Minute)
+	if mark == "ask" {
+		t.Logf("CI_HERMES_WARMUP_TO_FIRST_RESPONSE_SECONDS=%.3f", time.Since(started).Seconds())
+	}
 	messages, err := MockClient(t, f.owner, "ReadOutbox").ReadOutbox(context.Background(),
 		cv1.ReadOutboxReq{External: f.owner, After: f.cursor})
 	if err != nil || len(messages.Messages) != 1 || messages.Messages[0].Kind != "request" ||
