@@ -41,7 +41,7 @@ commit-gate:
     sh tools/ci/commit-gate.sh
 
 _commit-snapshot:
-    {{ run }}{{ img }} sh tools/ci/check.sh commit
+    {{ run }}{{ img }} sh -ec 'snapshot=$(mktemp -d); cp -a /src/. "$snapshot"; cd "$snapshot"; exec sh tools/ci/check.sh commit'
 
 check-commit:
     {{ run }}-e HHUB_COMMIT_MSG_FILE {{ img }} sh -ec 'go test ./tools/gates -run "^TestFixNeedsTestCommit$" -count=1 -args -commit-msg "$HHUB_COMMIT_MSG_FILE"'
