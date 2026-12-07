@@ -11,6 +11,12 @@ cleanup() {
         docker compose -f deploy/compose.yaml --profile test logs --no-color --tail 80 \
             channel-hub task-engine spawn-controller model-gateway >&2 ||
             echo 'Could not collect rehearsal service logs.' >&2
+        docker compose -f deploy/compose.yaml exec -T postgres psql -XAt -v ON_ERROR_STOP=1 -U postgres -d channel_hub -c \
+            "SELECT kind, left(body, 200) FROM mock_outbox WHERE external_id ~ '^backup-probe-[0-9]{8}T[0-9]{6}Z$' ORDER BY seq DESC LIMIT 12" >&2 ||
+            echo 'Could not collect synthetic backup replies.' >&2
+        docker compose -f deploy/compose.yaml exec -T postgres psql -XAt -v ON_ERROR_STOP=1 -U postgres -d task_engine -c \
+            "SELECT j.id, m.state, left(j.result, 200) FROM jobs AS j JOIN fsm.machines AS m ON m.kind='job' AND m.id=j.id WHERE j.input ~ '^remember marker (one|two)-backup-probe-[0-9]{8}T[0-9]{6}Z$' ORDER BY j.created DESC LIMIT 6" >&2 ||
+            echo 'Could not collect synthetic backup job states.' >&2
     fi
     rm -rf -- "$recovery" || cleanup_status=$?
     if [ -n "$backup" ]; then
