@@ -80,7 +80,7 @@ var budgets = map[string]lineBudget{
 	"test/fixtures":                       {prod: 20, test: 0},
 	"test/reference":                      {prod: 257, test: 121},
 	"test/scripted-model":                 {prod: 454, test: 119},
-	"tools/archtest":                      {prod: 627, test: 84},
+	"tools/archtest":                      {prod: 676, test: 86},
 	"tools/backup":                        {prod: 74, test: 331},
 	"tools/descriptor":                    {prod: 110, test: 0},
 	"tools/devenv":                        {prod: 131, test: 0},
