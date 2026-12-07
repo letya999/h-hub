@@ -45,17 +45,18 @@ func Trace(root string) error {
 	if err != nil {
 		return err
 	}
-	rows, err := invariantRows(root)
+	rows, err := invariantRows(root, true)
 	if err != nil {
 		return err
 	}
-	caps, err := capabilityNames(root)
-	if err != nil {
+	caps, err := loadCapabilities(root)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	if err := checkRegister(root, rows, declaredIDs(adrs, caps)); err != nil {
-		return err
-	}
+	return errors.Join(checkRegister(root, rows, declaredIDs(adrs, caps)), checkTraceReferences(root, rows))
+}
+
+func checkTraceReferences(root string, rows map[string]invariantRow) error {
 	return findInFiles(root, []string{"_test.go", ".yaml", ".yml"}, func(rel, line string, n int) error {
 		if !reqLineRe.MatchString(line) {
 			return nil
@@ -67,16 +68,6 @@ func Trace(root string) error {
 		}
 		return nil
 	})
-}
-
-// capabilityNames resolves the catalog for cap.* ids; roots without
-// a catalog (gate unit tests) carry no capabilities.
-func capabilityNames(root string) (map[string]bool, error) {
-	names, err := loadCapabilities(root)
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
-	}
-	return names, err
 }
 
 // adrIndex maps each invariant to the ADR that declares or explicitly takes ownership of it.

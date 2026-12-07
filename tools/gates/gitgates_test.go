@@ -34,17 +34,6 @@ func gitRun(t *testing.T, dir string, args ...string) {
 	}
 }
 
-func writeFile(t *testing.T, dir, rel string) {
-	t.Helper()
-	p := filepath.Join(dir, filepath.FromSlash(rel))
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(p, []byte("x\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // gitRepo builds a scratch repo, pins refs/remotes/origin/main on the
 // seed commit, and returns it with a helper committing the given files
 // under one subject.
@@ -55,7 +44,7 @@ func gitRepo(t *testing.T) (dir string, commit func(subject string, files ...str
 	commit = func(subject string, files ...string) {
 		t.Helper()
 		for _, f := range files {
-			writeFile(t, dir, f)
+			writeFixture(t, dir, f, "x\n")
 			gitRun(t, dir, "add", f)
 		}
 		gitRun(t, dir, "-c", "user.email=t@t", "-c", "user.name=t",
@@ -130,7 +119,7 @@ func TestCommitPolicyStaged(t *testing.T) {
 			t.Parallel()
 			dir, commit := gitRepo(t)
 			for _, path := range tc.files {
-				writeFile(t, dir, path)
+				writeFixture(t, dir, path, "x\n")
 				gitRun(t, dir, "add", "--", path)
 			}
 			msg := filepath.Join(dir, "MSG")

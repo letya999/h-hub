@@ -18,13 +18,18 @@ type invariantRow struct {
 
 var scenarioRe = regexp.MustCompile(`\]\(\.\./([^)#]+_test\.go)#(Test[A-Za-z0-9_]+)\)`)
 
-func invariantRows(root string) (map[string]invariantRow, error) {
+func invariantRows(root string, verifyEvidence bool) (map[string]invariantRow, error) {
 	data, err := os.ReadFile(filepath.Join(root, "docs", "proof.md"))
 	if err != nil {
 		return nil, fmt.Errorf("trace: read register: %w", err)
 	}
 	rows := map[string]invariantRow{}
 	for n, line := range strings.Split(string(data), "\n") {
+		if verifyEvidence && passingProofLabel.MatchString(line) {
+			if err := checkPassingProof(root, line); err != nil {
+				return nil, fmt.Errorf("trace: proof line %d: %w", n+1, err)
+			}
+		}
 		if !strings.HasPrefix(line, "| `") {
 			continue
 		}

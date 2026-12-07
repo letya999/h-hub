@@ -76,17 +76,11 @@ func tracked(root string) ([]string, error) {
 	if _, err := os.Stat(filepath.Join(root, ".git")); os.IsNotExist(err) {
 		return nil, nil
 	}
-	b, err := exec.Command("git", "-C", root, "ls-files", "-z").Output()
-	if err != nil {
-		return nil, fmt.Errorf("tracked: git ls-files: %w", err)
+	out, err := gitOut(root, "ls-files", "-z")
+	if err != nil || out == "" {
+		return nil, err
 	}
-	var out []string
-	for _, p := range strings.Split(string(b), "\x00") {
-		if p != "" {
-			out = append(out, p)
-		}
-	}
-	return out, nil
+	return strings.Split(strings.TrimSuffix(out, "\x00"), "\x00"), nil
 }
 
 var fixSubjectRe = regexp.MustCompile(`^fix!?[:(]`)
@@ -233,7 +227,7 @@ func commitInfo(root, rev string) (string, string, error) {
 func gitOut(root string, args ...string) (string, error) {
 	b, err := exec.Command("git", append([]string{"-C", root}, args...)...).Output()
 	if err != nil {
-		return "", fmt.Errorf("fix-needs-test: git %s: %w", args[0], err)
+		return "", fmt.Errorf("git %s: %w", args[0], err)
 	}
 	return string(b), nil
 }

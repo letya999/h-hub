@@ -2,13 +2,37 @@ package gates
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 )
+
+var (
+	passingProofLabel = regexp.MustCompile("(?i)^\\s*(?:[-*]\\s+)?`?passing\\b")
+	proofRunLink      = regexp.MustCompile(`\]\(https://github\.com/letya999/h-hub/actions/runs/[1-9][0-9]*\)`)
+	proofRevision     = regexp.MustCompile("\x60([0-9a-f]{40})\x60")
+)
+
+func checkPassingProof(root, line string) error {
+	revision := proofRevision.FindStringSubmatch(line)
+	if revision == nil || !proofRunLink.MatchString(line) {
+		return fmt.Errorf("passing proof needs a CI run link and a full commit SHA")
+	}
+	return checkProofAncestor(root, revision[1])
+}
+
+func checkProofAncestor(root, revision string) error {
+	common, err := gitOut(root, "merge-base", revision, "HEAD")
+	if err != nil || strings.TrimSpace(common) != revision {
+		return errors.Join(fmt.Errorf("passing proof revision %s is not an ancestor of HEAD", revision), err)
+	}
+	return nil
+}
 
 type testEvent struct {
 	Action  string
@@ -34,7 +58,7 @@ func TraceSelected(root string, r io.Reader, selected map[string]bool) error {
 }
 
 func traceExecuted(root string, r io.Reader, selected map[string]bool) error {
-	rows, err := invariantRows(root)
+	rows, err := invariantRows(root, false)
 	if err != nil {
 		return err
 	}
