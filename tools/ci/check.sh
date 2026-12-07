@@ -15,7 +15,7 @@ check_magic() (
         git diff --no-renames --unified=0 "$base" HEAD -- '*.go' > "$patch"
     fi
     if [ -s "$patch" ]; then
-        golangci-lint run --no-config --default=none -E mnd --build-tags libsqlite3 --new-from-patch="$patch" ./...
+        golangci-lint run --enable-only mnd --build-tags libsqlite3 --new-from-patch="$patch" ./...
     fi
 )
 

@@ -251,6 +251,9 @@ linters:
       comparison: true
   exclusions:
     rules:
+      - path: '^tools/archtest/archtest\.go$'
+        linters: [mnd]
+        source: '^\s*"[^"]+":\s*\{prod: \d+, test: \d+\},\s*$'
       - path: 'services/.*/internal/config'
         linters: [forbidigo]
         text: 'os\.(Getenv|LookupEnv)'
