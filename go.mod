@@ -3,7 +3,7 @@ module github.com/letya999/h-hub
 go 1.27.4
 
 require (
-	filippo.io/age v1.4.0
+	filippo.io/age v1.3.1
 	github.com/coreos/go-oidc/v3 v3.22.0
 	github.com/go-git/go-git/v5 v5.19.4
 	github.com/godbus/dbus/v5 v5.2.4
