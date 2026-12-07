@@ -25,6 +25,8 @@ type terminalCall struct {
 	req        wv1.ExecReq
 }
 
+var errTerminalApprovalPending = errors.New("terminal approval pending")
+
 func terminalArguments(c toolCall) (terminalCall, error) {
 	var out terminalCall
 	if c.key == "" || len(c.key) > 256 {
@@ -57,6 +59,9 @@ func invokeTerminal(s *Server, ctx context.Context, c toolCall) (json.RawMessage
 		return result, err
 	}
 	if pending, err := terminalApproval(s, ctx, c, call); pending != nil || err != nil {
+		if pending != nil && err == nil {
+			return pending, errTerminalApprovalPending
+		}
 		return pending, err
 	}
 	if err := authorizeTerminalSkill(s, ctx, c, call); err != nil {
@@ -208,8 +213,7 @@ func terminalSkillScope(c toolCall) thv1.SkillInventoryReq {
 	return thv1.SkillInventoryReq{Owner: c.claims.Owner, Space: c.claims.Space, Digest: c.specDigest}
 }
 
-// sessionRunning reports whether an exec response left a live session
-// whose worker lease must be renewed rather than released.
+// sessionRunning reports a live session whose worker lease needs renewal.
 func sessionRunning(raw json.RawMessage) bool {
 	var res wv1.ExecResp
 	if err := json.Unmarshal(raw, &res); err != nil {

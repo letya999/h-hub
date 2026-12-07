@@ -185,10 +185,10 @@ func TestTerminalSessionRecovery(t *testing.T) {
 	owner := "sessowner" + Nonce
 	scope := OwnerSpace{Owner: owner, Space: EnsureSpace(t, owner, "terminal-sessions")}
 	digest := activateFaultTerminal(t, scope)
-	run := Idem("terminal-session-run")
-	token := MintRunToken(t, scope, Idem("terminal-session-job"), run, digest)
-	client := &thv1.Client{T: thv1.HTTP{C: httpapi.NewClientTimeout(ToolURL, token, 40*time.Second)}}
 	invoke := func(tool, key, args string) (thv1.InvokeResp, error) {
+		run := Idem("terminal-session-run", tool, key)
+		token := MintRunToken(t, scope, Idem("terminal-session-job", tool, key), run, digest)
+		client := &thv1.Client{T: thv1.HTTP{C: httpapi.NewClientTimeout(ToolURL, token, 40*time.Second)}}
 		return client.Invoke(t.Context(), thv1.InvokeReq{Run: run, Digest: digest, Toolset: "terminal",
 			Tool: tool, Key: key, Arguments: json.RawMessage(args)})
 	}

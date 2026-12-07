@@ -3,6 +3,7 @@ package svc
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -146,6 +147,9 @@ func executeAdmittedTool(ctx context.Context, s *Server, c toolCall) (thv1.Invok
 
 func runTool(ctx context.Context, s *Server, c toolCall, external bool) (thv1.InvokeResp, error) {
 	res, err := toolhubExec(ctx, s, c)
+	if errors.Is(err, errTerminalApprovalPending) {
+		return thv1.InvokeResp{Result: res, Receipt: c.receipt, OwnerApproval: true}, nil
+	}
 	if err != nil {
 		return thv1.InvokeResp{}, err
 	}
