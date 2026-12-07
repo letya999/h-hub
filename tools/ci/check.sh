@@ -41,18 +41,21 @@ case "${1:?specify static, unit-db, fast or commit}" in
         golangci-lint run --build-tags libsqlite3 ./...
         go vet -tags libsqlite3 ./...
         go test -count=1 ./tools/gates ./tools/archtest
-        module_changes=$(git diff --cached --name-only -- go.mod go.sum)
-        if [ -n "$module_changes" ]; then
-            exec go test -tags libsqlite3 ./...
-        fi
+        changes=$(git diff --cached --no-renames --name-only)
+        newline='
+'
+        case "$newline$changes$newline" in
+            *"$newline"go.mod"$newline"*|*"$newline"go.sum"$newline"*|*'"'*)
+                exec go test -tags libsqlite3 ./...
+                ;;
+        esac
         directories=$(go list -tags libsqlite3 -f '{{.Dir}}' ./...)
         set --
         for directory in $directories; do
             relative=${directory#"$PWD"/}
-            changed=$(git diff --cached --no-renames --name-only -- "$relative")
-            if [ -n "$changed" ]; then
-                set -- "$@" "$directory"
-            fi
+            case "$newline$changes" in
+                *"$newline$relative/"*) set -- "$@" "$directory" ;;
+            esac
         done
         if [ "$#" -gt 0 ]; then
             go test -tags libsqlite3 "$@"
