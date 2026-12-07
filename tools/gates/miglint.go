@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -13,7 +12,8 @@ import (
 var (
 	destructiveRe = regexp.MustCompile(`(?i)\bDROP\b|\bRENAME\b|\bSET\s+NOT\s+NULL\b|\bALTER\s+(COLUMN\s+\w+\s+)?TYPE\b`)
 	contractRe    = regexp.MustCompile(`contract-of:\s*(\S+)`)
-	stateColRe    = regexp.MustCompile(`(?i)\b(state|status)\s+(text|varchar|int|bigint|smallint|boolean|jsonb|timestamptz|timestamp)\b`)
+	fsmStateRe    = regexp.MustCompile(`(?im)^(CREATE TABLE (?:IF NOT EXISTS )?(?:fsm_machines|\{\{schema\}\}\.machines) \(\r?\n[ \t]+kind text not null,\r?\n[ \t]+id text not null,\r?\n)[ \t]+state text not null,\r?$`)
+	stateColRe    = regexp.MustCompile(`(?i)\b(state|status)\b["\x60\]]?\s+(text|varchar|int|integer|bigint|smallint|boolean|jsonb|timestamptz|timestamp)\b`)
 )
 
 // MigLint is the expand/contract migration linter (rule 30): no down
@@ -38,8 +38,7 @@ func lintSQL(root, rel string, tags map[string]bool) error {
 	if err != nil {
 		return fmt.Errorf("miglint: read %s: %w", rel, err)
 	}
-	base := strings.ToLower(filepath.Base(rel))
-	if strings.Contains(base, "down") {
+	if strings.Contains(strings.ToLower(filepath.Base(rel)), "down") {
 		return fmt.Errorf("miglint: %s: down migrations do not exist", rel)
 	}
 	body := string(data)
@@ -48,7 +47,10 @@ func lintSQL(root, rel string, tags map[string]bool) error {
 			return fmt.Errorf("miglint: %s: %w", rel, err)
 		}
 	}
-	if stateColRe.MatchString(body) && !strings.Contains(rel, "fsm") {
+	if rel == "shared/fsm/schema.sql" || strings.HasPrefix(rel, "services/credential-broker/internal/svc/migrations/") {
+		body = fsmStateRe.ReplaceAllString(body, "$1")
+	}
+	if stateColRe.MatchString(body) {
 		return fmt.Errorf("miglint: %s: state/status column outside fsm schema", rel)
 	}
 	return nil
@@ -68,21 +70,19 @@ func contractOf(body string, tags map[string]bool) error {
 // publishedTags lists git tags; a tags.txt file overrides (fixtures).
 func publishedTags(root string) (map[string]bool, error) {
 	out := map[string]bool{}
-	if data, err := os.ReadFile(filepath.Join(root, "tags.txt")); err == nil {
-		for _, t := range strings.Fields(string(data)) {
-			out[t] = true
+	data, readErr := os.ReadFile(filepath.Join(root, "tags.txt"))
+	labels := string(data)
+	if readErr != nil {
+		if _, err := os.Stat(filepath.Join(root, ".git")); os.IsNotExist(err) {
+			return out, nil
 		}
-		return out, nil
+		var err error
+		if labels, err = gitOut(root, "tag", "-l"); err != nil {
+			return nil, fmt.Errorf("published tags: %w", err)
+		}
 	}
-	if _, err := os.Stat(filepath.Join(root, ".git")); os.IsNotExist(err) {
-		return out, nil
-	}
-	b, err := exec.Command("git", "-C", root, "tag", "-l").Output()
-	if err != nil {
-		return nil, fmt.Errorf("published tags: %w", err)
-	}
-	for _, t := range strings.Fields(string(b)) {
-		out[t] = true
+	for _, tag := range strings.Fields(labels) {
+		out[tag] = true
 	}
 	return out, nil
 }

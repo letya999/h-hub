@@ -49,7 +49,7 @@ var broken = map[string][]string{
 	"single-decision":    {"single-decision"},
 	"trace":              {"trace", "trace-invariant"},
 	"test-hygiene":       {"test-hygiene"},
-	"miglint":            {"miglint-drop", "miglint-state"},
+	"miglint":            {"miglint-drop", "miglint-state", "miglint-state-quoted"},
 	"sql-eol":            {"sql-eol"},
 	"module-ban":         {"module-ban"},
 	"blob-size":          {"blob-size"},
