@@ -1,7 +1,41 @@
-# Own remote MCP OAuth in credential-broker
+# OAuth for connectors
 
-Status: accepted. [Credential lifecycle target](2026-12-03-credential-lifecycle.md). Provider acceptance is tracked separately in the [proof register](../docs/proof.md).
+## Context
 
-Tool-hub approves the exact MCP resource, issuer and scopes. Egress owns bounded metadata discovery and denies other peers. Broker owns registration, S256 PKCE, exchange and refresh, binding one-use expiring state to connection, owner and callback. Channel-hub delivers the link to the originating chat. Ingress forwards proof and callback, and the broker verifies pairing before redirecting.
+OAuth login, tokens and client secrets belong to credential-broker. A remote
+MCP request needs a current access token scoped to the reviewed recipient.
 
-Broker encrypts tokens and claims one refresh per version. A refused or uncertain grant requires fresh consent and its material is retired. Only egress leases an unexpired token for the approved endpoint. Invariant `adr.remote-mcp-oauth.approved-peer`.
+## Decision
+
+Broker owns provider metadata validation, client registration, PKCE,
+authorization return, token exchange and refresh. Use reviewed Dynamic Client
+Registration when offered. Otherwise use the operator's client provisioned
+through `hubctl secret set oauth/<issuer>`. This supports Slack and Google
+Workspace providers that use operator clients. The inbound gateway relays
+the callback to the broker and the paired browser resumes its form.
+
+Bind state, redirect URI, PKCE verifier, resource and granted scopes to the
+pending form revision. Accept a code once. Audit the token operation and
+reconcile a refresh atomically. If a refresh is rejected or an exchange is
+uncertain, ask the owner to sign in again. A successful exchange still
+requires the reviewed verification read and recorded binding.
+
+Each reviewed call obtains a current token from the broker. Egress applies
+the auth header at the approved remote origin under the same call boundary
+as other remotely applied credentials. Token material remains scoped to
+that use and outside tool results.
+
+## Owner decisions
+
+On 2026-12-07 the owner included Slack and Google Workspace OAuth. Broker is
+the sole owner of OAuth grant flows, client selection and token versions.
+Remote MCP discovery can supply source facts for review.
+
+## Invariants
+
+Owns invariant `adr.remote-mcp-oauth.approved-peer`.
+
+## Rejected
+
+An egress-owned OAuth socket route, tokens retained by the agent, and
+reuse of a code after an uncertain exchange.
