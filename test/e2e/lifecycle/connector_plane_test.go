@@ -51,6 +51,7 @@ func TestLeasedConnectorWorkerReachesOnlyTheProxy(t *testing.T) {
 	if out, err := ExecDocker(container, "/bin/sh", "-ec", connectorPlaneProbe, "plane", upstream, header); err != nil {
 		t.Fatalf("connector plane: %v: %s", err, out)
 	}
+	testkit.Deny(t, "adr.connector-egress-proxy.lease-connect", true)
 }
 
 const connectorPlaneProbe = `for peer in tool-hub:9000 task-engine:9000 model-gateway:9000 spawn-controller:9000 memory-hub:9000 egress-gateway:9000 egress-gateway:9443 "$1"; do
