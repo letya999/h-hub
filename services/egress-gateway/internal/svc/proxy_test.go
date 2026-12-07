@@ -6,16 +6,19 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
+	herrors "github.com/letya999/h-hub/shared/errors"
 )
 
 func proxyKeys(t *testing.T) (ed25519.PublicKey, ed25519.PrivateKey) {
@@ -41,12 +44,16 @@ func TestAccountOriginLeaseRefusesPrivatePeerEvenWhenInstalled(t *testing.T) {
 	}
 }
 
-func leaseToken(t *testing.T, priv ed25519.PrivateKey, hosts []string) string {
+func leaseToken(t *testing.T, leases *ProxyLeases, pub ed25519.PublicKey, priv ed25519.PrivateKey, hosts []string) string {
 	t.Helper()
 	token, err := ev1.MintProxyLease(priv, ev1.ProxyLease{
-		Recipe: strings.Repeat("a", 64), Hosts: hosts, Expires: time.Now().Add(time.Minute).Unix(),
+		Recipe: strings.Repeat("a", 64), Call: t.Name(), Hosts: hosts, Expires: time.Now().Add(time.Minute).Unix(),
 	})
 	if err != nil {
+		t.Fatal(err)
+	}
+	creds := Credentials{ProxyLeases: leases, Reviewer: pub}
+	if _, err := creds.controlProxyLease(t.Context(), ev1.ProxyLeaseControl{Token: token, Action: ev1.OpenProxyLeaseAction}); err != nil {
 		t.Fatal(err)
 	}
 	return token
@@ -55,7 +62,8 @@ func leaseToken(t *testing.T, priv ed25519.PrivateKey, hosts []string) string {
 func TestConnectProxyRefusesWithoutLeaseOrListing(t *testing.T) {
 	t.Parallel()
 	pub, priv := proxyKeys(t)
-	handler := connectProxyDial(pub, time.Now, dialLeased(nil))
+	leases := NewProxyLeases()
+	handler := connectProxyDial(leases, dialLeased(nil))
 	connect := func(target, token string) *http.Request {
 		r := httptest.NewRequest(http.MethodConnect, "//"+target, nil)
 		r.Host = target
@@ -70,9 +78,9 @@ func TestConnectProxyRefusesWithoutLeaseOrListing(t *testing.T) {
 	}{
 		{"missing token", "api.example.com:443", "", http.StatusProxyAuthRequired},
 		{"forged token", "api.example.com:443", "hhub_connector-egress.forged.sig", http.StatusProxyAuthRequired},
-		{"unlisted host", "other.example.com:443", leaseToken(t, priv, []string{"api.example.com:443"}), http.StatusForbidden},
-		{"unlisted port", "api.example.com:8443", leaseToken(t, priv, []string{"api.example.com:443"}), http.StatusForbidden},
-		{"bad authority", "no-port", leaseToken(t, priv, []string{"api.example.com:443"}), http.StatusForbidden},
+		{"unlisted host", "other.example.com:443", leaseToken(t, leases, pub, priv, []string{"api.example.com:443"}), http.StatusForbidden},
+		{"unlisted port", "api.example.com:8443", leaseToken(t, leases, pub, priv, []string{"api.example.com:443"}), http.StatusForbidden},
+		{"bad authority", "no-port", leaseToken(t, leases, pub, priv, []string{"api.example.com:443"}), http.StatusForbidden},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -96,15 +104,16 @@ func TestConnectProxyTunnelsBytesBothWays(t *testing.T) {
 	defer upstream.Close()
 	defer peer.Close()
 	pub, priv := proxyKeys(t)
+	leases := NewProxyLeases()
 	dialed := make(chan string, 1)
 	dial := func(_ context.Context, host, port string, _ bool) (net.Conn, error) {
 		dialed <- host + ":" + port
 		return upstream, nil
 	}
-	server := httptest.NewUnstartedServer(connectProxyDial(pub, time.Now, dial))
+	server := httptest.NewUnstartedServer(connectProxyDial(leases, dial))
 	server.Start()
 	t.Cleanup(server.Close)
-	conn, reader := openConnectTunnel(t, server, leaseToken(t, priv, []string{"api.example.com:443"}))
+	conn, reader := openConnectTunnel(t, server, leaseToken(t, leases, pub, priv, []string{"api.example.com:443"}))
 	defer conn.Close()
 	if target := <-dialed; target != "api.example.com:443" {
 		t.Fatalf("proxy dialed %q", target)
@@ -127,11 +136,54 @@ func TestConnectProxyTunnelsBytesBothWays(t *testing.T) {
 	}
 }
 
+func TestLeaseExpiresWithCall(t *testing.T) {
+	t.Parallel()
+	upstream, peer := net.Pipe()
+	t.Cleanup(func() { peer.Close() })
+	pub, priv := proxyKeys(t)
+	leases := NewProxyLeases()
+	creds := Credentials{ProxyLeases: leases, Reviewer: pub}
+	token := leaseToken(t, leases, pub, priv, []string{"api.example.com:443"})
+	var dials atomic.Int32
+	server := httptest.NewServer(connectProxyDial(leases, func(context.Context, string, string, bool) (net.Conn, error) {
+		dials.Add(1)
+		return upstream, nil
+	}))
+	t.Cleanup(server.Close)
+	client, reader := openConnectTunnel(t, server, token)
+	if err := client.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	request := ev1.ProxyLeaseControl{Token: token, Action: ev1.CloseProxyLease}
+	if _, err := creds.controlProxyLease(t.Context(), request); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reader.ReadByte(); !errors.Is(err, io.EOF) {
+		t.Fatalf("finishing the operation did not close its active tunnel: %v", err)
+	}
+	replay := httptest.NewRequest(http.MethodConnect, "//api.example.com:443", nil)
+	replay.Host = "api.example.com:443"
+	replay.Header.Set("Proxy-Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte("lease:"+token)))
+	status := httptest.NewRecorder()
+	server.Config.Handler.ServeHTTP(status, replay)
+	if status.Code != http.StatusProxyAuthRequired || dials.Load() != 1 {
+		t.Fatalf("closed lease may still reach upstream: status %d, dials %d", status.Code, dials.Load())
+	}
+	request.Action = ev1.OpenProxyLeaseAction
+	if _, err := creds.controlProxyLease(t.Context(), request); herrors.CodeOf(err) != herrors.CodeStale {
+		t.Fatalf("the completed operation reopened its lease: %v", err)
+	}
+}
+
 func openConnectTunnel(t *testing.T, server *httptest.Server, token string) (net.Conn, *bufio.Reader) {
 	t.Helper()
 	proxyAuth := "Basic " + base64.StdEncoding.EncodeToString([]byte("lease:"+token))
 	conn, err := net.DialTimeout("tcp", strings.TrimPrefix(server.URL, "http://"), time.Second)
 	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	if err := conn.SetDeadline(time.Now().Add(time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := fmt.Fprintf(conn, "CONNECT api.example.com:443 HTTP/1.1\r\nHost: api.example.com:443\r\nProxy-Authorization: %s\r\n\r\n", proxyAuth); err != nil {

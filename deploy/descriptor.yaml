@@ -212,7 +212,7 @@ services:
       - to: memory-hub
         ops: [Stage, Publish, Recall, Remember]
       - to: egress-gateway
-        ops: [ReadCatalog, ResolveImage, RemoteMCP, SSHExec, FileExec, ConnectorRead, WebSearch]
+        ops: [ReadCatalog, ResolveImage, RemoteMCP, SSHExec, FileExec, ConnectorRead, WebSearch, ControlProxyLease]
       - to: credential-broker
         ops: [ConnectorFormState, SettleConnectorForm, ForgetConnectorCredential, RetireConnectorForm, SealWorkerCredential, ObserveConnectorUse]
   - name: memory-hub

@@ -27,6 +27,7 @@ type Credentials struct {
 	Catalog      ev1.CatalogSources
 	Reviewer     ed25519.PublicKey
 	PrivatePeers map[string]bool
+	ProxyLeases  *ProxyLeases
 	WebSearch    ev1.WebSearchProvider
 	Peer         *peertls.Identity
 	FormHost     string

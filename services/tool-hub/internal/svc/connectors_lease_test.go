@@ -1,7 +1,7 @@
 package svc
 
 import (
-	"crypto/ed25519"
+	"context"
 	"testing"
 	"time"
 
@@ -17,23 +17,15 @@ func leaseTestRecipe(hosts []string) thv1.Recipe {
 
 func TestLeaseConnectorProxyMintsReviewedHosts(t *testing.T) {
 	t.Parallel()
-	pub, priv, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
 	now := time.Now()
-	s := &Server{deps: Deps{SelfKey: priv, Now: func() time.Time { return now }}}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	deadline, _ := ctx.Deadline()
 	recipe := leaseTestRecipe([]string{"api.example.com:443", ".example.org:8443"})
-	profile := recipe.WorkerProfile()
-	if err := leaseConnectorProxy(s, recipe, &profile); err != nil {
-		t.Fatal(err)
-	}
-	if profile.OCI == nil || profile.OCI.ProxyLease == "" {
-		t.Fatal("a hosted recipe launched without a lease")
-	}
-	lease, err := ev1.OpenProxyLease(pub, profile.OCI.ProxyLease, now)
-	if err != nil {
-		t.Fatalf("the minted lease does not verify: %v", err)
+	const call = "call-one"
+	lease := connectorProxyLease(ctx, recipe, call, now)
+	if lease.Call != call {
+		t.Fatalf("lease call = %q, want %q", lease.Call, call)
 	}
 	if lease.Recipe != recipe.ContentDigest() {
 		t.Fatalf("lease names %q, want the recipe digest", lease.Recipe)
@@ -41,21 +33,20 @@ func TestLeaseConnectorProxyMintsReviewedHosts(t *testing.T) {
 	if len(lease.Hosts) != 2 || lease.Hosts[0] != "api.example.com:443" {
 		t.Fatalf("lease hosts %v do not match the recipe", lease.Hosts)
 	}
-	if lease.Expires != now.Add(2*time.Hour).Unix() {
-		t.Fatalf("lease expiry %d is not the worker maximum age", lease.Expires)
+	if lease.Expires != deadline.Unix() {
+		t.Fatalf("lease expiry %d exceeds its call deadline %v", lease.Expires, deadline)
+	}
+	if cap := connectorProxyLease(t.Context(), recipe, call, now); cap.Expires != now.Add(ev1.ProxyLeaseLifetime).Unix() {
+		t.Fatalf("unbounded request got unexpected lease expiry %d", cap.Expires)
 	}
 }
 
 func TestLeaseConnectorProxySkipsHostlessRecipes(t *testing.T) {
 	t.Parallel()
-	_, priv, err := ed25519.GenerateKey(nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s := &Server{deps: Deps{SelfKey: priv, Now: time.Now}}
+	s := &Server{}
 	recipe := leaseTestRecipe(nil)
 	profile := recipe.WorkerProfile()
-	if err := leaseConnectorProxy(s, recipe, &profile); err != nil {
+	if release, err := leaseConnectorProxy(t.Context(), s, recipe, &profile, "hostless"); err != nil || release() != nil {
 		t.Fatal(err)
 	}
 	if profile.OCI != nil && profile.OCI.ProxyLease != "" {

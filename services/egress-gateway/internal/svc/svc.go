@@ -29,6 +29,7 @@ func Mux(verify httpapi.Verifier, creds Credentials, l *log.L) *http.ServeMux {
 	m.Handle("POST /v1/"+ev1.FetchPackageOp, operation(verify, creds.fetchPackage, nil, l))
 	m.Handle("POST /v1/"+ev1.SSHExecOp, reviewedOperation(verify, creds.Reviewer, creds.sshExec))
 	m.Handle("POST /v1/"+ev1.FileExecOp, reviewedOperation(verify, creds.Reviewer, creds.fileExec))
+	m.Handle("POST /v1/"+ev1.ControlProxyLeaseOp, operation(verify, creds.controlProxyLease, nil, nil))
 	m.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		httpapi.WriteJSON(w, map[string]string{"status": "ok"})
 	})

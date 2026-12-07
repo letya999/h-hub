@@ -41,6 +41,7 @@ var (
 	IdentityURL   = endpointTable["identity-hub"]
 	ModelURL      = endpointTable["model-gateway"]
 	ToolURL       = endpointTable["tool-hub"]
+	EgressURL     = endpointTable["egress-gateway"]
 	BrokerURL     = endpointTable["credential-broker"]
 	AdminDSN      = testkit.Env("HHUB_ADMIN_DSN",
 		"postgres://postgres@postgres:5432/postgres?sslmode=disable")

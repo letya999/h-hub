@@ -12,6 +12,7 @@ import (
 	"syscall"
 	"time"
 
+	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	idv1 "github.com/letya999/h-hub/contracts/identity/v1"
 	"github.com/letya999/h-hub/services/egress-gateway/internal/config"
 	"github.com/letya999/h-hub/services/egress-gateway/internal/svc"
@@ -61,12 +62,13 @@ func run(ctx context.Context, l *log.L) error {
 }
 
 func serve(ctx context.Context, verify httpapi.Verifier, credentials svc.Credentials, l *log.L) error {
+	credentials.ProxyLeases = svc.NewProxyLeases()
 	if err := svc.PrepareCredentialFiles(); err != nil {
 		return fmt.Errorf("prepare credential file delivery: %w", err)
 	}
 	server := &http.Server{Addr: "egress-control:9000", ReadHeaderTimeout: 5 * time.Second,
 		Handler: svc.Mux(verify, credentials, l)}
-	protected := []string{"ReadCatalog", "ResolveImage", "RemoteMCP", "ConnectorRead", "OAuthProvider", "SSHExec", "FileExec", "WebSearch"}
+	protected := []string{"ReadCatalog", "ResolveImage", "RemoteMCP", "ConnectorRead", "OAuthProvider", "SSHExec", "FileExec", "WebSearch", ev1.ControlProxyLeaseOp}
 	errCh := make(chan error, 2)
 	go func() {
 		errCh <- credentials.Peer.Serve(ctx, server, protected)

@@ -25,8 +25,6 @@ import (
 	"github.com/letya999/h-hub/shared/store"
 )
 
-const connectorProxyLeaseLifetime = 2 * time.Hour
-
 func invokeConnectorTool(ctx context.Context, s *Server, c toolCall) (json.RawMessage, error) {
 	var a struct {
 		thv1.ConnectorArgs
@@ -174,7 +172,7 @@ func beginRecipeInventory(ctx context.Context, s *Server, c toolCall, review thv
 	return beginRecipeDraft(ctx, s, c, review, false)
 }
 
-func probeConnector(ctx context.Context, s *Server, conn connectorRow, recipe thv1.Recipe, digest string) (connectorActivation, error) {
+func probeConnector(ctx context.Context, s *Server, conn connectorRow, recipe thv1.Recipe, digest string) (_ connectorActivation, err error) {
 	if recipe.Executor() == "command" {
 		return connectorActivation{ID: conn.id, Inventory: recipe.Digest,
 			Mapping: recipe.ToolMapping(conn.target), Schemas: thv1.CommandSchemas(recipe),
@@ -184,9 +182,11 @@ func probeConnector(ctx context.Context, s *Server, conn connectorRow, recipe th
 		return probeRemoteConnector(ctx, s, conn, recipe, digest)
 	}
 	profile := recipe.WorkerProfile()
-	if err := leaseConnectorProxy(s, recipe, &profile); err != nil {
+	release, err := leaseConnectorProxy(ctx, s, recipe, &profile, conn.probeKey())
+	if err != nil {
 		return connectorActivation{}, err
 	}
+	defer func() { err = errors.Join(err, release()) }()
 	req := sv1.ClaimWorkerReq{Owner: conn.owner, Space: conn.space, Digest: digest,
 		Profile: "connector", Key: conn.probeKey(), Launch: &profile, Scope: connectorScopeOf(conn.id)}
 	probe := connectorActivation{ID: conn.id,
@@ -199,7 +199,7 @@ func probeConnector(ctx context.Context, s *Server, conn connectorRow, recipe th
 	} else if err := activateConnectorImage(s, ctx, req); err != nil {
 		return probe, err
 	}
-	err := useOCIWorker(ctx, s, req, 2*thv1.ProjectionTimeout, func(w sv1.ClaimWorkerResp) error {
+	err = useOCIWorker(ctx, s, req, time.Minute, func(w sv1.ClaimWorkerResp) error {
 		probe.Worker = w
 		in := connectorWorkerCall{worker: w, key: req.Key, recipe: recipe}
 		if recipe.Launch.CLI != nil {
@@ -325,7 +325,7 @@ func projectedConnectorReceipt(c toolCall, id string) terminalCall {
 		[]byte(id+"\x00"+c.name+"\x00"+c.specDigest+"\x00"+string(c.args))))}
 }
 
-func dispatchProjectedConnector(ctx context.Context, s *Server, c toolCall, conn connectorRow, actual string) (json.RawMessage, error) {
+func dispatchProjectedConnector(ctx context.Context, s *Server, c toolCall, conn connectorRow, actual string) (_ json.RawMessage, err error) {
 	recipe, err := liveConnectorRecipe(ctx, s.db, conn)
 	if err != nil {
 		return nil, err
@@ -343,9 +343,11 @@ func dispatchProjectedConnector(ctx context.Context, s *Server, c toolCall, conn
 		profile.OCI.Inventory = conn.inventory
 		profile.OCI.Probe = false
 	}
-	if err := leaseConnectorProxy(s, recipe, &profile); err != nil {
+	release, err := leaseConnectorProxy(ctx, s, recipe, &profile, key)
+	if err != nil {
 		return nil, err
 	}
+	defer func() { err = errors.Join(err, release()) }()
 	req := sv1.ClaimWorkerReq{Owner: c.claims.Owner, Space: c.claims.Space, Digest: c.specDigest,
 		Profile: "connector", Key: key, Launch: &profile, Scope: connectorScopeOf(conn.id)}
 	return useOCIOnce(ctx, s, req, receipt, func(w sv1.ClaimWorkerResp) (json.RawMessage, error) {
@@ -389,19 +391,40 @@ type connectorWorkerCall struct {
 	args           json.RawMessage
 }
 
-// leaseConnectorProxy mints the egress capability for one worker launch and
-// places it in the profile. The expiry matches the worker machine's maximum
-// age, so the lease never outlives its container. A recipe without approved
-// hosts leaves the worker fully isolated: no lease, no route.
-func leaseConnectorProxy(s *Server, recipe thv1.Recipe, profile *wv1.Profile) error {
+// leaseConnectorProxy registers the approved destinations for one worker operation.
+func leaseConnectorProxy(ctx context.Context, s *Server, recipe thv1.Recipe, profile *wv1.Profile, key string) (func() error, error) {
 	if len(recipe.Network.Hosts) == 0 {
-		return nil
+		return func() error { return nil }, nil
 	}
-	token, err := ev1.MintProxyLease(s.deps.SelfKey, ev1.ProxyLease{Recipe: recipe.ContentDigest(),
-		Hosts: recipe.Network.Hosts, Expires: s.deps.Now().Add(connectorProxyLeaseLifetime).Unix(), PublicOnly: thv1.OriginBound(recipe)})
+	spec := connectorProxyLease(ctx, recipe, key+"/"+rand.Text(), s.deps.Now())
+	token, err := ev1.MintProxyLease(s.deps.SelfKey, spec)
 	if err != nil {
-		return fmt.Errorf("connector egress lease: %w", err)
+		return nil, fmt.Errorf("connector egress lease: %w", err)
+	}
+	client, err := connectorEgress(ctx, s)
+	if err != nil {
+		return nil, err
+	}
+	if err := client.ControlProxyLease(ctx, ev1.ProxyLeaseControl{Token: token, Action: ev1.OpenProxyLeaseAction}); err != nil {
+		return nil, fmt.Errorf("register connector egress lease: %w", err)
 	}
 	profile.OCI.ProxyLease = token
-	return nil
+	return func() error {
+		const closeTimeout = 3 * time.Second
+		settle, cancel := context.WithTimeout(context.WithoutCancel(ctx), closeTimeout)
+		defer cancel()
+		if err := client.ControlProxyLease(settle, ev1.ProxyLeaseControl{Token: token, Action: ev1.CloseProxyLease}); err != nil {
+			return fmt.Errorf("close connector egress lease: %w", err)
+		}
+		return nil
+	}, nil
+}
+
+func connectorProxyLease(ctx context.Context, recipe thv1.Recipe, call string, now time.Time) ev1.ProxyLease {
+	until := now.Add(ev1.ProxyLeaseLifetime)
+	if deadline, ok := ctx.Deadline(); ok && deadline.Before(until) {
+		until = deadline
+	}
+	return ev1.ProxyLease{Recipe: recipe.ContentDigest(), Call: call, Hosts: recipe.Network.Hosts,
+		Expires: until.Unix(), PublicOnly: thv1.OriginBound(recipe)}
 }

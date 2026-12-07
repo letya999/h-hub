@@ -13,7 +13,7 @@ to task-engine for channel delivery. `TestServiceEdgeMatrix`, `TestSpaceTCPMatch
 
 ## identity-hub
 
-Control plane · Postgres. Resolve people and issue scoped identity.
+Control plane Р’В· Postgres. Resolve people and issue scoped identity.
 
 - Owns principal and link-code machines, confirmed channel links, nonces, signing keys and operator
   audit. Identity issues and scopes service, run, link and act-as credentials. Operator, bot and proof
@@ -30,7 +30,7 @@ Control plane · Postgres. Resolve people and issue scoped identity.
 
 ## task-engine
 
-Control plane · Postgres. Orchestrate durable jobs, run admission and receipts.
+Control plane Р’В· Postgres. Orchestrate durable jobs, run admission and receipts.
 
 - Owns job and run machines, per-conversation queues, holds, reports and operator alerts. Dispatch applies the cancel-run, release-runtime and operator-alert effects.
 - Boundary. Spawn-controller launches runtime containers. Channel-hub formats and delivers messages. Tool-hub owns approvals.
@@ -45,7 +45,7 @@ Control plane · Postgres. Orchestrate durable jobs, run admission and receipts.
 
 ## spawn-controller
 
-Control plane · Postgres. Own the Docker lifecycle of spaces and workers.
+Control plane Р’В· Postgres. Own the Docker lifecycle of spaces and workers.
 
 - Owns passport compilation, effective digest, layers, activation, registry.yaml, capabilities.yaml and
   platform templates. Runtime, worker and worker-scope machines cover intent-first launch, worker
@@ -66,7 +66,7 @@ Control plane · Postgres. Own the Docker lifecycle of spaces and workers.
 
 ## channel-hub
 
-Edge zone · Postgres. Receive, render and deliver channel-specific messages.
+Edge zone Р’В· Postgres. Receive, render and deliver channel-specific messages.
 
 - Intake and delivery machines. Effects include send, tg-delete, tg-photo and poll-job.
 - Owns Telegram offsets, status and channel delivery receipts. The installer reads the former binding
@@ -83,7 +83,7 @@ Edge zone · Postgres. Receive, render and deliver channel-specific messages.
 
 ## tool-hub
 
-Agent zone · Postgres. Admit calls and own their durable tool state.
+Agent zone Р’В· Postgres. Admit calls and own their durable tool state.
 
 - Single intended admission owner, invoked toolsets and receipts. Embeds the toolsets and platform skills.
 - Owns durable workspace paths, immutable revision files, selections and the runtime skill view. The database retains a predecessor content column today.
@@ -110,7 +110,7 @@ Agent zone · Postgres. Admit calls and own their durable tool state.
 
 ## model-gateway
 
-Egress zone · Postgres. Route model requests and enforce spend ceilings.
+Egress zone Р’В· Postgres. Route model requests and enforce spend ceilings.
 
 - Daily and per-run accounting, reservations, provider routing and spend events. Acquire provider credentials through the broker.
 - Boundary. Harness-runtime owns turn behavior. Credential-broker holds secrets. Egress-gateway owns tool network mediation.
@@ -124,7 +124,7 @@ Egress zone · Postgres. Route model requests and enforce spend ceilings.
 
 ## credential-broker
 
-Secret zone · SQLCipher. Hold secrets and issue short-lived leases.
+Secret zone Р’В· SQLCipher. Hold secrets and issue short-lived leases.
 
 - Owns credentials, audit, boot metadata and skill bindings. Connector leases recheck grants and selection.
 - Boundary. Tool-hub admits tools and spawn-controller supervises work. Neither owns raw credential storage.
@@ -142,7 +142,7 @@ Secret zone · SQLCipher. Hold secrets and issue short-lived leases.
 
 ## harness-runtime
 
-Space zone · no database. Supervise the pinned Hermes process.
+Space zone Р’В· no database. Supervise the pinned Hermes process.
 
 - Owns Hermes config translation, native inventory and masks, the plugin, /opt/hermes paths, the
   admission bridge and session format. Publishes the mount manifest in the adapter image and the pinned
@@ -209,7 +209,7 @@ Opt-in provider infrastructure. Runs the pinned CLIProxyAPI integration.
 
 ## memory-hub
 
-Agent zone · Postgres service.
+Agent zone Р’В· Postgres service.
 
 - Boundary. Tool-hub owns tool calls. Credential-broker owns secrets.
 - Owns Git vaults per owner and space, their volume, approved revisions, ingest, retrieval, governed publication and restore-time erasure replay.
@@ -224,24 +224,24 @@ Agent zone · Postgres service.
 
 ## egress-gateway
 
-Egress zone · stateless service.
+Egress zone Р’В· stateless service.
 
 - Boundary. Model-gateway owns model traffic. Tool-hub owns tool admission.
 - Enforce tool network boundaries, read reviewed MCP sockets and normalize published configuration facts
   into one catalog record. Egress logs refusal codes with the request ID, provider and hostname. For
   `sys.recipe-hosts`, tool-hub declares the peers and signs connector dispatches. Egress verifies the
-  signature and checks the actual peer. For Connector v1, egress enforces the CONNECT lease on each
-  call.
+  signature and checks the peer. Egress registers each CONNECT lease and closes its tunnels
+  when tool-hub releases the call or the lease expires.
 
 | Status | Kind | Items |
 |---|---|---|
 | built | contract | `egress` |
 | built | volume | `keys-egress-gateway`, `local-mcp-sockets` |
-| built | operation | `egress.ReadCatalog`, `egress.ResolveImage`, `egress.RemoteMCP`, `egress.FetchPackage`, `egress.FileExec`, `egress.SSHExec`, `egress.ConnectorRead`, `egress.OAuthProvider`, `egress.WebSearch` |
+| built | operation | `egress.ReadCatalog`, `egress.ResolveImage`, `egress.RemoteMCP`, `egress.FetchPackage`, `egress.FileExec`, `egress.SSHExec`, `egress.ConnectorRead`, `egress.OAuthProvider`, `egress.WebSearch`, `egress.ControlProxyLease` |
 
 ## ingress-gateway
 
-Edge zone · stateless form transport.
+Edge zone Р’В· stateless form transport.
 
 - Boundary. Credential-broker verifies form pairing. Proactive-engine owns assignment triggers.
 - Serve paired forms and forward submissions and OAuth callbacks to credential-broker. The first-party intake target relays ciphertext.
@@ -253,7 +253,7 @@ Edge zone · stateless form transport.
 
 ## proactive-engine
 
-Control plane · target Postgres service.
+Control plane Р’В· target Postgres service.
 
 - Boundary. Task-engine owns job admission and dispatch. Spawn-controller owns worker lifecycles.
 - Target. Own assignments, triggers, cursor state and attention budget.

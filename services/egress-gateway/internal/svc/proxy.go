@@ -2,7 +2,6 @@ package svc
 
 import (
 	"context"
-	"crypto/ed25519"
 	"encoding/base64"
 	"fmt"
 	"io"
@@ -10,8 +9,6 @@ import (
 	"net/http"
 	"strings"
 	"time"
-
-	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 )
 
 const (
@@ -19,21 +16,23 @@ const (
 	maxTunnelBytes    = 16 << 20
 )
 
-func connectProxyDial(pub ed25519.PublicKey, now func() time.Time, dial func(context.Context, string, string, bool) (net.Conn, error)) http.Handler {
+func connectProxyDial(leases *ProxyLeases, dial func(context.Context, string, string, bool) (net.Conn, error)) http.Handler {
 	slots := make(chan struct{}, maxConnectTunnels)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodConnect {
 			w.WriteHeader(http.StatusMethodNotAllowed)
 			return
 		}
-		lease, err := connectLease(pub, now, r)
-		if err != nil {
+		token := proxyLeaseToken(r)
+		registered := leases.get(token)
+		if registered.lifetime == nil || registered.lifetime.Err() != nil {
 			w.Header().Set("Proxy-Authenticate", `Basic realm="hhub-connect"`)
 			w.WriteHeader(http.StatusProxyAuthRequired)
 			return
 		}
+		lease := registered.spec
 		host, port, err := net.SplitHostPort(r.Host)
-		if err != nil || host == "" || !lease.Allows(host, port) {
+		if err != nil || !lease.Allows(host, port) {
 			w.WriteHeader(http.StatusForbidden)
 			return
 		}
@@ -47,30 +46,32 @@ func connectProxyDial(pub ed25519.PublicKey, now func() time.Time, dial func(con
 		deadline := time.Unix(lease.Expires, 0)
 		ctx, cancel := context.WithDeadline(r.Context(), deadline)
 		defer cancel()
+		stop := context.AfterFunc(registered.lifetime, cancel)
+		defer stop()
 		upstream, err := dial(ctx, host, port, lease.PublicOnly)
 		if err != nil {
 			w.WriteHeader(http.StatusBadGateway)
 			return
 		}
-		tunnel(w, upstream, deadline)
+		tunnel(ctx, w, upstream, deadline)
 	})
 }
 
-func connectLease(pub ed25519.PublicKey, now func() time.Time, r *http.Request) (ev1.ProxyLease, error) {
+func proxyLeaseToken(r *http.Request) string {
 	head := r.Header.Get("Proxy-Authorization")
 	scheme, param, _ := strings.Cut(head, " ")
-	if !strings.EqualFold(scheme, "Basic") || param == "" {
-		return ev1.ProxyLease{}, fmt.Errorf("missing proxy credentials")
+	if !strings.EqualFold(scheme, "Basic") {
+		return ""
 	}
 	raw, err := base64.StdEncoding.DecodeString(param)
 	if err != nil {
-		return ev1.ProxyLease{}, fmt.Errorf("invalid proxy credentials")
+		return ""
 	}
 	user, password, ok := strings.Cut(string(raw), ":")
 	if !ok || user != "lease" {
-		return ev1.ProxyLease{}, fmt.Errorf("invalid proxy credentials")
+		return ""
 	}
-	return ev1.OpenProxyLease(pub, password, now()) //nolint:wrapcheck // the lease error carries its reason
+	return password
 }
 
 func dialLeased(private map[string]bool) func(context.Context, string, string, bool) (net.Conn, error) {
@@ -83,13 +84,18 @@ func dialLeased(private map[string]bool) func(context.Context, string, string, b
 	}
 }
 
-func tunnel(w http.ResponseWriter, upstream net.Conn, deadline time.Time) {
+func tunnel(ctx context.Context, w http.ResponseWriter, upstream net.Conn, deadline time.Time) {
 	defer upstream.Close()
 	client, buffered, err := http.NewResponseController(w).Hijack()
 	if err != nil {
 		return
 	}
 	defer client.Close()
+	stop := context.AfterFunc(ctx, func() {
+		upstream.Close()
+		client.Close()
+	})
+	defer stop()
 	if client.SetDeadline(deadline) != nil || upstream.SetDeadline(deadline) != nil {
 		return
 	}
@@ -111,7 +117,7 @@ func tunnel(w http.ResponseWriter, upstream net.Conn, deadline time.Time) {
 // network path connector workers receive; the service API stays on :9000.
 func ServeConnectProxy(ctx context.Context, c Credentials) error {
 	server := &http.Server{Addr: ":9080", ReadHeaderTimeout: 5 * time.Second,
-		Handler: connectProxyDial(c.Reviewer, time.Now, dialLeased(c.PrivatePeers))}
+		Handler: connectProxyDial(c.ProxyLeases, dialLeased(c.PrivatePeers))}
 	go func() {
 		<-ctx.Done()
 		server.Close() //nolint:errcheck // shutdown releases the listener
