@@ -131,7 +131,7 @@ func configCandidate(s *Server, ctx context.Context, tx *sql.Tx, space spaceRow,
 	if !maps.Equal(active, chainRevisions(chain)) {
 		return compiled{}, nil, herrors.New(herrors.CodeConflict, "err.config-pending")
 	}
-	if _, _, err := storeRevision(s, ctx, tx, revRow{space: space.id, role: "user",
+	if _, _, err := storeRevision(ctx, tx, revRow{space: space.id, role: "user",
 		author: "tool-hub", at: s.deps.Now()}, patch); err != nil {
 		return compiled{}, nil, err
 	}

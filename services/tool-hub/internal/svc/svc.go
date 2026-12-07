@@ -181,7 +181,7 @@ func (s *Server) Mux() *http.ServeMux {
 
 // Loops runs tool-hub's effect executors and sweepers.
 func (s *Server) Loops(ctx context.Context, l *log.L) {
-	go sweepTerminals(s, ctx, l)
+	go sweepTerminals(s.db, s.deps.Now, ctx, l)
 	go connectorFinalizerLoop(s, ctx, l)
 	s.oreq.Loops(ctx, l)
 }

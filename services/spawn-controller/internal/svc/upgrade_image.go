@@ -99,7 +99,7 @@ func (s *Server) upgradeImageLayers(ctx context.Context, tx *sql.Tx, cur spaceRo
 	if err != nil {
 		return err
 	}
-	if err := applySpecTx(s, ctx, tx, cur, specApply{chain: active, spec: c.spec, digest: c.digest,
+	if err := applySpecTx(s.deps.Now, ctx, tx, cur, specApply{chain: active, spec: c.spec, digest: c.digest,
 		explain: c.explain, effect: "respawn", author: "hermes-image"}); err != nil {
 		return err
 	}

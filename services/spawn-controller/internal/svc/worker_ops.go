@@ -2,6 +2,7 @@ package svc
 
 import (
 	"context"
+	"crypto/ed25519"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -26,7 +27,7 @@ func workerHandlers(s *Server) sv1.WorkerHandlers {
 			return claimWorker(s, ctx, r)
 		},
 		Lease: func(ctx context.Context, r sv1.WorkerLeaseReq) (sv1.WorkerLeaseResp, error) {
-			return changeWorkerLease(s, ctx, r)
+			return changeWorkerLease(s.workers, ctx, r)
 		},
 		Verify: func(ctx context.Context, r sv1.VerifyWorkerReq) (sv1.VerifyWorkerResp, error) {
 			return verifyWorkerAbsence(s, ctx, r)
@@ -51,13 +52,13 @@ func claimWorker(s *Server, ctx context.Context, req sv1.ClaimWorkerReq) (sv1.Cl
 	if err := workerCaller(ctx); err != nil {
 		return sv1.ClaimWorkerResp{}, err
 	}
-	if err := verifyWorkerAdmission(s, req, sv1.ClaimWorkerOp); err != nil {
+	if err := verifyWorkerAdmission(s.deps.ToolKey, s.deps.Now, req, sv1.ClaimWorkerOp); err != nil {
 		return sv1.ClaimWorkerResp{}, err
 	}
 	if req.Owner == "" || req.Space == "" || req.Digest == "" || req.Key == "" {
 		return sv1.ClaimWorkerResp{}, herrors.New(herrors.CodeInvalid, "err.missing-input")
 	}
-	profile, spec, err := claimProfile(s, req)
+	profile, spec, err := claimProfile(s.deps.WorkerPolicy, req)
 	if err != nil {
 		return sv1.ClaimWorkerResp{}, err
 	}
@@ -92,9 +93,9 @@ func reserveClaim(s *Server, ctx context.Context, req sv1.ClaimWorkerReq, claim 
 	})
 }
 
-func claimProfile(s *Server, req sv1.ClaimWorkerReq) (wv1.Profile, string, error) {
+func claimProfile(policy wv1.Policy, req sv1.ClaimWorkerReq) (wv1.Profile, string, error) {
 	if req.Launch == nil {
-		profile, ok := s.deps.WorkerPolicy.Profiles[req.Profile]
+		profile, ok := policy.Profiles[req.Profile]
 		if !ok {
 			return wv1.Profile{}, "", herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("profile", req.Profile) //nolint:wrapcheck // shared error form
 		}
@@ -180,23 +181,23 @@ func workerSpace(ctx context.Context, tx *sql.Tx, req sv1.ClaimWorkerReq) error 
 	return nil
 }
 
-func verifyWorkerAdmission(s *Server, req sv1.ClaimWorkerReq, operation string) error {
+func verifyWorkerAdmission(key ed25519.PublicKey, now func() time.Time, req sv1.ClaimWorkerReq, operation string) error {
 	body, err := req.AdmissionBody(operation)
 	if err != nil {
 		return fmt.Errorf("read admission body: %w", err)
 	}
-	if err := auth.VerifyWorkerAdmission(s.deps.ToolKey, req.Admission, body, s.deps.Now()); err != nil {
+	if err := auth.VerifyWorkerAdmission(key, req.Admission, body, now()); err != nil {
 		return fmt.Errorf("verify worker admission: %w", err)
 	}
 	return nil
 }
 
-func changeWorkerLease(s *Server, ctx context.Context, req sv1.WorkerLeaseReq) (sv1.WorkerLeaseResp, error) {
+func changeWorkerLease(workers *worker.Registry, ctx context.Context, req sv1.WorkerLeaseReq) (sv1.WorkerLeaseResp, error) {
 	if err := workerCaller(ctx); err != nil {
 		return sv1.WorkerLeaseResp{}, err
 	}
 	l := worker.Lease{Owner: req.Owner, Space: req.Space, Worker: req.Worker, Generation: req.Generation, ID: req.Lease}
-	if err := s.workers.ChangeLease(ctx, l, req.Action); err != nil {
+	if err := workers.ChangeLease(ctx, l, req.Action); err != nil {
 		return sv1.WorkerLeaseResp{}, fmt.Errorf("worker lease: %w", err)
 	}
 	return sv1.WorkerLeaseResp{OK: true}, nil

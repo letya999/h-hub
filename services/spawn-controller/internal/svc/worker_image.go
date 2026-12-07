@@ -16,13 +16,13 @@ func pinWorkerImage(s *Server, ctx context.Context, req sv1.ClaimWorkerReq) erro
 	if err := workerCaller(ctx); err != nil {
 		return err
 	}
-	if err := verifyWorkerAdmission(s, req, sv1.PinWorkerImageOp); err != nil {
+	if err := verifyWorkerAdmission(s.deps.ToolKey, s.deps.Now, req, sv1.PinWorkerImageOp); err != nil {
 		return err
 	}
 	if req.Launch == nil {
 		return herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
-	profile, _, err := claimProfile(s, req)
+	profile, _, err := claimProfile(s.deps.WorkerPolicy, req)
 	if err != nil {
 		return err
 	}
@@ -55,11 +55,7 @@ func pinWorkerImage(s *Server, ctx context.Context, req sv1.ClaimWorkerReq) erro
 	return nil
 }
 
-type imagePinReader interface {
-	QueryRowContext(context.Context, string, ...any) *sql.Row
-}
-
-func installedWorkerImage(ctx context.Context, db imagePinReader, ref string) (string, error) {
+func installedWorkerImage(ctx context.Context, db queryer, ref string) (string, error) {
 	var id string
 	err := db.QueryRowContext(ctx, "SELECT image_id FROM image_pins WHERE reference=$1", ref).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {

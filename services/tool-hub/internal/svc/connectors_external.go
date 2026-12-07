@@ -454,7 +454,7 @@ func callEgressConnector(ctx context.Context, s *Server, receipt terminalCall, c
 	if err != nil {
 		return nil, err
 	}
-	if raw, found, err := terminalResult(s, ctx, receipt); found || err != nil {
+	if raw, found, err := terminalResult(s.db, ctx, receipt); found || err != nil {
 		return raw, err
 	}
 	return recordToolEffect(ctx, s, receipt, func() (json.RawMessage, error) {

@@ -37,12 +37,12 @@ func queueRestart(ctx context.Context, tx *sql.Tx, topic string, r sv1.RestartRe
 	return nil
 }
 
-func acceptRestart(s *Server, ctx context.Context, r sv1.RestartReq) (sv1.RestartResp, error) {
+func acceptRestart(db *sql.DB, ctx context.Context, r sv1.RestartReq) (sv1.RestartResp, error) {
 	var out sv1.RestartResp
 	if r.Space == "" || r.Key == "" || !r.CatalogChanged && r.Digest == "" {
 		return out, herrors.New(herrors.CodeInvalid, "err.missing-input")
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return out, fmt.Errorf("restart begin: %w", err)
 	}

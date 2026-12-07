@@ -33,15 +33,15 @@ func TestCheckGrantReadsTheCurrentOwnerPassport(t *testing.T) {
 		}
 	}
 	update(GrantsPassport{Allow: []string{"tools.use", "connectors.manage"}}, "fixture-approved")
-	if got, err := checkGrantOp(fx.s, ctx, req); err != nil || got.Passport != "fixture-approved" {
+	if got, err := checkGrantOp(fx.s.db, ctx, req); err != nil || got.Passport != "fixture-approved" {
 		t.Fatalf("current passport was refused: %v", err)
 	}
 	foreign := req
 	foreign.Owner = "other-owner"
-	if _, err := checkGrantOp(fx.s, ctx, foreign); herrors.CodeOf(err) != herrors.CodeForbidden {
+	if _, err := checkGrantOp(fx.s.db, ctx, foreign); herrors.CodeOf(err) != herrors.CodeForbidden {
 		t.Fatalf("checked the passport of another owner: %v", err)
 	}
 	update(GrantsPassport{Allow: []string{"tools.use"}}, "fixture-revoked")
-	_, err := checkGrantOp(fx.s, ctx, req)
+	_, err := checkGrantOp(fx.s.db, ctx, req)
 	testkit.Deny(t, "adr.connector-credential-accounts.independent-binding", herrors.CodeOf(err) == herrors.CodeForbidden)
 }

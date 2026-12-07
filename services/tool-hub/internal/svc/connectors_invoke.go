@@ -293,7 +293,7 @@ func projectedConnectorReplay(ctx context.Context, s *Server, c toolCall) (thv1.
 	if err != nil {
 		return thv1.InvokeResp{}, false, err
 	}
-	raw, found, err := terminalResult(s, ctx, projectedConnectorReceipt(c, conn.id))
+	raw, found, err := terminalResult(s.db, ctx, projectedConnectorReceipt(c, conn.id))
 	if !found || err != nil {
 		return thv1.InvokeResp{}, found, err
 	}

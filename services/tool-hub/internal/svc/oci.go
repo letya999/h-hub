@@ -130,7 +130,7 @@ func invokeOCI(s *Server, ctx context.Context, c toolCall) (json.RawMessage, err
 
 func useOCIOnce(ctx context.Context, s *Server, req sv1.ClaimWorkerReq, receipt terminalCall,
 	call func(sv1.ClaimWorkerResp) (json.RawMessage, error)) (json.RawMessage, error) {
-	if raw, found, err := terminalResult(s, ctx, receipt); found || err != nil {
+	if raw, found, err := terminalResult(s.db, ctx, receipt); found || err != nil {
 		return raw, err
 	}
 	var raw json.RawMessage
@@ -143,12 +143,12 @@ func useOCIOnce(ctx context.Context, s *Server, req sv1.ClaimWorkerReq, receipt 
 }
 
 func recordToolEffect(ctx context.Context, s *Server, receipt terminalCall, call func() (json.RawMessage, error)) (json.RawMessage, error) {
-	accepted, err := beginTerminal(s, ctx, receipt)
+	accepted, err := beginTerminal(s.db, s.deps.Now, ctx, receipt)
 	if err != nil {
 		return nil, err
 	}
 	if !accepted {
-		return terminalReplay(s, ctx, receipt)
+		return terminalReplay(s.db, ctx, receipt)
 	}
 	raw, err := call()
 	settle, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)

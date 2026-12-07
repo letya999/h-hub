@@ -230,7 +230,7 @@ func migrateLayers(s *Server, ctx context.Context, tx *sql.Tx, sp spaceRow, docs
 	if err != nil {
 		return err
 	}
-	return applySpecTx(s, ctx, tx, sp, specApply{
+	return applySpecTx(s.deps.Now, ctx, tx, sp, specApply{
 		chain: chain, spec: cand.spec, digest: cand.digest,
 		explain: cand.explain, effect: "live", author: "migrate",
 	})

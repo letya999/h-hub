@@ -53,7 +53,7 @@ func invokeTerminal(s *Server, ctx context.Context, c toolCall) (json.RawMessage
 	if err != nil {
 		return nil, err
 	}
-	if result, found, err := terminalResult(s, ctx, call); found || err != nil {
+	if result, found, err := terminalResult(s.db, ctx, call); found || err != nil {
 		return result, err
 	}
 	if pending, err := terminalApproval(s, ctx, c, call); pending != nil || err != nil {
@@ -81,11 +81,11 @@ func dispatchTerminal(s *Server, ctx context.Context, c toolCall, call terminalC
 	if err := recheckTerminalSkill(s, ctx, c, call, target); err != nil {
 		return nil, err
 	}
-	if accepted, err := beginTerminal(s, ctx, call); err != nil || !accepted {
+	if accepted, err := beginTerminal(s.db, s.deps.Now, ctx, call); err != nil || !accepted {
 		if err != nil {
 			return nil, err
 		}
-		return terminalReplay(s, ctx, call)
+		return terminalReplay(s.db, ctx, call)
 	}
 	return runTerminal(s, ctx, c, call, target)
 }
@@ -131,7 +131,7 @@ type terminalWorker struct {
 func runTerminal(s *Server, ctx context.Context, c toolCall, call terminalCall, target terminalWorker) (json.RawMessage, error) {
 	raw, runErr := callTerminal(ctx, call, target.worker)
 	if runErr == nil {
-		runErr = saveTerminalSession(s, ctx, c, target, raw)
+		runErr = saveTerminalSession(s.db, ctx, c, target, raw)
 	}
 	action := sv1.ReleaseWorkerLease
 	if sessionRunning(raw) {
@@ -260,7 +260,7 @@ func prepareTerminalSessionOp(s *Server, ctx context.Context, c toolCall) (termi
 	}
 	target.op = op
 	if !op.IsList() {
-		stored, err := loadTerminalSession(s, ctx, c, op.Session())
+		stored, err := loadTerminalSession(s.db, ctx, c, op.Session())
 		if err != nil {
 			return target, err
 		}
@@ -305,7 +305,7 @@ func (target terminalSessionTarget) store(ctx context.Context, s *Server, res js
 	if target.op.IsList() {
 		return nil
 	}
-	return updateTerminalSession(s, ctx, target.stored, res, target.op.IsClose())
+	return updateTerminalSession(s.db, ctx, target.stored, res, target.op.IsClose())
 }
 
 // terminalLeaseAfter renews a live session and releases a closed one.
