@@ -5,6 +5,7 @@ report="$PWD/out/$group"
 mkdir -p "$report"
 dsn='postgres://postgres@postgres:5432/postgres?sslmode=disable'
 stack=(--network hhub -e HHUB_TEST_DSN="$dsn" -e HHUB_ADMIN_DSN="$dsn" \
+    --network-alias git-http-proof.mcp.hhub.invalid --network-alias recipe-evidence-proof.mcp.hhub.invalid \
     -v hhub-conf:/etc/hhub:ro -v hhub_hhub-space-worker-sockets:/run/hhub-worker-slots \
     -v hhub_local-mcp-sockets:/run/hhub-local-mcp -v "$PWD/../h-hub-data/secrets:/run/hhub-secrets:ro")
 case "$group" in
