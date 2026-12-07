@@ -1,8 +1,42 @@
-# Run reviewed CLI and SSH command recipes
-Status: accepted. Evidence in the [proof register](../docs/proof.md).
+# CLI and SSH connectors
 
-Tool-hub reviews an argv template with JSON Schema parameters, explicit credential fields, peer bindings and time and output budgets. Expand validated parameters as argument data. CLI runs in a worker with [sealed delivery](2026-12-06-connector-plane.md) and [proxy routing](2026-12-06-connector-plane.md). For SSH, egress pins host, port, user and host key and runs one reviewed command using the [user key binding](2026-12-03-ssh-connector-key.md). Return bounded stdout, stderr and exit status. Retire provider-specific git reads and the SSH clock fixture. Invariant `adr.command-recipes.bounded-call`.
+## Context
 
-The SSH adapter uses the repository's pinned `golang.org/x/crypto` and JSON Schema libraries. It authenticates in memory and allows one command without a PTY, forwarding or request-selected program. An argv placeholder consumes one declared string parameter. Private peers additionally require the exact host and port in installation configuration.
+Some bounded external actions are expressed as commands. The owner reviews
+the program, typed argument template and effect before enabling a connector.
 
-A CLI recipe pins the OCI image and schema. The isolated worker validates arguments and accepts one execution per generation. The controller compares the canonical program when reclaiming a worker. Previously admitted commands using a platform Git credential require a new reviewed recipe and connection. For read-only Git HTTP, review the exact refs and HEAD routes and project only the Git advertisement. An installed recipe approval records the catalog reference and digest, which tool-hub checks when consuming approval.
+## Decision
+
+Tool-hub pins the CLI image or SSH peer, argv template, parameter schema,
+time and output budgets, credential delivery and reviewed effect. Validate
+every input against the same schema exposed to Hermes. Expand each
+placeholder into one argument. CLI runs one command in an isolated worker
+with the reviewed environment or files from broker's sealed envelope.
+
+For SSH, egress verifies the approved host, port, user and host key before
+applying the owner's SSH key in memory. Execute a single reviewed command
+with escaped argument data and bounded output. Refuse a PTY, forwarding and
+an executable chosen by the caller. A private address requires the
+operator allowlist and the approved peer. Return the bounded exit status
+and output as untrusted data.
+
+The recipe declares the command effect. An unspecified effect is write
+and needs one approval for the exact arguments. Recheck the approved
+credential recipient and call binding before execution. Reuse the
+[connector lifecycle](2026-11-30-connector-catalog.md) and
+[network and delivery policy](2026-12-06-connector-plane.md).
+
+## Owner decisions
+
+On 2026-12-07 the owner retained reviewed CLI and SSH command recipes within
+the same connector model. The SSH key belongs to the chosen owner account.
+
+## Invariants
+
+Owns invariant `adr.command-recipes.bounded-call`.
+Owns transferred invariant `adr.ssh-connector-key.scoped-lease`.
+
+## Rejected
+
+Shell templates with executable user input, arbitrary SSH sessions and
+provider-specific credential handling in the agent.
