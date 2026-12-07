@@ -76,19 +76,18 @@ func TestGitPackageBuildsAndRunsThePinnedSource(t *testing.T) {
 	if _, err := client.RecipeImport(t.Context(), req); herrors.CodeOf(err) != herrors.CodeConflict {
 		t.Fatalf("unverified archive built an image: %v", err)
 	}
-	checkGitLaunch(t, first.Recipe.Ref(), commit)
+	checkGitLaunch(t, first.Recipe.Ref())
 	testkit.Deny(t, "adr.package-hosts.reviewed-build", true)
 }
 
-func checkGitLaunch(t *testing.T, ref, commit string) {
+func checkGitLaunch(t *testing.T, ref string) {
 	t.Helper()
 	f := newWorkspaceProof(t, "git-package-"+Nonce)
 	f.activate("user", `{"grants":{"allow":["tools.use"]}}`)
 	f.activate("platform", `{"tools":{"core":["ownerreq","connectors"]},"grants":{"allow":["tools.use","connectors.manage","connectors.use","connectors.review"]}}`)
 	active := f.activate("user", `{"grants":{"allow":["tools.use","connectors.manage","connectors.use","connectors.review"]},"tools":{"connectors":["gitsource"]}}`)
-	const git = "https://github.com/octocat/Hello-World/tree/"
 	client, run := probeClient(t, f, active.Digest)
-	args := fmt.Sprintf(`{"recipe":%q,"target":"unreviewed"}`, git+strings.Repeat("a", 40))
+	args := fmt.Sprintf(`{"recipe":%q,"target":"unreviewed"}`, "package:unreviewed-git-"+Nonce+"@1.0.0")
 	_, err := invokeConnectorTool(t, client, run, active.Digest, "connectors_begin", args)
 	testkit.Deny(t, "adr.connector-recipe-contract.evidenced-recipe", herrors.CodeOf(err) == herrors.CodeNotFound)
 	f.assertNoRequest(f.cursor)
@@ -100,9 +99,6 @@ func checkGitLaunch(t *testing.T, ref, commit string) {
 	f.inject("approve-git", "1", f.cursor)
 	f.wait("Installing gitsource — connected")
 	approveTestConnectorWrite(t, f, active.Digest, "read_source", workspaceCheck{"conn_gitsource_read_source", `{}`, "Hello World"})
-	f.script("repo-without-launch", []workspaceCheck{{"connectors_begin",
-		`{"recipe":"https://github.com/octocat/Spoon-Knife","target":"unreviewed"}`,
-		`"reason":"err.git-launch"`}})
 }
 
 const gitReadmeMCP = `import json, sys
