@@ -288,9 +288,6 @@ linters:
       - path: '^contracts/worker/v1/mcp_linux[.]go$'
         linters: [wrapcheck]
         text: 'sig: func [(][*]bufio[.]Reader[)][.]Read[(]'
-      # Remove with the staged H8 suppression cleanup. The existing per-file ceilings still apply.
-      - linters: [nolintlint]
-        text: 'is unused for linter "(errcheck|wrapcheck)"'
       - path: '^shared/locale/catalog\.go$'
         linters: [revive]
         text: 'file-length-limit: file length is 50[1-5] lines, which exceeds the limit of 500$'

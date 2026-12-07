@@ -12,12 +12,23 @@ import (
 //go:embed suppression_ceilings.yaml
 var suppressionCeilings []byte
 
+const maxSuppressionBudget = 30
+
 var directive = regexp.MustCompile("^//[ \t]*nolint(?::([a-z0-9_,]+))?(?:[ \t]|$)")
 
 func suppressionLimits() (map[string]map[string]int, error) {
 	var limits map[string]map[string]int
 	if err := yaml.Unmarshal(suppressionCeilings, &limits); err != nil {
 		return nil, fmt.Errorf("decode suppression ceilings: %w", err)
+	}
+	total := 0
+	for _, byLinter := range limits {
+		for name, count := range byLinter {
+			if name == "errcheck" || name == "wrapcheck" || count < 1 || count > maxSuppressionBudget-total {
+				return nil, fmt.Errorf("archtest: invalid suppression allowance for %s: %d", name, count)
+			}
+			total += count
+		}
 	}
 	return limits, nil
 }
