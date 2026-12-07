@@ -1,1 +1,0 @@
-Superseded for OCI by [container credential environment](2026-12-05-container-credential-env.md). Remote peer substitution remains in [credential application](2026-12-03-credential-application.md). Invariant `adr.oci-credential-egress.token-at-peer`.
