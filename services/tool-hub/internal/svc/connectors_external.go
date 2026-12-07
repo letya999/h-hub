@@ -429,7 +429,7 @@ func reviewDiscoveredTools(ctx context.Context, s *Server, a ownerreq.ApprovedAc
 	if err != nil {
 		return err
 	}
-	return ownerreq.FollowApproval(s.oreq, ctx, a, proposal) //nolint:wrapcheck // preserve owner request error
+	return herrors.Context("review discovered tools", ownerreq.FollowApproval(s.oreq, ctx, a, proposal))
 }
 
 func probeRemoteConnector(ctx context.Context, s *Server, conn connectorRow, recipe thv1.Recipe, digest string) (connectorActivation, error) {

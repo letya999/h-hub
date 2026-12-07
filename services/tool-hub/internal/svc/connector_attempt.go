@@ -82,7 +82,7 @@ func startConnectorAttempt(ctx context.Context, s *Server, approved ownerreq.App
 	if !approved.Deadline.IsZero() && approved.Deadline.Before(deadline) {
 		deadline = approved.Deadline
 	}
-	return store.Transaction(ctx, s.db, func(tx *sql.Tx) (connectorAttempt, error) { //nolint:wrapcheck // preserve attempt refusal
+	return store.Transaction(ctx, s.db, func(tx *sql.Tx) (connectorAttempt, error) {
 		if err := lockAttemptApproval(ctx, tx, approved.Request); err != nil {
 			return connectorAttempt{}, err
 		}
@@ -237,7 +237,7 @@ func latestConnectorAttempt(ctx context.Context, db recipeWriter, conn string) (
 }
 
 func retryConnectorAttempt(ctx context.Context, s *Server, conn string, revision int64) (connectorAttempt, error) {
-	return store.Transaction(ctx, s.db, func(tx *sql.Tx) (connectorAttempt, error) { //nolint:wrapcheck // preserve stale attempt refusal
+	return store.Transaction(ctx, s.db, func(tx *sql.Tx) (connectorAttempt, error) {
 		if err := lockAttemptApproval(ctx, tx, conn); err != nil {
 			return connectorAttempt{}, err
 		}
@@ -284,5 +284,5 @@ func expireConnectorAttempt(ctx context.Context, tx *sql.Tx, ch fsm.Change) erro
 	if err != nil {
 		return fmt.Errorf("read expired attempt slot: %w", err)
 	}
-	return connectorMachine().Transition(ctx, tx, fsm.Request{ID: id, Event: "expire", Actor: "tool-hub"}, connectorDeadlineHook) //nolint:wrapcheck // preserve the FSM refusal
+	return connectorMachine().Transition(ctx, tx, fsm.Request{ID: id, Event: "expire", Actor: "tool-hub"}, connectorDeadlineHook)
 }

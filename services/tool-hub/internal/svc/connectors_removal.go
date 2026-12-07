@@ -187,7 +187,7 @@ func applyConnectorDelete(ctx context.Context, s *Server, a ownerreq.ApprovedAct
 	if errors.Is(err, herrors.ErrStale) || errors.Is(err, fsm.ErrBadTransition) || herrors.CodeOf(err) == herrors.CodeForbidden {
 		return "channel.connector-removal-refused", nil
 	}
-	return "channel.connector-deleting", err //nolint:wrapcheck // the transaction preserves typed transition failures
+	return "channel.connector-deleting", err
 }
 
 func startRemovalTx(ctx context.Context, s *Server, tx *sql.Tx, a ownerreq.ApprovedAction, batch removalBatch) error {
@@ -252,7 +252,7 @@ func publishRemoval(ctx context.Context, s *Server, effect fsm.OutEffect) (bool,
 	items, err := store.CollectRows(rows, []thv1.ConnectorInfo{}, func(row store.RowScanner) (thv1.ConnectorInfo, error) {
 		var item thv1.ConnectorInfo
 		err := row.Scan(&item.Target, &item.Receipt)
-		return item, err //nolint:wrapcheck // CollectRows wraps the scan error.
+		return item, err
 	})
 	if err != nil {
 		return false, fmt.Errorf("read removal items: %w", err)

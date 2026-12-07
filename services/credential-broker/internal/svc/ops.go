@@ -54,7 +54,7 @@ func (s *Server) acquire(ctx context.Context, r credv1.AcquireReq) (credv1.Acqui
 	if _, err := refName(r.Ref); err != nil {
 		return out, err
 	}
-	return store.Transaction(ctx, s.db, func(tx *sql.Tx) (credv1.AcquireResp, error) { //nolint:wrapcheck // transaction labels database failures
+	return store.Transaction(ctx, s.db, func(tx *sql.Tx) (credv1.AcquireResp, error) {
 		cv, err := currentVersion(ctx, tx, r.Ref)
 		if err != nil {
 			return out, err
@@ -115,7 +115,7 @@ func (s *Server) storeSecretValue(ctx context.Context, ref, name, value string) 
 	if err != nil {
 		return out, fmt.Errorf("seal %s: %w", ref, err)
 	}
-	return store.Transaction(ctx, s.db, func(tx *sql.Tx) (credv1.SetSecretResp, error) { //nolint:wrapcheck // transaction labels database failures
+	return store.Transaction(ctx, s.db, func(tx *sql.Tx) (credv1.SetSecretResp, error) {
 		ver, err := putVersion(ctx, tx, putReq{
 			ref: ref, name: name, typ: "api-key", blob: blob, kid: ref})
 		if err != nil {

@@ -106,7 +106,7 @@ func resolveApproval(ctx context.Context, tx *sql.Tx, c caller, now time.Time) (
 
 func mergeApproval(ctx context.Context, tx *sql.Tx, existing orv1.CreateResp, action string, c caller) error {
 	if c.merge == nil || existing.State != "pending" {
-		return orv1.RequestClosed(existing.State) //nolint:wrapcheck // preserve the owner request refusal
+		return orv1.RequestClosed(existing.State)
 	}
 	key, prompt, err := c.merge(strings.TrimPrefix(action, c.group))
 	if err != nil {
@@ -117,7 +117,7 @@ func mergeApproval(ctx context.Context, tx *sql.Tx, existing orv1.CreateResp, ac
 	err = tx.QueryRowContext(ctx, `UPDATE owner_requests SET action_key=$2,prompt=$3
 		WHERE id=$1 AND conversation='' RETURNING id`, existing.Request, c.group+key, prompt).Scan(&updated)
 	if errors.Is(err, sql.ErrNoRows) {
-		return orv1.RequestClosed("pending") //nolint:wrapcheck // preserve the sealed request refusal
+		return orv1.RequestClosed("pending")
 	}
 	if err != nil {
 		return fmt.Errorf("merge owner approval: %w", err)

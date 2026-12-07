@@ -43,7 +43,7 @@ func callerOf(ctx context.Context) (caller, error) {
 		return caller{}, nil
 	}
 	c, err := idv1.RunScope(p, "tool-hub")
-	return caller{run: err == nil, claims: c}, err //nolint:wrapcheck // preserve shared refusal
+	return caller{run: err == nil, claims: c}, herrors.Context("caller of", err)
 }
 
 func (s *Server) createRequest(ctx context.Context, r orv1.CreateReq) (orv1.CreateResp, error) {
@@ -83,7 +83,7 @@ func addressee(c caller, r orv1.CreateReq) (request, error) {
 func (s *Server) create(ctx context.Context, c caller, r orv1.CreateReq) (orv1.CreateResp, error) {
 	var out orv1.CreateResp
 	if err := orv1.ValidateCreate(r); err != nil {
-		return out, err //nolint:wrapcheck // contract error form
+		return out, herrors.Context("create", err)
 	}
 	if r.TTLSec > int64(maxTTL.Seconds()) {
 		return out, herrors.New(herrors.CodeInvalid, "err.invalid-arg").
@@ -111,7 +111,7 @@ func (s *Server) create(ctx context.Context, c caller, r orv1.CreateReq) (orv1.C
 
 func (s *Server) commitRequest(ctx context.Context, rec request, mode string, now time.Time, c caller) (orv1.CreateResp, error) {
 	defer s.wake.Signal()
-	return store.Transaction(ctx, s.db, func(tx *sql.Tx) (orv1.CreateResp, error) { //nolint:wrapcheck // preserve typed refusals from the request transaction
+	return store.Transaction(ctx, s.db, func(tx *sql.Tx) (orv1.CreateResp, error) {
 		var out orv1.CreateResp
 		existing, handled, err := resolveApproval(ctx, tx, c, now)
 		if handled || err != nil {
@@ -161,7 +161,7 @@ func (s *Server) bindRequest(ctx context.Context, r orv1.BindReq) (orv1.BindResp
 }
 
 func bindTx(ctx context.Context, db *sql.DB, r orv1.BindReq, now time.Time) (orv1.BindResp, error) {
-	return store.Transaction(ctx, db, func(tx *sql.Tx) (orv1.BindResp, error) { //nolint:wrapcheck // preserve the binding conflict and not-found codes
+	return store.Transaction(ctx, db, func(tx *sql.Tx) (orv1.BindResp, error) {
 		return bindLocked(ctx, tx, r, now)
 	})
 }
@@ -174,16 +174,16 @@ func bindLocked(ctx context.Context, tx *sql.Tx, r orv1.BindReq, now time.Time) 
 		FROM owner_requests q JOIN fsm.machines m ON m.kind='owner_request' AND m.id=q.id
 		WHERE q.id=$1 FOR UPDATE OF m,q`, r.Request).Scan(&cur, &state, &deadline)
 	if errors.Is(err, sql.ErrNoRows) {
-		return out, orv1.RequestNotFound() //nolint:wrapcheck // preserve the owner request refusal
+		return out, orv1.RequestNotFound()
 	}
 	if err != nil {
 		return out, fmt.Errorf("bind lock: %w", err)
 	}
 	if state != "pending" {
-		return out, orv1.RequestClosed(state) //nolint:wrapcheck // preserve the owner request refusal
+		return out, orv1.RequestClosed(state)
 	}
 	if !now.Before(deadline.Time) {
-		return out, orv1.RequestClosed("expired") //nolint:wrapcheck // preserve the owner request refusal
+		return out, orv1.RequestClosed("expired")
 	}
 	if cur == r.Conversation {
 		return orv1.BindResp{Request: r.Request, State: "pending"}, nil
@@ -220,7 +220,7 @@ func (s *Server) answerable(ctx context.Context, r orv1.AnswerReq) (request, err
 		return rec, err
 	}
 	if (rec.state != "pending" && !rec.replaysAnswer()) || (rec.state == "pending" && rec.run != "" && rec.turn.Deadline == 0) {
-		return rec, orv1.RequestClosed(rec.state) //nolint:wrapcheck // preserve the owner request refusal
+		return rec, orv1.RequestClosed(rec.state)
 	}
 	owner, err := s.deps.ResolveOwner(ctx, r.Channel, r.External)
 	if err != nil {
@@ -270,7 +270,7 @@ func (s *Server) answerRequest(ctx context.Context, r orv1.AnswerReq) (orv1.Answ
 
 func (s *Server) recordHumanAnswer(ctx context.Context, tx *sql.Tx, rec request, answer, actor string) error {
 	if rec.durable() && !s.deps.Now().Before(rec.deadline) {
-		return orv1.RequestClosed("expired") //nolint:wrapcheck // preserve the owner request refusal
+		return orv1.RequestClosed("expired")
 	}
 	return recordAnswer(ctx, tx, rec.id, answer, actor)
 }
@@ -280,7 +280,7 @@ func (s *Server) answerConflict(ctx context.Context, rec request, err error) (or
 		return orv1.AnswerResp{}, err
 	}
 	if !rec.durable() {
-		return orv1.AnswerResp{}, orv1.RequestClosed(rec.state) //nolint:wrapcheck // preserve the owner request refusal
+		return orv1.AnswerResp{}, orv1.RequestClosed(rec.state)
 	}
 	current, err := s.load(ctx, rec.id)
 	if err != nil {
@@ -289,7 +289,7 @@ func (s *Server) answerConflict(ctx context.Context, rec request, err error) (or
 	if current.replaysAnswer() {
 		return s.answerResponse(current), nil
 	}
-	return orv1.AnswerResp{}, orv1.RequestClosed(current.state) //nolint:wrapcheck // preserve the owner request refusal
+	return orv1.AnswerResp{}, orv1.RequestClosed(current.state)
 }
 
 func (s *Server) getRequest(ctx context.Context, r orv1.GetReq) (orv1.GetResp, error) {
@@ -346,7 +346,7 @@ func (s *Server) closeRequest(ctx context.Context, r fsm.Request, hook fsm.Hook)
 	defer s.wake.Signal()
 	r.At = s.deps.Now()
 	r.Effects = append(r.Effects, fsm.Effect{Topic: "retract-request", Payload: []byte(r.ID)})
-	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error { //nolint:wrapcheck // preserve the CAS conflict and shared request error
+	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		if err := s.m.Transition(ctx, tx, r, hook); err != nil {
 			return fmt.Errorf("request %s: %w", r.Event, err)
 		}

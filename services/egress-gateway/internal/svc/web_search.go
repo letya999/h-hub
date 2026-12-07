@@ -54,5 +54,6 @@ func fetchWebSearch(ctx context.Context, client *http.Client, address, header, c
 	if err != nil {
 		return ev1.WebSearchResp{}, herrors.New(herrors.CodeUnavailable, "err.unavailable")
 	}
-	return ev1.ProjectWebSearch(raw, credential) //nolint:wrapcheck // invalid upstream contents use a shared error
+	wrappedValue, operationErr := ev1.ProjectWebSearch(raw, credential)
+	return wrappedValue, herrors.Context("fetch web search", operationErr)
 }

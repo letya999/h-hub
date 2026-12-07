@@ -149,7 +149,8 @@ func makeWorkspaceSpace(root *os.Root, base string) (*os.Root, error) {
 	if err := root.MkdirAll(base, 0o755); err != nil {
 		return nil, fmt.Errorf("create workspace directory: %w", workspacefs.IOError(err))
 	}
-	return workspacefs.OpenNode(root, base) //nolint:wrapcheck // preserve the rooted path refusal
+	wrappedValue, operationErr := workspacefs.OpenNode(root, base)
+	return wrappedValue, herrors.Context("make workspace space", operationErr)
 }
 
 func prepareWorkspaceNodes(root *os.Root, base string, nodes []sv1.WorkspaceNode) (thv1.PrepareWorkspaceResp, error) {

@@ -43,7 +43,7 @@ func grantOAuthProvider(ctx context.Context, client *http.Client, r ev1.OAuthPro
 			return ev1.OAuthProviderResp{}, herrors.New(herrors.CodeForbidden, "err.tool-denied")
 		}
 	}
-	return out, err //nolint:wrapcheck // the grant handler labels refusal
+	return out, herrors.Context("grant oauth provider", err)
 }
 
 func approvedOAuthProfile(p ev1.RemoteOAuth) bool {

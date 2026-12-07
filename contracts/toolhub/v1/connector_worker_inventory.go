@@ -32,7 +32,7 @@ func ProbeWorkerRecipe(ctx context.Context, recipe Recipe, worker mcpv1.Worker) 
 			return WorkerProbe{Digest: inventory, Schemas: CommandSchemas(recipe)}, nil
 		}
 		probe := WorkerProbe{Digest: inventory}
-		return probe, wv1.ProbeCLI(ctx, worker.Slot, worker.Token, worker.Key) //nolint:wrapcheck // assigned worker labels failure
+		return probe, herrors.Context("probe worker recipe", wv1.ProbeCLI(ctx, worker.Slot, worker.Token, worker.Key))
 	}
 	found, err := mcpv1.Probe(ctx, worker)
 	if err != nil {
@@ -69,13 +69,15 @@ type WorkerToolCall struct {
 
 func CallWorkerRecipe(ctx context.Context, worker mcpv1.Worker, c WorkerToolCall) (json.RawMessage, error) {
 	if c.Recipe.Executor() == "cli" {
-		return wv1.CallCLI(ctx, worker.Slot, worker.Token, worker.Key, wv1.CLIInput{Args: c.Arguments, Envelope: worker.Envelope}) //nolint:wrapcheck // the CLI transport labels failures
+		wrappedValue, operationErr := wv1.CallCLI(ctx, worker.Slot, worker.Token, worker.Key, wv1.CLIInput{Args: c.Arguments, Envelope: worker.Envelope})
+		return wrappedValue, herrors.Context("call worker recipe", operationErr)
 	}
 	result, err := mcpv1.Call(ctx, worker, c.Inventory, &mcp.CallToolParams{Name: c.Actual, Arguments: c.Arguments})
 	if err != nil {
 		return nil, fmt.Errorf("invoke connector worker: %w", err)
 	}
-	return json.Marshal(result) //nolint:wrapcheck // serializes the MCP SDK result
+	wrappedValue, operationErr := json.Marshal(result)
+	return wrappedValue, herrors.Context("call worker recipe", operationErr)
 }
 
 func GrantedOCIWorkerTools(recipe *wv1.OCI, grants []string) []string {

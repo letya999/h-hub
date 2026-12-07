@@ -71,7 +71,7 @@ func terminalReplay(db *sql.DB, ctx context.Context, call terminalCall) (json.Ra
 }
 
 func beginTerminal(db *sql.DB, now func() time.Time, ctx context.Context, call terminalCall) (bool, error) {
-	return store.Transaction(ctx, db, func(tx *sql.Tx) (bool, error) { //nolint:wrapcheck // preserve typed transaction results
+	return store.Transaction(ctx, db, func(tx *sql.Tx) (bool, error) {
 		var id string
 		err := tx.QueryRowContext(ctx, `INSERT INTO terminal_calls (id,digest) VALUES ($1,$2)
 			ON CONFLICT (id) DO NOTHING RETURNING id`, call.id, call.digest).Scan(&id)
@@ -111,7 +111,7 @@ func finishTerminal(s *Server, ctx context.Context, call terminalCall, result js
 		event = "expire"
 	}
 	req := fsm.Request{ID: call.id, Event: event, Actor: "invoke", At: s.deps.Now()}
-	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error { //nolint:wrapcheck // preserve transition errors
+	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		return terminalMachine.Transition(ctx, tx, req, func(ctx context.Context, tx *sql.Tx, ch fsm.Change) error {
 			if _, err := tx.ExecContext(ctx, "UPDATE terminal_calls SET result=$2 WHERE id=$1", ch.ID, result); err != nil {
 				return fmt.Errorf("store terminal result: %w", err)

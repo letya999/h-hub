@@ -61,7 +61,8 @@ func loadRecipe(ctx context.Context, db recipeWriter, key string) (thv1.Recipe, 
 	if err != nil {
 		return thv1.Recipe{}, fmt.Errorf("read recipe: %w", err)
 	}
-	return thv1.DecodeRecipe(raw) //nolint:wrapcheck // the recipe codec supplies context
+	wrappedValue, operationErr := thv1.DecodeRecipe(raw)
+	return wrappedValue, herrors.Context("load recipe", operationErr)
 }
 
 func catalogRecipes(ctx context.Context, db *sql.DB, state string) ([]thv1.Recipe, error) {
@@ -70,10 +71,10 @@ func catalogRecipes(ctx context.Context, db *sql.DB, state string) ([]thv1.Recip
 	if err != nil {
 		return nil, fmt.Errorf("list installed recipes: %w", err)
 	}
-	return store.CollectRows(rows, nil, func(row store.RowScanner) (thv1.Recipe, error) { //nolint:wrapcheck // CollectRows supplies database context.
+	return store.CollectRows(rows, nil, func(row store.RowScanner) (thv1.Recipe, error) {
 		var raw []byte
 		if err := row.Scan(&raw); err != nil {
-			return thv1.Recipe{}, err //nolint:wrapcheck // CollectRows wraps the scan error.
+			return thv1.Recipe{}, err
 		}
 		return thv1.DecodeRecipe(raw)
 	})
@@ -310,7 +311,7 @@ func supersedeRecipeSource(ctx context.Context, tx *sql.Tx, draft recipeRevision
 	refs, err := store.CollectRows(rows, nil, func(row store.RowScanner) (string, error) {
 		var ref string
 		err := row.Scan(&ref)
-		return ref, err //nolint:wrapcheck // CollectRows supplies database context
+		return ref, err
 	})
 	if err != nil {
 		return fmt.Errorf("list recipes to supersede: %w", err)
@@ -335,14 +336,14 @@ func retireRecipe(ctx context.Context, tx *sql.Tx, key, actor string, now time.T
 	if err != nil || current.state == "retired" {
 		return err
 	}
-	return recipeMachine.Transition(ctx, tx, fsm.Request{ID: key, Event: "retire", Actor: actor, At: now}, nil) //nolint:wrapcheck // preserve FSM refusal
+	return recipeMachine.Transition(ctx, tx, fsm.Request{ID: key, Event: "retire", Actor: actor, At: now}, nil)
 }
 
 func stepRecipe(ctx context.Context, tx *sql.Tx, req fsm.Request, published *thv1.Recipe) error {
 	if published == nil {
-		return recipeMachine.Transition(ctx, tx, req, nil) //nolint:wrapcheck // preserve FSM refusal
+		return recipeMachine.Transition(ctx, tx, req, nil)
 	}
-	return recipeMachine.Transition(ctx, tx, req, func(ctx context.Context, tx *sql.Tx, change fsm.Change) error { //nolint:wrapcheck // preserve FSM refusal
+	return recipeMachine.Transition(ctx, tx, req, func(ctx context.Context, tx *sql.Tx, change fsm.Change) error {
 		raw, err := json.Marshal(published)
 		if err != nil {
 			return fmt.Errorf("encode published recipe: %w", err)
@@ -413,7 +414,7 @@ func LoadShippedRecipes(ctx context.Context, db *sql.DB, folder fs.FS, now time.
 	if len(recipes) == 0 {
 		return nil
 	}
-	return store.ExecTransaction(ctx, db, func(tx *sql.Tx) error { //nolint:wrapcheck // preserve artifact refusal
+	return store.ExecTransaction(ctx, db, func(tx *sql.Tx) error {
 		return recordShippedRecipes(ctx, tx, recipes, now)
 	})
 }

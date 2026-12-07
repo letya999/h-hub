@@ -10,7 +10,7 @@ import (
 )
 
 func TransferSkillRevisions(ctx context.Context, db *sql.DB, volume string, verifyOnly bool) (int, error) {
-	return store.Transaction(ctx, db, func(tx *sql.Tx) (int, error) { //nolint:wrapcheck // the transaction labels begin and commit failures
+	return store.Transaction(ctx, db, func(tx *sql.Tx) (int, error) {
 		if _, err := tx.ExecContext(ctx, "LOCK TABLE skill_revisions IN SHARE ROW EXCLUSIVE MODE"); err != nil {
 			return 0, fmt.Errorf("lock skill revisions: %w", err)
 		}

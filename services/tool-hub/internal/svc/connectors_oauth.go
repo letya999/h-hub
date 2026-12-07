@@ -46,7 +46,7 @@ func followConnectorOAuth(ctx context.Context, s *Server, a ownerreq.ApprovedAct
 	if err != nil {
 		return "", err
 	}
-	return "channel.connector-oauth-review", ownerreq.FollowApproval(s.oreq, ctx, a, proposal) //nolint:wrapcheck // preserve request conflict
+	return "channel.connector-oauth-review", herrors.Context("follow connector oauth", ownerreq.FollowApproval(s.oreq, ctx, a, proposal))
 }
 
 func authorizeConnectorOAuth(ctx context.Context, s *Server, conn connectorRow, review thv1.ConnectorReview) (connectorRow, error) {
@@ -65,7 +65,7 @@ func authorizeConnectorOAuth(ctx context.Context, s *Server, conn connectorRow, 
 }
 
 func recordConnectorOAuth(ctx context.Context, s *Server, conn connectorRow, draft []byte, scope string) error {
-	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error { //nolint:wrapcheck // preserve stale review conflict
+	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		req := fsm.Request{ID: conn.id, Event: "review-oauth", Actor: "tool-hub", At: s.deps.Now()}
 		return connectorMachine().Transition(ctx, tx, req, func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
 			var id string

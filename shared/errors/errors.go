@@ -127,3 +127,11 @@ func Require(ok bool, key string) error {
 	}
 	return New(CodeInvalid, key)
 }
+
+// Context adds operation context without losing the cause or changing a nil result.
+func Context(operation string, err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("%s: %w", operation, err)
+}

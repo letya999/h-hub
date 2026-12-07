@@ -88,5 +88,6 @@ func localTransport(socket string) localMCPTransport {
 func (t localMCPTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	r = r.Clone(r.Context())
 	r.URL.Scheme = "http"
-	return t.Transport.RoundTrip(r) //nolint:wrapcheck // standard RoundTripper errors
+	wrappedValue, operationErr := t.Transport.RoundTrip(r)
+	return wrappedValue, herrors.Context("round trip", operationErr)
 }

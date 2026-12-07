@@ -43,7 +43,8 @@ func (c CatalogRecipes) readGitReference(ctx context.Context, source gitPublicat
 			return record, err
 		}
 	}
-	return gitsource.Read(ctx, source.repo, source.revision, source.fetch) //nolint:wrapcheck // preserve the source refusal
+	wrappedValue, operationErr := gitsource.Read(ctx, source.repo, source.revision, source.fetch)
+	return wrappedValue, herrors.Context("read git reference", operationErr)
 }
 
 func (source gitPublication) declaredImages(ctx context.Context) ([]string, error) {

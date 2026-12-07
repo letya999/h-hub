@@ -195,7 +195,7 @@ func recoveryRequests(ctx context.Context, db *sql.DB) ([]string, error) {
 	requests, err := store.CollectRows(rows, []string{}, func(row store.RowScanner) (string, error) {
 		var id string
 		err := row.Scan(&id)
-		return id, err //nolint:wrapcheck // CollectRows adds row context
+		return id, err
 	})
 	if err != nil {
 		return nil, fmt.Errorf("read recovered binding IDs: %w", err)

@@ -11,6 +11,7 @@ import (
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
 	iv1 "github.com/letya999/h-hub/contracts/identity/v1"
+	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/locale"
 	"github.com/letya999/h-hub/shared/peertls"
@@ -29,7 +30,8 @@ func forwardOAuthStart(ctx context.Context, tokens *iv1.ServiceTokens, broker st
 	if err != nil {
 		return cv1.StartConnectorOAuthResp{}, err
 	}
-	return wire.StartConnectorOAuth(ctx, in) //nolint:wrapcheck // preserve the broker refusal code
+	wrappedValue, operationErr := wire.StartConnectorOAuth(ctx, in)
+	return wrappedValue, herrors.Context("forward oauth start", operationErr)
 }
 
 func startOAuthForm(w http.ResponseWriter, r *http.Request, loopback string, start func(context.Context, cv1.StartConnectorOAuthReq) (cv1.StartConnectorOAuthResp, error)) {

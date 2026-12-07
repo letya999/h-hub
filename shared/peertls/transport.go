@@ -15,6 +15,7 @@ import (
 	"slices"
 	"time"
 
+	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/lifecycle"
 )
@@ -67,7 +68,8 @@ func (p peerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	if p.wire == nil || r.URL.Scheme != "https" || r.URL.Host != p.host {
 		return nil, fmt.Errorf("refused request outside the authenticated service endpoint")
 	}
-	return p.wire.RoundTrip(r) //nolint:wrapcheck // the HTTP client reports transport failure
+	wrappedValue, operationErr := p.wire.RoundTrip(r)
+	return wrappedValue, herrors.Context("round trip", operationErr)
 }
 
 func (i *Identity) Serve(ctx context.Context, plain *http.Server, protected []string) error {

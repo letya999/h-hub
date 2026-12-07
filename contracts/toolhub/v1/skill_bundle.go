@@ -40,7 +40,7 @@ func DecodeSkillBundle(src io.Reader) (map[string][]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open compressed skill bundle: %w", err)
 	}
-	defer stream.Close() //nolint:errcheck // validated by reading through EOF
+	defer stream.Close()
 	bounded := &io.LimitedReader{R: stream, N: 64<<20 + 1}
 	tree, err := readHarnessSkillArchive(bounded, ".")
 	if err != nil {

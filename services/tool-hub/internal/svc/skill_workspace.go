@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
+	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/workspacefs"
 )
 
@@ -133,9 +134,10 @@ func validSkillTreeNode(name string, entry fs.DirEntry, revision bool) bool {
 }
 
 func readWorkspaceSkillFile(root *os.Root, rel string, limit int) ([]byte, error) {
-	return workspacefs.ReadBoundedFile(root, rel, workspacefs.FileLimit{ //nolint:wrapcheck // preserve the read size and format refusals
+	wrappedValue, operationErr := workspacefs.ReadBoundedFile(root, rel, workspacefs.FileLimit{
 		Bytes: limit, FormatKey: "err.skill-format", SizeKey: "err.skill-limit", SingleLink: true,
 	})
+	return wrappedValue, herrors.Context("read workspace skill file", operationErr)
 }
 
 func (w *workspaceStorage) skillWorkspaceWrite(_ context.Context, r skillWorkspaceWriteReq) (skillWorkspaceWriteResp, error) {

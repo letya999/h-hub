@@ -78,7 +78,7 @@ func connectorOriginState(ctx context.Context, s *Server, b cv1.ConnectorBinding
 	if herrors.CodeOf(err) == herrors.CodeNotFound {
 		return cv1.ConnectorFormState{State: "open"}, nil
 	}
-	return state, err //nolint:wrapcheck // preserve the broker's refusal
+	return state, herrors.Context("connector origin state", err)
 }
 
 func connectorOriginForm(a ownerreq.ApprovedAction, b cv1.ConnectorBinding, now time.Time, suffix string) channelv1.DeliverRequestReq {

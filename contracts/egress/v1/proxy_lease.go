@@ -42,7 +42,8 @@ func MintProxyLease(priv ed25519.PrivateKey, lease ProxyLease) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("encode proxy lease: %w", err)
 	}
-	return auth.Sign(priv, proxyLeasePurpose, raw) //nolint:wrapcheck // the signer error carries its reason
+	wrappedValue, operationErr := auth.Sign(priv, proxyLeasePurpose, raw)
+	return wrappedValue, herrors.Context("mint proxy lease", operationErr)
 }
 
 func validProxyLease(lease ProxyLease) bool {
@@ -65,7 +66,7 @@ func OpenProxyLease(pub ed25519.PublicKey, token string, now time.Time) (ProxyLe
 		return ProxyLease{}, herrors.New(herrors.CodeUnauthorized, "err.token")
 	}
 	if err := parsed.Verify(pub); err != nil {
-		return ProxyLease{}, err //nolint:wrapcheck // the token error carries its reason
+		return ProxyLease{}, herrors.Context("open proxy lease", err)
 	}
 	var lease ProxyLease
 	if json.Unmarshal(parsed.Payload, &lease) != nil || !validProxyLease(lease) {

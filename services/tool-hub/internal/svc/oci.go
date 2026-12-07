@@ -82,7 +82,7 @@ func resolveOCI(ctx context.Context, s *Server, req sv1.ClaimWorkerReq, recipe *
 		var err error
 		if probeErr := useOCIWorker(ctx, s, req, thv1.ProjectionTimeout, func(w sv1.ClaimWorkerResp) error {
 			found, err = mcpv1.Probe(ctx, mcpv1.Worker{Slot: w.SocketSlot, Token: w.Token, Key: req.Key})
-			return err //nolint:wrapcheck // the inventory client labels failures
+			return herrors.Context("resolve oci", err)
 		}); probeErr != nil {
 			return ts, probeErr
 		}
@@ -91,7 +91,7 @@ func resolveOCI(ctx context.Context, s *Server, req sv1.ClaimWorkerReq, recipe *
 	for _, tool := range tools {
 		ts.Tools = append(ts.Tools, toolDef{Name: tool.Name, Description: tool.Description, Parameters: tool.Schema, Capability: tool.Capability})
 	}
-	return ts, err //nolint:wrapcheck // the projection codec labels invalid data
+	return ts, herrors.Context("resolve oci", err)
 }
 
 func useOCIWorker(ctx context.Context, s *Server, req sv1.ClaimWorkerReq, timeout time.Duration, use func(sv1.ClaimWorkerResp) error) error {
@@ -162,7 +162,8 @@ func recordToolEffect(ctx context.Context, s *Server, receipt terminalCall, call
 
 func callOCI(ctx context.Context, c toolCall, w sv1.ClaimWorkerResp, key string, recipe *wv1.OCI) (json.RawMessage, error) {
 	if c.ts.Executor == "cli" {
-		return wv1.CallCLI(ctx, w.SocketSlot, w.Token, key, wv1.CLIInput{Args: c.args}) //nolint:wrapcheck // the worker call labels failures
+		wrappedValue, operationErr := wv1.CallCLI(ctx, w.SocketSlot, w.Token, key, wv1.CLIInput{Args: c.args})
+		return wrappedValue, herrors.Context("call oci", operationErr)
 	}
 	return marshalJSON(mcpv1.Call(ctx, mcpv1.Worker{Slot: w.SocketSlot, Token: w.Token, Key: key},
 		recipe.Inventory, &mcp.CallToolParams{Name: c.name, Arguments: c.args}))

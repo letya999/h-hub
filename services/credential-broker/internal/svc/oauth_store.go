@@ -38,7 +38,8 @@ func encodeOAuthForm(r cv1.OpenConnectorFormReq) ([]byte, error) {
 	if r.OAuth == nil || r.Binding.Scope != r.OAuth.Scope() || r.Binding.Fields != "" || !ev1.ValidOAuthCallback(r.Callback) {
 		return nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
-	return json.Marshal(oauthForm{Profile: *r.OAuth, Callback: r.Callback}) //nolint:wrapcheck // bounded known fields
+	wrappedValue, operationErr := json.Marshal(oauthForm{Profile: *r.OAuth, Callback: r.Callback})
+	return wrappedValue, herrors.Context("encode oauth form", operationErr)
 }
 
 func (s connectorFormOps) recordConnectorForm(ctx context.Context, r cv1.OpenConnectorFormReq, profile []byte) error {
@@ -50,7 +51,7 @@ func (s connectorFormOps) recordConnectorForm(ctx context.Context, r cv1.OpenCon
 	if err != nil {
 		return err
 	}
-	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error { //nolint:wrapcheck // retain form and machine errors
+	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		b := r.Binding
 		res, err := tx.ExecContext(ctx, `INSERT INTO connector_forms
 			(request,owner,space,recipe,credential_scope,principal,expires_at,fields,oauth_profile,binding_plan,
@@ -112,7 +113,7 @@ func (s connectorOAuthOps) saveOAuthLogin(ctx context.Context, f connectorForm, 
 	if err != nil {
 		return err
 	}
-	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error { //nolint:wrapcheck // retain form and machine errors
+	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		now := s.deps.Now()
 		return f.attempt.transition(ctx, tx, intakeRequest(f, "registered", "broker", now), func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
 			res, err := tx.ExecContext(ctx, `UPDATE connector_code_attempts SET login=?2, state_hash=?3
@@ -129,7 +130,7 @@ func (s connectorOAuthOps) saveOAuthCredential(ctx context.Context, f connectorF
 	if err != nil {
 		return err
 	}
-	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error { //nolint:wrapcheck // retain form and machine errors
+	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		now := s.deps.Now()
 		return f.attempt.transition(ctx, tx, intakeRequest(f, "finish", "broker", now), func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
 			if err := clearProviderAttempt(ctx, tx, f.attempt); err != nil {

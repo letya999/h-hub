@@ -38,7 +38,7 @@ func restartConnector(ctx context.Context, s *Server, conn connectorRow, review 
 			return fmt.Errorf("record connector restart: %w", err)
 		}
 		_, err := tx.ExecContext(ctx, `UPDATE connectors SET inventory_schemas=$2 WHERE id=$1`, conn.id, schemas)
-		return err //nolint:wrapcheck // outer transaction labels the restart failure
+		return herrors.Context("restart connector", err)
 	}); err != nil {
 		return fmt.Errorf("queue connector restart: %w", err)
 	}
@@ -82,7 +82,7 @@ func requestConnectorCatalog(ctx context.Context, s *Server, effect fsm.OutEffec
 			return nil
 		}
 	}
-	return err //nolint:wrapcheck // keep the projection refusal's code
+	return herrors.Context("request connector catalog", err)
 }
 
 func retryConnectorCatalog(ctx context.Context, tx *sql.Tx, id, attempt string, now time.Time) error {
@@ -101,12 +101,12 @@ func retryConnectorCatalog(ctx context.Context, tx *sql.Tx, id, attempt string, 
 	}
 	req := fsm.Request{ID: id, Event: "restart", Actor: "owner", At: now,
 		Effects: []fsm.Effect{{Topic: connectorCatalogTopic, Payload: payload}}}
-	return connectorMachine().Transition(ctx, tx, req, nil) //nolint:wrapcheck // preserve the FSM refusal
+	return connectorMachine().Transition(ctx, tx, req, nil)
 }
 
 // A successful onboarding fences the next run until Hermes can load the new catalog.
 func awaitConnectorCatalog(ctx context.Context, db *sql.DB, id string) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	return fsm.AwaitOutbox(ctx, db, connectorKind, id, connectorCatalogTopic) //nolint:wrapcheck // the outbox supplies the failed effect
+	return herrors.Context("await connector catalog", fsm.AwaitOutbox(ctx, db, connectorKind, id, connectorCatalogTopic))
 }

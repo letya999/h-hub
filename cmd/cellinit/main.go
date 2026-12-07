@@ -63,7 +63,7 @@ func serve(ctx context.Context, token string, args []string) error {
 	if err != nil {
 		return fmt.Errorf("prepare worker connection socket: %w", err)
 	}
-	defer listener.Close() //nolint:errcheck // best-effort close
+	defer listener.Close()
 	go handoff(ctx, listener, token, cancel)
 	if len(args) == 0 {
 		go cellinit.ReapZombies(ctx)

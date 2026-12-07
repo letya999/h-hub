@@ -78,7 +78,7 @@ func claimWorker(s *Server, ctx context.Context, req sv1.ClaimWorkerReq) (sv1.Cl
 }
 
 func reserveClaim(s *Server, ctx context.Context, req sv1.ClaimWorkerReq, claim worker.Claim) (worker.Record, error) {
-	return store.Transaction(ctx, s.db, func(tx *sql.Tx) (worker.Record, error) { //nolint:wrapcheck // transaction labels database failures
+	return store.Transaction(ctx, s.db, func(tx *sql.Tx) (worker.Record, error) {
 		if err := workerSpace(ctx, tx, req); err != nil {
 			return worker.Record{}, err
 		}

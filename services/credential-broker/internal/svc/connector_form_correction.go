@@ -64,7 +64,7 @@ func (s connectorCorrectionOps) reopenConnectorForm(ctx context.Context, f conne
 				received_fields=?3,verification_reason='needs-field',attempt_revision=attempt_revision+1
 				WHERE request=?1 AND attempt_revision=?4 AND expires_at>?5`, req.ID, field, received, f.revision, now.Unix()))
 		})
-		return cv1.ConnectorFormState{State: "open", Revision: f.revision + 1}, err //nolint:wrapcheck // transaction error is wrapped below
+		return cv1.ConnectorFormState{State: "open", Revision: f.revision + 1}, err
 	})
 	if err != nil {
 		return cv1.ConnectorFormState{}, fmt.Errorf("reopen credential verification: %w", err)

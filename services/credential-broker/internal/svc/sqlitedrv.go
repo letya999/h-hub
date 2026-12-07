@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"errors"
 	"fmt"
 	"io"
 	"unsafe"
@@ -133,8 +134,8 @@ func (c *sqliteConn) ExecContext(ctx context.Context, q string, args []driver.Na
 	if err != nil {
 		return nil, err
 	}
-	defer st.Close() //nolint:errcheck // best-effort close
-	return st.execAll(ctx, args)
+	out, execErr := st.execAll(ctx, args)
+	return out, errors.Join(execErr, st.Close())
 }
 
 func (c *sqliteConn) QueryContext(ctx context.Context, q string, args []driver.NamedValue) (driver.Rows, error) {
@@ -288,7 +289,7 @@ func (s *sqliteStmt) execAll(ctx context.Context, args []driver.NamedValue) (dri
 		}
 		err = st.stepAll()
 		rest = st.tail
-		st.Close() //nolint:errcheck // best-effort close
+		err = errors.Join(err, st.Close())
 		if err != nil {
 			return nil, err
 		}
@@ -319,7 +320,7 @@ func (s *sqliteStmt) query(ctx context.Context, args []driver.NamedValue) (drive
 		return nil, fmt.Errorf("query: %w", err)
 	}
 	if err := s.bind(args); err != nil {
-		s.Close() //nolint:errcheck // best-effort close
+		err = errors.Join(err, s.Close())
 		return nil, err
 	}
 	return &sqliteRows{s: s}, nil

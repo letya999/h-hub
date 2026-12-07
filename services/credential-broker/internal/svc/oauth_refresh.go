@@ -132,7 +132,7 @@ func (c oauthCredential) renewed(token *ev1.OAuthToken, now time.Time) (oauthCre
 }
 
 func (s connectorOAuthOps) claimOAuthRefresh(ctx context.Context, f connectorForm) error {
-	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error { //nolint:wrapcheck // retain the stale refresh signal
+	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		return claimOAuthEffect(ctx, tx, oauthMachine, oauthRequest(f, "refresh", "broker", s.deps.Now()),
 			func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
 				return checkOAuthRefreshBinding(ctx, tx, f)

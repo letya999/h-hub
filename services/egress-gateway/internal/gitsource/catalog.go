@@ -52,7 +52,7 @@ func fetchReviewedGit(ctx context.Context, source string, fetch func(context.Con
 	if err == nil {
 		return raw, nil
 	}
-	return nil, httpapi.Normalize(err) //nolint:wrapcheck // retain the typed upstream refusal
+	return nil, httpapi.Normalize(err)
 }
 
 func ResolveCommit(ctx context.Context, repository, revision string,

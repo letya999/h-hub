@@ -29,7 +29,8 @@ func (b *commandBuffer) Write(p []byte) (int, error) {
 		b.overflow = true
 		return 0, io.ErrShortWrite
 	}
-	return b.Buffer.Write(p) //nolint:wrapcheck // preserve the writer's exact result
+	wrappedValue, operationErr := b.Buffer.Write(p)
+	return wrappedValue, herrors.Context("write", operationErr)
 }
 
 func (c Credentials) sshExec(ctx context.Context, r ev1.SSHRequest) (ev1.SSHResult, error) {

@@ -15,6 +15,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/letya999/h-hub/shared/endpoints"
+	herrors "github.com/letya999/h-hub/shared/errors"
 )
 
 type File struct {
@@ -216,7 +217,7 @@ func (i Infra) validateNetworks() error {
 
 func (s Service) checkWorkers() error {
 	if s.Name == "spawn-controller" {
-		return s.Workers.Validate() //nolint:wrapcheck // descriptor validation passes through the precise field error
+		return herrors.Context("check workers", s.Workers.Validate())
 	}
 	if !s.Workers.Empty() {
 		return fmt.Errorf("descriptor: %s cannot own worker limits", s.Name)

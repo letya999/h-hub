@@ -40,7 +40,7 @@ func oauthRequest(f connectorForm, event, actor string, now time.Time) fsm.Reque
 // cannot dispatch the same code or a second registration.
 func claimOAuthEffect(ctx context.Context, tx *sql.Tx, machine *fsm.Machine, r fsm.Request, hook fsm.Hook) error {
 	r.Effects = []fsm.Effect{{Topic: r.Event}}
-	return machine.Transition(ctx, tx, r, func(ctx context.Context, tx *sql.Tx, change fsm.Change) error { //nolint:wrapcheck // retain stale claim type
+	return machine.Transition(ctx, tx, r, func(ctx context.Context, tx *sql.Tx, change fsm.Change) error {
 		if _, err := tx.ExecContext(ctx, `UPDATE fsm_outbox SET done_at=?1
 			WHERE kind=?2 AND machine_id=?3 AND topic=?4 AND done_at IS NULL`, r.At.Unix(), machine.Kind(), r.ID, r.Event); err != nil {
 			return fmt.Errorf("record OAuth provider request claim: %w", err)
@@ -68,7 +68,7 @@ func (s connectorOAuthOps) closeOAuthForm(ctx context.Context, tx *sql.Tx, chang
 func (s connectorOAuthOps) failOAuth(ctx context.Context, f connectorForm) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
-	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error { //nolint:wrapcheck // retain typed transition failure
+	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		current, err := readConnectorForm(ctx, tx, f.binding.Request)
 		if err != nil {
 			return err

@@ -71,7 +71,7 @@ func readSkillMetadata(rows *sql.Rows) ([]thv1.SkillEntry, int, error) {
 	entries, err := store.CollectRows(rows, []thv1.SkillEntry{}, func(row store.RowScanner) (thv1.SkillEntry, error) {
 		var item thv1.SkillEntry
 		err := row.Scan(&item.Name, &item.Description, &item.Revision, &item.Origin, &total)
-		return item, err //nolint:wrapcheck // CollectRows wraps the scan error.
+		return item, err
 	})
 	if err != nil {
 		return nil, 0, fmt.Errorf("read skill metadata: %w", err)

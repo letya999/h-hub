@@ -8,6 +8,7 @@ import (
 	"io"
 
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
+	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -27,5 +28,6 @@ func (w Worker) Connect(ctx context.Context) (mcp.Connection, error) {
 		return nil, fmt.Errorf("connect to claimed MCP generation: %w", err)
 	}
 	transport := &mcp.IOTransport{Reader: io.NopCloser(stream), Writer: stream, MaxLineLength: maxWorkerMCPFrame}
-	return transport.Connect(ctx) //nolint:wrapcheck // SDK connection implements the transport contract
+	wrappedValue, operationErr := transport.Connect(ctx)
+	return wrappedValue, herrors.Context("connect", operationErr)
 }

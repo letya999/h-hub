@@ -131,7 +131,7 @@ func (o *statusOps) commitStatus(ctx context.Context, t reqTarget, st cv1.Operat
 	if err != nil {
 		return fmt.Errorf("encode status snapshot: %w", err)
 	}
-	return store.ExecTransaction(ctx, o.db, func(tx *sql.Tx) error { //nolint:wrapcheck // preserve the status publication error
+	return store.ExecTransaction(ctx, o.db, func(tx *sql.Tx) error {
 		post, err := mergeStatusCard(ctx, tx, t, st, raw)
 		if err != nil || !post {
 			return err

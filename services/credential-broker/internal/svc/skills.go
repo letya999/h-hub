@@ -119,7 +119,7 @@ func (s *Server) acquireSkill(ctx context.Context, r cv1.AcquireSkillReq) (cv1.A
 	if !validSkillLease(r) {
 		return out, skillCredentialRefusal()
 	}
-	return store.Transaction(ctx, s.db, func(tx *sql.Tx) (cv1.AcquireResp, error) { //nolint:wrapcheck // transaction labels database failures
+	return store.Transaction(ctx, s.db, func(tx *sql.Tx) (cv1.AcquireResp, error) {
 		fields, err := s.boundSkillFields(ctx, tx, r)
 		if err != nil {
 			return out, err

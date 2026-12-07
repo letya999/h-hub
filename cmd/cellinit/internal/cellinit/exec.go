@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path"
@@ -34,7 +35,7 @@ func Run(ctx context.Context, req wv1.ExecReq) (_ wv1.ExecResp, retErr error) {
 	if err != nil {
 		return wv1.ExecResp{}, herrors.Wrap(herrors.CodeInvalid, "err.invalid-arg", err).With("slot", "workdir")
 	}
-	defer dir.Close() //nolint:errcheck // best-effort close
+	defer io.ReadCloser(dir).Close()
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(req.TimeoutMS)*time.Millisecond)
 	defer cancel()
 	var stdout, stderr stream

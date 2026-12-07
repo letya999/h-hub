@@ -8,6 +8,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -87,8 +88,9 @@ func ScratchSchema(t *testing.T, ctx context.Context, db *sql.DB) string {
 		t.Fatalf("scratch schema create: %v", err)
 	}
 	t.Cleanup(func() {
-		db.ExecContext(context.Background(), //nolint:errcheck // best-effort cleanup
-			"DROP SCHEMA "+name+" CASCADE")
+		if _, err := db.ExecContext(context.Background(), "DROP SCHEMA "+name+" CASCADE"); err != nil {
+			t.Errorf("drop scratch schema: %v", err)
+		}
 	})
 	return name
 }
@@ -119,7 +121,9 @@ func Spawn(t *testing.T, testName string, env map[string]string) (*exec.Cmd, *bu
 		t.Fatalf("spawn start: %v", err)
 	}
 	t.Cleanup(func() {
-		cmd.Process.Kill() //nolint:errcheck // best-effort kill of a survivor
+		if err := cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
+			t.Errorf("kill test process: %v", err)
+		}
 	})
 	return cmd, bufio.NewReader(out)
 }

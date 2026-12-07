@@ -29,7 +29,7 @@ func check(paths []string, selected string) error {
 		if err != nil {
 			return fmt.Errorf("read proof report %s: %w", file, err)
 		}
-		defer f.Close() //nolint:errcheck // read-only input
+		defer io.ReadCloser(f).Close()
 		reports = append(reports, f)
 	}
 	if selected != "" {

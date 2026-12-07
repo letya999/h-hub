@@ -3,6 +3,7 @@ package registry
 import (
 	"encoding/hex"
 	"fmt"
+	"io"
 	"io/fs"
 	"strings"
 
@@ -28,7 +29,7 @@ func ReadSkillBundle(artifact fs.FS, source string) (map[string][]byte, string, 
 	if err != nil {
 		return nil, "", fmt.Errorf("open skill bundle: %w", err)
 	}
-	defer file.Close() //nolint:errcheck // read-only artifact
+	defer io.ReadCloser(file).Close()
 	tree, err := thv1.DecodeSkillBundle(file)
 	if err != nil {
 		return nil, "", fmt.Errorf("decode skill bundle: %w", err)

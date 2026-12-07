@@ -55,7 +55,7 @@ func gitBuildContext(base string, lock wv1.GitArchiveLock, body []byte) (*bytes.
 	if err != nil {
 		return nil, fmt.Errorf("open Git archive: %w", err)
 	}
-	defer stream.Close() //nolint:errcheck // the reader reports content errors
+	defer stream.Close()
 	limited := &io.LimitedReader{R: stream, N: maxGitContext + 1}
 	var out bytes.Buffer
 	w := tar.NewWriter(&out)

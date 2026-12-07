@@ -38,7 +38,7 @@ func matchLiveSnapshot(t *testing.T, client *http.Client, snapshot Snapshot) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer res.Body.Close() //nolint:errcheck // response is consumed below
+	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
 		t.Fatalf("registry HTTP %d for %s", res.StatusCode, snapshot.URL)
 	}

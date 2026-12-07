@@ -124,7 +124,8 @@ func claimTerminalWorker(s *Server, ctx context.Context, controller *sv1.Client,
 	if err != nil {
 		return sv1.ClaimWorkerResp{}, err
 	}
-	return sv1.ClaimReadyWorker(ctx, controller, req) //nolint:wrapcheck // preserve worker claim refusal
+	wrappedValue, operationErr := sv1.ClaimReadyWorker(ctx, controller, req)
+	return wrappedValue, herrors.Context("claim terminal worker", operationErr)
 }
 
 type terminalWorker struct {

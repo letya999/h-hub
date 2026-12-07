@@ -154,7 +154,7 @@ func (c CatalogRecipes) readRegistryPage(ctx context.Context, endpoint string) (
 		return page, err
 	}
 	err = json.Unmarshal(raw, &page)
-	return page, err //nolint:wrapcheck // caller controls the catalog error policy
+	return page, herrors.Context("read registry page", err)
 }
 
 func registryImageCandidates(ctx context.Context, image inspectedImage,

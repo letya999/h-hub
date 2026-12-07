@@ -45,7 +45,7 @@ func ReadBoundedFile(root *os.Root, name string, limit int, singleLink bool) ([]
 	if err != nil {
 		return nil, fmt.Errorf("open file: %w", err)
 	}
-	defer file.Close() //nolint:errcheck // read-only descriptor
+	defer io.ReadCloser(file).Close()
 	info, err := file.Stat()
 	if err != nil {
 		return nil, fmt.Errorf("stat file: %w", err)

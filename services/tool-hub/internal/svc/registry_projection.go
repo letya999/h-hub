@@ -56,7 +56,8 @@ func ensureRegistrySkillDir(root *os.Root) (*os.Root, error) {
 	if err := root.MkdirAll(registrySkillDir, 0o755); err != nil {
 		return nil, fmt.Errorf("create skill directory: %w", workspacefs.IOError(err))
 	}
-	return workspacefs.OpenNode(root, registrySkillDir) //nolint:wrapcheck // preserve the rooted directory refusal
+	wrappedValue, operationErr := workspacefs.OpenNode(root, registrySkillDir)
+	return wrappedValue, herrors.Context("ensure registry skill dir", operationErr)
 }
 
 func reconcileRegistrySkills(ctx context.Context, db *sql.DB, space string, root *os.Root) error {
@@ -145,10 +146,10 @@ func RestoreSkillViews(ctx context.Context, db *sql.DB, volume string) error {
 }
 
 func scanImportedSpaces(rows *sql.Rows) ([]string, error) {
-	return store.CollectRows(rows, nil, func(row store.RowScanner) (string, error) { //nolint:wrapcheck // CollectRows supplies database context.
+	return store.CollectRows(rows, nil, func(row store.RowScanner) (string, error) {
 		var space string
 		err := row.Scan(&space)
-		return space, err //nolint:wrapcheck // CollectRows wraps the scan error.
+		return space, err
 	})
 }
 

@@ -127,7 +127,8 @@ func importWorkspaceSkill(ctx context.Context, space skillSpace, req thv1.SkillC
 		return nil, fmt.Errorf("read workspace skill: %w", err)
 	}
 	if out.Archive != nil {
-		return thv1.DecodeSkillPackage(out.Archive) //nolint:wrapcheck // the package codec labels failures
+		wrappedValue, operationErr := thv1.DecodeSkillPackage(out.Archive)
+		return wrappedValue, herrors.Context("import workspace skill", operationErr)
 	}
 	return skillTree(out.Files), nil
 }

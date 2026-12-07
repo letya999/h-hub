@@ -108,9 +108,9 @@ func listConnections(ctx context.Context, db *sql.DB) ([]cv1.Connection, error) 
 	if err != nil {
 		return nil, fmt.Errorf("list: %w", err)
 	}
-	return store.CollectRows(rows, nil, func(row store.RowScanner) (cv1.Connection, error) { //nolint:wrapcheck // CollectRows labels scan failures
+	return store.CollectRows(rows, nil, func(row store.RowScanner) (cv1.Connection, error) {
 		var c cv1.Connection
 		err := row.Scan(&c.Ref, &c.Name, &c.Type, &c.Version)
-		return c, err //nolint:wrapcheck // CollectRows labels scan failures
+		return c, err
 	})
 }

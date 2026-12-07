@@ -56,7 +56,8 @@ func reviewedCLIArgs(r *http.Request, command wv1.CommandTemplate, key string) (
 	if key == "" || len(key) > 128 || !HardeningAvailable() || httpapi.Decode(r, &input) != nil {
 		return nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg")
 	}
-	return command.Bind(input) //nolint:wrapcheck // the reviewed worker handler labels the error
+	wrappedValue, operationErr := command.Bind(input)
+	return wrappedValue, herrors.Context("reviewed cli args", operationErr)
 }
 
 func runReviewedCLI(ctx context.Context, p wv1.CLIProgram, argv []string, credential []byte) (wv1.ExecResp, error) {

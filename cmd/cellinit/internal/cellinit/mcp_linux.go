@@ -139,7 +139,7 @@ func runMCP(ctx context.Context, program wv1.MCPProgram, input io.Reader, output
 		if _, err := io.Copy(pipe, input); err != nil && ctx.Err() == nil {
 			fmt.Fprintln(os.Stderr, "MCP input closed")
 		}
-		pipe.Close() //nolint:errcheck // EOF to the child
+		closeWorkerHandle(pipe)
 	}()
 	waitErr := cmd.Wait()
 	cleanup := proctree.KillGroup(cmd.Process.Pid, syscall.SIGKILL)

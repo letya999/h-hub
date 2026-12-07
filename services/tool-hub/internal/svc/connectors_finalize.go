@@ -150,7 +150,7 @@ func completeConnectorZero(ctx context.Context, s *Server, conn connectorRow) er
 	if err != nil {
 		return fmt.Errorf("zero receipt encode: %w", err)
 	}
-	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error { //nolint:wrapcheck // preserve typed connector refusals
+	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		if err := connectorMachine().Transition(ctx, tx, fsm.Request{ID: conn.id, Event: "complete", Actor: "finalizer"}, nil); err != nil {
 			return fmt.Errorf("connector zero transition: %w", err)
 		}

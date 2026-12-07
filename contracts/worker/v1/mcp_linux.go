@@ -68,7 +68,4 @@ type mcpStream struct {
 	reader *bufio.Reader
 }
 
-func (s *mcpStream) Read(p []byte) (int, error) {
-	n, err := s.reader.Read(p)
-	return n, err //nolint:wrapcheck // preserve stream EOF and connection errors
-}
+func (s *mcpStream) Read(p []byte) (int, error) { return s.reader.Read(p) }

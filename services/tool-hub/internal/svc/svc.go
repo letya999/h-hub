@@ -25,6 +25,7 @@ import (
 	wv1 "github.com/letya999/h-hub/contracts/worker/v1"
 	"github.com/letya999/h-hub/services/tool-hub/internal/ownerreq"
 	"github.com/letya999/h-hub/shared/edges"
+	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/log"
 	"github.com/letya999/h-hub/shared/peertls"
@@ -88,7 +89,8 @@ func (s *Server) requestTurn(ctx context.Context, r tv1.RequestTurnReq) (tv1.Req
 	if err != nil {
 		return tv1.RequestTurnResp{}, err
 	}
-	return cl.GetRequestTurn(ctx, r) //nolint:wrapcheck // preserve the task contract error
+	wrappedValue, operationErr := cl.GetRequestTurn(ctx, r)
+	return wrappedValue, herrors.Context("request turn", operationErr)
 }
 
 func taskClient(s *Server, ctx context.Context) (*tv1.Client, error) {

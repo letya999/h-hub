@@ -98,7 +98,7 @@ type connectorCreate struct {
 
 func createConnector(ctx context.Context, db *sql.DB, m *fsm.Machine, in connectorCreate) (connectorRow, error) {
 	id := "conn-" + strings.ToLower(rand.Text())
-	return store.Transaction(ctx, db, func(tx *sql.Tx) (connectorRow, error) { //nolint:wrapcheck // preserve typed connector refusals
+	return store.Transaction(ctx, db, func(tx *sql.Tx) (connectorRow, error) {
 		if err := m.Create(ctx, tx, hubClock{func() time.Time { return in.now }}, fsm.CreateReq{ID: id, Initial: "pending", Actor: "connector", Deadline: in.deadline}); err != nil {
 			return connectorRow{}, fmt.Errorf("connector machine: %w", err)
 		}
@@ -130,7 +130,7 @@ func failConnector(ctx context.Context, tx *sql.Tx, conn connectorRow) error {
 	if conn.credentialScope != "" {
 		req.Effects = []fsm.Effect{{Topic: connectorRetireAccess, Payload: []byte(conn.request)}}
 	}
-	return connectorMachine().Transition(ctx, tx, req, func(ctx context.Context, tx *sql.Tx, ch fsm.Change) error { //nolint:wrapcheck // preserve the FSM refusal
+	return connectorMachine().Transition(ctx, tx, req, func(ctx context.Context, tx *sql.Tx, ch fsm.Change) error {
 		var id string
 		err := tx.QueryRowContext(ctx, `DELETE FROM connector_slots WHERE connector=$1
 			AND EXISTS (SELECT 1 FROM connectors WHERE id=$1 AND request_id=$2) RETURNING connector`, ch.ID, conn.request).Scan(&id)
@@ -150,5 +150,5 @@ func liveConnectors(ctx context.Context, db *sql.DB, space string) ([]connectorR
 	if err != nil {
 		return nil, fmt.Errorf("live connector read: %w", err)
 	}
-	return store.CollectRows(rows, nil, scanConnector) //nolint:wrapcheck // CollectRows supplies database context.
+	return store.CollectRows(rows, nil, scanConnector)
 }

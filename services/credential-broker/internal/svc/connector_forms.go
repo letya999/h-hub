@@ -258,7 +258,7 @@ func formSubmissionValues(s connectorFormOps, ctx context.Context, f connectorFo
 }
 
 func cancelBrowserIntake(s connectorFormOps, ctx context.Context, r cv1.SubmitConnectorFormReq) (cv1.ConnectorFormState, error) {
-	return store.Transaction(ctx, s.db, func(tx *sql.Tx) (cv1.ConnectorFormState, error) { //nolint:wrapcheck // keep the cancellation refusal
+	return store.Transaction(ctx, s.db, func(tx *sql.Tx) (cv1.ConnectorFormState, error) {
 		f, err := readConnectorForm(ctx, tx, r.Request)
 		if err != nil && herrors.CodeOf(err) != herrors.CodeNotFound {
 			return cv1.ConnectorFormState{}, err
@@ -364,7 +364,7 @@ func settleVerificationOutcome(ctx context.Context, tx *sql.Tx, f connectorForm,
 			}
 		}
 		req := fsm.Request{ID: f.binding.Request, Event: "unknown", Actor: actorOf(ctx), At: now, DeadlineLimit: time.Unix(f.expires, 0)}
-		return cv1.ConnectorFormState{State: cv1.FormAwaitingDecision, Revision: f.revision}, connectorFormMachine.Transition(ctx, tx, req, nil) //nolint:wrapcheck // the settlement transaction wraps the error
+		return cv1.ConnectorFormState{State: cv1.FormAwaitingDecision, Revision: f.revision}, connectorFormMachine.Transition(ctx, tx, req, nil)
 	default:
 		verified := r.Outcome == cv1.ConnectorConfirmed || r.Outcome == cv1.ConnectorAuthenticated && !f.definition.AccountProof
 		return settleConnectorIntake(ctx, tx, f, verified, now)

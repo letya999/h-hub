@@ -12,6 +12,7 @@ import (
 	tv1 "github.com/letya999/h-hub/contracts/task/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
 	"github.com/letya999/h-hub/services/harness-runtime/internal/hermes"
+	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/httpapi"
 	"github.com/letya999/h-hub/shared/locale"
 )
@@ -196,7 +197,7 @@ func (s *Server) projection(ctx context.Context, a *Admission) (thv1.ProjectionR
 	if thv1.IsEmptyProjection(err) {
 		return thv1.ProjectionResp{}, nil
 	}
-	return p, err //nolint:wrapcheck // the typed projection client labels the failure
+	return p, herrors.Context("projection", err)
 }
 
 func loadSkillPrompt(ctx context.Context, c *thv1.Client, a *Admission, allowed map[string]string) (string, error) {

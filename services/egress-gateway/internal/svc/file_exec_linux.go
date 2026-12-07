@@ -49,7 +49,7 @@ func (c Credentials) fileExec(ctx context.Context, r ev1.FileExecReq) (ev1.SSHRe
 	if err != nil {
 		return ev1.SSHResult{}, err
 	}
-	defer bin.Close() //nolint:errcheck // read-only pinned executable
+	defer io.ReadCloser(bin).Close()
 	if r.Preflight {
 		return ev1.SSHResult{}, nil
 	}
@@ -134,7 +134,8 @@ func fileCredential(recipe ev1.FileCommand, fields map[string]string) ([]byte, e
 		}
 		return bytes, nil
 	}
-	return json.Marshal(selected) //nolint:wrapcheck // a bounded map of strings has no marshal failure
+	wrappedValue, operationErr := json.Marshal(selected)
+	return wrappedValue, herrors.Context("file credential", operationErr)
 }
 
 func writeScopedFile(path string, raw []byte) error {

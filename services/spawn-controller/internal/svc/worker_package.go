@@ -20,7 +20,7 @@ func buildReviewedPackage(ctx context.Context, s *Server, lock wv1.PackageLock) 
 	if err := lock.Validate(); err != nil {
 		return sv1.PackageImage{}, herrors.Wrap(herrors.CodeInvalid, "err.invalid-arg", err)
 	}
-	return store.Transaction(ctx, s.db, func(tx *sql.Tx) (sv1.PackageImage, error) { //nolint:wrapcheck // keep package refusal codes
+	return store.Transaction(ctx, s.db, func(tx *sql.Tx) (sv1.PackageImage, error) {
 		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, lock.Key()); err != nil {
 			return sv1.PackageImage{}, fmt.Errorf("serialize package build: %w", err)
 		}

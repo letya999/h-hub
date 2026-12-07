@@ -55,7 +55,9 @@ func reportDisk() error {
 		if err := json.Unmarshal([]byte(line), &r); err != nil {
 			return fmt.Errorf("read docker usage: %w", err)
 		}
-		fmt.Fprintf(os.Stdout, "%-12s %-6s %s\n", r.Type, r.Total, r.Size) //nolint:errcheck // report is best effort
+		if _, err := fmt.Fprintf(os.Stdout, "%-12s %-6s %s\n", r.Type, r.Total, r.Size); err != nil {
+			return fmt.Errorf("write Docker usage report: %w", err)
+		}
 		if r.Type == "Build Cache" && parseSize(r.Reclaimable) > buildCacheLimit {
 			return fmt.Errorf("unused build cache %s exceeds 10 GiB", r.Reclaimable)
 		}

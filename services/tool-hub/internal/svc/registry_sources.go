@@ -89,7 +89,7 @@ func mutateSkillSource(s *Server, ctx context.Context, space skillSpace, r thv1.
 func withSkillSourceTx(s *Server, ctx context.Context, run func(*sql.Tx) error) error {
 	skillWrites.Lock()
 	defer skillWrites.Unlock()
-	return store.ExecTransaction(ctx, s.db, run) //nolint:wrapcheck // preserve skill source errors
+	return store.ExecTransaction(ctx, s.db, run)
 }
 
 func withRegistryMutation(s *Server, ctx context.Context, space string, run func(*sql.Tx) error) error {

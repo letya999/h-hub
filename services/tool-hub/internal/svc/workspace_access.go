@@ -52,7 +52,8 @@ func (w *workspaceStorage) runWorkspaceAction(space string, nodes []sv1.Workspac
 		return out, err
 	}
 	defer root.Close()
-	return action.Apply(root, node, rel, req.fileArguments) //nolint:wrapcheck // the tool handler adds the operation
+	wrappedValue, operationErr := action.Apply(root, node, rel, req.fileArguments)
+	return wrappedValue, herrors.Context("run workspace action", operationErr)
 }
 
 func (w *workspaceStorage) workspaceRoot() (*os.Root, error) {
@@ -72,7 +73,8 @@ func (w *workspaceStorage) openWorkspace(space string) (*os.Root, error) {
 		return nil, err
 	}
 	defer root.Close()
-	return workspacefs.OpenNode(root, path.Join(sv1.WorkspaceSubtree, space)) //nolint:wrapcheck // preserve rooted workspace refusal
+	wrappedValue, operationErr := workspacefs.OpenNode(root, path.Join(sv1.WorkspaceSubtree, space))
+	return wrappedValue, herrors.Context("open workspace", operationErr)
 }
 
 func workspacePath(nodes []sv1.WorkspaceNode, input string, write bool) (node, rel string, err error) {

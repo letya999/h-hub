@@ -22,7 +22,7 @@ func importPackageRecipe(ctx context.Context, s *Server, ref thv1.RecipeRef, p t
 	if err != nil {
 		return thv1.RecipeImportResp{}, fmt.Errorf("draft package recipe: %w", err)
 	}
-	return store.Transaction(ctx, s.db, func(tx *sql.Tx) (thv1.RecipeImportResp, error) { //nolint:wrapcheck // keep recipe refusal codes
+	return store.Transaction(ctx, s.db, func(tx *sql.Tx) (thv1.RecipeImportResp, error) {
 		key := draft.Ref()
 		if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, key); err != nil {
 			return thv1.RecipeImportResp{}, fmt.Errorf("serialize package recipe: %w", err)

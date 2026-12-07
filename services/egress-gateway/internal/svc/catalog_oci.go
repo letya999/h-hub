@@ -34,7 +34,7 @@ func (c CatalogRecipes) verifiedImageSource(ctx context.Context, image inspected
 	}
 	canonical, commit, err := gitsource.ResolveCommit(ctx, repo, image.revision, fetch)
 	if err != nil {
-		return ev1.CatalogRecord{}, err //nolint:wrapcheck // preserve GitHub's refusal
+		return ev1.CatalogRecord{}, herrors.Context("verified image source", err)
 	}
 	if canonical != repo || commit != image.revision {
 		return ev1.CatalogRecord{}, herrors.New(herrors.CodeConflict, "err.connector-pin-mismatch")

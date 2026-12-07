@@ -35,7 +35,7 @@ func (s *Server) admitCall(ctx context.Context, r thv1.AdmitCallReq) (thv1.Admit
 // projection filters tools by the current grants and enriches opted-in run requests.
 func (s *Server) projection(ctx context.Context, r thv1.ProjectionReq) (thv1.ProjectionResp, error) {
 	if err := r.Validate(); err != nil {
-		return thv1.ProjectionResp{}, err //nolint:wrapcheck // contract error
+		return thv1.ProjectionResp{}, herrors.Context("projection", err)
 	}
 	if r.Space != "" {
 		return s.launchProjection(ctx, r)
@@ -70,7 +70,7 @@ func projectSpec(ctx context.Context, s *Server, space string, spec specView, sp
 		return p, nil
 	}
 	if len(p.Core)+len(p.Extended)+len(p.Native) == 0 {
-		return thv1.ProjectionResp{}, thv1.EmptyProjection() //nolint:wrapcheck // preserve the typed contract refusal
+		return thv1.ProjectionResp{}, thv1.EmptyProjection()
 	}
 	return p, s.cacheProjection(ctx, space, specDigest, p)
 }

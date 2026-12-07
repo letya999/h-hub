@@ -164,7 +164,7 @@ type modelChoice struct {
 func modelChoices(raw json.RawMessage) ([]modelChoice, error) {
 	var res struct{ Choices []modelChoice }
 	err := json.Unmarshal(raw, &res)
-	return res.Choices, err //nolint:wrapcheck // call admission adds the response context
+	return res.Choices, herrors.Context("model choices", err)
 }
 
 func checkReturnedTools(raw json.RawMessage, offered map[string]bool) (bool, error) {

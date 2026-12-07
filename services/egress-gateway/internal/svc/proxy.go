@@ -3,12 +3,15 @@ package svc
 import (
 	"context"
 	"encoding/base64"
-	"fmt"
+	"errors"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"strings"
 	"time"
+
+	herrors "github.com/letya999/h-hub/shared/errors"
 )
 
 const (
@@ -67,8 +70,8 @@ func proxyLeaseToken(r *http.Request) string {
 	if err != nil {
 		return ""
 	}
-	user, password, ok := strings.Cut(string(raw), ":")
-	if !ok || user != "lease" {
+	password, ok := strings.CutPrefix(string(raw), "lease:")
+	if !ok {
 		return ""
 	}
 	return password
@@ -96,19 +99,23 @@ func tunnel(ctx context.Context, w http.ResponseWriter, upstream net.Conn, deadl
 		client.Close()
 	})
 	defer stop()
-	if client.SetDeadline(deadline) != nil || upstream.SetDeadline(deadline) != nil {
+	if errors.Join(client.SetDeadline(deadline), upstream.SetDeadline(deadline)) != nil {
 		return
 	}
 	if _, err := buffered.WriteString("HTTP/1.1 200 Connection Established\r\n\r\n"); err != nil || buffered.Flush() != nil {
 		return
 	}
+	copyTunnel := func(dst io.Writer, src io.Reader) {
+		_, err := io.Copy(dst, io.LimitReader(src, maxTunnelBytes))
+		reportProxyError("copy connector tunnel interrupted", err)
+	}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		_, _ = io.CopyN(upstream, buffered, maxTunnelBytes) //nolint:errcheck // an ended stream closes the tunnel for any result
+		copyTunnel(upstream, buffered)
 		upstream.Close()
 	}()
-	_, _ = io.CopyN(client, upstream, maxTunnelBytes) //nolint:errcheck // an ended stream closes the tunnel for any result
+	copyTunnel(client, upstream)
 	client.Close()
 	<-done
 }
@@ -120,10 +127,17 @@ func ServeConnectProxy(ctx context.Context, c Credentials) error {
 		Handler: connectProxyDial(c.ProxyLeases, dialLeased(c.PrivatePeers))}
 	go func() {
 		<-ctx.Done()
-		server.Close() //nolint:errcheck // shutdown releases the listener
+		reportProxyError("close connector proxy failed", server.Close())
 	}()
-	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-		return fmt.Errorf("serve connector egress proxy: %w", err)
+	err := server.ListenAndServe()
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
 	}
-	return nil
+	return herrors.Context("serve connector egress proxy", err)
+}
+
+func reportProxyError(message string, err error) {
+	if err != nil {
+		log.Print(message)
+	}
 }

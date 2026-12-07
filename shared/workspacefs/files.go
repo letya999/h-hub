@@ -140,7 +140,7 @@ func BoundedDirectory(root *os.Root, rel string) ([]os.DirEntry, error) {
 	if err != nil {
 		return nil, IOError(err)
 	}
-	defer dir.Close() //nolint:errcheck // no writes on the directory handle
+	defer io.ReadCloser(dir).Close()
 	entries, err := dir.ReadDir(maxWorkspaceEntries + 1)
 	if err != nil && !errors.Is(err, io.EOF) {
 		return nil, IOError(err)

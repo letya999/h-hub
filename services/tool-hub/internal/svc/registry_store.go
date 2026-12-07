@@ -34,7 +34,7 @@ type storedSkill struct {
 }
 
 func ensureSkillStore(ctx context.Context, db *sql.DB, space skillSpace, root *os.Root) error {
-	return store.ExecTransaction(ctx, db, func(tx *sql.Tx) error { //nolint:wrapcheck // keep typed skill refusals
+	return store.ExecTransaction(ctx, db, func(tx *sql.Tx) error {
 		var raw []byte
 		if err := tx.QueryRowContext(ctx, `INSERT INTO skill_imports(space,sources) VALUES($1,'{}')
         ON CONFLICT(space) DO UPDATE SET space=excluded.space RETURNING sources`, space.id).Scan(&raw); err != nil {
@@ -159,7 +159,7 @@ func installInitialSkill(ctx context.Context, tx *sql.Tx, space skillSpace, name
 
 func newStoredSkill(name, origin string, tree skillTree) (storedSkill, error) {
 	entry, err := thv1.InspectSkillOrigin(name, origin, tree)
-	return storedSkill{entry: entry, tree: tree}, err //nolint:wrapcheck // preserve package inspection errors
+	return storedSkill{entry: entry, tree: tree}, herrors.Context("new stored skill", err)
 }
 
 func saveSkillRevision(ctx context.Context, tx *sql.Tx, space skillSpace, item storedSkill) error {

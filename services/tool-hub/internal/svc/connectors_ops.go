@@ -77,7 +77,7 @@ func importRecipeDraft(ctx context.Context, s *Server, recipe thv1.Recipe, revis
 		return recordRecipeDraft(ctx, tx, recipeDraftInput{recipe: recipe, now: s.deps.Now(), revision: revision})
 	})
 	if err != nil {
-		return thv1.RecipeImportResp{}, err //nolint:wrapcheck // preserve import refusal
+		return thv1.RecipeImportResp{}, err
 	}
 	return thv1.RecipeImportResp{Recipe: r.recipe}, nil
 }
@@ -125,10 +125,10 @@ func connectorList(ctx context.Context, s *Server, owner, space string, includeH
 	if err != nil {
 		return nil, fmt.Errorf("list connectors: %w", err)
 	}
-	return store.CollectRows(rows, []thv1.ConnectorInfo{}, func(row store.RowScanner) (thv1.ConnectorInfo, error) { //nolint:wrapcheck // CollectRows supplies database context.
+	return store.CollectRows(rows, []thv1.ConnectorInfo{}, func(row store.RowScanner) (thv1.ConnectorInfo, error) {
 		var item thv1.ConnectorInfo
 		err := row.Scan(&item.ID, &item.Target, &item.Recipe, &item.State, &item.Inventory, &item.Receipt, &item.Attempt)
-		return item, err //nolint:wrapcheck // CollectRows wraps the scan error.
+		return item, err
 	})
 }
 
@@ -170,7 +170,7 @@ func deleteConnector(ctx context.Context, s *Server, r thv1.DeleteConnectorReq) 
 }
 
 func queueConnectorDelete(ctx context.Context, s *Server, conn connectorRow, digest string) error {
-	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error { //nolint:wrapcheck // preserve typed connector refusals
+	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		return queueConnectorDeleteTx(ctx, tx, conn, digest)
 	})
 }
@@ -185,7 +185,7 @@ func queueConnectorDeleteTx(ctx context.Context, tx *sql.Tx, conn connectorRow, 
 	if err := connectorJournalTx(ctx, tx, id, "admission_revoked_projection_removed"); err != nil {
 		return err
 	}
-	return connectorMachine().Transition(ctx, tx, fsm.Request{ID: id, Event: "delete", Actor: "owner", Effects: effects}, nil) //nolint:wrapcheck // preserve the connector transition error
+	return connectorMachine().Transition(ctx, tx, fsm.Request{ID: id, Event: "delete", Actor: "owner", Effects: effects}, nil)
 }
 
 func connectorScopeOf(id string) string { return "connector/" + id }

@@ -50,7 +50,7 @@ func (s connectorOAuthOps) startConnectorOAuth(ctx context.Context, req cv1.Star
 }
 
 func (s connectorOAuthOps) claimOAuthStart(ctx context.Context, req cv1.StartConnectorOAuthReq) (connectorForm, error) {
-	return store.Transaction(ctx, s.db, func(tx *sql.Tx) (connectorForm, error) { //nolint:wrapcheck // form refusal is typed
+	return store.Transaction(ctx, s.db, func(tx *sql.Tx) (connectorForm, error) {
 		f, err := readConnectorForm(ctx, tx, req.Request)
 		if herrors.CodeOf(err) == herrors.CodeNotFound {
 			return f, herrors.New(herrors.CodeForbidden, "err.forbidden")
@@ -88,7 +88,8 @@ func (s connectorOAuthOps) registerOAuthLogin(ctx context.Context, f connectorFo
 		return oauth.Login{}, "", err
 	}
 	start := oauth.Start{Binding: f.binding, Profile: config.Profile, Callback: config.Callback, ExpiresAt: time.Unix(f.expires, 0), Revision: f.revision}
-	return oauth.Begin(ctx, client, start, s.deps.Now()) //nolint:wrapcheck // keep the provider refusal code
+	wrappedValue, wrappedExtra, operationErr := oauth.Begin(ctx, client, start, s.deps.Now())
+	return wrappedValue, wrappedExtra, herrors.Context("register oauth login", operationErr)
 }
 
 func (s connectorOAuthOps) completeConnectorOAuth(ctx context.Context, req cv1.CompleteConnectorOAuthReq) (cv1.ConnectorFormState, error) {
@@ -132,7 +133,7 @@ type oauthClaim struct {
 }
 
 func (s connectorOAuthOps) claimOAuthCallback(ctx context.Context, callback oauth.Return) (oauthClaim, error) {
-	return store.Transaction(ctx, s.db, func(tx *sql.Tx) (oauthClaim, error) { //nolint:wrapcheck // callback refusal is typed
+	return store.Transaction(ctx, s.db, func(tx *sql.Tx) (oauthClaim, error) {
 		var claim oauthClaim
 		var request string
 		var proof sql.NullString
@@ -196,7 +197,7 @@ func oauthReturnStatus(ctx context.Context, tx connectorFormReader, form connect
 func (s connectorOAuthOps) markOAuthUncertain(ctx context.Context, f connectorForm) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
 	defer cancel()
-	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error { //nolint:wrapcheck // preserve the persisted OAuth transition
+	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		return markOAuthUncertainTx(ctx, tx, f, s.deps.Now())
 	})
 }

@@ -72,7 +72,7 @@ const deviceSchedule = `FROM connector_device_attempts d
 	WHERE i.expires_at>?1 AND d.next_poll IS NOT NULL`
 
 func (s connectorDeviceOps) claimDevicePoll(ctx context.Context) (connectorForm, error) {
-	return store.Transaction(ctx, s.db, func(tx *sql.Tx) (connectorForm, error) { //nolint:wrapcheck // preserve the durable claim result
+	return store.Transaction(ctx, s.db, func(tx *sql.Tx) (connectorForm, error) {
 		var id, state string
 		now := s.deps.Now()
 		err := tx.QueryRowContext(ctx, `SELECT i.request,o.state `+deviceSchedule+` AND d.next_poll<=?1 ORDER BY d.next_poll LIMIT 1`,
@@ -104,7 +104,7 @@ func (s connectorDeviceOps) storeDevicePoll(ctx context.Context, f connectorForm
 	if err != nil {
 		return err
 	}
-	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error { //nolint:wrapcheck // preserve the checked transition
+	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		now := s.deps.Now()
 		return f.attempt.transition(ctx, tx, intakeRequest(f, "wait", "broker", now),
 			func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {

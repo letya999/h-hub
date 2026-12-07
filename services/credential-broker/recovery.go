@@ -68,7 +68,7 @@ func readRecoveryJSON[T any](name string) (T, error) {
 	if err != nil {
 		return result, fmt.Errorf("open recovery metadata: %w", err)
 	}
-	defer file.Close() //nolint:errcheck // read-only input
+	defer io.ReadCloser(file).Close()
 	decoder := json.NewDecoder(io.LimitReader(file, 16<<20))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&result); err != nil || decoder.Decode(new(any)) != io.EOF {

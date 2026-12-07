@@ -10,6 +10,7 @@ import (
 
 	mv1 "github.com/letya999/h-hub/contracts/model/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
+	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/locale"
 )
 
@@ -107,7 +108,8 @@ func retryConnectorCheck(raw json.RawMessage) (json.RawMessage, error) {
 	if err != nil {
 		return nil, fmt.Errorf("encode connector check messages: %w", err)
 	}
-	return json.Marshal(request) //nolint:wrapcheck // caller labels the model gateway failure
+	wrappedValue, operationErr := json.Marshal(request)
+	return wrappedValue, herrors.Context("retry connector check", operationErr)
 }
 
 func connectorCheckNotice(raw json.RawMessage) (json.RawMessage, error) {
@@ -127,7 +129,8 @@ func connectorCheckNotice(raw json.RawMessage) (json.RawMessage, error) {
 		return nil, fmt.Errorf("read incomplete connector message")
 	}
 	message["content"] = locale.T(locale.FromText(modelReply(raw), locale.EN), "model.connector-check-incomplete")
-	return json.Marshal(response) //nolint:wrapcheck // caller labels the model gateway failure
+	wrappedValue, operationErr := json.Marshal(response)
+	return wrappedValue, herrors.Context("connector check notice", operationErr)
 }
 
 func checkedCompletion(ctx context.Context, c *mv1.Client, req mv1.CompleteReq, offered map[string]bool) (json.RawMessage, bool, error) {

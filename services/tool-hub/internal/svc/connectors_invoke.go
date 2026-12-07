@@ -217,7 +217,7 @@ func (a *connectorActivation) readInventory(ctx context.Context, target string, 
 	a.Mapping = recipe.ToolMapping(target)
 	probe, err := thv1.ProbeWorkerRecipe(ctx, recipe, mcpv1.Worker{Slot: a.Worker.SocketSlot, Token: a.Worker.Token, Key: key, Envelope: envelope})
 	a.Inventory, a.Schemas, a.Descriptions, a.ReadOnly = probe.Digest, probe.Schemas, probe.Descriptions, probe.ReadOnly
-	return err //nolint:wrapcheck // the worker probe labels failures
+	return herrors.Context("read inventory", err)
 }
 
 type connectorActivation struct {
@@ -246,7 +246,7 @@ func persistConnectorActivation(ctx context.Context, s *Server, a connectorActiv
 	if err != nil {
 		return fmt.Errorf("encode connector catalog reload: %w", err)
 	}
-	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error { //nolint:wrapcheck // preserve typed connector refusals
+	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		if err := a.admitRecipe(ctx, tx); err != nil {
 			return err
 		}

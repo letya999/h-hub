@@ -42,7 +42,9 @@ func Init(ctx context.Context, cfg Config, out io.Writer) error {
 	if err := provisionDB(ctx, cfg, f, id); err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "install %s: %d services provisioned\n", id, len(f.Services)) //nolint:errcheck // report is best effort
+	if _, err := fmt.Fprintf(out, "install %s: %d services provisioned\n", id, len(f.Services)); err != nil {
+		return fmt.Errorf("write install result: %w", err)
+	}
 	return nil
 }
 

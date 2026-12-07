@@ -407,7 +407,7 @@ func (s *catalogServer) UnmarshalJSON(raw []byte) error {
 		return fmt.Errorf("encode cleaned metadata: %w", err)
 	}
 	type wire catalogServer
-	return json.Unmarshal(raw, (*wire)(s)) //nolint:wrapcheck // the catalog parser labels the error
+	return herrors.Context("unmarshal json", json.Unmarshal(raw, (*wire)(s)))
 }
 
 func cleanCatalogValue(value any, removed *bool) any {

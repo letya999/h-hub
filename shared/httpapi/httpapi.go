@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	stderrors "errors"
 	"fmt"
+	"log"
 	"net/http"
 	"regexp"
 	"strings"
@@ -87,8 +88,7 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 	}}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(herrors.Status(e.Code))
-	enc := json.NewEncoder(w)
-	enc.Encode(env) //nolint:errcheck // best-effort response body
+	WriteJSON(w, env)
 }
 
 var errorArgument = regexp.MustCompile(`\{[a-zA-Z0-9_-]+\}`)
@@ -111,8 +111,9 @@ func ErrorMessage(lang locale.Lang, e *herrors.Error) string {
 // WriteJSON encodes v with a 200 status.
 func WriteJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
-	enc := json.NewEncoder(w)
-	enc.Encode(v) //nolint:errcheck // best-effort response body
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		log.Print("write HTTP JSON response failed")
+	}
 }
 
 // Decode reads a JSON body rejecting unknown fields.

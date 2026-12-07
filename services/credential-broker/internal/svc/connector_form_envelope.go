@@ -65,7 +65,8 @@ func newFormKey(sealer *seal.Seal, request string) ([]byte, error) {
 	}
 	private := key.Bytes()
 	defer clear(private)
-	return sealer.Seal(formKeyPurpose, request, private) //nolint:wrapcheck // seal identifies the failed operation
+	wrappedValue, operationErr := sealer.Seal(formKeyPurpose, request, private)
+	return wrappedValue, herrors.Context("new form key", operationErr)
 }
 
 func (s connectorFormOps) connectorFormView(ctx context.Context, r cv1.SubmitConnectorFormReq) (cv1.ConnectorFormView, error) {
@@ -126,7 +127,7 @@ func formViewForState(ctx context.Context, s connectorFormOps, f connectorForm) 
 	}
 	out.PublicKey = key.PublicKey().Bytes()
 	out.Context, err = cv1.FormAttemptContext(f.binding, f.plan, f.definition, f.revision)
-	return out, err //nolint:wrapcheck // context construction already names its failure
+	return out, herrors.Context("form view for state", err)
 }
 
 func formActivationSnapshot(ctx context.Context, s connectorFormOps, f connectorForm, out cv1.ConnectorFormView) (cv1.ConnectorFormView, error) {
@@ -164,7 +165,7 @@ func (s connectorFormOps) openFormFields(f connectorForm, ciphertext []byte) (ma
 	}
 	aad, err := cv1.FormAttemptContext(f.binding, f.plan, f.definition, f.revision)
 	if err != nil {
-		return nil, err //nolint:wrapcheck // context construction already names its failure
+		return nil, herrors.Context("open form fields", err)
 	}
 	raw, err := cv1.OpenHPKE(key, aad, cv1.FormKeyContext, ciphertext)
 	if err != nil {
@@ -245,7 +246,8 @@ func encodeConnectorInput(f connectorForm, values map[string]string) ([]byte, er
 	if f.binding.Fields == "" {
 		return []byte(values["value"]), nil
 	}
-	return json.Marshal(values) //nolint:wrapcheck // a bounded map of strings has no marshal failure
+	wrappedValue, operationErr := json.Marshal(values)
+	return wrappedValue, herrors.Context("encode connector input", operationErr)
 }
 
 func validFormValues(definition cv1.FormDefinition, values map[string]string) bool {

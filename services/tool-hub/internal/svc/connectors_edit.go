@@ -190,7 +190,8 @@ func editRecipe(ctx context.Context, db *sql.DB, conn connectorRow) (thv1.Recipe
 	if conn.state == "live" {
 		return liveConnectorRecipe(ctx, db, conn)
 	}
-	return thv1.DecodeRecipe(conn.draft) //nolint:wrapcheck // the recipe codec labels invalid data
+	wrappedValue, operationErr := thv1.DecodeRecipe(conn.draft)
+	return wrappedValue, herrors.Context("edit recipe", operationErr)
 }
 
 func liveConnectorRecipe(ctx context.Context, db *sql.DB, conn connectorRow) (thv1.Recipe, error) {
@@ -214,7 +215,7 @@ func liveConnectorRecipe(ctx context.Context, db *sql.DB, conn connectorRow) (th
 
 func switchConnectorCredential(ctx context.Context, s *Server, conn connectorRow, next, event string) error {
 	effect := fsm.Effect{Topic: connectorRetireAccess, Payload: []byte(conn.request)}
-	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error { //nolint:wrapcheck // preserve stale transition
+	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		req := fsm.Request{ID: conn.id, Event: event, Actor: "owner", At: s.deps.Now(), Effects: []fsm.Effect{effect}}
 		return connectorMachine().Transition(ctx, tx, req, func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
 			res, err := tx.ExecContext(ctx, `UPDATE connectors SET request_id=$1 WHERE id=$2 AND request_id=$3`, next, conn.id, conn.request)

@@ -85,7 +85,7 @@ func sealAndReadWorkerScope(s *Server, ctx context.Context, r sv1.VerifyWorkerRe
 		keys, active, err = readWorkerScope(ctx, tx, r)
 		return err
 	})
-	return keys, active, err //nolint:wrapcheck // the transaction preserves scope refusals
+	return keys, active, err
 }
 
 func readWorkerScope(ctx context.Context, tx *sql.Tx, r sv1.VerifyWorkerReq) (map[string]bool, bool, error) {

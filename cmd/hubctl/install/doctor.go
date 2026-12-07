@@ -21,10 +21,14 @@ func Doctor(ctx context.Context, cfg Config, out io.Writer) error {
 	ok := func(name string, err error) {
 		if err != nil {
 			fails++
-			fmt.Fprintf(out, "FAIL %s: %v\n", name, err) //nolint:errcheck // report is best effort
+			if _, writeErr := fmt.Fprintf(out, "FAIL %s: %v\n", name, err); writeErr != nil {
+				fails++
+			}
 			return
 		}
-		fmt.Fprintf(out, "ok   %s\n", name) //nolint:errcheck // report is best effort
+		if _, writeErr := fmt.Fprintf(out, "ok   %s\n", name); writeErr != nil {
+			fails++
+		}
 	}
 
 	f, derr := descriptor.Load(cfg.Descriptor)

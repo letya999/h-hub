@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
+	"log"
 	"sync"
 	"time"
 )
@@ -121,7 +122,9 @@ func (l *L) write(ctx context.Context, level, msg string, err error, kv []any) {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.out.Write(append(b, '\n')) //nolint:errcheck // best-effort sink
+	if _, err := l.out.Write(append(b, '\n')); err != nil {
+		log.Print("write structured log failed")
+	}
 }
 
 func ctxID(ctx context.Context, k ctxKey) string {

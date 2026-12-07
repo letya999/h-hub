@@ -11,6 +11,7 @@ import (
 
 	sv1 "github.com/letya999/h-hub/contracts/spawn/v1"
 	thv1 "github.com/letya999/h-hub/contracts/toolhub/v1"
+	herrors "github.com/letya999/h-hub/shared/errors"
 	"github.com/letya999/h-hub/shared/store"
 	"github.com/letya999/h-hub/shared/workspacefs"
 )
@@ -29,7 +30,7 @@ func openSkillSpace(volume, space string, create bool) (*os.Root, error) {
 	subdir := path.Join(sv1.WorkspaceSubtree, space)
 	dir, err := store.OpenDirectory(root, subdir)
 	if !create || !errors.Is(err, fs.ErrNotExist) {
-		return dir, err //nolint:wrapcheck // callers distinguish missing directories
+		return dir, herrors.Context("open skill space", err)
 	}
 	if err := root.MkdirAll(subdir, 0o755); err != nil {
 		return nil, fmt.Errorf("create skill space: %w", err)
@@ -40,7 +41,8 @@ func openSkillSpace(volume, space string, create bool) (*os.Root, error) {
 	if err := store.SyncDirectory(root, "."); err != nil {
 		return nil, fmt.Errorf("sync skill volume: %w", err)
 	}
-	return store.OpenDirectory(root, subdir) //nolint:wrapcheck // preserve missing directory error
+	wrappedValue, operationErr := store.OpenDirectory(root, subdir)
+	return wrappedValue, herrors.Context("open skill space", operationErr)
 }
 
 func readSkillRevisionFiles(root *os.Root, revision string) (map[string][]byte, error) {

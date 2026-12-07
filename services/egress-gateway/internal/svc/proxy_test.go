@@ -118,11 +118,15 @@ func TestConnectProxyTunnelsBytesBothWays(t *testing.T) {
 	if target := <-dialed; target != "api.example.com:443" {
 		t.Fatalf("proxy dialed %q", target)
 	}
+	peerDone := make(chan error, 1)
 	go func() {
 		buf := make([]byte, 4)
 		if _, err := io.ReadFull(peer, buf); err == nil && string(buf) == "ping" {
-			io.Copy(peer, io.MultiReader(strings.NewReader("pong"), bytes.NewReader(make([]byte, maxTunnelBytes)))) //nolint:errcheck // tunnel closes on budget
+			_, err := io.Copy(peer, io.MultiReader(strings.NewReader("pong"), bytes.NewReader(make([]byte, maxTunnelBytes))))
+			peerDone <- err
+			return
 		}
+		peerDone <- errors.New("fixture did not receive ping")
 	}()
 	if _, err := io.WriteString(conn, "ping"); err != nil {
 		t.Fatal(err)
@@ -133,6 +137,14 @@ func TestConnectProxyTunnelsBytesBothWays(t *testing.T) {
 	}
 	if n, err := io.Copy(io.Discard, reader); err != nil || n != maxTunnelBytes-4 {
 		t.Fatalf("tunnel downstream exceeded its byte budget: %d %v", n, err)
+	}
+	select {
+	case err := <-peerDone:
+		if !errors.Is(err, io.ErrClosedPipe) {
+			t.Fatalf("fixture peer did not close at the byte cap: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("fixture peer remained open after the byte cap")
 	}
 }
 

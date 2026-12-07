@@ -147,7 +147,7 @@ func (s connectorDeviceOps) saveDeviceLogin(ctx context.Context, f connectorForm
 		return err
 	}
 	now := s.deps.Now()
-	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error { //nolint:wrapcheck // preserve the checked transition
+	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		return f.attempt.transition(ctx, tx, intakeRequest(f, "registered", "broker", now), func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
 			return connectorFormWrite(tx.ExecContext(ctx, `UPDATE connector_device_attempts SET login=?2,next_poll=?3
 				WHERE id=?1 AND EXISTS (SELECT 1 FROM connector_intake i
@@ -167,7 +167,7 @@ func (s connectorDeviceOps) openDeviceLogin(f connectorForm) (deviceLogin, error
 }
 
 func (s connectorDeviceOps) renewDevice(ctx context.Context, f connectorForm) error {
-	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error { //nolint:wrapcheck // preserve the checked transition
+	return store.ExecTransaction(ctx, s.db, func(tx *sql.Tx) error {
 		now := s.deps.Now()
 		req := fsm.Request{ID: f.binding.Request, Event: "renew-device", Actor: "broker", At: now, DeadlineLimit: time.Unix(f.expires, 0)}
 		return connectorFormMachine.Transition(ctx, tx, req, func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {

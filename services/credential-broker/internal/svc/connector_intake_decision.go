@@ -36,7 +36,7 @@ func retryBrowserIntake(s connectorFormOps, ctx context.Context, r cv1.SubmitCon
 	if r.Cancel || r.RetryLaunch || len(r.Ciphertext) != 0 || r.AccountRef+r.ExternalRef != "" || r.ConfirmRecipient {
 		return out, herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
-	return store.Transaction(ctx, s.db, func(tx *sql.Tx) (cv1.ConnectorFormState, error) { //nolint:wrapcheck // preserve browser refusal
+	return store.Transaction(ctx, s.db, func(tx *sql.Tx) (cv1.ConnectorFormState, error) {
 		f, err := readConnectorForm(ctx, tx, r.Request)
 		if err != nil && herrors.CodeOf(err) != herrors.CodeNotFound {
 			return out, err

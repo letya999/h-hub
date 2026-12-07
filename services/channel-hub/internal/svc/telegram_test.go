@@ -117,7 +117,9 @@ func TestLongRequestIsOneDocumentWithChoices(t *testing.T) {
 		} else {
 			checkQuestionDocument(t, r, text)
 		}
-		io.WriteString(w, `{"ok":true,"result":{"message_id":1}}`) //nolint:errcheck // test response
+		if _, err := io.WriteString(w, `{"ok":true,"result":{"message_id":1}}`); err != nil {
+			t.Error(err)
+		}
 	}))
 	defer srv.Close()
 	receipt, err := NewTGAPI(srv.URL).sendRequest(context.Background(), "test", tgRequestMsg{
@@ -134,7 +136,7 @@ func checkQuestionDocument(t *testing.T, r *http.Request, want string) {
 		t.Error(err)
 		return
 	}
-	defer f.Close() //nolint:errcheck // test upload
+	defer io.ReadCloser(f).Close()
 	b, err := io.ReadAll(f)
 	if err != nil || string(b) != want {
 		t.Errorf("document did not preserve the full question: %v", err)
