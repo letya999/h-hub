@@ -60,7 +60,6 @@ Control plane · Postgres. Own the Docker lifecycle of spaces and workers.
 | Status | Kind | Items |
 |---|---|---|
 | built | table | `activations`, `effective_specs`, `image_pins`, `intents`, `layer_revisions`, `runtimes`, `spaces` |
-| retired | table | `skill_change_receipts`, `skill_choices`, `skill_imports`, `skill_revisions`, `skill_selections`, `skill_sources` |
 | built | volume | `keys-spawn-controller`, `hhub-render`, `hhub-space-worker-sockets` |
 | built | contract | `spawn` |
 | built | operation | `spawn.Activate`, `spawn.ClaimWorker`, `spawn.CreateSpace`, `spawn.DestroySpace`, `spawn.DrainRuntime`, `spawn.EditConfig`, `spawn.CheckGrant`, `spawn.EnsureRuntime`, `spawn.Explain`, `spawn.GetSpace`, `spawn.Preview`, `spawn.ReleaseRuntime`, `spawn.ResolveSpec`, `spawn.RestartRequest`, `spawn.Rollback`, `spawn.SetModel`, `spawn.SubmitLayers`, `spawn.VerifyWorker`, `spawn.PinWorkerImage`, `spawn.WatchdogStatus`, `spawn.WorkerLease`, `spawn.BuildPackage` |
@@ -221,7 +220,6 @@ Agent zone · Postgres service.
 | Status | Kind | Items |
 |---|---|---|
 | built | table | `memory_scopes`, `memory_intents`, `memory_facts`, `memory_erasures`, `memory_extractions`, `memory_candidates`, `memory_run_recall`, `memory_path_use` |
-| retired | table | `vault_heads`, `memory_proposals`, `memory_revisions`, `memory_terms` |
 | built | volume | `memory-vault`, `keys-memory-hub` |
 | built | contract | `memory` |
 | built | operation | `memory.Stage`, `memory.Publish`, `memory.Recall`, `memory.Remember`, `memory.Extract`, `memory.Tidy` |
