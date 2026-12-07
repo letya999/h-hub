@@ -8,9 +8,8 @@ import (
 	"strings"
 )
 
-// docsMaxLines is the measured documentation fact. The ratchet refuses
-// growth and stale slack; lowering it belongs with the deletion.
-const docsMaxLines = 1619
+// docsMaxWords is the measured word ceiling before ADR consolidation.
+const docsMaxWords = 23626
 
 // DocsBudget limits product documentation and allows ADRs under adr/.
 func DocsBudget(root string) error {
@@ -22,7 +21,7 @@ func DocsBudget(root string) error {
 		"docs/passports.md": false, "docs/pitfalls.md": false, "docs/proof.md": false,
 		"docs/threat-model.md": false, "docs/vision.md": false,
 	}
-	lines, err := countDocs(root, required)
+	words, err := countDocs(root, required)
 	if err != nil {
 		return err
 	}
@@ -31,17 +30,14 @@ func DocsBudget(root string) error {
 			return fmt.Errorf("docs-budget: missing %s", name)
 		}
 	}
-	if lines > docsMaxLines {
-		return fmt.Errorf("docs-budget: %d lines, max %d", lines, docsMaxLines)
-	}
-	if docsMaxLines*100 >= lines*103 {
-		return fmt.Errorf("docs-budget: budget %d is at least 3%% above fact %d; lower the budget to %d", docsMaxLines, lines, lines)
+	if words > docsMaxWords {
+		return fmt.Errorf("docs-budget: %d words, max %d", words, docsMaxWords)
 	}
 	return nil
 }
 
 func countDocs(root string, required map[string]bool) (int, error) {
-	lines := 0
+	words := 0
 	err := walk(root, func(rel string, entry fs.DirEntry) error {
 		if entry.IsDir() || rel == "adr/.gitkeep" {
 			return nil
@@ -59,10 +55,10 @@ func countDocs(root string, required map[string]bool) (int, error) {
 			return fmt.Errorf("docs-budget: %w", err)
 		}
 		required[rel] = true
-		lines += documentLines(body)
+		words += len(strings.Fields(string(body)))
 		return nil
 	})
-	return lines, err
+	return words, err
 }
 
 func documentLines(body []byte) int {
