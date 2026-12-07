@@ -5,6 +5,13 @@ backup=
 recovery=$(mktemp -d)
 cleanup() {
     status=$? cleanup_status=0
+    if [ "$status" -ne 0 ] && [ "$PWD" = "${GITHUB_WORKSPACE:-}" ]; then
+        docker compose -f deploy/compose.yaml --profile test ps -a >&2 ||
+            echo 'Could not list rehearsal services.' >&2
+        docker compose -f deploy/compose.yaml --profile test logs --no-color --tail 80 \
+            channel-hub task-engine spawn-controller model-gateway >&2 ||
+            echo 'Could not collect rehearsal service logs.' >&2
+    fi
     rm -rf -- "$recovery" || cleanup_status=$?
     if [ -n "$backup" ]; then
         docker volume rm "$backup" >/dev/null || cleanup_status=$?
