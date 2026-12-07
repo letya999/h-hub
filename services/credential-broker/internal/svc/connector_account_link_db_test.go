@@ -10,10 +10,12 @@ import (
 
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	herrors "github.com/letya999/h-hub/shared/errors"
+	"github.com/letya999/h-hub/shared/testkit"
 )
 
 func TestReusedConnectorAccountSurvivesOtherBindingRevocation(t *testing.T) {
 	t.Parallel()
+	testkit.Req(t, "adr.connector-credential-accounts.independent-binding")
 	s := connectorFormTestBroker(t)
 	ctx := t.Context()
 	first := cv1.ConnectorBinding{Request: "request-account-first", Owner: "alice", Space: "workspace-a",
@@ -63,9 +65,8 @@ func TestReusedConnectorAccountSurvivesOtherBindingRevocation(t *testing.T) {
 		}
 	}()
 	reopened := connectorFormOps{New("credential-broker", db, s.deps, nil)}
-	if _, err := reopened.acquireConnector(ctx, firstLease); herrors.CodeOf(err) != herrors.CodeForbidden {
-		t.Fatalf("revoked binding acquired a version: %v", err)
-	}
+	_, err = reopened.acquireConnector(ctx, firstLease)
+	testkit.Deny(t, "adr.connector-credential-accounts.independent-binding", herrors.CodeOf(err) == herrors.CodeForbidden)
 	second.Pin, second.Capability = plan.Pin(), "connectors.use"
 	lease, err := reopened.acquireConnector(ctx, cv1.AcquireConnectorReq{
 		Binding: second, Destination: plan.Destination, Operation: plan.Operation,

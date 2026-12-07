@@ -15,6 +15,7 @@ import (
 
 	cv1 "github.com/letya999/h-hub/contracts/cred/v1"
 	ev1 "github.com/letya999/h-hub/contracts/egress/v1"
+	"github.com/letya999/h-hub/shared/testkit"
 )
 
 func TestRemoteCredentialCheckUsesReviewedAccountAndPermissionOperation(t *testing.T) {
@@ -97,12 +98,11 @@ func TestRemoteMCPWithoutAPermissionEndpointReachesTheAuthenticatedRung(t *testi
 // credential must not be treated as verified there.
 func TestRemoteMCPThatAnswersAnonymouslyNeedsReview(t *testing.T) {
 	t.Parallel()
+	testkit.Req(t, "adr.verification-ladder.graded-proof")
 	r, plan := bearerRemoteFixture(t)
 	client := openRemotePeerClient(t, fixtureRemoteReader("open"))
 	out, err := useAuthorizedRemote(t.Context(), r, client, plan, map[string]string{"api_key": "fixture-token"})
-	if err != nil || out.Verification != cv1.ConnectorReviewRequired {
-		t.Fatalf("an unprotected endpoint was accepted as proof: %q, %v", out.Verification, err)
-	}
+	testkit.Deny(t, "adr.verification-ladder.graded-proof", err == nil && out.Verification == cv1.ConnectorReviewRequired)
 }
 
 func bearerRemoteFixture(t *testing.T) (ev1.RemoteReq, ev1.ConnectorAccess) {

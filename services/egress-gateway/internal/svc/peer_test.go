@@ -10,7 +10,7 @@ import (
 
 func TestToolEgressEnforcesReviewedPeer(t *testing.T) {
 	t.Parallel()
-	testkit.Req(t, "sys.recipe-hosts")
+	testkit.Req(t, "sys.recipe-hosts", "adr.tool-egress.reviewed-peer")
 	for _, host := range []string{"127.0.0.1", "::ffff:127.0.0.1", "169.254.169.254", "100.100.100.200", "10.1.2.3", "::1"} {
 		t.Run(host, func(t *testing.T) {
 			t.Parallel()
@@ -21,9 +21,7 @@ func TestToolEgressEnforcesReviewedPeer(t *testing.T) {
 				}
 				t.Fatalf("public route dialed reserved host %s", host)
 			}
-			if publicIP(netip.MustParseAddr(host)) {
-				t.Fatalf("classified reserved host as public: %s", host)
-			}
+			testkit.Deny(t, "adr.tool-egress.reviewed-peer", !publicIP(netip.MustParseAddr(host)))
 		})
 	}
 	if !publicIP(netip.MustParseAddr("1.1.1.1")) {

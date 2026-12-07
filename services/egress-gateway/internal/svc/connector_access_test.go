@@ -84,7 +84,7 @@ func TestConnectorReadTokenStaysAtPeer(t *testing.T) {
 
 func TestConnectorReadRefusesAChangedPeerBeforeLeasing(t *testing.T) {
 	t.Parallel()
-	testkit.Req(t, "adr.oci-credential-egress.token-at-peer")
+	testkit.Req(t, "adr.oci-credential-egress.token-at-peer", "adr.credential-application.approved-recipient")
 	access := ev1.ConnectorAccess{Destination: ev1.ConnectorDestination{Kind: ev1.DestinationHTTPRead, Origin: "https://api.example.com", Prefix: "/api", Paths: []string{"/records/*"}, QueryKeys: []string{"limit"}},
 		Application: ev1.ConnectorApplication{Headers: map[string]string{"Authorization": "api_key"}}}
 	binding := cv1.ConnectorBinding{Request: "req-reviewed-access", Owner: "owner", Space: "space",
@@ -99,7 +99,9 @@ func TestConnectorReadRefusesAChangedPeerBeforeLeasing(t *testing.T) {
 	otherQuery.Query = "secret=1"
 	for _, req := range []ev1.ConnectorReadReq{otherPeer, otherRoute, otherQuery} {
 		res, err := (Credentials{}).connectorRead(t.Context(), req)
-		testkit.Deny(t, "adr.oci-credential-egress.token-at-peer", herrors.CodeOf(err) == herrors.CodeForbidden && len(res.Body) == 0)
+		refused := herrors.CodeOf(err) == herrors.CodeForbidden && len(res.Body) == 0
+		testkit.Deny(t, "adr.oci-credential-egress.token-at-peer", refused)
+		testkit.Deny(t, "adr.credential-application.approved-recipient", refused)
 	}
 }
 

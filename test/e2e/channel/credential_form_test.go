@@ -242,10 +242,10 @@ func assertStatusCards(t *testing.T, f *workspaceProof, target string, approvalS
 	if err != nil {
 		t.Fatal(err)
 	}
+	testkit.Deny(t, "adr.operation-status.projection", !slices.ContainsFunc(out.Messages, func(m cv1.OutMessage) bool {
+		return m.Seq > approvalSeq && m.Seq < formSeq && m.Kind == "text" && slices.Contains([]string{"", "Answer accepted."}, m.Body)
+	}))
 	for _, m := range out.Messages {
-		if m.Seq > approvalSeq && m.Seq < formSeq && m.Kind == "text" && slices.Contains([]string{"", "Answer accepted."}, m.Body) {
-			t.Fatal("the connector approval emitted a separate answer receipt")
-		}
 		if strings.Contains(m.Body, title) && strings.Contains(m.Body, "✓ Prepare") {
 			testkit.Req(t, "adr.operation-status.projection")
 			return
