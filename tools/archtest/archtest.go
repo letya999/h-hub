@@ -48,7 +48,7 @@ var budgets = map[string]lineBudget{
 	"contracts/worker":                    {prod: 1747, test: 333},
 	"internal/descriptor":                 {prod: 1064, test: 311},
 	"services/channel-hub":                {prod: 3298, test: 1607},
-	"services/credential-broker":          {prod: 6024, test: 3075},
+	"services/credential-broker":          {prod: 6016, test: 3062},
 	"services/egress-gateway":             {prod: 4880, test: 3037},
 	"services/harness-runtime":            {prod: 2351, test: 731},
 	"services/identity-hub":               {prod: 965, test: 461},
