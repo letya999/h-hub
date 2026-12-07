@@ -39,7 +39,7 @@ func TestLivePostmanCatalogCanRequestAnAPIKey(t *testing.T) {
 	}
 	recipe, err := thv1.DraftCatalogRecipe(record, ev1.Image{})
 	if err != nil || recipe.Access() == nil || recipe.Access().Fields() != "api_key" ||
-		recipe.Access().RemoteEndpoint != record.RemoteURL || recipe.OAuth() != nil {
+		recipe.Access().Destination.RemoteEndpoint != record.RemoteURL || recipe.OAuth() != nil {
 		t.Fatalf("Postman catalog did not produce a protected key form binding: %v", err)
 	}
 }
@@ -55,7 +55,7 @@ func TestLiveOfficialPostmanCatalogOffersPublishedAddresses(t *testing.T) {
 		t.Fatalf("official entry did not offer the published endpoints: %+v, %v", record, err)
 	}
 	record, err = catalog.readCatalog(t.Context(), ev1.CatalogReq{URL: link, Endpoint: selected, Auth: "bearer"})
-	if err != nil || record.RemoteURL != selected || record.Access == nil || record.Access.RemoteEndpoint != selected {
+	if err != nil || record.RemoteURL != selected || record.Access == nil || record.Access.Destination.RemoteEndpoint != selected {
 		t.Fatalf("selected address did not retain the published key binding: %+v, %v", record, err)
 	}
 }

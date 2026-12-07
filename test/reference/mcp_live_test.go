@@ -3,8 +3,6 @@
 package reference
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"io"
 	"net/http"
 	"testing"
@@ -42,12 +40,19 @@ func matchLiveSnapshot(t *testing.T, client *http.Client, snapshot Snapshot) {
 	if res.StatusCode != http.StatusOK {
 		t.Fatalf("registry HTTP %d for %s", res.StatusCode, snapshot.URL)
 	}
-	raw, err := io.ReadAll(io.LimitReader(res.Body, 128<<10))
+	const limit = 128 << 10
+	raw, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
 	if err != nil {
 		t.Fatal(err)
 	}
-	sum := sha256.Sum256(raw)
-	if hex.EncodeToString(sum[:]) != snapshot.SHA256 {
+	if len(raw) > limit {
+		t.Fatalf("registry response exceeds %d bytes for %s", limit, snapshot.URL)
+	}
+	expected, err := assets.ReadFile(snapshot.File)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sameRegistryRecord(t, expected, raw) {
 		t.Fatalf("live registry record changed for %s", snapshot.URL)
 	}
 }
