@@ -28,14 +28,20 @@ fixturealiases := "--network-alias git-http-proof.mcp.hhub.invalid --network-ali
 e2erun := "--network " + HHUB_PROJECT + " " + fixturealiases + "-e HHUB_ADMIN_DSN=" + dsn + " -e HHUB_TEST_DSN=" + dsn + " -v " + confvol + ":/etc/hhub:ro -v " + data + "/secrets:/run/hhub-secrets:ro -v hhub_" + HHUB_PROJECT + "-space-worker-sockets:/run/hhub-worker-slots -v " + HHUB_PROJECT + "_local-mcp-sockets:/run/hhub-local-mcp "
 dbcompose := "docker compose -p hhub-fast -f deploy/test-db.yaml"
 
-fast: _disk-room db
+fast: _hooks-path _disk-room db
     {{ run }}--network hhub-fast_default -e HHUB_TEST_DSN={{ dsn }} {{ img }} sh -ec 'golangci-lint run --build-tags libsqlite3 ./... & lint=$!; result=0; sh tools/ci/check.sh fast || result=$?; wait "$lint" || result=$?; exit "$result"'
 
 db:
     {{ dbcompose }} up -d --wait postgres
 
-gates:
-    {{ run }}{{ img }} sh tools/ci/check.sh hooks
+_hooks-path:
+    @sh -ec 'test "$(git config --get core.hooksPath)" = .githooks || { echo "Run git config --local core.hooksPath .githooks" >&2; exit 1; }'
+
+commit-gate:
+    sh tools/ci/commit-gate.sh
+
+_commit-snapshot:
+    {{ run }}{{ img }} sh tools/ci/check.sh commit
 
 check-commit:
     {{ run }}-e HHUB_COMMIT_MSG_FILE {{ img }} sh -ec 'go test ./tools/gates -run "^TestFixNeedsTestCommit$" -count=1 -args -commit-msg "$HHUB_COMMIT_MSG_FILE"'
