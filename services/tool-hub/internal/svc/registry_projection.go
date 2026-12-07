@@ -31,7 +31,7 @@ func ensureRegistrySpace(s *Server, ctx context.Context, space string) error {
 	if err != nil {
 		return err
 	}
-	defer root.Close() //nolint:errcheck // directory handle
+	defer root.Close()
 	if seed != "null" {
 		if err := seedRegistrySpace(s, ctx, space, root); err != nil {
 			return err
@@ -45,7 +45,7 @@ func seedRegistrySpace(s *Server, ctx context.Context, space string, root *os.Ro
 	if err != nil {
 		return err
 	}
-	defer skills.Close() //nolint:errcheck // directory handle
+	defer skills.Close()
 	return ensureSkillStore(ctx, s.db, skillSpace{id: space, volume: s.deps.SkillProjectionsDir}, skills)
 }
 
@@ -72,7 +72,7 @@ func reconcileRegistrySkills(ctx context.Context, db *sql.DB, space string, root
 }
 
 func scanSkillSelections(rows *sql.Rows) (map[string]string, error) {
-	defer rows.Close() //nolint:errcheck // read-only cursor
+	defer rows.Close()
 	visible := make(map[string]string)
 	for rows.Next() {
 		var name, revision string
@@ -95,7 +95,7 @@ func reconcileSkillView(root *os.Root, visible map[string]string) error {
 	if err != nil {
 		return err
 	}
-	defer skills.Close() //nolint:errcheck // directory handle
+	defer skills.Close()
 	for name, revision := range visible {
 		if err := publishSkillView(root, name, revision); err != nil {
 			return err
@@ -157,12 +157,12 @@ func rebuildSkillView(ctx context.Context, db *sql.DB, volume, space string) err
 	if err != nil {
 		return err
 	}
-	defer root.Close() //nolint:errcheck // directory handle
+	defer root.Close()
 	skills, err := ensureRegistrySkillDir(root)
 	if err != nil {
 		return err
 	}
-	defer skills.Close() //nolint:errcheck // directory handle
+	defer skills.Close()
 	if err := ensureSkillStore(ctx, db, skillSpace{id: space, volume: volume}, skills); err != nil {
 		return err
 	}

@@ -64,7 +64,7 @@ func sendWorkerConn(ctx context.Context, unix *net.UnixConn, token string) error
 	if err != nil {
 		return fmt.Errorf("open worker loopback: %w", err)
 	}
-	defer tcp.Close() //nolint:errcheck // best-effort close
+	defer tcp.Close()
 	return transferWorkerConn(unix, tcp, connectionProof(token, challenge[:]))
 }
 

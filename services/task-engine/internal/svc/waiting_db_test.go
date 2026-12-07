@@ -35,7 +35,7 @@ func waitingFixture(t *testing.T) (*Server, *sql.DB, string, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback() //nolint:errcheck // test rollback after commit
+	defer tx.Rollback()
 	if _, err := tx.ExecContext(ctx, `INSERT INTO jobs(id,owner,space,conversation,input,idem,conv_seq)
 		VALUES($1,'o','s','c','hi',$1,1)`, jobID); err != nil {
 		t.Fatal(err)
@@ -272,7 +272,7 @@ func TestWaitingLaneIsFree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback() //nolint:errcheck // test rollback after commit
+	defer tx.Rollback()
 	if _, err := tx.ExecContext(ctx, `INSERT INTO conversations(owner,space,conversation,next_seq)
 		VALUES('o','s','c',3)`); err != nil {
 		t.Fatal(err)
@@ -293,7 +293,7 @@ func TestWaitingLaneIsFree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer read.Rollback() //nolint:errcheck // test rollback after commit
+	defer read.Rollback()
 	next, err := claimable(ctx, read)
 	if err != nil {
 		t.Fatal(err)

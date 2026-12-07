@@ -54,7 +54,7 @@ func connectorPermissionChallenge(ctx context.Context, client *http.Client, call
 		}
 		return cv1.ConnectorUnavailable
 	}
-	defer resp.Body.Close() //nolint:errcheck // no caller uses this response body
+	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
 		return ""
 	}
@@ -68,7 +68,7 @@ func checkReviewedPermission(ctx context.Context, client *http.Client, call conn
 	if err != nil {
 		return out, nil
 	}
-	defer resp.Body.Close() //nolint:errcheck // no caller uses this response body
+	defer resp.Body.Close()
 	out.Status = resp.StatusCode
 	switch resp.StatusCode {
 	case http.StatusOK:

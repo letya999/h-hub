@@ -49,7 +49,7 @@ func baseTerminalEnv() map[string]string {
 var errUnknownSession = herrors.New(herrors.CodeInvalid, "err.unknown-session")
 
 func invalidSlot(slot string) error {
-	return herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("slot", slot) //nolint:wrapcheck // shared error form
+	return herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("slot", slot)
 }
 
 // Execute starts one command and answers within its yield window.

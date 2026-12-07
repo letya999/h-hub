@@ -91,7 +91,7 @@ func (s *Server) callUpstream(ctx context.Context, route routeView,
 	if err != nil {
 		return nil, 0, fmt.Errorf("upstream call: %w", err)
 	}
-	defer res.Body.Close() //nolint:errcheck // best-effort close
+	defer res.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
 	if err != nil {
 		return nil, 0, fmt.Errorf("upstream read: %w", err)

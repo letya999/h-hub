@@ -22,7 +22,7 @@ func (lp *loopRunner) alertSweepLag(ctx context.Context, now time.Time) error {
 	if err != nil {
 		return fmt.Errorf("sweep lag begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
+	defer tx.Rollback()
 	var kind string
 	r := fsm.Request{At: now}
 	err = tx.QueryRowContext(ctx, `SELECT kind,id,deadline_event,deadline_actor

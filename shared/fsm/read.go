@@ -16,8 +16,8 @@ func (m *Machine) State(ctx context.Context, db *sql.DB, id string) (string, err
 		"SELECT state FROM "+m.table("machines")+" WHERE kind=$1 AND id=$2",
 		m.kind, id).Scan(&state)
 	if err == sql.ErrNoRows {
-		return "", herrors.New(herrors.CodeNotFound, "err.not-found"). //nolint:wrapcheck // shared error form
-										With("kind", m.kind).With("id", id)
+		return "", herrors.New(herrors.CodeNotFound, "err.not-found").
+			With("kind", m.kind).With("id", id)
 	}
 	if err != nil {
 		return "", fmt.Errorf("machine state: %w", err)
@@ -50,7 +50,7 @@ func (m *Machine) Touch(ctx context.Context, tx *sql.Tx, id string, now time.Tim
 		return fmt.Errorf("touch: %w", err)
 	}
 	if n, err := res.RowsAffected(); err != nil || n == 0 {
-		return ErrStale.With("kind", m.kind).With("id", id) //nolint:wrapcheck // shared error form
+		return ErrStale.With("kind", m.kind).With("id", id)
 	}
 	return nil
 }

@@ -167,7 +167,7 @@ func (c ToolCatalog) SelectedToolsets(tools thv1.Selection) (map[string]bool, er
 		}
 		ts, ok := c[name]
 		if !ok || !ts.matchesExecutor(executor) {
-			return nil, herrors.New(herrors.CodeInvalid, //nolint:wrapcheck // shared error form
+			return nil, herrors.New(herrors.CodeInvalid,
 				"err.invalid-arg").With("toolset", name)
 		}
 		out[name] = true

@@ -20,7 +20,7 @@ func checkSourceSeeds(ctx context.Context, version int, source, target *sql.DB) 
 	if err != nil {
 		return fmt.Errorf("inspect retained skill seeds: %w", err)
 	}
-	defer rows.Close() //nolint:errcheck // Rows.Err checks iteration
+	defer rows.Close()
 	for rows.Next() {
 		var space string
 		var seeds []byte

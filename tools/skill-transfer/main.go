@@ -56,7 +56,7 @@ func moveRegistry(ctx context.Context, adminDSN string, mode transferMode) (int,
 	if err != nil {
 		return 0, err
 	}
-	defer target.Close() //nolint:errcheck // connection is already idle at return
+	defer target.Close()
 	return moveFromSource(ctx, *base, registryDB{toolhubDB, target}, mode)
 }
 
@@ -73,7 +73,7 @@ func moveFromSource(ctx context.Context, base url.URL, target registryDB, mode t
 	if err != nil {
 		return 0, err
 	}
-	defer source.Close() //nolint:errcheck // source migration and target commit have settled
+	defer source.Close()
 	from := registryDB{spawnDB, source}
 	schema := os.DirFS("services/spawn-controller/internal/svc")
 	var spaces int

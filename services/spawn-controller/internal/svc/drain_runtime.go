@@ -26,7 +26,7 @@ func drainRuntimeOp(s *Server, ctx context.Context, r sv1.DrainRuntimeReq) (sv1.
 	if err != nil {
 		return sv1.DrainRuntimeResp{}, fmt.Errorf("drain begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
+	defer tx.Rollback()
 	state, err := drainRuntimeTx(s, ctx, tx, r.Space, "operator")
 	if err != nil {
 		return sv1.DrainRuntimeResp{}, err

@@ -42,7 +42,7 @@ func (f *Fake) Handlers() Handlers {
 func (f *Fake) acquire(_ context.Context, r AcquireReq) (AcquireResp, error) {
 	var out AcquireResp
 	if err := herrors.Require(r.Ref != "", "err.invalid-arg"); err != nil {
-		return out, err //nolint:wrapcheck // shared error form
+		return out, err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -79,7 +79,7 @@ func (f *Fake) list(_ context.Context, _ ListConnectionsReq) (ListConnectionsRes
 func (f *Fake) set(_ context.Context, r SetSecretReq) (SetSecretResp, error) {
 	var out SetSecretResp
 	if err := herrors.Require(r.Name != "" && r.Value != "", "err.invalid-arg"); err != nil {
-		return out, err //nolint:wrapcheck // shared error form
+		return out, err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()

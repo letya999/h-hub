@@ -127,7 +127,7 @@ func (w *workspaceStorage) prepareWorkspaceFiles(req thv1.PrepareWorkspaceReq, n
 	if err != nil {
 		return out, err
 	}
-	defer root.Close() //nolint:errcheck // directory handle
+	defer root.Close()
 	if req.RequireTransfer {
 		if err := config.RequireWorkspaceTransfer(root); err != nil {
 			return out, fmt.Errorf("workspace unavailable: %w", err)
@@ -138,7 +138,7 @@ func (w *workspaceStorage) prepareWorkspaceFiles(req thv1.PrepareWorkspaceReq, n
 	if err != nil {
 		return out, err
 	}
-	defer child.Close() //nolint:errcheck // directory handle
+	defer child.Close()
 	return prepareWorkspaceNodes(child, base, nodes)
 }
 
@@ -196,7 +196,7 @@ func (w *workspaceStorage) purgeWorkspaceFiles(space string) error {
 	if err != nil {
 		return err
 	}
-	defer root.Close() //nolint:errcheck // directory handle
+	defer root.Close()
 	return removeWorkspaceTree(root, space)
 }
 

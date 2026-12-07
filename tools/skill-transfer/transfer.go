@@ -43,12 +43,12 @@ func transfer(ctx context.Context, source, target registryDB, mode transferMode,
 	if err != nil {
 		return 0, err
 	}
-	defer from.Rollback() //nolint:errcheck // source is never committed
+	defer from.Rollback()
 	to, err := lockRegistry(ctx, target, true)
 	if err != nil {
 		return 0, err
 	}
-	defer to.Rollback() //nolint:errcheck // transaction is closed by commit
+	defer to.Rollback()
 
 	spaces, err := transferRows(ctx, from, to, hasRegistry, mode)
 	if err != nil {

@@ -25,7 +25,7 @@ func renderTools(dir string, selection ToolsPassport, targets []string) error {
 	if err != nil {
 		return fmt.Errorf("open effective tools passport directory: %w", err)
 	}
-	defer root.Close() //nolint:errcheck // read-only directory descriptor
+	defer root.Close()
 	if err := store.WriteAtomicFile(root, "tools.yaml", raw, 0o644); err != nil {
 		return fmt.Errorf("render effective tools passport: %w", err)
 	}

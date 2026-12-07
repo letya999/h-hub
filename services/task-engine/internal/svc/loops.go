@@ -185,7 +185,7 @@ func (lp *loopRunner) finishWaiting(ctx context.Context, job, event, result stri
 	if err != nil {
 		return fmt.Errorf("begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
+	defer tx.Rollback()
 	hook := func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
 		if result == "" {
 			return nil
@@ -312,7 +312,7 @@ func (lp *loopRunner) withRunTx(ctx context.Context, runID string) error {
 	if err != nil {
 		return fmt.Errorf("begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
+	defer tx.Rollback()
 	hook := func(ctx context.Context, tx *sql.Tx, ch fsm.Change) error {
 		return releaseRun(ctx, tx, runID)
 	}

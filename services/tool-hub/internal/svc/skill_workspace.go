@@ -45,12 +45,12 @@ func (w *workspaceStorage) skillWorkspaceRead(_ context.Context, r skillWorkspac
 	if err != nil {
 		return out, err
 	}
-	defer root.Close() //nolint:errcheck // workspace directory handle
+	defer root.Close()
 	subtree, err := workspacefs.OpenNode(root, node)
 	if err != nil {
 		return out, fmt.Errorf("open workspace skill directory: %w", err)
 	}
-	defer subtree.Close() //nolint:errcheck // workspace directory handle
+	defer subtree.Close()
 	return readWorkspaceSkillArtifact(subtree, rel)
 }
 
@@ -80,7 +80,7 @@ func readWorkspaceSkillArtifact(subtree *os.Root, rel string) (skillWorkspaceRea
 		if err != nil {
 			return out, fmt.Errorf("open workspace skill artifact: %w", err)
 		}
-		defer directory.Close() //nolint:errcheck // package directory handle
+		defer directory.Close()
 		out.Files, err = readSkillTree(directory, false)
 		return out, err
 	}
@@ -152,12 +152,12 @@ func (w *workspaceStorage) skillWorkspaceWrite(_ context.Context, r skillWorkspa
 	if err != nil {
 		return out, err
 	}
-	defer root.Close() //nolint:errcheck // workspace directory handle
+	defer root.Close()
 	files, err := workspacefs.OpenNode(root, "files")
 	if err != nil {
 		return out, fmt.Errorf("open skill export directory: %w", err)
 	}
-	defer files.Close() //nolint:errcheck // workspace directory handle
+	defer files.Close()
 	if err := workspacefs.RefuseLinks(files, r.Filename); err != nil {
 		return out, fmt.Errorf("check skill export path: %w", err)
 	}

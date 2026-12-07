@@ -18,7 +18,7 @@ import (
 func (s *Server) admitCall(ctx context.Context, r thv1.AdmitCallReq) (thv1.AdmitCallResp, error) {
 	if err := herrors.Require(r.Run != "" && r.Digest != "" && r.Toolset != "" && r.Tool != "",
 		"err.invalid-arg"); err != nil {
-		return thv1.AdmitCallResp{}, err //nolint:wrapcheck // shared error form
+		return thv1.AdmitCallResp{}, err
 	}
 	d, err := s.admit(ctx, r.Run, r.Digest, r.Toolset, r.Tool)
 	if err != nil {

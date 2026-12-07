@@ -109,7 +109,7 @@ func create(t *testing.T, conn *sql.DB, m *Machine, id string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
+	defer tx.Rollback()
 	err = m.Create(ctx, tx, sysClock{}, CreateReq{ID: id, Initial: "queued", Actor: "owner"})
 	if err != nil {
 		t.Fatal(err)
@@ -129,7 +129,7 @@ func transition(conn *sql.DB, m *Machine, r Request) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
+	defer tx.Rollback()
 	if err := m.Transition(ctx, tx, r, nil); err != nil {
 		return err
 	}
@@ -258,7 +258,7 @@ func TestCASRace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx2.Rollback() //nolint:errcheck // best-effort close
+	defer tx2.Rollback()
 	s1, v1, err := m.readRow(ctx, tx1, "m1")
 	if err != nil {
 		t.Fatal(err)

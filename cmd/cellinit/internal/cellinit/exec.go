@@ -32,7 +32,7 @@ func Run(ctx context.Context, req wv1.ExecReq) (_ wv1.ExecResp, retErr error) {
 	}
 	dir, err := openWorkdir(req.Workdir)
 	if err != nil {
-		return wv1.ExecResp{}, herrors.Wrap(herrors.CodeInvalid, "err.invalid-arg", err).With("slot", "workdir") //nolint:wrapcheck // shared error form
+		return wv1.ExecResp{}, herrors.Wrap(herrors.CodeInvalid, "err.invalid-arg", err).With("slot", "workdir")
 	}
 	defer dir.Close() //nolint:errcheck // best-effort close
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(req.TimeoutMS)*time.Millisecond)
@@ -45,7 +45,7 @@ func Run(ctx context.Context, req wv1.ExecReq) (_ wv1.ExecResp, retErr error) {
 	}
 	cmd.Cancel, cmd.WaitDelay = killChildren, grace
 	if err := cmd.Start(); err != nil {
-		return wv1.ExecResp{}, herrors.Wrap(herrors.CodeInvalid, "err.invalid-arg", err).With("slot", "argv") //nolint:wrapcheck // shared error form
+		return wv1.ExecResp{}, herrors.Wrap(herrors.CodeInvalid, "err.invalid-arg", err).With("slot", "argv")
 	}
 	if err := finishCommand(ctx, cmd); err != nil {
 		return wv1.ExecResp{}, err
@@ -86,7 +86,7 @@ func openWorkdir(rel string) (*os.File, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open workspace: %w", err)
 	}
-	defer root.Close() //nolint:errcheck // best-effort close
+	defer root.Close()
 	dir, err := root.Open(path.Clean(rel))
 	if err != nil {
 		return nil, fmt.Errorf("open working directory: %w", err)

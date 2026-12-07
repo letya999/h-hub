@@ -28,7 +28,7 @@ func parseDocs(raw json.RawMessage) (DocSet, error) {
 	}
 	for section := range docs {
 		if !docSections[section] {
-			return nil, herrors.New(herrors.CodeInvalid, //nolint:wrapcheck // shared error form
+			return nil, herrors.New(herrors.CodeInvalid,
 				"err.invalid-arg").With("section", section)
 		}
 	}
@@ -62,8 +62,8 @@ func checkLeafMap(prefix string, v any) error {
 			continue
 		}
 		if !isLeafPrefix(p) {
-			return herrors.New(herrors.CodeInvalid, "err.invalid-arg"). //nolint:wrapcheck // shared error form
-											With("leaf", p)
+			return herrors.New(herrors.CodeInvalid, "err.invalid-arg").
+				With("leaf", p)
 		}
 		if err := checkLeafMap(p, val); err != nil {
 			return err
@@ -187,7 +187,7 @@ func platformLayer(s *Server, owner, image string) (DocSet, error) {
 // the space's user layer and its md files land in workspace.files.
 func templateLayer(name string) (DocSet, error) {
 	if name != "assistant" && name != "restricted" {
-		return nil, herrors.New(herrors.CodeInvalid, //nolint:wrapcheck // shared error form
+		return nil, herrors.New(herrors.CodeInvalid,
 			"err.missing-input").With("template", name)
 	}
 	dir := "platform/templates/" + name

@@ -43,7 +43,7 @@ func DialWorker(ctx context.Context, path, token string) (net.Conn, error) {
 	if err != nil {
 		return nil, fmt.Errorf("dial worker socket: %w", err)
 	}
-	defer conn.Close() //nolint:errcheck // best-effort close
+	defer conn.Close()
 	unix, ok := conn.(*net.UnixConn)
 	if !ok {
 		return nil, errors.New("worker listen path is not a Unix socket")

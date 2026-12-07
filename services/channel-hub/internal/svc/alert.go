@@ -24,7 +24,7 @@ func (a *alertOps) alert(ctx context.Context, r cv1.AlertReq) (cv1.AlertResp, er
 	if err != nil {
 		return cv1.AlertResp{}, fmt.Errorf("alert begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
+	defer tx.Rollback()
 	inserted, err := insertAlert(ctx, tx, id, body)
 	if err != nil {
 		return cv1.AlertResp{}, err

@@ -18,7 +18,7 @@ func openRegistryProjection(s *Server, space string) (*os.Root, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer root.Close() //nolint:errcheck // directory handle
+	defer root.Close()
 	return makeWorkspaceSpace(root, path.Join(sv1.WorkspaceSubtree, space))
 }
 
@@ -41,7 +41,7 @@ func prepareSkillMounts(s *Server, ctx context.Context, space string, nodes []sv
 	if err != nil {
 		return out, err
 	}
-	defer root.Close() //nolint:errcheck // directory handle
+	defer root.Close()
 	return prepareWorkspaceNodes(root, path.Join(sv1.WorkspaceSubtree, space), nodes)
 }
 
@@ -55,6 +55,6 @@ func removeRegistryProjection(s *Server, ctx context.Context, rel string) error 
 	if err != nil {
 		return err
 	}
-	defer root.Close() //nolint:errcheck // directory handle
+	defer root.Close()
 	return removeWorkspaceTree(root, rel)
 }

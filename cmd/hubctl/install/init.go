@@ -106,7 +106,7 @@ func provisionDB(ctx context.Context, cfg Config, f *descriptor.File, id string)
 	if err != nil {
 		return fmt.Errorf("init: connect: %w", err)
 	}
-	defer db.Close() //nolint:errcheck // best-effort close
+	defer db.Close()
 	if _, err := ensurePassword(filepath.Join(cfg.ConfigDir, dirDB), watchdogRole); err != nil {
 		return err
 	}
@@ -151,7 +151,7 @@ func provisionServiceDB(ctx context.Context, cfg Config, db *sql.DB, svc, id str
 	if err != nil {
 		return fmt.Errorf("init: connect %s: %w", role, err)
 	}
-	defer sdb.Close() //nolint:errcheck // best-effort close
+	defer sdb.Close()
 	if err := admin.EnsureSchema(ctx, sdb, "fsm", role); err != nil {
 		return fmt.Errorf("init: fsm schema %s: %w", role, err)
 	}

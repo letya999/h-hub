@@ -403,7 +403,7 @@ func verifyMemoryScenario(t *testing.T, input string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer res.Body.Close() //nolint:errcheck // test response close
+	defer res.Body.Close()
 	if res.StatusCode != http.StatusNoContent {
 		t.Fatalf("scenario %s: %s", id, res.Status)
 	}

@@ -32,7 +32,7 @@ type remoteOAuthProbe struct {
 func (*remoteOAuthProbe) TokenSource(context.Context) (oauth2.TokenSource, error) { return nil, nil }
 
 func (p *remoteOAuthProbe) Authorize(ctx context.Context, req *http.Request, resp *http.Response) error {
-	defer resp.Body.Close() //nolint:errcheck // discard unauthenticated responses
+	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusUnauthorized {
 		return errRemoteAuthentication
 	}

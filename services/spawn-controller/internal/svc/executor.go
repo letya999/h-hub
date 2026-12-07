@@ -13,7 +13,7 @@ func validateExecutors(tools ToolsPassport) error {
 		seen := make(map[string]bool, len(*tools.Connectors))
 		for _, name := range *tools.Connectors {
 			if name == "" || name != thv1.ConnectorTarget(name) || seen[name] {
-				return herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("leaf", "tools.connectors") //nolint:wrapcheck // shared error form
+				return herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("leaf", "tools.connectors")
 			}
 			seen[name] = true
 		}
@@ -28,8 +28,8 @@ func validateExecutors(tools ToolsPassport) error {
 		case "harness":
 			continue
 		}
-		return herrors.New(herrors.CodeInvalid, "err.invalid-arg"). //nolint:wrapcheck // shared error form
-										With("tool", name).With("executor", choice.Executor)
+		return herrors.New(herrors.CodeInvalid, "err.invalid-arg").
+			With("tool", name).With("executor", choice.Executor)
 	}
 	return nil
 }

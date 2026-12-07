@@ -28,7 +28,7 @@ func (d *dispatcher) claim(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
+	defer tx.Rollback()
 	j, err := claimable(ctx, tx)
 	if err != nil {
 		return "", err
@@ -170,7 +170,7 @@ func (d *dispatcher) bindRun(ctx context.Context, j jobRow, runID, digest string
 	if err != nil {
 		return fmt.Errorf("begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
+	defer tx.Rollback()
 	if err := insertRun(ctx, tx, runRow{
 		id: runID, job: j.id, owner: j.owner, space: j.space,
 		conv: j.conv, runtime: rt.Runtime, endpoint: rt.Endpoint, digest: digest}); err != nil {
@@ -204,7 +204,7 @@ func (d *dispatcher) withJobTx(ctx context.Context, jobID, event, actor string,
 	if err != nil {
 		return fmt.Errorf("begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
+	defer tx.Rollback()
 	if err := d.s.jobM.Transition(ctx, tx, fsm.Request{
 		ID: jobID, Event: event, Actor: actor, At: d.s.deps.Now()}, hook); err != nil {
 		return fmt.Errorf("%s: %w", event, err)

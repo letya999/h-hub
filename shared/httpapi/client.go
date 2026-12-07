@@ -65,7 +65,7 @@ func (c *Client) DoLimit(ctx context.Context, call Call) error {
 	if err != nil {
 		return err
 	}
-	defer res.Body.Close() //nolint:errcheck // best-effort close
+	defer res.Body.Close()
 	return c.readResult(res, call.Resp, call.Limit)
 }
 

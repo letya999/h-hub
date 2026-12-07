@@ -61,7 +61,7 @@ func affectedFacts(ctx context.Context, tx *sql.Tx, scope mv1.Scope, kind, sourc
 	if err != nil {
 		return nil, fmt.Errorf("list facts derived from memory source: %w", err)
 	}
-	defer rows.Close() //nolint:errcheck // row iteration reports errors
+	defer rows.Close()
 	var facts []purgeFact
 	for rows.Next() {
 		var f purgeFact

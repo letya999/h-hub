@@ -176,7 +176,7 @@ func (s *Server) cancelRun(ctx context.Context, r hv1.CancelRunReq) (hv1.CancelR
 	if !ok {
 		nf := herrors.New(herrors.CodeNotFound, "err.not-found").
 			With("run", r.Run)
-		return hv1.CancelRunResp{}, nf //nolint:wrapcheck // shared error form
+		return hv1.CancelRunResp{}, nf
 	}
 	a.stop()
 	return hv1.CancelRunResp{OK: true}, nil

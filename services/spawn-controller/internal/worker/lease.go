@@ -21,7 +21,7 @@ func (r *Registry) ChangeLease(ctx context.Context, l Lease, event string) error
 	if err != nil {
 		return fmt.Errorf("begin worker %s: %w", event, err)
 	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
+	defer tx.Rollback()
 	w, err := lock(ctx, tx, l.Worker)
 	if errors.Is(err, sql.ErrNoRows) {
 		return herrors.New(herrors.CodeNotFound, "err.not-found")

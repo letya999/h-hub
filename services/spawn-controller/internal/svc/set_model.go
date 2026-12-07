@@ -46,8 +46,8 @@ func modelExists(sp spaceRow, modelURL, name string) error {
 			return nil
 		}
 	}
-	return herrors.New(herrors.CodeInvalid, "err.invalid-arg"). //nolint:wrapcheck // shared error form
-									With("route", name)
+	return herrors.New(herrors.CodeInvalid, "err.invalid-arg").
+		With("route", name)
 }
 
 // applyUserLeaf writes one user-layer leaf and runs submit + preview

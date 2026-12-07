@@ -110,7 +110,7 @@ func (r *Registry) withGeneration(ctx context.Context, key, generation string, e
 	if err != nil {
 		return fmt.Errorf("begin worker effect: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
+	defer tx.Rollback()
 	w, err := lock(ctx, tx, key)
 	if err != nil {
 		return err

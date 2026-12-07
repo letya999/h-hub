@@ -181,7 +181,7 @@ func approveExternalProvider(t *testing.T, link *url.URL, fields map[string]stri
 	viewURL.Path += "/view"
 	origin := "http://" + link.Host
 	response := postMockForm(t, &viewURL, origin, proof)
-	defer response.Body.Close() //nolint:errcheck // this fixture reads the response before returning
+	defer response.Body.Close()
 	var form credv1.ConnectorFormView
 	if response.StatusCode != http.StatusOK || json.NewDecoder(response.Body).Decode(&form) != nil {
 		t.Fatalf("recipient review was unavailable: status %d", response.StatusCode)

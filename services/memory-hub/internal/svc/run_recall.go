@@ -148,7 +148,7 @@ func recentPathUse(ctx context.Context, tx *sql.Tx, scope mv1.Scope) (map[string
 	if err != nil {
 		return nil, fmt.Errorf("read memory citation counts: %w", err)
 	}
-	defer rows.Close() //nolint:errcheck // row iteration reports errors
+	defer rows.Close()
 	use := map[string]int{}
 	for rows.Next() {
 		var path string

@@ -82,7 +82,7 @@ func writeExec(d *Docker, ctx context.Context, id, data string) error {
 	if err != nil {
 		return fmt.Errorf("connect Docker exec: %w", err)
 	}
-	defer conn.Close() //nolint:errcheck // best-effort close
+	defer conn.Close()
 	deadline, _ := ctx.Deadline()
 	if err := conn.SetDeadline(deadline); err != nil {
 		return fmt.Errorf("bound Docker exec: %w", err)
@@ -111,7 +111,7 @@ func writeExecStream(ctx context.Context, stream *net.UnixConn, id, data string)
 	if err != nil {
 		return fmt.Errorf("read Docker exec handshake: %w", err)
 	}
-	defer res.Body.Close() //nolint:errcheck // best-effort close
+	defer res.Body.Close()
 	if res.StatusCode != http.StatusSwitchingProtocols {
 		return fmt.Errorf("Docker exec handshake status %d", res.StatusCode)
 	}

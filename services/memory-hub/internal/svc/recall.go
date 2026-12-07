@@ -127,7 +127,7 @@ func loadSnapshot(ctx context.Context, tx *sql.Tx, v *vaultStorage, scope mv1.Sc
 	if err != nil {
 		return nil, fmt.Errorf("read fact provenance: %w", err)
 	}
-	defer rows.Close() //nolint:errcheck // row iteration reports errors
+	defer rows.Close()
 	for rows.Next() {
 		fact, err := scanIndexedFact(rows, files)
 		if err != nil {
@@ -283,7 +283,7 @@ func revisionPage(ctx context.Context, tx *sql.Tx, last string) ([]revisionFile,
 	if err != nil {
 		return nil, fmt.Errorf("get published revisions: %w", err)
 	}
-	defer rows.Close() //nolint:errcheck // row iteration reports errors
+	defer rows.Close()
 	var page []revisionFile
 	for rows.Next() {
 		var r revisionFile

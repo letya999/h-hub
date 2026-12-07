@@ -159,7 +159,7 @@ func pendingPublications(ctx context.Context, db *sql.DB) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list pending memory receipts: %w", err)
 	}
-	defer rows.Close() //nolint:errcheck // row errors reported at end of iteration
+	defer rows.Close()
 	var ids []string
 	for rows.Next() {
 		var id string

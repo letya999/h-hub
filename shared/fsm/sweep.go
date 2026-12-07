@@ -28,7 +28,7 @@ func (m *Machine) DueRows(ctx context.Context, db *sql.DB, now time.Time, limit 
 	if err != nil {
 		return nil, fmt.Errorf("due rows: %w", err)
 	}
-	defer rows.Close() //nolint:errcheck // best-effort close
+	defer rows.Close()
 	var out []DueRow
 	for rows.Next() {
 		var r DueRow
@@ -54,7 +54,7 @@ func (m *Machine) SweepRow(ctx context.Context, db *sql.DB, id string, now time.
 	if err != nil {
 		return false, fmt.Errorf("sweep begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
+	defer tx.Rollback()
 	var state, event, actor string
 	var at deadlineTime
 	var ev, ac sql.NullString

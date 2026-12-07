@@ -43,7 +43,7 @@ func run(ctx context.Context, l *log.L) error {
 	if err != nil {
 		return fmt.Errorf("store: %w", err)
 	}
-	defer db.Close() //nolint:errcheck // best-effort close
+	defer db.Close()
 	if err := fsm.EnsureSchema(ctx, db, "fsm"); err != nil {
 		return fmt.Errorf("fsm schema: %w", err)
 	}

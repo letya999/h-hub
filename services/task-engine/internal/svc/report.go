@@ -71,7 +71,7 @@ func (rep *runReporter) applyEvent(ctx context.Context, runID string, e tv1.RunE
 	if err != nil {
 		return fmt.Errorf("begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
+	defer tx.Rollback()
 	inserted, err := appendEvent(ctx, tx, runID, e)
 	if err != nil {
 		return err

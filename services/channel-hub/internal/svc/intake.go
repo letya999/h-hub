@@ -54,7 +54,7 @@ func (s *Server) inject(ctx context.Context, r cv1.InjectReq) (cv1.InjectResp, e
 	if err != nil {
 		return cv1.InjectResp{}, fmt.Errorf("intake begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
+	defer tx.Rollback()
 	inserted, err := insertUpdate(ctx, tx, id, r, kind)
 	if err != nil {
 		return cv1.InjectResp{}, err
@@ -119,7 +119,7 @@ func (s *Server) readOutbox(ctx context.Context, r cv1.ReadOutboxReq) (cv1.ReadO
 	if err != nil {
 		return cv1.ReadOutboxResp{}, fmt.Errorf("outbox read: %w", err)
 	}
-	defer rows.Close() //nolint:errcheck // best-effort close
+	defer rows.Close()
 	out := cv1.ReadOutboxResp{Messages: []cv1.OutMessage{}}
 	for rows.Next() {
 		var m cv1.OutMessage

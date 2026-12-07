@@ -43,7 +43,7 @@ func addJobMachine(s *Server, ctx context.Context, id, owner string, seq int, st
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
+	defer tx.Rollback()
 	if _, err = tx.ExecContext(ctx, `INSERT INTO jobs
 		(id,owner,space,conversation,input,idem,conv_seq) VALUES($1,$2,'s','c','x',$1,$3)`, id, owner, seq); err != nil {
 		return err
@@ -59,7 +59,7 @@ func addMachine(s *Server, ctx context.Context, id, state string) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
+	defer tx.Rollback()
 	if err = s.jobM.Create(ctx, tx, clock{s.deps.Now}, fsm.CreateReq{ID: id, Initial: state, Actor: "test"}); err != nil {
 		return err
 	}

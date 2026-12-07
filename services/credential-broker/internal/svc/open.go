@@ -15,11 +15,11 @@ func Open(ctx context.Context, path, hexKey string) (*sql.DB, error) {
 		return nil, err
 	}
 	if err := cipherProof(db); err != nil {
-		db.Close() //nolint:errcheck // best-effort close
+		db.Close()
 		return nil, err
 	}
 	if err := activate(ctx, db); err != nil {
-		db.Close() //nolint:errcheck // best-effort close
+		db.Close()
 		return nil, err
 	}
 	return db, nil

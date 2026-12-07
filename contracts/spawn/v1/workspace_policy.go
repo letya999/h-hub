@@ -71,7 +71,7 @@ func ValidateWorkspaceNodes(nodes []WorkspaceNode) error {
 }
 
 func invalidWorkspaceNode(node string) error {
-	return herrors.New(herrors.CodeInvalid, "err.workspace-layout").With("path", node) //nolint:wrapcheck // shared error form
+	return herrors.New(herrors.CodeInvalid, "err.workspace-layout").With("path", node)
 }
 
 func validWorkspaceNode(node WorkspaceNode) bool {

@@ -101,8 +101,8 @@ func toolhubExec(ctx context.Context, s *Server, c toolCall) (json.RawMessage, e
 	case "memory":
 		return invokeMemory(s, ctx, c)
 	}
-	return nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg"). //nolint:wrapcheck // shared error form
-										With("provider", c.ts.Provider)
+	return nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg").
+		With("provider", c.ts.Provider)
 }
 
 // builtinEcho returns the received argument object unchanged — no

@@ -243,7 +243,7 @@ func recordYesApproval(t *testing.T, db *sql.DB, id string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback() //nolint:errcheck // closed by commit
+	defer tx.Rollback()
 	if err := m.Transition(ctx, tx, fsm.Request{ID: id, Event: "answer", Actor: "owner"}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -345,7 +345,7 @@ func TestConnectorCleanupDeadlineRequeuesFinalizer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback() //nolint:errcheck // closed by commit
+	defer tx.Rollback()
 	if err := m.Transition(ctx, tx, fsm.Request{ID: conn.id, Event: "activate", Actor: "owner"}, nil); err != nil {
 		t.Fatal(err)
 	}

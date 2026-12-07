@@ -58,7 +58,7 @@ func requestTurn(_ context.Context, r RequestTurnReq) (RequestTurnResp, error) {
 func (f *Fake) create(_ context.Context, r CreateJobReq) (CreateJobResp, error) {
 	var out CreateJobResp
 	if err := herrors.Require(r.Space != "" && r.Input != "", "err.invalid-arg"); err != nil {
-		return out, err //nolint:wrapcheck // shared error form
+		return out, err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -77,7 +77,7 @@ func (f *Fake) get(_ context.Context, r GetJobReq) (GetJobResp, error) {
 	defer f.mu.Unlock()
 	j, ok := f.jobs[r.ID]
 	if !ok {
-		return GetJobResp{}, herrors.New(herrors.CodeNotFound, "err.not-found").With("id", r.ID) //nolint:wrapcheck // shared error form
+		return GetJobResp{}, herrors.New(herrors.CodeNotFound, "err.not-found").With("id", r.ID)
 	}
 	return GetJobResp{Job: *j}, nil
 }
@@ -102,7 +102,7 @@ func (f *Fake) cancel(_ context.Context, r JobReq) (JobInfo, error) {
 	defer f.mu.Unlock()
 	j, ok := f.jobs[r.ID]
 	if !ok {
-		return JobInfo{}, herrors.New(herrors.CodeNotFound, "err.not-found").With("id", r.ID) //nolint:wrapcheck // shared error form
+		return JobInfo{}, herrors.New(herrors.CodeNotFound, "err.not-found").With("id", r.ID)
 	}
 	j.State = "cancelled"
 	return *j, nil
@@ -113,7 +113,7 @@ func (f *Fake) retry(_ context.Context, r JobReq) (JobInfo, error) {
 	defer f.mu.Unlock()
 	j, ok := f.jobs[r.ID]
 	if !ok {
-		return JobInfo{}, herrors.New(herrors.CodeNotFound, "err.not-found").With("id", r.ID) //nolint:wrapcheck // shared error form
+		return JobInfo{}, herrors.New(herrors.CodeNotFound, "err.not-found").With("id", r.ID)
 	}
 	j.State = "queued"
 	return *j, nil

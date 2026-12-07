@@ -59,7 +59,7 @@ func OpenProxyLease(pub ed25519.PublicKey, token string, now time.Time) (ProxyLe
 		return ProxyLease{}, herrors.New(herrors.CodeUnauthorized, "err.token")
 	}
 	if now.Unix() >= lease.Expires {
-		return ProxyLease{}, herrors.New(herrors.CodeUnauthorized, "err.token").With("reason", "expired") //nolint:wrapcheck // the typed error carries its reason
+		return ProxyLease{}, herrors.New(herrors.CodeUnauthorized, "err.token").With("reason", "expired")
 	}
 	return lease, nil
 }

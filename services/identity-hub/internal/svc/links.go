@@ -30,7 +30,7 @@ func (s *Server) linkBegin(ctx context.Context, r idv1.LinkBeginReq) (idv1.LinkB
 	if err != nil {
 		return idv1.LinkBeginResp{}, fmt.Errorf("link begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
+	defer tx.Rollback()
 	if err := activePrincipal(ctx, tx, r.Owner); err != nil {
 		return idv1.LinkBeginResp{}, err
 	}
@@ -133,7 +133,7 @@ func (s *Server) linkConfirm(ctx context.Context, r idv1.LinkConfirmReq) (idv1.L
 	if err != nil {
 		return idv1.LinkConfirmResp{}, fmt.Errorf("confirm begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
+	defer tx.Rollback()
 	owner, space, err := s.confirmCode(ctx, tx, hash[:])
 	if err != nil {
 		return idv1.LinkConfirmResp{}, err

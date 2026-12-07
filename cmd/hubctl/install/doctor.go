@@ -44,7 +44,7 @@ func Doctor(ctx context.Context, cfg Config, out io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("doctor: %d check(s) failed", fails)
 	}
-	defer db.Close() //nolint:errcheck // best-effort close
+	defer db.Close()
 	checkDBs(ctx, db, f, scope{cfg: cfg, id: string(id), ok: ok})
 	ok("principal-space pairs", checkPrincipalSpacePairs(ctx, cfg.AdminDSN))
 	if fails > 0 {
@@ -177,7 +177,7 @@ func checkServiceDB(ctx context.Context, sc scope, svc string) {
 		sc.ok(role+" database", err)
 		return
 	}
-	defer sdb.Close() //nolint:errcheck // best-effort close
+	defer sdb.Close()
 	var n int
 	err = sdb.QueryRowContext(ctx,
 		`SELECT count(*) FROM information_schema.schemata WHERE schema_name='fsm'`).Scan(&n)
@@ -209,7 +209,7 @@ func watchdogGrants(ctx context.Context, db *sql.DB) error {
 	if err != nil {
 		return fmt.Errorf("doctor: grants query: %w", err)
 	}
-	defer rows.Close() //nolint:errcheck // best-effort close
+	defer rows.Close()
 	for rows.Next() {
 		var sch, priv string
 		if err := rows.Scan(&sch, &priv); err != nil {

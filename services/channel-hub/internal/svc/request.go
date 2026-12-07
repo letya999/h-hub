@@ -75,7 +75,7 @@ func (o *requestOps) commitRequestDelivery(ctx context.Context, t reqTarget, r c
 	if err != nil {
 		return cv1.DeliverRequestResp{}, fmt.Errorf("request begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
+	defer tx.Rollback()
 	if existing, err := o.prepareFormDelivery(ctx, tx, t, &r); existing != "" || err != nil {
 		return cv1.DeliverRequestResp{Delivery: existing}, err
 	}
@@ -99,7 +99,7 @@ func (o *requestOps) commitRequestDelivery(ctx context.Context, t reqTarget, r c
 func validDeliver(r cv1.DeliverRequestReq) error {
 	if err := herrors.Require(r.Request != "" && r.Owner != "" && r.Prompt != "" &&
 		r.Deadline > 0, "err.invalid-arg"); err != nil {
-		return err //nolint:wrapcheck // shared error form
+		return err
 	}
 	if !validRequestPayload(r) {
 		return herrors.New(herrors.CodeInvalid, "err.invalid-arg")
@@ -239,13 +239,13 @@ func insertRequestLink(ctx context.Context, tx *sql.Tx,
 // edge — never left hanging (sys.seam-onesided).
 func (o *requestOps) retractRequest(ctx context.Context, r cv1.RetractRequestReq) (cv1.RetractRequestResp, error) {
 	if err := herrors.Require(r.Request != "", "err.invalid-arg"); err != nil {
-		return cv1.RetractRequestResp{}, err //nolint:wrapcheck // shared error form
+		return cv1.RetractRequestResp{}, err
 	}
 	tx, err := o.db.BeginTx(ctx, nil)
 	if err != nil {
 		return cv1.RetractRequestResp{}, fmt.Errorf("retract begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
+	defer tx.Rollback()
 	var delivery string
 	err = tx.QueryRowContext(ctx, `UPDATE request_links SET deadline_at=LEAST(deadline_at,now())
 		WHERE request_id=$1
@@ -420,7 +420,7 @@ func (o *requestOps) completeAnswer(ctx context.Context, r inputRow, l linkRow, 
 	if err != nil {
 		return fmt.Errorf("answer begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
+	defer tx.Rollback()
 	hook := func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
 		if _, err := tx.ExecContext(ctx, `UPDATE request_links SET answered_at=now()
 			WHERE request_id=$1`, l.request); err != nil {

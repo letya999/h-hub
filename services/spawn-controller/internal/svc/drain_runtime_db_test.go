@@ -150,7 +150,7 @@ func drainAfterFinalRelease(t *testing.T, actor string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer release.Rollback() //nolint:errcheck // release the lock on test failure
+	defer release.Rollback()
 	var holder int
 	if err := release.QueryRowContext(ctx, "SELECT pg_backend_pid()").Scan(&holder); err != nil {
 		t.Fatal(err)
@@ -162,7 +162,7 @@ func drainAfterFinalRelease(t *testing.T, actor string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { drain.Rollback() }) //nolint:errcheck // after releasing the blocker
+	t.Cleanup(func() { drain.Rollback() })
 	done := make(chan error, 1)
 	go func() {
 		_, err := drainRuntimeTx(s, ctx, drain, space, actor)
@@ -191,7 +191,7 @@ func seedRuntimeActor(t *testing.T, ctx context.Context, s *Server, space, runti
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
+	defer tx.Rollback()
 	if err := insertSpace(ctx, tx, spaceRow{id: space, owner: "owner-a", name: space,
 		template: "default", spec: mustJSON(Passports{Stack: StackPassport{Image: s.deps.Hermes}}), digest: "digest"}); err != nil {
 		t.Fatal(err)
@@ -232,7 +232,7 @@ func TestReclaimDropsMissingContainer(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback() //nolint:errcheck // the test owns this transaction
+	defer tx.Rollback()
 	if err := setContainer(ctx, tx, id, "dead", "http://dead"); err != nil {
 		t.Fatal(err)
 	}

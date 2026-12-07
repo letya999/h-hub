@@ -39,7 +39,7 @@ func (f *Fake) Handlers() Handlers {
 func (f *Fake) complete(_ context.Context, r CompleteReq) (CompleteResp, error) {
 	var out CompleteResp
 	if err := herrors.Require(r.Run != "" && len(r.Request) > 0, "err.invalid-arg"); err != nil {
-		return out, err //nolint:wrapcheck // shared error form
+		return out, err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()

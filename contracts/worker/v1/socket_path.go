@@ -27,7 +27,7 @@ func PrepareSlots(maxTotal int) error {
 	if err != nil {
 		return fmt.Errorf("open worker socket volume: %w", err)
 	}
-	defer root.Close() //nolint:errcheck // best-effort close
+	defer root.Close()
 	for slot := 1; slot <= maxTotal; slot++ {
 		dir := SlotDirectory(slot)
 		if err := root.MkdirAll(dir, 0o755); err != nil {

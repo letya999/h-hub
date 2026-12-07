@@ -62,7 +62,7 @@ func TestLateReceiptRecordedWithoutReopening(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback() //nolint:errcheck // test rollback
+	defer tx.Rollback()
 	err = s.jobM.Transition(ctx, tx, fsm.Request{ID: jobID, Event: "admit", Actor: "task-engine"}, nil)
 	testkit.Deny(t, "sys.late-receipt", errors.Is(err, fsm.ErrBadTransition))
 }
@@ -73,7 +73,7 @@ func seedSettlingRun(t *testing.T, ctx context.Context, db *sql.DB, s *Server, j
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback() //nolint:errcheck // test rollback
+	defer tx.Rollback()
 	if _, err := tx.ExecContext(ctx, `INSERT INTO jobs(id,owner,space,conversation,input,idem,conv_seq)
 		VALUES($1,'o','s','c','hello',$1,1)`, jobID); err != nil {
 		t.Fatal(err)

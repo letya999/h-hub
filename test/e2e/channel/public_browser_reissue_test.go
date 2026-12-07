@@ -140,7 +140,7 @@ func readPublicBrowser(t *testing.T, client *http.Client, method, target, origin
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer response.Body.Close() //nolint:errcheck // the response is only read here
+	defer response.Body.Close()
 	var out publicBrowserSnapshot
 	if err := json.NewDecoder(response.Body).Decode(&out); err != nil || response.StatusCode != http.StatusOK {
 		t.Fatalf("read public browser %s: status %d, %v", method, response.StatusCode, err)

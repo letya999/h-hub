@@ -150,14 +150,14 @@ func verify(tok string, pub ed25519.PublicKey, purpose string,
 		return p, fmt.Errorf("token: %w", err)
 	}
 	if t.Purpose != purpose {
-		return p, herrors.New(herrors.CodeUnauthorized, "err.token").With("purpose", t.Purpose) //nolint:wrapcheck // shared error form
+		return p, herrors.New(herrors.CodeUnauthorized, "err.token").With("purpose", t.Purpose)
 	}
 	var env envelope
 	if err := json.Unmarshal(t.Payload, &env); err != nil {
 		return p, herrors.Wrap(herrors.CodeUnauthorized, "err.token", err)
 	}
 	if env.Sub == "" || env.Exp <= now().Unix() {
-		return p, herrors.New(herrors.CodeUnauthorized, "err.token").With("sub", env.Sub) //nolint:wrapcheck // shared error form
+		return p, herrors.New(herrors.CodeUnauthorized, "err.token").With("sub", env.Sub)
 	}
 	return Principal{
 		Purpose: t.Purpose, Sub: env.Sub, Aud: env.Aud,

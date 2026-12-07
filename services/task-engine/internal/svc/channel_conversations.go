@@ -29,7 +29,7 @@ func (s *Server) resolveChannelConversation(ctx context.Context, r tv1.ChannelCo
 	if err != nil {
 		return out, fmt.Errorf("begin conversation binding: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // transaction closed by commit
+	defer tx.Rollback()
 	if _, err := tx.ExecContext(ctx, "SELECT pg_advisory_xact_lock(hashtext($1),hashtext($2))", r.Channel, r.Peer+"/"+r.Topic); err != nil {
 		return out, fmt.Errorf("lock channel address: %w", err)
 	}

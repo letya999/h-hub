@@ -34,7 +34,7 @@ func TestSkillFilesPrecedeSelectionAndAnUncommittedEditKeepsTheOldView(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback() //nolint:errcheck // closed by explicit rollback
+	defer tx.Rollback()
 	if err := publishStoredSkill(ctx, tx, space, next); err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +171,7 @@ func seedPreFileRegistry(t *testing.T, db *sql.DB, space string, current storedS
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback() //nolint:errcheck // closed by commit
+	defer tx.Rollback()
 	for _, item := range append(older, current) {
 		if err := insertSkillMetadata(ctx, tx, space, item); err != nil {
 			t.Fatal(err)
@@ -240,7 +240,7 @@ func assertRetainedSkillReceipt(t *testing.T, db *sql.DB, space, revision string
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback() //nolint:errcheck // read-only test transaction
+	defer tx.Rollback()
 	receipt, found, err := readSkillReceipt(ctx, tx, space, "retained")
 	if err != nil || !found || receipt.digest != "test-operation" || !receipt.out.Applied || receipt.out.Revision != revision {
 		t.Fatalf("transfer changed operation receipt: %+v (%v)", receipt, err)

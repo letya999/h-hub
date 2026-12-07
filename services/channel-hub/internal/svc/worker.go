@@ -151,7 +151,7 @@ func interceptSecret(ctx context.Context, s *Server, r inputRow) error {
 	if err != nil {
 		return fmt.Errorf("secret begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
+	defer tx.Rollback()
 	transition := fsm.Request{ID: r.id, Event: "complete", Actor: "channel-hub"}
 	if r.channel == "telegram" {
 		transition.Effects = []fsm.Effect{{Topic: "tg-delete", Payload: []byte(r.id)}}
@@ -199,7 +199,7 @@ func dispatchPhoto(ctx context.Context, s *Server, r inputRow) error {
 	if err != nil {
 		return fmt.Errorf("photo begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
+	defer tx.Rollback()
 	if err := s.intake.Transition(ctx, tx, fsm.Request{ID: r.id, Event: "photo-fetch",
 		Actor: "channel-hub", Effects: []fsm.Effect{{Topic: "tg-photo", Payload: []byte(r.id)}}}, nil); err != nil {
 		return fmt.Errorf("photo intake: %w", err)
@@ -215,7 +215,7 @@ func (s *Server) waitJob(ctx context.Context, r inputRow, job string) error {
 	if err != nil {
 		return fmt.Errorf("wait begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
+	defer tx.Rollback()
 	hook := func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
 		if _, err := tx.ExecContext(ctx, `UPDATE inbound_updates SET job_id=$1 WHERE id=$2`, job, r.id); err != nil {
 			return fmt.Errorf("record job: %w", err)
@@ -308,7 +308,7 @@ func (s *Server) completeText(ctx context.Context, r inputRow, answer string, ph
 	if err != nil {
 		return fmt.Errorf("complete begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
+	defer tx.Rollback()
 	hook := func(ctx context.Context, tx *sql.Tx, _ fsm.Change) error {
 		return enqueueDeliveries(ctx, s, tx, r, parts)
 	}
@@ -371,7 +371,7 @@ func sendMockDelivery(ctx context.Context, s *Server, id string) error {
 	if err != nil {
 		return fmt.Errorf("send begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
+	defer tx.Rollback()
 	var state string
 	if err := tx.QueryRowContext(ctx, `SELECT state FROM fsm.machines WHERE kind='delivery' AND id=$1`, id).Scan(&state); err != nil {
 		return fmt.Errorf("delivery state: %w", err)

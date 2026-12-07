@@ -55,7 +55,7 @@ func run(ctx context.Context, l *log.L, args []string) error {
 	if err != nil {
 		return fmt.Errorf("db: %w", err)
 	}
-	defer db.Close() //nolint:errcheck // best-effort close
+	defer db.Close()
 	sealer, err := seal.Load(cfg.KEKPath)
 	if err != nil {
 		return fmt.Errorf("seal kek: %w", err)

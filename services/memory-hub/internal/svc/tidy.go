@@ -65,7 +65,7 @@ func currentInbox(ctx context.Context, db *sql.DB, scope mv1.Scope) ([]inboxFact
 	if err != nil {
 		return nil, fmt.Errorf("list current memory inbox: %w", err)
 	}
-	defer rows.Close() //nolint:errcheck // row iteration reports errors
+	defer rows.Close()
 	var out []inboxFact
 	for rows.Next() {
 		f := inboxFact{revisionFile: revisionFile{Scope: scope}}

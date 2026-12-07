@@ -35,8 +35,8 @@ func Load(path string) (*Seal, error) {
 // New builds a Seal from raw key bytes.
 func New(kek []byte) (*Seal, error) {
 	if len(kek) != KeyLen {
-		return nil, herrors.New(herrors.CodeInvalid, "err.seal"). //nolint:wrapcheck // shared error form
-										With("field", "kek").With("want", KeyLen)
+		return nil, herrors.New(herrors.CodeInvalid, "err.seal").
+			With("field", "kek").With("want", KeyLen)
 	}
 	block, err := aes.NewCipher(kek)
 	if err != nil {
@@ -68,8 +68,8 @@ func (s *Seal) Seal(purpose, kid string, plain []byte) ([]byte, error) {
 func (s *Seal) Open(purpose, kid string, blob []byte) ([]byte, error) {
 	ns := s.gcm.NonceSize()
 	if len(blob) < ns+s.gcm.Overhead() {
-		return nil, herrors.New(herrors.CodeInvalid, "err.seal"). //nolint:wrapcheck // shared error form
-										With("reason", "short")
+		return nil, herrors.New(herrors.CodeInvalid, "err.seal").
+			With("reason", "short")
 	}
 	plain, err := s.gcm.Open(nil, blob[:ns], blob[ns:], AAD(purpose, kid))
 	if err != nil {

@@ -47,7 +47,7 @@ func (s *Server) createPrincipal(ctx context.Context, r idv1.CreatePrincipalReq)
 	if err != nil {
 		return idv1.CreatePrincipalResp{}, fmt.Errorf("principal begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
+	defer tx.Rollback()
 	if _, err = tx.ExecContext(ctx, `INSERT INTO principals(id,space) VALUES($1,$2)`, r.ID, r.Space); err != nil {
 		return idv1.CreatePrincipalResp{}, fmt.Errorf("principal insert: %w", err)
 	}
@@ -87,7 +87,7 @@ func (s *Server) deactivateHuman(ctx context.Context, r idv1.DeactivateHumanReq)
 	if err != nil {
 		return idv1.DeactivateHumanResp{}, fmt.Errorf("disable begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
+	defer tx.Rollback()
 	if err := principalMachine().Transition(ctx, tx, fsm.Request{ID: r.ID, Event: "disable", Actor: "operator"}, nil); err != nil {
 		return idv1.DeactivateHumanResp{}, fmt.Errorf("disable principal: %w", err)
 	}

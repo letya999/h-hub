@@ -18,7 +18,7 @@ func DraftImport(ref thv1.RecipeRef, in thv1.RecipeImportReq) (thv1.Recipe, erro
 	if ref.Registry == "command" && in.Package == nil {
 		return draftCommandImport(ref, in)
 	}
-	return out, herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("field", "registry") //nolint:wrapcheck // shared error form
+	return out, herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("field", "registry")
 }
 
 func draftSSEImport(ref thv1.RecipeRef, in thv1.RecipeImportReq) (thv1.Recipe, error) {

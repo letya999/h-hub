@@ -49,7 +49,7 @@ func (s *Server) upgradeImage(ctx context.Context, space string) error {
 	if err != nil {
 		return fmt.Errorf("begin image upgrade: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // closing an already committed transaction
+	defer tx.Rollback()
 	cur, err := spaceForUpdate(ctx, tx, space)
 	if err != nil {
 		return err

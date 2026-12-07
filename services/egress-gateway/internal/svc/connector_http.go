@@ -38,7 +38,7 @@ func readConnectorPeer(ctx context.Context, client *http.Client, call connectorR
 	if err != nil {
 		return out, err
 	}
-	defer resp.Body.Close() //nolint:errcheck // the bounded read owns the response
+	defer resp.Body.Close()
 	out.Status = resp.StatusCode
 	if resp.StatusCode == http.StatusOK {
 		if call.projection == ev1.GitRefsResponse {

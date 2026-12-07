@@ -62,7 +62,7 @@ func (f *Fake) admit(_ context.Context, r AdmitCallReq) (AdmitCallResp, error) {
 	var out AdmitCallResp
 	if err := herrors.Require(r.Run != "" && r.Digest != "" && r.Toolset != "" && r.Tool != "",
 		"err.invalid-arg"); err != nil {
-		return out, err //nolint:wrapcheck // shared error form
+		return out, err
 	}
 	decision, receipt := f.decide(r.Digest, r.Toolset+"/"+r.Tool)
 	out.Allowed, out.Receipt = decision, receipt
@@ -106,7 +106,7 @@ func (f *Fake) invoke(_ context.Context, r InvokeReq) (InvokeResp, error) {
 	var out InvokeResp
 	if err := herrors.Require(r.Run != "" && r.Digest != "" && r.Toolset != "" && r.Tool != "",
 		"err.invalid-arg"); err != nil {
-		return out, err //nolint:wrapcheck // shared error form
+		return out, err
 	}
 	allowed, receipt := f.decide(r.Digest, r.Toolset+"/"+r.Tool)
 	if !allowed {

@@ -56,7 +56,7 @@ func loadRecipe(ctx context.Context, db recipeWriter, key string) (thv1.Recipe, 
 	err = db.QueryRowContext(ctx, `SELECT recipe FROM recipe_catalog WHERE registry=$1 AND name=$2 AND version=$3`,
 		ref.Registry, ref.Name, ref.Version).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
-		return thv1.Recipe{}, herrors.New(herrors.CodeNotFound, "err.not-found").With("kind", "recipe") //nolint:wrapcheck // shared error form
+		return thv1.Recipe{}, herrors.New(herrors.CodeNotFound, "err.not-found").With("kind", "recipe")
 	}
 	if err != nil {
 		return thv1.Recipe{}, fmt.Errorf("read recipe: %w", err)

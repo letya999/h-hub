@@ -79,7 +79,7 @@ func (a *tgAPI) post(ctx context.Context, token, method string, body tgBody, out
 	if err != nil {
 		return fmt.Errorf("telegram %s call: %w", method, redactToken(err, token))
 	}
-	defer res.Body.Close() //nolint:errcheck // best-effort close
+	defer res.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(res.Body, 8<<20))
 	if err != nil {
 		return fmt.Errorf("telegram %s read: %w", method, err)
@@ -310,7 +310,7 @@ func (a *tgAPI) download(ctx context.Context, token, path string, limit int64) (
 	if err != nil {
 		return nil, fmt.Errorf("telegram file: %w", redactToken(err, token))
 	}
-	defer res.Body.Close() //nolint:errcheck // best-effort close
+	defer res.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
 	if err != nil {
 		return nil, fmt.Errorf("telegram file read: %w", err)

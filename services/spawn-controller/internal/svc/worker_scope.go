@@ -95,7 +95,7 @@ func readWorkerScope(ctx context.Context, tx *sql.Tx, r sv1.VerifyWorkerReq) (ma
 	if err != nil {
 		return nil, false, fmt.Errorf("read scope workers: %w", err)
 	}
-	defer rows.Close() //nolint:errcheck // Rows.Err checks iteration
+	defer rows.Close()
 	keys := make(map[string]bool)
 	active := false
 	for rows.Next() {

@@ -343,7 +343,7 @@ func PostScenario(t *testing.T, body string, want int) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer res.Body.Close() //nolint:errcheck // test response close
+	defer res.Body.Close()
 	if res.StatusCode != want {
 		t.Fatalf("load scenario: %s", res.Status)
 	}

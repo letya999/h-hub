@@ -32,7 +32,7 @@ func verifyRevisions(ctx context.Context, tx *sql.Tx, volume string, verifyOnly 
 	if err != nil {
 		return 0, fmt.Errorf("enumerate skill revisions: %w", err)
 	}
-	defer rows.Close() //nolint:errcheck // Rows.Err checks iteration
+	defer rows.Close()
 	count := 0
 	for rows.Next() {
 		var space, revision string
@@ -60,7 +60,7 @@ func verifyRevision(volume, space, revision string, content []byte) error {
 	if err != nil {
 		return err
 	}
-	defer root.Close() //nolint:errcheck // read-only handle, saveSkillRevisionFiles syncs before return
+	defer root.Close()
 	if content == nil {
 		_, err := readSkillRevisionFiles(root, revision)
 		return err

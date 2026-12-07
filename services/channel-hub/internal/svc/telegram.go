@@ -215,7 +215,7 @@ func (ad *tgAdapter) admitUpdate(ctx context.Context, u tgUpdate) error {
 	if err != nil {
 		return fmt.Errorf("tg intake begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
+	defer tx.Rollback()
 	payload := fmt.Sprintf(`{"message_id":%d,"file_id":%q,"file_size":%d,"reply_to":%d,"language":%q}`,
 		u.MessageID, u.FileID, u.FileSize, u.ReplyTo, telegramLanguage(u.Language))
 	if u.Kind == "answer" {
@@ -276,7 +276,7 @@ func (ad *tgAdapter) setTGOffset(ctx context.Context, off int64) error {
 	if err != nil {
 		return fmt.Errorf("offset begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
+	defer tx.Rollback()
 	if err := setTGOffsetTx(ctx, tx, off); err != nil {
 		return err
 	}

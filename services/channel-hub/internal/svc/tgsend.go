@@ -84,7 +84,7 @@ func (ad *tgAdapter) sendTelegram(ctx context.Context, id string) (bool, error) 
 	if err != nil {
 		return false, fmt.Errorf("tg send begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
+	defer tx.Rollback()
 	d, err := lockTelegramDelivery(ctx, tx, id)
 	if err != nil {
 		return false, err
@@ -121,7 +121,7 @@ func (ad *tgAdapter) postTelegram(ctx context.Context, id, tok string, chat int6
 	if err != nil {
 		return false, fmt.Errorf("tg post begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
+	defer tx.Rollback()
 	d, err := lockTelegramDelivery(ctx, tx, id)
 	if err != nil {
 		return false, err
@@ -298,7 +298,7 @@ func (ad *tgAdapter) tgStatusPass(ctx context.Context, r inputRow, phaseKey stri
 	if err != nil {
 		return fmt.Errorf("tg progress begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
+	defer tx.Rollback()
 	waiting, err := lockWaitingIntake(ctx, tx, r.id)
 	if err != nil || !waiting {
 		return err

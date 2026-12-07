@@ -18,25 +18,25 @@ func ValidateCreate(r CreateReq) error {
 	case KindQuestion:
 	case KindChoice:
 		if len(r.Options) < 2 {
-			return herrors.New(herrors.CodeInvalid, "err.invalid-arg"). //nolint:wrapcheck // shared error form
-											With("leaf", "options")
+			return herrors.New(herrors.CodeInvalid, "err.invalid-arg").
+				With("leaf", "options")
 		}
 	case KindApproval:
 		if len(r.Options) != 0 {
-			return herrors.New(herrors.CodeInvalid, "err.invalid-arg"). //nolint:wrapcheck // shared error form
-											With("leaf", "options")
+			return herrors.New(herrors.CodeInvalid, "err.invalid-arg").
+				With("leaf", "options")
 		}
 	default:
-		return herrors.New(herrors.CodeInvalid, "err.invalid-arg"). //nolint:wrapcheck // shared error form
-										With("kind", r.Kind)
+		return herrors.New(herrors.CodeInvalid, "err.invalid-arg").
+			With("kind", r.Kind)
 	}
 	if r.Prompt == "" {
-		return herrors.New(herrors.CodeInvalid, "err.invalid-arg"). //nolint:wrapcheck // shared error form
-										With("leaf", "prompt")
+		return herrors.New(herrors.CodeInvalid, "err.invalid-arg").
+			With("leaf", "prompt")
 	}
 	if r.TTLSec <= 0 {
-		return herrors.New(herrors.CodeInvalid, "err.invalid-arg"). //nolint:wrapcheck // shared error form
-										With("leaf", "ttl_sec")
+		return herrors.New(herrors.CodeInvalid, "err.invalid-arg").
+			With("leaf", "ttl_sec")
 	}
 	return nil
 }
@@ -49,8 +49,8 @@ func CanonicalAnswer(kind string, options []string, raw string) (answer, event s
 	switch kind {
 	case KindQuestion:
 		if raw == "" {
-			return "", "", herrors.New(herrors.CodeInvalid, "err.invalid-arg"). //nolint:wrapcheck // shared error form
-												With("leaf", "answer")
+			return "", "", herrors.New(herrors.CodeInvalid, "err.invalid-arg").
+				With("leaf", "answer")
 		}
 		return raw, "answer", nil
 	case KindChoice:
@@ -62,8 +62,8 @@ func CanonicalAnswer(kind string, options []string, raw string) (answer, event s
 				return o, "answer", nil
 			}
 		}
-		return "", "", herrors.New(herrors.CodeInvalid, "err.invalid-arg"). //nolint:wrapcheck // shared error form
-											With("leaf", "answer")
+		return "", "", herrors.New(herrors.CodeInvalid, "err.invalid-arg").
+			With("leaf", "answer")
 	case KindApproval:
 		switch strings.ToLower(raw) {
 		case "yes", "1", "да":
@@ -71,11 +71,11 @@ func CanonicalAnswer(kind string, options []string, raw string) (answer, event s
 		case "no", "2", "нет":
 			return "no", "deny", nil
 		}
-		return "", "", herrors.New(herrors.CodeInvalid, "err.invalid-arg"). //nolint:wrapcheck // shared error form
-											With("leaf", "answer")
+		return "", "", herrors.New(herrors.CodeInvalid, "err.invalid-arg").
+			With("leaf", "answer")
 	}
-	return "", "", herrors.New(herrors.CodeInvalid, "err.invalid-arg"). //nolint:wrapcheck // shared error form
-										With("kind", kind)
+	return "", "", herrors.New(herrors.CodeInvalid, "err.invalid-arg").
+		With("kind", kind)
 }
 
 // fakeReq is one stored request row.
@@ -117,12 +117,12 @@ func (f *Fake) create(_ context.Context, r CreateReq) (CreateResp, error) {
 		return out, err
 	}
 	if r.Owner == "" || r.Space == "" {
-		return out, herrors.New(herrors.CodeInvalid, "err.invalid-arg"). //nolint:wrapcheck // shared error form
-											With("leaf", "owner")
+		return out, herrors.New(herrors.CodeInvalid, "err.invalid-arg").
+			With("leaf", "owner")
 	}
 	if r.Conversation == "" && (r.Channel == "" || r.External == "") {
-		return out, herrors.New(herrors.CodeInvalid, "err.invalid-arg"). //nolint:wrapcheck // shared error form
-											With("leaf", "addressee")
+		return out, herrors.New(herrors.CodeInvalid, "err.invalid-arg").
+			With("leaf", "addressee")
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -140,7 +140,7 @@ func (f *Fake) answer(_ context.Context, r AnswerReq) (AnswerResp, error) {
 	var out AnswerResp
 	if err := herrors.Require(r.Request != "" && r.Channel != "" && r.External != "",
 		"err.invalid-arg"); err != nil {
-		return out, err //nolint:wrapcheck // shared error form
+		return out, err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -150,8 +150,8 @@ func (f *Fake) answer(_ context.Context, r AnswerReq) (AnswerResp, error) {
 	}
 	f.expireLocked(q)
 	if q.state != StatePending {
-		return out, herrors.New(herrors.CodeConflict, "err.request-closed"). //nolint:wrapcheck // shared error form
-											With("state", q.state)
+		return out, herrors.New(herrors.CodeConflict, "err.request-closed").
+			With("state", q.state)
 	}
 	if f.bindings[r.Channel+"/"+r.External] != q.Owner {
 		return out, herrors.New(herrors.CodeForbidden, "err.request-addressee")
@@ -171,7 +171,7 @@ func (f *Fake) answer(_ context.Context, r AnswerReq) (AnswerResp, error) {
 func (f *Fake) get(_ context.Context, r GetReq) (GetResp, error) {
 	var out GetResp
 	if err := herrors.Require(r.Request != "", "err.invalid-arg"); err != nil {
-		return out, err //nolint:wrapcheck // shared error form
+		return out, err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -191,7 +191,7 @@ func (f *Fake) bind(_ context.Context, r BindReq) (BindResp, error) {
 	var out BindResp
 	if err := herrors.Require(r.Request != "" && r.Conversation != "",
 		"err.invalid-arg"); err != nil {
-		return out, err //nolint:wrapcheck // shared error form
+		return out, err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -201,8 +201,8 @@ func (f *Fake) bind(_ context.Context, r BindReq) (BindResp, error) {
 	}
 	f.expireLocked(q)
 	if q.state != StatePending {
-		return out, herrors.New(herrors.CodeConflict, "err.request-closed"). //nolint:wrapcheck // shared error form
-											With("state", q.state)
+		return out, herrors.New(herrors.CodeConflict, "err.request-closed").
+			With("state", q.state)
 	}
 	if q.Conversation != "" && q.Conversation != r.Conversation {
 		return out, herrors.New(herrors.CodeConflict, "err.request-bound")

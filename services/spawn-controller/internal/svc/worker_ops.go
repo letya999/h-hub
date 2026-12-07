@@ -97,7 +97,7 @@ func claimProfile(policy wv1.Policy, req sv1.ClaimWorkerReq) (wv1.Profile, strin
 	if req.Launch == nil {
 		profile, ok := policy.Profiles[req.Profile]
 		if !ok {
-			return wv1.Profile{}, "", herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("profile", req.Profile) //nolint:wrapcheck // shared error form
+			return wv1.Profile{}, "", herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("profile", req.Profile)
 		}
 		return profile, "", nil
 	}

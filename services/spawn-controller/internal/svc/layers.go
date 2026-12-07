@@ -27,8 +27,8 @@ func layerAuth(scope idv1.OwnerClaims, sp spaceRow, role string) error {
 			return herrors.New(herrors.CodeForbidden, "err.forbidden")
 		}
 	default:
-		return herrors.New(herrors.CodeInvalid, "err.invalid-arg"). //nolint:wrapcheck // shared error form
-										With("role", role)
+		return herrors.New(herrors.CodeInvalid, "err.invalid-arg").
+			With("role", role)
 	}
 	return nil
 }
@@ -63,7 +63,7 @@ func submitLayersOp(s *Server, ctx context.Context, r sv1.SubmitLayersReq) (sv1.
 	if err != nil {
 		return sv1.SubmitLayersResp{}, fmt.Errorf("begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
+	defer tx.Rollback()
 	rev, seq, err := storeRevision(ctx, tx, revRow{
 		space: sp.id, role: r.Role,
 		author: scope.Sub, at: s.deps.Now()}, docs)
@@ -151,7 +151,7 @@ func activateOp(s *Server, ctx context.Context, r sv1.ActivateReq) (sv1.Activate
 	if err != nil {
 		return sv1.ActivateResp{}, fmt.Errorf("begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
+	defer tx.Rollback()
 	cur, err := spaceForUpdate(ctx, tx, sp.id)
 	if err != nil {
 		return sv1.ActivateResp{}, err
@@ -224,7 +224,7 @@ func rollbackOp(s *Server, ctx context.Context, r sv1.RollbackReq) (sv1.Rollback
 	if err != nil {
 		return sv1.RollbackResp{}, fmt.Errorf("begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
+	defer tx.Rollback()
 	cur, err := spaceForUpdate(ctx, tx, sp.id)
 	if err != nil {
 		return sv1.RollbackResp{}, err
@@ -372,6 +372,6 @@ func applyEffectTx(s *Server, ctx context.Context, tx *sql.Tx, sp spaceRow, effe
 
 // staleErr is the shared refusal for CAS and digest mismatches.
 func staleErr(key, v string) error {
-	return herrors.New(herrors.CodeStale, "err.stale"). //nolint:wrapcheck // shared error form
-								With(key, v)
+	return herrors.New(herrors.CodeStale, "err.stale").
+		With(key, v)
 }

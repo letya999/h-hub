@@ -57,7 +57,7 @@ func (g *Gateway) Submit(ctx context.Context, key, session string, input any) (R
 }
 
 func readRun(resp *http.Response) (Run, error) {
-	defer resp.Body.Close() //nolint:errcheck // response is consumed
+	defer resp.Body.Close()
 	var run Run
 	if err := json.NewDecoder(resp.Body).Decode(&run); err != nil {
 		return Run{}, fmt.Errorf("read Hermes run: %w", err)
@@ -98,7 +98,7 @@ func (g *Gateway) call(ctx context.Context, method, path string, data []byte, h 
 		return nil, fmt.Errorf("reach Hermes: %w", err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		defer resp.Body.Close() //nolint:errcheck // only the status is reported
+		defer resp.Body.Close()
 		return nil, fmt.Errorf("hermes %s %s: %w", method, path, statusCode(resp.StatusCode))
 	}
 	return resp, nil
@@ -149,7 +149,7 @@ func (g *Gateway) Events(ctx context.Context, id string, deliver func(Event) err
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close() //nolint:errcheck // event stream is closed on return
+	defer resp.Body.Close()
 	scan := bufio.NewScanner(resp.Body)
 	scan.Buffer(make([]byte, 4096), 8<<20)
 	for scan.Scan() {

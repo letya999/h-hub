@@ -140,7 +140,7 @@ func deleteConnector(ctx context.Context, s *Server, r thv1.DeleteConnectorReq) 
 	}
 	target := thv1.ConnectorTarget(r.Target)
 	if target == "" {
-		return out, herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("field", "target") //nolint:wrapcheck // shared error form
+		return out, herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("field", "target")
 	}
 	c, err := connectorSlot(ctx, s.db, scope.Owner, scope.Space, target)
 	if err != nil {
@@ -153,7 +153,7 @@ func deleteConnector(ctx context.Context, s *Server, r thv1.DeleteConnectorReq) 
 		return thv1.DeleteConnectorResp{Connector: connectorInfo(c, false)}, nil
 	}
 	if !slices.Contains([]string{"live", "pending", "review-stale"}, c.state) {
-		return out, herrors.New(herrors.CodeConflict, "err.machine-state").With("state", c.state) //nolint:wrapcheck // shared error form
+		return out, herrors.New(herrors.CodeConflict, "err.machine-state").With("state", c.state)
 	}
 	_, digest, err := s.spec(ctx, c.space)
 	if err != nil {

@@ -13,7 +13,7 @@ type RowScanner interface {
 // CollectRows consumes and closes rows, preserving the initial slice shape
 // when the result is empty.
 func CollectRows[T any](rows *sql.Rows, out []T, scan func(RowScanner) (T, error)) ([]T, error) {
-	defer rows.Close() //nolint:errcheck // Rows.Err reports cursor errors
+	defer rows.Close()
 	for rows.Next() {
 		row, err := scan(rows)
 		if err != nil {

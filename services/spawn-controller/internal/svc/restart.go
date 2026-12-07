@@ -46,7 +46,7 @@ func acceptRestart(db *sql.DB, ctx context.Context, r sv1.RestartReq) (sv1.Resta
 	if err != nil {
 		return out, fmt.Errorf("restart begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
+	defer tx.Rollback()
 	space, err := spaceForUpdate(ctx, tx, r.Space)
 	if errors.Is(err, sql.ErrNoRows) {
 		return out, herrors.New(herrors.CodeNotFound, "err.not-found")
@@ -143,7 +143,7 @@ func restartWhenIdle(s *Server, ctx context.Context, r sv1.RestartReq) error {
 	if err != nil {
 		return fmt.Errorf("restart idle begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
+	defer tx.Rollback()
 	active, err := spaceForUpdate(ctx, tx, r.Space)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil

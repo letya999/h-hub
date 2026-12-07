@@ -194,7 +194,7 @@ func loadAttemptHistory(ctx context.Context, db *sql.DB, key string) ([]attemptT
 	if err != nil {
 		return nil, time.Time{}, fmt.Errorf("read attempt history: %w", err)
 	}
-	defer rows.Close() //nolint:errcheck // best-effort close before returning scan state
+	defer rows.Close()
 	var history []attemptTransition
 	var created time.Time
 	for rows.Next() {

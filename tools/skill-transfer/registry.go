@@ -59,7 +59,7 @@ func readRegistry(ctx context.Context, tx *sql.Tx, source bool, copyTo *sql.Tx) 
 }
 
 func (s *snapshot) consume(ctx context.Context, rows *sql.Rows, t registryTable, copyTo *sql.Tx) error {
-	defer rows.Close() //nolint:errcheck // Rows.Err checks the result
+	defer rows.Close()
 	insert := t.insertRow()
 	for rows.Next() {
 		var space, body string

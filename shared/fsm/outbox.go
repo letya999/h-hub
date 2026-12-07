@@ -42,7 +42,7 @@ func readEffects(rows *sql.Rows, err error) ([]OutEffect, error) {
 	if err != nil {
 		return nil, fmt.Errorf("due effects: %w", err)
 	}
-	defer rows.Close() //nolint:errcheck // best-effort close
+	defer rows.Close()
 	var out []OutEffect
 	for rows.Next() {
 		var e OutEffect

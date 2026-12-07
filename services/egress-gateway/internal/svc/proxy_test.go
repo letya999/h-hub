@@ -34,7 +34,7 @@ func TestAccountOriginLeaseRefusesPrivatePeerEvenWhenInstalled(t *testing.T) {
 	dial := dialLeased(map[string]bool{"connect=10.0.0.1:443": true})
 	conn, err := dial(ctx, "10.0.0.1", "443", true)
 	if conn != nil {
-		t.Cleanup(func() { _ = conn.Close() }) //nolint:errcheck // test teardown
+		t.Cleanup(func() { _ = conn.Close() })
 	}
 	if err == nil || !strings.Contains(err.Error(), "permitted addresses") {
 		t.Fatalf("account origin reached private dial: %v", err)
@@ -93,8 +93,8 @@ func TestConnectProxyRefusesWithoutLeaseOrListing(t *testing.T) {
 func TestConnectProxyTunnelsBytesBothWays(t *testing.T) {
 	t.Parallel()
 	upstream, peer := net.Pipe()
-	defer upstream.Close() //nolint:errcheck // test teardown
-	defer peer.Close()     //nolint:errcheck // test teardown
+	defer upstream.Close()
+	defer peer.Close()
 	pub, priv := proxyKeys(t)
 	dialed := make(chan string, 1)
 	dial := func(_ context.Context, host, port string, _ bool) (net.Conn, error) {
@@ -105,7 +105,7 @@ func TestConnectProxyTunnelsBytesBothWays(t *testing.T) {
 	server.Start()
 	t.Cleanup(server.Close)
 	conn, reader := openConnectTunnel(t, server, leaseToken(t, priv, []string{"api.example.com:443"}))
-	defer conn.Close() //nolint:errcheck // test teardown
+	defer conn.Close()
 	if target := <-dialed; target != "api.example.com:443" {
 		t.Fatalf("proxy dialed %q", target)
 	}

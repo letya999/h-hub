@@ -146,7 +146,7 @@ func (r *Registry) reserveExisting(ctx context.Context, tx *sql.Tx, w Record, c 
 }
 
 func claimConflict(state string) error {
-	return herrors.New(herrors.CodeConflict, "err.machine-state").With("state", state) //nolint:wrapcheck // shared error form
+	return herrors.New(herrors.CodeConflict, "err.machine-state").With("state", state)
 }
 
 func sameWorkerSpec(stored, claimed string) bool {

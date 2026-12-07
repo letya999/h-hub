@@ -68,7 +68,7 @@ func seedWedgeJob(t *testing.T, ctx context.Context, s *Server, id, state string
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
+	defer tx.Rollback()
 	if _, err := tx.ExecContext(ctx, `INSERT INTO jobs(id,owner,space,conversation,input,idem,conv_seq)
 		VALUES($1,'owner-a','space-a',$1,'input',$1,1)`, id); err != nil {
 		t.Fatal(err)

@@ -93,7 +93,7 @@ func (m *mcpBridge) serve(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return fmt.Errorf("open MCP stdio: %w", err)
 	}
-	defer conn.Close() //nolint:errcheck // close upgraded connection after child exit
+	defer conn.Close()
 	ctx, cancel := context.WithTimeout(r.Context(), time.Minute)
 	defer cancel()
 	at, _ := ctx.Deadline()
@@ -155,7 +155,7 @@ func protectMCPOutput(cmd *exec.Cmd, output io.Writer, values []string) func() {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		defer r.Close() //nolint:errcheck // release child stdout on refusal
+		defer r.Close()
 		reader := bufio.NewScanner(r)
 		reader.Buffer(nil, 256<<10)
 		for reader.Scan() && !workerValuesReflected(reader.Bytes(), values) {
@@ -165,7 +165,7 @@ func protectMCPOutput(cmd *exec.Cmd, output io.Writer, values []string) func() {
 		}
 	}()
 	return func() {
-		w.Close() //nolint:errcheck // signal end of child stdout
+		w.Close()
 		<-done
 	}
 }

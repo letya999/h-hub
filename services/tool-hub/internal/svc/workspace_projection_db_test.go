@@ -106,7 +106,7 @@ func installWorkerFixtureSkill(t *testing.T, db *sql.DB, volume string) storedSk
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback() //nolint:errcheck // closed by commit
+	defer tx.Rollback()
 	if err := saveSkillRevision(ctx, tx, skillSpace{id: "space-1", volume: volume}, item); err != nil {
 		t.Fatal(err)
 	}

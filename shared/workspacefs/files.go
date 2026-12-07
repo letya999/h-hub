@@ -61,7 +61,7 @@ func (action Action) Apply(space *os.Root, node, rel string, req Arguments) (Res
 	if err != nil {
 		return out, err
 	}
-	defer root.Close() //nolint:errcheck // directory handle
+	defer root.Close()
 	if err := RefuseLinks(root, rel); err != nil {
 		return out, err
 	}

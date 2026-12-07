@@ -23,7 +23,7 @@ type gitPublication struct {
 
 func (c CatalogRecipes) readGitReference(ctx context.Context, source gitPublication) (ev1.CatalogRecord, error) {
 	if source.revision != "" && !wv1.ValidGitCommit(source.revision) {
-		return ev1.CatalogRecord{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("field", "revision") //nolint:wrapcheck // use the typed refusal
+		return ev1.CatalogRecord{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("field", "revision")
 	}
 	declared, err := source.declaredImages(ctx)
 	if err != nil {

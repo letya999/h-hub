@@ -133,7 +133,7 @@ func collectStates(states map[string]bool, s Spec) {
 func (m *Machine) checkEdge(e Edge) error {
 	err := herrors.Require(e.Event != "" && e.From != "" && e.To != "", "err.invalid-arg")
 	if err != nil {
-		return err //nolint:wrapcheck // shared error form
+		return err
 	}
 	if m.final[e.From] {
 		return specErr("from", e.From, "edge out of final")
@@ -161,8 +161,8 @@ func (m *Machine) checkDeadline(st string, d Deadline) error {
 // specErr builds a spec-validation error in the shared form. Details
 // carry the offending field and the reason.
 func specErr(key, val, reason string) error {
-	return herrors.New(herrors.CodeInvalid, "err.machine-state"). //nolint:wrapcheck // shared error form
-									With(key, val).With("reason", reason)
+	return herrors.New(herrors.CodeInvalid, "err.machine-state").
+		With(key, val).With("reason", reason)
 }
 
 // Kind returns the machine kind.

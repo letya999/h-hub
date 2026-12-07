@@ -129,7 +129,7 @@ func settleClaim(ctx context.Context, db *sql.DB, c effectClaim, outcome string,
 	if err != nil {
 		return fmt.Errorf("begin claimed outcome: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // best-effort rollback
+	defer tx.Rollback()
 	if err := h.Settle(ctx, tx, c.id, outcome); err != nil {
 		return fmt.Errorf("settle claimed outcome: %w", err)
 	}

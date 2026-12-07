@@ -82,7 +82,7 @@ func settlingJob(t *testing.T, op string) (func() tv1.JobInfo, <-chan error) {
 	settled := make(chan error, 1)
 	cfg.Tracer = afterJobQuery(sync.OnceFunc(func() { settled <- finishSnapshotJob(ctx, writer, id) }))
 	reader := stdlib.OpenDB(*cfg)
-	t.Cleanup(func() { reader.Close() }) //nolint:errcheck // test pool teardown
+	t.Cleanup(func() { reader.Close() })
 	srv := httptest.NewServer(New("task-engine", reader, deps).Mux())
 	t.Cleanup(srv.Close)
 	client := wedgeClient(t, srv.URL, key, "owner-a")
@@ -116,7 +116,7 @@ func finishSnapshotJob(ctx context.Context, s *Server, id string) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback() //nolint:errcheck // test rollback after commit
+	defer tx.Rollback()
 	if err := setResult(ctx, tx, id, "finished answer"); err != nil {
 		return err
 	}

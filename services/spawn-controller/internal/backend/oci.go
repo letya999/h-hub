@@ -33,7 +33,7 @@ func (d *Docker) ActivateOCI(ctx context.Context, ref string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("pull reviewed OCI image: %w", err)
 	}
-	defer res.Body.Close() //nolint:errcheck // response consumed below
+	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("pull reviewed OCI image: HTTP %d", res.StatusCode)
 	}

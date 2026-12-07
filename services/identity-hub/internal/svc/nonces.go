@@ -29,7 +29,7 @@ func (s SQLNoncer) Claim(ctx context.Context, sub, nonce string, exp time.Time) 
 		"INSERT INTO nonces (sub, nonce, exp) VALUES ($1,$2,$3)", sub, nonce, exp)
 	if err != nil {
 		if strings.Contains(err.Error(), "duplicate key") {
-			return herrors.New(herrors.CodeForbidden, "err.forbidden").With("nonce", "replay") //nolint:wrapcheck // shared error form
+			return herrors.New(herrors.CodeForbidden, "err.forbidden").With("nonce", "replay")
 		}
 		return fmt.Errorf("nonce claim: %w", err)
 	}

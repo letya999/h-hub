@@ -79,7 +79,7 @@ func applyOne(ctx context.Context, db *sql.DB, num int, body string) error {
 	if err != nil {
 		return fmt.Errorf("migrate begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
+	defer tx.Rollback()
 	if _, err := tx.ExecContext(ctx, body); err != nil {
 		return fmt.Errorf("migration %04d: %w", num, err)
 	}

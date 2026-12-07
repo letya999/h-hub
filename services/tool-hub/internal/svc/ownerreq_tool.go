@@ -39,8 +39,8 @@ func invokeOwnerRequest(ctx context.Context, s *Server, call toolCall) (json.Raw
 	case "choose":
 		req.Kind = orv1.KindChoice
 	default:
-		return nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg"). //nolint:wrapcheck // shared error form
-											With("tool", call.name)
+		return nil, herrors.New(herrors.CodeInvalid, "err.invalid-arg").
+			With("tool", call.name)
 	}
 	res, err := ownerreq.CreateRunRequest(s.oreq, ctx, call.claims, req)
 	if err != nil {

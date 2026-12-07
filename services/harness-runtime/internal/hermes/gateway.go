@@ -44,7 +44,7 @@ func (g *Gateway) PublishConnectors(ctx context.Context, tools []thv1.ToolInfo) 
 	if err != nil {
 		return fmt.Errorf("publish live connector tools: %w", err)
 	}
-	defer resp.Body.Close() //nolint:errcheck // status-only response
+	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusNoContent {
 		return fmt.Errorf("publish live connector tools: HTTP %d", resp.StatusCode)
 	}
@@ -123,7 +123,7 @@ func (g *Gateway) healthy(req *http.Request) bool {
 	if err != nil {
 		return false
 	}
-	defer resp.Body.Close() //nolint:errcheck // response has been consumed
+	defer resp.Body.Close()
 	var health struct{ Status, Platform string }
 	return resp.StatusCode == http.StatusOK && json.NewDecoder(resp.Body).Decode(&health) == nil &&
 		health.Platform == "hermes-agent" && health.Status == "ok"

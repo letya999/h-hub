@@ -83,7 +83,7 @@ func postOAuthGrant(ctx context.Context, client *http.Client, endpoint string, f
 	if err != nil {
 		return nil, 0, herrors.New(herrors.CodeUnavailable, "err.unavailable")
 	}
-	defer resp.Body.Close() //nolint:errcheck // result and response bounds are checked below
+	defer resp.Body.Close()
 	const max = 32 << 10
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, max+1))
 	if err != nil || len(raw) > max {

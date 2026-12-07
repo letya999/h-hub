@@ -48,7 +48,7 @@ func runSkillFiles(ctx context.Context, dsn, volume string, verify bool) error {
 	if err != nil {
 		return fmt.Errorf("open offline skill catalogue: %w", err)
 	}
-	defer db.Close() //nolint:errcheck // database handle
+	defer db.Close()
 	count, err := prepareSkillFiles(ctx, db, volume, verify)
 	if err != nil {
 		return err
@@ -82,7 +82,7 @@ func run(ctx context.Context, l *log.L) error {
 	if err != nil {
 		return fmt.Errorf("store: %w", err)
 	}
-	defer db.Close() //nolint:errcheck // best-effort close
+	defer db.Close()
 	if _, err := prepareSkillFiles(ctx, db, cfg.SkillProjectionsDir, false); err != nil {
 		return err
 	}

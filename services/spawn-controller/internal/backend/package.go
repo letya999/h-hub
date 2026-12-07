@@ -78,7 +78,7 @@ func buildOffline(ctx context.Context, d *Docker, tag string, body *bytes.Buffer
 	if err != nil {
 		return fmt.Errorf("build reviewed package: %w", err)
 	}
-	defer res.Body.Close() //nolint:errcheck // consumes build stream below
+	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
 		return fmt.Errorf("build reviewed package: HTTP %d", res.StatusCode)
 	}

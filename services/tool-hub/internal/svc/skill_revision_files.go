@@ -25,7 +25,7 @@ func openSkillSpace(volume, space string, create bool) (*os.Root, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open skill volume: %w", err)
 	}
-	defer root.Close() //nolint:errcheck // child owns its directory handle
+	defer root.Close()
 	subdir := path.Join(sv1.WorkspaceSubtree, space)
 	dir, err := store.OpenDirectory(root, subdir)
 	if !create || !errors.Is(err, fs.ErrNotExist) {
@@ -55,7 +55,7 @@ func readTree(root *os.Root, dir, revision string) (map[string][]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open skill revision: %w", err)
 	}
-	defer folder.Close() //nolint:errcheck // read-only directory
+	defer folder.Close()
 	marker, err := workspacefs.ReadBoundedFile(folder, skillRevisionMarker, workspacefs.FileLimit{
 		Bytes: len(revision), FormatKey: "err.skill-format", SizeKey: "err.skill-limit",
 	})
@@ -104,7 +104,7 @@ func saveSkillRevisionFiles(root *os.Root, revision string, tree map[string][]by
 	if err != nil {
 		return fmt.Errorf("open revision directory: %w", err)
 	}
-	defer dir.Close() //nolint:errcheck // publication below syncs the parent
+	defer dir.Close()
 	publish := store.PublishDirectory(dir, revision, func(stage string) error {
 		return writeRevision(dir, stage, tree, revision)
 	}, func(name string) error {

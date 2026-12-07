@@ -67,7 +67,7 @@ func TempSchema(t *testing.T, ctx context.Context, driver, dsn string) (*sql.DB,
 	}
 	db.SetMaxOpenConns(1)
 	t.Cleanup(func() {
-		db.Close() //nolint:errcheck // best-effort close, runs after the drop
+		db.Close()
 	})
 	name := ScratchSchema(t, ctx, db)
 	if _, err := db.ExecContext(ctx, "SET search_path TO "+name); err != nil {

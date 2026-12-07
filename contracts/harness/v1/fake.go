@@ -30,12 +30,12 @@ func (f *Fake) Handlers() Handlers {
 func (f *Fake) submit(_ context.Context, r SubmitRunReq) (SubmitRunResp, error) {
 	var out SubmitRunResp
 	if err := herrors.Require(r.Run != "" && r.Job != "" && r.Space != "", "err.invalid-arg"); err != nil {
-		return out, err //nolint:wrapcheck // shared error form
+		return out, err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if _, dup := f.admitted[r.Run]; dup {
-		return out, herrors.New(herrors.CodeConflict, "err.conflict").With("run", r.Run) //nolint:wrapcheck // shared error form
+		return out, herrors.New(herrors.CodeConflict, "err.conflict").With("run", r.Run)
 	}
 	f.admitted[r.Run] = r
 	return SubmitRunResp{Accepted: true}, nil
@@ -45,7 +45,7 @@ func (f *Fake) cancel(_ context.Context, r CancelRunReq) (CancelRunResp, error) 
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if _, ok := f.admitted[r.Run]; !ok {
-		return CancelRunResp{}, herrors.New(herrors.CodeNotFound, "err.not-found").With("run", r.Run) //nolint:wrapcheck // shared error form
+		return CancelRunResp{}, herrors.New(herrors.CodeNotFound, "err.not-found").With("run", r.Run)
 	}
 	delete(f.admitted, r.Run)
 	return CancelRunResp{OK: true}, nil

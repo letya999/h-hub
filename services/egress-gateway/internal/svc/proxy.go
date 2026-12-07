@@ -84,12 +84,12 @@ func dialLeased(private map[string]bool) func(context.Context, string, string, b
 }
 
 func tunnel(w http.ResponseWriter, upstream net.Conn, deadline time.Time) {
-	defer upstream.Close() //nolint:errcheck // close the tunnel on every exit
+	defer upstream.Close()
 	client, buffered, err := http.NewResponseController(w).Hijack()
 	if err != nil {
 		return
 	}
-	defer client.Close() //nolint:errcheck // close the tunnel on every exit
+	defer client.Close()
 	if client.SetDeadline(deadline) != nil || upstream.SetDeadline(deadline) != nil {
 		return
 	}
@@ -100,10 +100,10 @@ func tunnel(w http.ResponseWriter, upstream net.Conn, deadline time.Time) {
 	go func() {
 		defer close(done)
 		_, _ = io.CopyN(upstream, buffered, maxTunnelBytes) //nolint:errcheck // an ended stream closes the tunnel for any result
-		upstream.Close()                                    //nolint:errcheck // wake the return direction
+		upstream.Close()
 	}()
 	_, _ = io.CopyN(client, upstream, maxTunnelBytes) //nolint:errcheck // an ended stream closes the tunnel for any result
-	client.Close()                                    //nolint:errcheck // wake the forwarding direction
+	client.Close()
 	<-done
 }
 

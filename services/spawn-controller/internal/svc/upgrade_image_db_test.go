@@ -79,7 +79,7 @@ func previousImageSpace(t *testing.T, s *Server, spaceCap string) spaceRow {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback() //nolint:errcheck // test rollback after commit
+	defer tx.Rollback()
 	if err := insertNewSpace(s, ctx, tx, sp, specApply{chain: chain, spec: c.spec, digest: c.digest,
 		explain: c.explain, effect: "live", author: "create"}); err != nil {
 		t.Fatal(err)

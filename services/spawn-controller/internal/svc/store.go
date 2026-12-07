@@ -36,8 +36,8 @@ func getSpace(ctx context.Context, db *sql.DB, owner, id string) (spaceRow, erro
 		spec, digest FROM spaces WHERE owner=$1 AND id=$2`,
 		owner, id).Scan(&s.id, &s.owner, &s.name, &s.template, &s.spec, &s.digest)
 	if errors.Is(err, sql.ErrNoRows) {
-		return s, herrors.New(herrors.CodeNotFound, "err.not-found"). //nolint:wrapcheck // shared error form
-										With("space", id)
+		return s, herrors.New(herrors.CodeNotFound, "err.not-found").
+			With("space", id)
 	}
 	if err != nil {
 		return s, fmt.Errorf("get space: %w", err)
@@ -76,8 +76,8 @@ func getSpaceAny(ctx context.Context, db *sql.DB, id string) (spaceRow, error) {
 		spec, digest FROM spaces WHERE id=$1`, id).Scan(
 		&s.id, &s.owner, &s.name, &s.template, &s.spec, &s.digest)
 	if errors.Is(err, sql.ErrNoRows) {
-		return s, herrors.New(herrors.CodeNotFound, "err.not-found"). //nolint:wrapcheck // shared error form
-										With("space", id)
+		return s, herrors.New(herrors.CodeNotFound, "err.not-found").
+			With("space", id)
 	}
 	if err != nil {
 		return s, fmt.Errorf("get space: %w", err)

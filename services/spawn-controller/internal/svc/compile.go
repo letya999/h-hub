@@ -136,8 +136,8 @@ func validateSpec(p Passports) error {
 	}
 	for f := range p.Workspace.Files {
 		if f == "" || strings.Contains(f, "..") || strings.HasPrefix(f, "/") {
-			return herrors.New(herrors.CodeInvalid, "err.invalid-arg"). //nolint:wrapcheck // shared error form
-											With("file", f)
+			return herrors.New(herrors.CodeInvalid, "err.invalid-arg").
+				With("file", f)
 		}
 	}
 	return nil
@@ -145,8 +145,8 @@ func validateSpec(p Passports) error {
 
 func (c ConfigPassport) validate() error {
 	if m := c.Approvals.Mode; m != "" && !slices.Contains(approvalModes, m) {
-		return herrors.New(herrors.CodeInvalid, "err.invalid-arg"). //nolint:wrapcheck // shared error form
-										With("leaf", "config.approvals.mode")
+		return herrors.New(herrors.CodeInvalid, "err.invalid-arg").
+			With("leaf", "config.approvals.mode")
 	}
 	if c.Memory != (mv1.Limits{}) && !c.Memory.Valid() {
 		return herrors.New(herrors.CodeInvalid, "err.memory-budget")
@@ -160,23 +160,23 @@ func validateModels(m ModelsPassport) error {
 	names := map[string]bool{}
 	for _, rt := range m.Routes {
 		if rt.Name == "" || names[rt.Name] || rt.URL == "" || rt.Model == "" {
-			return herrors.New(herrors.CodeInvalid, "err.invalid-arg"). //nolint:wrapcheck // shared error form
-											With("route", rt.Name)
+			return herrors.New(herrors.CodeInvalid, "err.invalid-arg").
+				With("route", rt.Name)
 		}
 		if rt.KeyRef != "" && !strings.HasPrefix(rt.KeyRef, "cred://") {
-			return herrors.New(herrors.CodeInvalid, "err.invalid-arg"). //nolint:wrapcheck // shared error form
-											With("key_ref", rt.KeyRef)
+			return herrors.New(herrors.CodeInvalid, "err.invalid-arg").
+				With("key_ref", rt.KeyRef)
 		}
 		names[rt.Name] = true
 	}
 	if !names[m.Default] {
-		return herrors.New(herrors.CodeInvalid, "err.invalid-arg"). //nolint:wrapcheck // shared error form
-										With("default", m.Default)
+		return herrors.New(herrors.CodeInvalid, "err.invalid-arg").
+			With("default", m.Default)
 	}
 	if m.Reserve < 0 || m.DailyTokens <= m.Reserve ||
 		m.RunTokens <= m.Reserve {
-		return herrors.New(herrors.CodeInvalid, "err.invalid-arg"). //nolint:wrapcheck // shared error form
-										With("budget", "reserve")
+		return herrors.New(herrors.CodeInvalid, "err.invalid-arg").
+			With("budget", "reserve")
 	}
 	return nil
 }
@@ -187,8 +187,8 @@ func checkNarrow(leaf Leaf, parent, v any) error {
 	switch leaf.Class {
 	case "invariant":
 		if !reflect.DeepEqual(parent, v) {
-			return herrors.New(herrors.CodeInvalid, "err.forbidden"). //nolint:wrapcheck // shared error form
-											With("class", leaf.Class)
+			return herrors.New(herrors.CodeInvalid, "err.forbidden").
+				With("class", leaf.Class)
 		}
 	case "user_data":
 		return nil
@@ -211,13 +211,13 @@ func checkKeys(path string, parent, v any) error {
 	}
 	vm, ok := v.(map[string]any)
 	if !ok {
-		return herrors.New(herrors.CodeInvalid, "err.invalid-arg"). //nolint:wrapcheck // shared error form
-										With("leaf", path)
+		return herrors.New(herrors.CodeInvalid, "err.invalid-arg").
+			With("leaf", path)
 	}
 	for k, val := range vm {
 		if !reflect.DeepEqual(pm[k], val) {
-			return herrors.New(herrors.CodeInvalid, "err.forbidden"). //nolint:wrapcheck // shared error form
-											With("key", k)
+			return herrors.New(herrors.CodeInvalid, "err.forbidden").
+				With("key", k)
 		}
 	}
 	return nil
@@ -231,8 +231,8 @@ func checkSubset(path string, parent, v any) error {
 	case []any:
 		vv, ok := v.([]any)
 		if !ok {
-			return herrors.New(herrors.CodeInvalid, "err.invalid-arg"). //nolint:wrapcheck // shared error form
-											With("leaf", path)
+			return herrors.New(herrors.CodeInvalid, "err.invalid-arg").
+				With("leaf", path)
 		}
 		return subsetList(path, pv, vv)
 	case string:
@@ -243,8 +243,8 @@ func checkSubset(path string, parent, v any) error {
 		return checkKeys(path, pv, v)
 	default:
 		if !reflect.DeepEqual(parent, v) {
-			return herrors.New(herrors.CodeInvalid, "err.forbidden"). //nolint:wrapcheck // shared error form
-											With("leaf", path)
+			return herrors.New(herrors.CodeInvalid, "err.forbidden").
+				With("leaf", path)
 		}
 	}
 	return nil
@@ -254,8 +254,8 @@ func checkSubset(path string, parent, v any) error {
 func narrowNum(path string, parent float64, v any) error {
 	f, ok := v.(float64)
 	if !ok || f > parent {
-		return herrors.New(herrors.CodeInvalid, "err.forbidden"). //nolint:wrapcheck // shared error form
-										With("leaf", path)
+		return herrors.New(herrors.CodeInvalid, "err.forbidden").
+			With("leaf", path)
 	}
 	return nil
 }
@@ -265,8 +265,8 @@ func narrowNum(path string, parent float64, v any) error {
 func subsetList(path string, parent, v []any) error {
 	for _, e := range v {
 		if !memberOf(parent, e) {
-			return herrors.New(herrors.CodeInvalid, "err.forbidden"). //nolint:wrapcheck // shared error form
-											With("leaf", path)
+			return herrors.New(herrors.CodeInvalid, "err.forbidden").
+				With("leaf", path)
 		}
 	}
 	return nil
@@ -288,8 +288,8 @@ func memberOf(parent []any, e any) bool {
 func narrowString(path string, parent string, v any) error {
 	s, ok := v.(string)
 	if !ok {
-		return herrors.New(herrors.CodeInvalid, "err.invalid-arg"). //nolint:wrapcheck // shared error form
-										With("leaf", path)
+		return herrors.New(herrors.CodeInvalid, "err.invalid-arg").
+			With("leaf", path)
 	}
 	pn, pu := splitUnit(parent)
 	vn, vu := splitUnit(s)
@@ -299,8 +299,8 @@ func narrowString(path string, parent string, v any) error {
 	if s == parent {
 		return nil
 	}
-	return herrors.New(herrors.CodeInvalid, "err.forbidden"). //nolint:wrapcheck // shared error form
-									With("leaf", path)
+	return herrors.New(herrors.CodeInvalid, "err.forbidden").
+		With("leaf", path)
 }
 
 // splitUnit splits "256m" into (256, "m"); no numeric part → -1.
@@ -333,11 +333,11 @@ func checkChoice(path string, v any) error {
 	case "config.approvals.mode":
 		s, ok := v.(string)
 		if !ok || !slices.Contains(approvalModes, s) {
-			return herrors.New(herrors.CodeInvalid, "err.forbidden"). //nolint:wrapcheck // shared error form
-											With("leaf", path)
+			return herrors.New(herrors.CodeInvalid, "err.forbidden").
+				With("leaf", path)
 		}
 		return nil
 	}
-	return herrors.New(herrors.CodeInvalid, "err.forbidden"). //nolint:wrapcheck // shared error form
-									With("leaf", path)
+	return herrors.New(herrors.CodeInvalid, "err.forbidden").
+		With("leaf", path)
 }

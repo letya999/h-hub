@@ -106,7 +106,7 @@ func formatElapsed(lang locale.Lang, seconds int64) string {
 func (o *statusOps) publishStatus(ctx context.Context, r cv1.PublishStatusReq) (cv1.PublishStatusResp, error) {
 	st := r.Status
 	if !st.Valid() {
-		return cv1.PublishStatusResp{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("field", "status") //nolint:wrapcheck // shared error form
+		return cv1.PublishStatusResp{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("field", "status")
 	}
 	t, err := o.statusTarget(ctx, st)
 	if err != nil {

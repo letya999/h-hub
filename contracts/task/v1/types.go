@@ -121,7 +121,7 @@ type RequestTurnReq struct {
 }
 
 func (r RequestTurnReq) Validate() error {
-	return herrors.Require(r.Job != "" && r.Run != "" && r.Request != "", "err.missing-input") //nolint:wrapcheck // contract error
+	return herrors.Require(r.Job != "" && r.Run != "" && r.Request != "", "err.missing-input")
 }
 
 // RequestTurnResp exposes the delivery context only for the request this

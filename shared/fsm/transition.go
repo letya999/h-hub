@@ -17,8 +17,8 @@ var ErrBadTransition = herrors.New(herrors.CodeConflict, "err.machine-state")
 var ErrStale = herrors.ErrStale
 
 func badEdge(from, event string) error {
-	return herrors.New(herrors.CodeConflict, "err.machine-state"). //nolint:wrapcheck // shared error form
-									With("from", from).With("event", event)
+	return herrors.New(herrors.CodeConflict, "err.machine-state").
+		With("from", from).With("event", event)
 }
 
 // Clock is the time source for deadlines and sweeps.
@@ -109,8 +109,8 @@ func (m *Machine) readRow(ctx context.Context, tx *sql.Tx, id string) (string, i
 		"SELECT state, version FROM "+m.table("machines")+" WHERE kind=$1 AND id=$2",
 		m.kind, id).Scan(&state, &version)
 	if err == sql.ErrNoRows {
-		return "", 0, herrors.New(herrors.CodeNotFound, "err.not-found"). //nolint:wrapcheck // shared error form
-											With("kind", m.kind).With("id", id)
+		return "", 0, herrors.New(herrors.CodeNotFound, "err.not-found").
+			With("kind", m.kind).With("id", id)
 	}
 	if err != nil {
 		return "", 0, fmt.Errorf("read machine: %w", err)
@@ -143,7 +143,7 @@ func (m *Machine) commitTransition(ctx context.Context, tx *sql.Tx, c commit) er
 		return fmt.Errorf("cas rows: %w", err)
 	}
 	if n == 0 {
-		return herrors.New(herrors.CodeStale, "err.stale").With("kind", m.kind).With("id", c.chg.ID) //nolint:wrapcheck // shared error form
+		return herrors.New(herrors.CodeStale, "err.stale").With("kind", m.kind).With("id", c.chg.ID)
 	}
 	if err := m.writeHistory(ctx, tx, c.chg); err != nil {
 		return err

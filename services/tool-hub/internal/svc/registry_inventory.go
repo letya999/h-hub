@@ -42,7 +42,7 @@ func querySkillInventory(ctx context.Context, db *sql.DB, r thv1.SkillInventoryR
 	if err != nil {
 		return out, fmt.Errorf("begin catalog snapshot: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // read-only snapshot
+	defer tx.Rollback()
 	revision, err := visibleSkillRevision(ctx, tx, r.Space)
 	if err != nil {
 		return out, err

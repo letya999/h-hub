@@ -124,7 +124,7 @@ func beginDeadlineTx(t *testing.T, conn *sql.DB) *sql.Tx {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { tx.Rollback() }) //nolint:errcheck // releases an unfinished test transaction
+	t.Cleanup(func() { tx.Rollback() })
 	return tx
 }
 

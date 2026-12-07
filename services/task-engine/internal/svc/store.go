@@ -79,8 +79,8 @@ func scanJobInfo(row interface{ Scan(...any) error }) (tv1.JobInfo, error) {
 func getJob(ctx context.Context, db *sql.DB, owner, space, id string) (tv1.JobInfo, error) {
 	j, err := scanJobInfo(db.QueryRowContext(ctx, ownedJobInfo+" AND j.id=$3", owner, space, id))
 	if errors.Is(err, sql.ErrNoRows) {
-		return j, herrors.New(herrors.CodeNotFound, "err.not-found"). //nolint:wrapcheck // shared error form
-										With("job", id)
+		return j, herrors.New(herrors.CodeNotFound, "err.not-found").
+			With("job", id)
 	}
 	if err != nil {
 		return j, fmt.Errorf("get job: %w", err)
@@ -93,7 +93,7 @@ func listJobs(ctx context.Context, db *sql.DB, owner, space string) ([]tv1.JobIn
 	if err != nil {
 		return nil, fmt.Errorf("list jobs: %w", err)
 	}
-	defer rows.Close() //nolint:errcheck // best-effort close
+	defer rows.Close()
 	out := []tv1.JobInfo{}
 	for rows.Next() {
 		j, err := scanJobInfo(rows)
@@ -195,8 +195,8 @@ func getRun(ctx context.Context, db *sql.DB, id string) (runRow, error) {
 		runtime, endpoint, digest FROM runs WHERE id=$1`, id).Scan(
 		&r.id, &r.job, &r.owner, &r.space, &r.conv, &r.runtime, &r.endpoint, &r.digest)
 	if errors.Is(err, sql.ErrNoRows) {
-		return r, herrors.New(herrors.CodeNotFound, "err.not-found"). //nolint:wrapcheck // shared error form
-										With("run", id)
+		return r, herrors.New(herrors.CodeNotFound, "err.not-found").
+			With("run", id)
 	}
 	if err != nil {
 		return r, fmt.Errorf("get run: %w", err)
@@ -249,7 +249,7 @@ func runEvents(ctx context.Context, db *sql.DB, run string, from int64) ([]event
 	if err != nil {
 		return nil, fmt.Errorf("events: %w", err)
 	}
-	defer rows.Close() //nolint:errcheck // best-effort close
+	defer rows.Close()
 	var out []eventRow
 	for rows.Next() {
 		var e eventRow
@@ -324,7 +324,7 @@ func waitingJobs(ctx context.Context, db *sql.DB) ([]waitingJob, error) {
 	if err != nil {
 		return nil, fmt.Errorf("waiting jobs: %w", err)
 	}
-	defer rows.Close() //nolint:errcheck // best-effort close
+	defer rows.Close()
 	var out []waitingJob
 	for rows.Next() {
 		var w waitingJob

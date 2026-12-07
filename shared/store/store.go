@@ -18,7 +18,7 @@ func Connect(ctx context.Context, dsn string) (*sql.DB, error) {
 		return nil, fmt.Errorf("open pgx: %w", err)
 	}
 	if err := db.PingContext(ctx); err != nil {
-		db.Close() //nolint:errcheck // best-effort close
+		db.Close()
 		return nil, fmt.Errorf("ping: %w", err)
 	}
 	return db, nil

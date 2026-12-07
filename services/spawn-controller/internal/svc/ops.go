@@ -121,7 +121,7 @@ func createSpaceOp(s *Server, ctx context.Context, r sv1.CreateSpaceReq) (sv1.Cr
 	if err != nil {
 		return sv1.CreateSpaceResp{}, fmt.Errorf("begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
+	defer tx.Rollback()
 	err = insertNewSpace(s, ctx, tx, spaceRow{
 		id: id, owner: owner, name: r.Name,
 		template: r.Template}, specApply{
@@ -210,7 +210,7 @@ func getSpaceOp(db *sql.DB, ctx context.Context, r sv1.GetSpaceReq) (sv1.GetSpac
 	if err != nil {
 		return sv1.GetSpaceResp{}, fmt.Errorf("begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
+	defer tx.Rollback()
 	if rt, ok, err := runtimeForSpace(ctx, tx, sp.id); err != nil {
 		return sv1.GetSpaceResp{}, err
 	} else if ok {
@@ -234,7 +234,7 @@ func destroySpaceOp(s *Server, ctx context.Context, r sv1.DestroySpaceReq) (sv1.
 	if err != nil {
 		return sv1.DestroySpaceResp{}, fmt.Errorf("begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
+	defer tx.Rollback()
 	sp, err := ownedSpaceForUpdate(ctx, tx, scope.Owner, scope.Space)
 	if err != nil {
 		return sv1.DestroySpaceResp{}, err
@@ -320,7 +320,7 @@ func (s *Server) admissionReady(sp spaceRow) error {
 
 func (s *Server) requireImage(image string) error {
 	if image == "" || image != s.deps.Hermes {
-		return herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("leaf", "stack.image") //nolint:wrapcheck // shared error form
+		return herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("leaf", "stack.image")
 	}
 	return nil
 }
@@ -343,7 +343,7 @@ func ensureRuntimeOp(s *Server, ctx context.Context, r sv1.EnsureRuntimeReq) (sv
 	if err != nil {
 		return sv1.EnsureRuntimeResp{}, fmt.Errorf("begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
+	defer tx.Rollback()
 	sp, err := spaceForUpdate(ctx, tx, r.Space)
 	if err != nil {
 		return sv1.EnsureRuntimeResp{}, err
@@ -351,7 +351,7 @@ func ensureRuntimeOp(s *Server, ctx context.Context, r sv1.EnsureRuntimeReq) (sv
 	if staleDigest(r.Digest, sp.digest) {
 		stale := herrors.New(herrors.CodeStale, "err.stale").
 			With("digest", r.Digest)
-		return sv1.EnsureRuntimeResp{}, stale //nolint:wrapcheck // shared error form
+		return sv1.EnsureRuntimeResp{}, stale
 	}
 	if err := s.admissionReady(sp); err != nil {
 		return sv1.EnsureRuntimeResp{}, err
@@ -446,7 +446,7 @@ func ensureByState(s *Server, ctx context.Context, tx *sql.Tx, sp spaceRow,
 	// releases them, no silent wait.
 	conflict := herrors.New(herrors.CodeConflict, "err.machine-state").
 		With("state", st)
-	return sv1.EnsureRuntimeResp{}, conflict //nolint:wrapcheck // shared error form
+	return sv1.EnsureRuntimeResp{}, conflict
 }
 
 func nextRuntime(s *Server, ctx context.Context, tx *sql.Tx, sp spaceRow, rt runtimeRow) error {
@@ -478,7 +478,7 @@ func releaseRuntimeOp(s *Server, ctx context.Context, r sv1.ReleaseRuntimeReq) (
 	if err != nil {
 		return sv1.ReleaseRuntimeResp{}, fmt.Errorf("begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
+	defer tx.Rollback()
 	err = s.runM.Transition(ctx, tx, fsm.Request{
 		ID: r.Runtime, Event: "release", Actor: "api", At: s.deps.Now()}, nil)
 	if errors.Is(err, fsm.ErrBadTransition) {

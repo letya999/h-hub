@@ -207,12 +207,12 @@ func relayCredentialTLS(t *testing.T, address string) {
 }
 
 func relayBrokerConn(ctx context.Context, conn net.Conn, target string) {
-	defer conn.Close() //nolint:errcheck // test relay, always close on exit
+	defer conn.Close()
 	upstream, err := (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "tcp", target)
 	if err != nil {
 		return
 	}
-	defer upstream.Close() //nolint:errcheck // test relay, always close on exit
+	defer upstream.Close()
 	stop := context.AfterFunc(ctx, func() { _ = upstream.Close() })
 	defer stop()
 	go func() { _, _ = io.Copy(upstream, conn) }()

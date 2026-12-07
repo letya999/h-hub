@@ -58,7 +58,7 @@ func fetchReviewedGit(ctx context.Context, source string, fetch func(context.Con
 func ResolveCommit(ctx context.Context, repository, revision string,
 	fetch func(context.Context, string) ([]byte, error)) (string, string, error) {
 	if revision != "" && !wv1.ValidGitCommit(revision) {
-		return "", "", herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("field", "revision") //nolint:wrapcheck // shared error form
+		return "", "", herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("field", "revision")
 	}
 	const api = "https://api.github.com/repos/"
 	raw, err := fetchReviewedGit(ctx, api+repository+"/commits/"+cmp.Or(revision, "HEAD"), fetch)

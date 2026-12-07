@@ -115,7 +115,7 @@ func downloadLimit(ctx context.Context, client *http.Client, address string, hea
 }
 
 func readDownload(resp *http.Response, limit int64) ([]byte, error) {
-	defer resp.Body.Close() //nolint:errcheck // scoped response reader
+	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		if refusal := githubRateLimit(resp); refusal != nil {
 			return nil, refusal

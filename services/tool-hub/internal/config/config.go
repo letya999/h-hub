@@ -59,7 +59,7 @@ func checkWorkspaceMount(dir string) error {
 	if err != nil {
 		return fmt.Errorf("open workspace mount: %w", err)
 	}
-	defer root.Close() //nolint:errcheck // directory handle
+	defer root.Close()
 	return checkSkillTransfer(root)
 }
 

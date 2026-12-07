@@ -184,7 +184,7 @@ func reserveWorker(t *testing.T, db *sql.DB, r *worker.Registry, claim worker.Cl
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer tx.Rollback() //nolint:errcheck // best-effort close
+	defer tx.Rollback()
 	w, err := r.Reserve(t.Context(), tx, claim)
 	if err != nil {
 		return w, fmt.Errorf("reserve: %w", err)

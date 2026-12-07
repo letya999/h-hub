@@ -43,12 +43,12 @@ func run(ctx context.Context, l *log.L) error {
 	if err != nil {
 		return fmt.Errorf("open private memory vault: %w", err)
 	}
-	defer vault.Close() //nolint:errcheck // directory handle
+	defer vault.Close()
 	db, err := store.Connect(ctx, cfg.DSN)
 	if err != nil {
 		return fmt.Errorf("memory store: %w", err)
 	}
-	defer db.Close() //nolint:errcheck // database handle
+	defer db.Close()
 	s, err := svc.Open(ctx, db, vault, clock.System(), cfg.ModelURL)
 	if err != nil {
 		return fmt.Errorf("initialize memory service: %w", err)

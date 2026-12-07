@@ -74,8 +74,8 @@ func addressee(c caller, r orv1.CreateReq) (request, error) {
 	rec.conv = r.Conversation
 	if rec.owner == "" || rec.space == "" ||
 		(rec.conv == "" && (rec.channel == "" || rec.external == "")) {
-		return rec, herrors.New(herrors.CodeInvalid, "err.invalid-arg"). //nolint:wrapcheck // shared error form
-											With("leaf", "addressee")
+		return rec, herrors.New(herrors.CodeInvalid, "err.invalid-arg").
+			With("leaf", "addressee")
 	}
 	return rec, nil
 }
@@ -86,8 +86,8 @@ func (s *Server) create(ctx context.Context, c caller, r orv1.CreateReq) (orv1.C
 		return out, err //nolint:wrapcheck // contract error form
 	}
 	if r.TTLSec > int64(maxTTL.Seconds()) {
-		return out, herrors.New(herrors.CodeInvalid, "err.invalid-arg"). //nolint:wrapcheck // shared error form
-											With("leaf", "ttl_sec")
+		return out, herrors.New(herrors.CodeInvalid, "err.invalid-arg").
+			With("leaf", "ttl_sec")
 	}
 	rec, err := addressee(c, r)
 	if err != nil {
@@ -152,7 +152,7 @@ func (s *Server) bindRequest(ctx context.Context, r orv1.BindReq) (orv1.BindResp
 	var out orv1.BindResp
 	if err := herrors.Require(r.Request != "" && r.Conversation != "",
 		"err.invalid-arg"); err != nil {
-		return out, err //nolint:wrapcheck // shared error form
+		return out, err
 	}
 	if p := httpapi.PrincipalFrom(ctx); p == nil || p.Purpose != "service" {
 		return out, herrors.New(herrors.CodeForbidden, "err.forbidden")
@@ -236,7 +236,7 @@ func (s *Server) answerRequest(ctx context.Context, r orv1.AnswerReq) (orv1.Answ
 	var out orv1.AnswerResp
 	if err := herrors.Require(r.Request != "" && r.Channel != "" && r.External != "",
 		"err.invalid-arg"); err != nil {
-		return out, err //nolint:wrapcheck // shared error form
+		return out, err
 	}
 	rec, err := s.answerable(ctx, r)
 	if err != nil {
@@ -295,7 +295,7 @@ func (s *Server) answerConflict(ctx context.Context, rec request, err error) (or
 func (s *Server) getRequest(ctx context.Context, r orv1.GetReq) (orv1.GetResp, error) {
 	var out orv1.GetResp
 	if err := herrors.Require(r.Request != "", "err.invalid-arg"); err != nil {
-		return out, err //nolint:wrapcheck // shared error form
+		return out, err
 	}
 	c, err := callerOf(ctx)
 	if err != nil {

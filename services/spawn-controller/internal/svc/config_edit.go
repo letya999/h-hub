@@ -42,7 +42,7 @@ func (setting reviewedSetting) maximum() float64 {
 func (setting reviewedSetting) validate(value any) error {
 	n, ok := value.(float64)
 	if !ok || n != math.Trunc(n) || n < setting.minimum || n > setting.maximum() {
-		return herrors.New(herrors.CodeInvalid, "err.config-value").With("leaf", setting.path) //nolint:wrapcheck // shared error form
+		return herrors.New(herrors.CodeInvalid, "err.config-value").With("leaf", setting.path)
 	}
 	return nil
 }
@@ -61,7 +61,7 @@ func validateReviewedConfig(docs DocSet) error {
 func reviewedConfigPatch(key string, raw json.RawMessage) (DocSet, error) {
 	setting, ok := reviewedSettings[key]
 	if !ok {
-		return nil, herrors.New(herrors.CodeForbidden, "err.config-setting").With("key", key) //nolint:wrapcheck // shared error form
+		return nil, herrors.New(herrors.CodeForbidden, "err.config-setting").With("key", key)
 	}
 	var value any
 	if err := json.Unmarshal(raw, &value); err != nil {
@@ -95,7 +95,7 @@ func applyConfigEdit(s *Server, ctx context.Context, r sv1.EditConfigReq, patch 
 	if err != nil {
 		return out, fmt.Errorf("config edit begin: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // rollback after commit is harmless
+	defer tx.Rollback()
 	space, err := spaceForUpdate(ctx, tx, r.Space)
 	if err != nil {
 		return out, err

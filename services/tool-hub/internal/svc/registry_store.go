@@ -167,7 +167,7 @@ func saveSkillRevision(ctx context.Context, tx *sql.Tx, space skillSpace, item s
 	if err != nil {
 		return err
 	}
-	defer root.Close() //nolint:errcheck // publication syncs the durable files
+	defer root.Close()
 	if err := saveSkillRevisionFiles(root, item.entry.Revision, item.tree); err != nil {
 		return err
 	}
@@ -222,7 +222,7 @@ func readStoredSkill(space skillSpace, row *sql.Row) (storedSkill, error) {
 	if err != nil {
 		return item, err
 	}
-	defer root.Close() //nolint:errcheck // read-only directory
+	defer root.Close()
 	item.tree, err = readSkillRevisionFiles(root, item.entry.Revision)
 	return item, err
 }

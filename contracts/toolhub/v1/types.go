@@ -70,7 +70,7 @@ func (r ProjectionReq) Validate() error {
 	if r.Run != "" && r.Space != "" {
 		return herrors.New(herrors.CodeForbidden, "err.forbidden")
 	}
-	return herrors.Require(r.Digest != "" && (r.Run != "" || r.Space != ""), "err.invalid-arg") //nolint:wrapcheck // contract error
+	return herrors.Require(r.Digest != "" && (r.Run != "" || r.Space != ""), "err.invalid-arg")
 }
 
 // EmptyProjection preserves the reason for a tools-only refusal across HTTP.

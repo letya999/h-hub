@@ -42,7 +42,7 @@ func (i tokenIssuer) actAs(_ context.Context, r idv1.ActAsReq) (idv1.ActAsResp, 
 func (i tokenIssuer) issueService(_ context.Context, r idv1.IssueServiceTokenReq) (idv1.IssueServiceTokenResp, error) {
 	var out idv1.IssueServiceTokenResp
 	if err := herrors.Require(r.Sub != "" && r.Aud != "" && r.Nonce != "", "err.invalid-arg"); err != nil {
-		return out, err //nolint:wrapcheck // shared error form
+		return out, err
 	}
 	if err := verifyServiceProof(r, i.pubs); err != nil {
 		return out, err
@@ -65,7 +65,7 @@ func (i tokenIssuer) issueService(_ context.Context, r idv1.IssueServiceTokenReq
 func verifyServiceProof(r idv1.IssueServiceTokenReq, pubs map[string]ed25519.PublicKey) error {
 	pub, ok := pubs[r.Sub]
 	if !ok {
-		return herrors.New(herrors.CodeForbidden, "err.forbidden").With("sub", r.Sub) //nolint:wrapcheck // shared error form
+		return herrors.New(herrors.CodeForbidden, "err.forbidden").With("sub", r.Sub)
 	}
 	proof, err := idv1.ProofBytes(r.Proof)
 	if err != nil {
@@ -81,7 +81,7 @@ func (i tokenIssuer) mintRun(_ context.Context, r idv1.MintRunTokenReq) (idv1.Mi
 	var out idv1.MintRunTokenResp
 	if err := herrors.Require(r.Job != "" && r.Run != "" && r.Space != "" &&
 		r.Owner != "" && len(r.Aud) > 0, "err.invalid-arg"); err != nil {
-		return out, err //nolint:wrapcheck // shared error form
+		return out, err
 	}
 	exp := i.now() + idv1.ServiceTTL
 	claims, err := json.Marshal(idv1.RunClaims{

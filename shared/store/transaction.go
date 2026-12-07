@@ -13,7 +13,7 @@ func Transaction[T any](ctx context.Context, db *sql.DB, work func(*sql.Tx) (T, 
 	if err != nil {
 		return zero, fmt.Errorf("begin transaction: %w", err)
 	}
-	defer tx.Rollback() //nolint:errcheck // commit or rollback closes the transaction
+	defer tx.Rollback()
 	out, err := work(tx)
 	if err != nil {
 		return zero, err

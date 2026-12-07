@@ -20,7 +20,7 @@ func ParseRecipeRef(raw string) (RecipeRef, error) {
 	head, version, ok := strings.Cut(raw, "@")
 	registry, name, ok2 := strings.Cut(head, ":")
 	if !ok || !ok2 || !recipePart.MatchString(registry) || !recipePart.MatchString(name) || !recipePart.MatchString(version) {
-		return RecipeRef{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("field", "recipe") //nolint:wrapcheck // shared error form
+		return RecipeRef{}, herrors.New(herrors.CodeInvalid, "err.invalid-arg").With("field", "recipe")
 	}
 	return RecipeRef{Registry: registry, Name: name, Version: version}, nil
 }
