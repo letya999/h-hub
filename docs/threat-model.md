@@ -15,8 +15,8 @@ Service tokens authenticate the caller. Descriptor edges constrain operations. A
 
 ## Trust assumptions
 
-The operator, host and Docker daemon are trusted. Physical access, host or daemon compromise and vulnerabilities in the pinned upstream assistant are outside these isolation guarantees. [Verified forms](../adr/2026-12-01-verified-secret-form.md) trust the code delivered by the approved origin and the broker key it serves.
+The operator, host and Docker daemon are trusted. Physical access, host or daemon compromise and vulnerabilities in the pinned upstream assistant are outside these isolation guarantees. [Verified forms](../adr/2026-12-03-credential-intake.md) trust the code delivered by the approved origin and the broker key it serves.
 
-- Secret pasted into chat, browser replay or cross-origin requests follow the [pairing and envelope ADR](../adr/2026-12-01-verified-secret-form.md), exercised by `credentials-canary`.
-- Recipient substitution and reflected credentials follow [recipient approval](../adr/2026-12-04-connector-recipient-approval.md) and [typed access](../adr/2026-11-30-connector-catalog.md), exercised by `TestReviewedCLIReadsGitThroughApprovedPeer` and `TestMockFormBasicAuthCredentialedCall`.
+- Secret pasted into chat, browser replay or cross-origin requests follow the [pairing and envelope ADR](../adr/2026-12-03-credential-intake.md), exercised by `credentials-canary`.
+- Recipient substitution and reflected credentials follow [recipient approval](../adr/2026-12-03-credential-intake.md) and [typed access](../adr/2026-11-30-connector-catalog.md), exercised by `TestReviewedCLIReadsGitThroughApprovedPeer` and `TestMockFormBasicAuthCredentialedCall`.
 - Wrong-account publication and ambiguous verification follow the [credential verdict ADR](../adr/2026-12-04-credential-verdict.md), exercised by `TestOIDCSubjectMustMatchReviewedPermissionAccount` and `TestUncertainVerificationExpiryDiscardsTheDraft`.

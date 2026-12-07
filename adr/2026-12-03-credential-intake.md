@@ -1,13 +1,58 @@
-# Render one-time credential forms from the approved schema
+# Connector intake and sign-in
 
-Status: accepted (owner decision, 2026-12-03). Invariants `adr.credential-intake.paired-schema`, `adr.credential-intake.attempt-revision`, `adr.credential-intake.registered-provider` and `adr.credential-intake.first-account-rollback` in the [proof register](../docs/proof.md).
+## Context
 
-Tool-hub supplies the approved recipe and credential field schema. The deterministic renderer uses the approved recipe for fields, types, requiredness, sensitivity, order and plain-text English and Russian labels and help. It shows the approved recipient and rights. The approved presentation is covered by the submission context. OAuth URLs and form actions come from validated server state. Storage records the credential scope with the binding. Git repository identity belongs to the recipe source. A requested correction has its own intake state and carries the required field ID as data.
+An owner needs to review the actual credential recipient and submit material
+without exposing it to the agent. Credential-broker owns the form, paired
+session, staged credential and expiry.
 
-Channel-hub verifies the recipient and supplies an opaque principal scoped to the owner and space. Channel-hub owns the mapping to the channel address. Public Telegram delivery supplies a first-party HTTPS link and follows [browser confirmation](2026-12-04-credential-browser-confirmation.md). A configured HTTP loopback origin uses an approval-bound fragment ticket. Both use one first-party renderer and a broker-owned schema. The trusted origin authenticates the form code and the broker key it serves.
+## Decision
 
-The page encrypts field values with RFC 9180 HPKE base mode (P-256, HKDF-SHA256, AES-128-GCM). Associated data binds the request, approved schema, scope, revision and action. Ingress relays ciphertext. Broker verifies pairing and seals the material, consumes the form and removes its decryption key in the staging transaction. Broker owns the transient intake and its distinct paste, Authorization Code and Device Flow attempts. Terminal settlement deletes intake and subflow material in the same transaction. A verified request keeps only the browser proof hash until its status window expires so the paired browser can resume and retry launch. Intake and owner-request workers load their earliest stored deadline on startup and wake when a write schedules new work.
+Recipes select `secret_fields`, `oauth2`, `device_link` or `config_only`
+per account variant. The form shows the reviewed recipient, exact setup
+requirements and method. The owner confirms the recipient on the bound
+chat before credential issuance. The browser pairing binds the owner, space,
+recipe revision and browser. Only the paired browser may resume or submit.
+A reissued form retires the old pairing and ticket atomically.
 
-The browser session is tied to one chat confirmation and every mutation checks Origin, CSRF and the attempt revision. Reissuing a form requires Broker to close the prior intake and erase its browser session before ToolHub can switch the request. The status response supplies known action IDs. The five screens render approved fields, files, provider navigation, code or QR, and server progress. A reviewed probe can require a known omitted field. Source requiredness is separate from the reviewed required, trial or optional mode. Broker reuses the staged version as a sealed draft, issues a fresh key and publishes only the corrected version that passes verification. Connection readiness comes from the ToolHub connector machine. After a launch failure a bound browser may retry the launch with the verified binding. Provider device codes and poll scheduling stay with Broker. Replacing an expired code advances the attempt revision. Ingress locally renders approved complete verification URIs with `github.com/skip2/go-qrcode@v0.0.0-20200617195104-da1b6568686e` for a PNG QR without third-party requests, with address and code always available.
+Seal browser submissions with HPKE to credential-broker. Ingress serves the
+first-party UI and relays ciphertext. Tool-hub receives operation status and
+the broker's `form-ready` and `form-closed` events. Credential material,
+passwords and raw provider responses stay out of prompts, logs and chat.
+An installation can enable the mock form on loopback for scripted tests.
 
-Egress pins `github.com/coreos/go-oidc/v3@v3.22.0` for ID-token signature, issuer, audience and expiry validation using the approved JWKS URI. Egress checks the bound nonce and authorized party, then strips the ID token. Registered verification operations require evidence of the caller and reviewed permission from a protected read.
+Broker owns a 15-minute form lifetime. It displays either typed inputs,
+an OAuth action or the reviewed device QR. For Telegram, broker records the
+QR and an optional 2FA screen in the same form machine. An open form can
+request a password and then proceed to pending verification. A restarted
+device attempt can reissue a QR and retire the old ticket. Passwords are
+sealed through the paired form and cleared when that attempt closes.
+
+For `config_only`, validate the approved non-secret settings, bind their
+network endpoints and send them to the reviewed launch. Anonymous
+verification publishes no credential version. Model-visible state carries
+the minimum needed for the next owner action.
+
+## Owner decisions
+
+On 2026-12-07 the owner assigned the 15-minute deadline exclusively to
+credential-broker and included personal Telegram QR and 2FA. Browser
+automation is deferred until its own credential and network boundaries
+have acceptance evidence.
+
+## Invariants
+
+Owns invariant `adr.credential-intake.attempt-revision`.
+Owns invariant `adr.credential-intake.first-account-rollback`.
+Owns invariant `adr.credential-intake.paired-schema`.
+Owns invariant `adr.credential-intake.registered-provider`.
+Owns transferred invariant `adr.verified-secret-form.canary-isolation`.
+Owns transferred invariant `adr.verified-secret-form.single-use-binding`.
+Owns transferred invariant `adr.mock-credential-form.private-origin`.
+Owns transferred invariant `adr.credential-form-text.reviewed-presentation`.
+Owns transferred invariant `adr.connector-recipient-approval.exact-address`.
+
+## Rejected
+
+Secrets in chat, independent tool-hub expiry, reusable unpaired form links,
+and a separate owner-facing protocol for Telegram prompts.
