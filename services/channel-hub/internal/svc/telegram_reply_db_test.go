@@ -4,7 +4,6 @@ package svc
 
 import (
 	"encoding/json"
-	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"path"
@@ -303,37 +302,6 @@ func TestTelegramProgressThrottleSurvivesRestart(t *testing.T) {
 		{method: "sendMessage", text: "Working…", threadID: 12},
 		{method: "editMessageText", text: "Outcome uncertain; the answer may arrive later.", messageID: 71},
 	})
-}
-
-func TestTelegramProgressBackfillUsesWaitTransition(t *testing.T) {
-	t.Parallel()
-	s := telegramReplyServer(t, make(chan telegramReplyCall, 1))
-	r := waitingTelegramIntake(t, s, "ru")
-	if err := s.completeText(t.Context(), r, "failure", phaseKey("failed")); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.db.ExecContext(t.Context(), `UPDATE deliveries SET progress=false WHERE intake_id=$1`, r.id); err != nil {
-		t.Fatal(err)
-	}
-	migration, err := fs.ReadFile(Migrations(), "migrations/0006_telegram_progress.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, backfill, ok := strings.Cut(string(migration), ";")
-	if !ok {
-		t.Fatal("progress backfill statement missing")
-	}
-	if _, err := s.db.ExecContext(t.Context(), backfill); err != nil {
-		t.Fatal(err)
-	}
-	var progressText string
-	if err := s.db.QueryRowContext(t.Context(), `SELECT string_agg(body, ' | ') FROM deliveries
-		WHERE intake_id=$1 AND progress`, r.id).Scan(&progressText); err != nil {
-		t.Fatal(err)
-	}
-	if progressText != "Выполняю…" {
-		t.Fatalf("backfilled progress deliveries: %q", progressText)
-	}
 }
 
 func TestTelegramLostPostReceiptDoesNotResend(t *testing.T) {

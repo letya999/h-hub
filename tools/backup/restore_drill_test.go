@@ -83,10 +83,10 @@ func TestRestoreDrillKeepsWorkspaceAndProjectionsWithTheirOwners(t *testing.T) {
 	if !strings.Contains(toolHub, workspaceMount) || !strings.Contains(toolHub, projectionMount) {
 		t.Fatalf("tool-hub restore mounts: %q", toolHub)
 	}
-	split := strings.Index(script, `sh /src/tools/upgrade/skill-projections-transfer.sh "$workspace" "$projections"`)
+	restore := strings.Index(script, `workspace_archive revision-restore "$projections"`)
 	boot := strings.Index(script, `--name "$toolhub" --network "$net"`)
-	if split < 0 || boot < 0 || split >= boot {
-		t.Fatal("co-stored projections must be transferred before tool-hub starts")
+	if restore < 0 || boot < 0 || restore >= boot {
+		t.Fatal("skill revisions must be restored before tool-hub starts")
 	}
 }
 
@@ -104,10 +104,13 @@ func TestBackupChecksumsUserAndRevisionArchives(t *testing.T) {
 	}
 	restore := readBackupScript(t, "restore-drill.sh")
 	for _, want := range []string{
-		"2) verify_backup_member skill-projections.tar.gz",
-		"3) verify_backup_member skill-revisions.tar.gz",
+		"verify_backup_member workspace-format",
+		`test "$(cat "$dir/workspace-format")" = 3`,
+		"verify_backup_member workspace.tar.gz",
+		"verify_backup_member skill-revisions.tar.gz",
+		"verify_backup_member skill-probe",
 		`workspace_archive user-restore "$workspace" < "$dir/workspace.tar.gz"`,
-		`workspace_archive projection-restore "$projections" < "$dir/skill-projections.tar.gz"`,
+		`workspace_archive revision-restore "$projections" < "$dir/skill-revisions.tar.gz"`,
 	} {
 		if !strings.Contains(restore, want) {
 			t.Fatalf("restore-drill.sh missing %q", want)
@@ -115,17 +118,15 @@ func TestBackupChecksumsUserAndRevisionArchives(t *testing.T) {
 	}
 }
 
-func TestRestoreDrillVerifiesDumpsAndCompletesOfflineRegistryCutover(t *testing.T) {
+func TestRestoreDrillVerifiesDatabaseAndSkillRevisionsBeforeBoot(t *testing.T) {
 	t.Parallel()
 	script := readBackupScript(t, "restore-drill.sh")
 	last := -1
 	for _, step := range []string{
 		`verify_backup_member "db/$db.dump"`,
 		`pg_restore -U postgres`,
-		`workspace_archive projection-restore "$projections"`,
-		`--entrypoint /src/skill-transfer "hhub-dev@$(cat /src/deploy/dev-image.ref)" cutover`,
-		`test "$(docker inspect -f '{{.State.ExitCode}}' "$registry_tool")" = 0`,
-		`skill-files "$skill_file_mode"`,
+		`workspace_archive revision-restore "$projections"`,
+		`skill-files verify`,
 		`--name "$spawn" --network "$net"`,
 		`--name "$toolhub" --network "$net"`,
 	} {
@@ -142,8 +143,7 @@ func TestRestoreDrillVerifiesDumpsAndCompletesOfflineRegistryCutover(t *testing.
 // containers with -d --rm the dead container erases itself and the
 // readiness loop fails with "No such container", far from the cause.
 // Every env key the descriptor declares for a drilled service must
-// reach its docker run block. identity-hub is exempt on purpose: it
-// boots the N-1 image with the previous release's requirements.
+// reach its docker run block.
 func TestRestoreDrillCarriesDeclaredEnv(t *testing.T) {
 	t.Parallel()
 	script := readBackupScript(t, "restore-drill.sh")

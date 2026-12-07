@@ -159,12 +159,6 @@ CREATE TABLE skill_imports (
     CONSTRAINT skill_imports_pkey PRIMARY KEY (space)
 );
 
-CREATE TABLE skill_registry_cutover (
-    singleton boolean NOT NULL,
-    CONSTRAINT skill_registry_cutover_singleton_check CHECK (singleton),
-    CONSTRAINT skill_registry_cutover_pkey PRIMARY KEY (singleton)
-);
-
 CREATE TABLE skill_revisions (
     space text NOT NULL,
     name text NOT NULL,

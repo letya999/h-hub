@@ -20,30 +20,22 @@ verify_backup_member() {
   hash_line=$(sha256sum "$dir/$1")
   grep -Fxq "${hash_line%% *}  $1" "$dir/SHA256SUMS"
 }
+for db in model_gateway tool_hub memory_hub; do
+  grep -Fxq "$db" "$dir/databases"
+done
 for dump in "$dir"/db/*.dump; do
   base=${dump##*/}
   grep -Fxq "${base%.dump}" "$dir/databases"
 done
-workspace_format=0
-if test -e "$dir/workspace-format" || test -e "$dir/workspace.tar.gz" || test -e "$dir/skill-projections.tar.gz" || test -e "$dir/skill-revisions.tar.gz"; then
-  verify_backup_member workspace-format
-  verify_backup_member workspace.tar.gz
-  workspace_format=$(cat "$dir/workspace-format")
-  case "$workspace_format" in
-    1) test ! -e "$dir/skill-projections.tar.gz" ;;
-    2) verify_backup_member skill-projections.tar.gz ;;
-    3) verify_backup_member skill-revisions.tar.gz ;;
-    *) echo 'restore drill: unsupported workspace backup format' >&2; exit 1 ;;
-  esac
-else
-  echo 'restore drill: pre-workspace backup, user files cannot be verified' >&2
-fi
-if test -e "$dir/skill-probe"; then
-  verify_backup_member skill-probe
-  if test -s "$dir/skill-probe"; then
-    test "$workspace_format" = 2 || test "$workspace_format" = 3
-    test -s "$dir/session-probe"
-  fi
+verify_backup_member workspace-format
+test "$(cat "$dir/workspace-format")" = 3 || {
+  echo 'restore drill: unsupported workspace backup format' >&2; exit 1
+}
+verify_backup_member workspace.tar.gz
+verify_backup_member skill-revisions.tar.gz
+verify_backup_member skill-probe
+if test -s "$dir/skill-probe"; then
+  test -s "$dir/session-probe"
 fi
 if grep -qx memory_hub "$dir/databases" || test -e "$dir/memory-vault.tar.gz"; then
   verify_backup_member db/memory_hub.dump
@@ -70,7 +62,6 @@ workspace="hhub-restore-workspace-$id"
 projections="hhub-restore-skill-projections-$id"
 worker_sockets="hhub_$net-worker-sockets"
 operator_conf="hhub-restore-conf-$id"
-registry_tool="hhub-restore-skill-transfer-$id"
 restore_probe_space=
 services=$recovery_services
 endpoint_table=$(go run ./tools/descriptor endpoints)
@@ -124,7 +115,6 @@ cleanup() {
   docker volume rm "$worker_sockets" >/dev/null 2>&1 || true
   docker rm -f "$operator_conf" >/dev/null 2>&1 || true
   docker volume rm "$operator_conf" >/dev/null 2>&1 || true
-  docker rm -f "$registry_tool" >/dev/null 2>&1 || true
   while IFS= read -r space; do
     docker volume rm "$net-session-$space-main" >/dev/null 2>&1 || true
   done < "$dir/session-volumes"
@@ -168,15 +158,6 @@ while IFS= read -r db; do
     < "$dir/db/$db.dump" >/dev/null
 done < "$dir/databases"
 
-# A database introduced after the backup (phase 6: model_gateway,
-# phase 9: tool_hub) starts empty and migrates itself on service boot.
-for db in model_gateway tool_hub memory_hub; do
-  if ! grep -qx "$db" "$dir/databases"; then
-    docker exec "$pg" psql -U postgres -v ON_ERROR_STOP=1 -c "CREATE ROLE $db LOGIN" >/dev/null
-    docker exec "$pg" createdb -U postgres -O "$db" "$db" >/dev/null
-  fi
-done
-
 mkdir "$scratch/keyring"
 catalog_pins "$pg" > "$scratch/keyring/catalog.json"
 cmp "$dir/catalog.json" "$scratch/keyring/catalog.json"
@@ -184,12 +165,6 @@ if test -f /run/hhub-recovery/evidence.json; then
   cp /run/hhub-recovery/evidence.json "$scratch/keyring/evidence.json"
 else
   printf 'null\n' > "$scratch/keyring/evidence.json"
-fi
-
-if test -n "${REQUIRE_IDENTITY_MIGRATION:-}"; then
-  version=$(docker exec "$pg" psql -U postgres -d identity_hub -tAc \
-    'SELECT max(num) FROM schema_migrations')
-  test "$version" = "$REQUIRE_IDENTITY_MIGRATION"
 fi
 
 go run ./cmd/keydist --conf "$dir/conf" --keys "$scratch/keys" --descriptor /src/deploy/descriptor.yaml
@@ -212,41 +187,10 @@ if test -e "$dir/memory-vault.tar.gz"; then
   memory_archive restore "$vault" < "$dir/memory-vault.tar.gz"
   copy_memory_erasure_evidence "$source_pg" "$pg" memory_hub
 fi
-case "$workspace_format" in
-  1)
-    workspace_archive restore "$workspace" < "$dir/workspace.tar.gz"
-    sh /src/tools/upgrade/skill-projections-transfer.sh "$workspace" "$projections"
-    ;;
-  2)
-    workspace_archive user-restore "$workspace" < "$dir/workspace.tar.gz"
-    workspace_archive projection-restore "$projections" < "$dir/skill-projections.tar.gz"
-    ;;
-  3)
-    workspace_archive user-restore "$workspace" < "$dir/workspace.tar.gz"
-    workspace_archive revision-restore "$projections" < "$dir/skill-revisions.tar.gz"
-    ;;
-esac
-# Current archives already carry the tool-hub catalogue and revision files.
-if test "$workspace_format" != 3; then
-  for service in spawn-controller tool-hub; do
-    mkdir -p "$scratch/registry/services/$service/internal/svc"
-    cp -R "/src/services/$service/internal/svc/migrations" "$scratch/registry/services/$service/internal/svc/"
-  done
-  go build -o "$scratch/registry/skill-transfer" ./tools/skill-transfer
-  docker create --name "$registry_tool" --network "$net" \
-    -e 'HHUB_ADMIN_DSN=postgres://postgres@postgres:5432/postgres?sslmode=disable' \
-    --entrypoint /src/skill-transfer "hhub-dev@$(cat /src/deploy/dev-image.ref)" cutover >/dev/null
-  docker cp "$scratch/registry/." "$registry_tool:/src/"
-  docker start -a "$registry_tool"
-  test "$(docker inspect -f '{{.State.ExitCode}}' "$registry_tool")" = 0
-  docker rm "$registry_tool" >/dev/null
-fi
-skill_file_mode=migrate
-if test "$workspace_format" = 3; then
-  skill_file_mode=verify
-fi
+workspace_archive user-restore "$workspace" < "$dir/workspace.tar.gz"
+workspace_archive revision-restore "$projections" < "$dir/skill-revisions.tar.gz"
 docker run --rm --network "$net" -v "$projections:$projection_path" "$(restore_image tool-hub)" \
-  skill-files "$skill_file_mode" 'postgres://tool_hub@postgres:5432/tool_hub?sslmode=disable' "$projection_path"
+  skill-files verify 'postgres://tool_hub@postgres:5432/tool_hub?sslmode=disable' "$projection_path"
 docker volume create "$brokerdata" >/dev/null
 docker create --name "$brokerdata" -v "$brokerdata:/data" \
   --entrypoint /bin/true "$issuer_image" >/dev/null
@@ -356,17 +300,15 @@ if test -s "$dir/session-probe"; then
     *"answer: markers one-$probe/two-$probe"*) echo 'restore drill: conversation resumed with both saved markers' ;;
     *) echo 'restore drill: restored Hermes did not recall both markers' >&2; exit 1 ;;
   esac
-  if test "$workspace_format" != 0; then
-    runtime=$(workspace_probe_container "$net" "$space")
-    contents=$(docker exec "$runtime" sh -ec 'test ! -L "$1"; cat "$1"' sh "$workspace_probe_file")
-    if test "$contents" != "$probe"; then
-      echo 'restore drill: pre-backup workspace probe has changed' >&2
-      exit 1
-    fi
-    echo 'restore drill: pre-backup workspace file recovered through restored runtime'
-    if test -s "$dir/skill-probe"; then
-      verify_skill_probe "$dir/skill-probe" "$probe" "$space" "$runtime"
-    fi
+  runtime=$(workspace_probe_container "$net" "$space")
+  contents=$(docker exec "$runtime" sh -ec 'test ! -L "$1"; cat "$1"' sh "$workspace_probe_file")
+  if test "$contents" != "$probe"; then
+    echo 'restore drill: pre-backup workspace probe has changed' >&2
+    exit 1
+  fi
+  echo 'restore drill: pre-backup workspace file recovered through restored runtime'
+  if test -s "$dir/skill-probe"; then
+    verify_skill_probe "$dir/skill-probe" "$probe" "$space" "$runtime"
   fi
 fi
 probe="restoreprobe-$id"

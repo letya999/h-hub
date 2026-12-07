@@ -28,52 +28,6 @@ func recipeLifecycleFixture() thv1.Recipe {
 	return r
 }
 
-func TestRecipeLifecycleMigrationPreservesApprovedConnections(t *testing.T) {
-	t.Parallel()
-	ctx := t.Context()
-	db, _ := testkit.TempDatabase(t)
-	if err := fsm.EnsureSchema(ctx, db, "fsm"); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.MigrateThrough(ctx, db, Migrations(), "migrations", 20); err != nil {
-		t.Fatal(err)
-	}
-	r := recipeLifecycleFixture()
-	if err := putRecipe(ctx, db, &r); err != nil {
-		t.Fatal(err)
-	}
-	unused := r
-	unused.Version = "2"
-	unused.Digest = unused.ContentDigest()
-	if err := putRecipe(ctx, db, &unused); err != nil {
-		t.Fatal(err)
-	}
-	conn, err := createConnector(ctx, db, connectorMachine(), connectorCreate{owner: "owner", space: "space", target: "clock", key: r.Ref(), request: "approval", now: time.Now()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := store.ExecTransaction(ctx, db, func(tx *sql.Tx) error {
-		return connectorMachine().Transition(ctx, tx, fsm.Request{ID: conn.id, Event: "activate", Actor: "probe"}, nil)
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := store.Migrate(ctx, db, Migrations(), "migrations"); err != nil {
-		t.Fatal(err)
-	}
-	active, err := connectorSlot(ctx, db, "owner", "space", "clock")
-	if err != nil || active.state != "live" || active.key != r.Ref() {
-		t.Fatalf("migration changed the active connection: %+v, %v", active, err)
-	}
-	stored, err := recipeRevisionByRef(ctx, db, active.key)
-	if err != nil || stored.state != recipePublished || stored.recipe.Digest != r.Digest {
-		t.Fatalf("migration changed the live recipe: %+v, %v", stored, err)
-	}
-	state, err := recipeMachine.State(ctx, db, unused.Ref())
-	if err != nil || state != recipeDraft {
-		t.Fatalf("unreferenced recipe state = %s, %v", state, err)
-	}
-}
-
 func TestRecipePublicationRequiresReviewAndKeepsEarlierRevision(t *testing.T) {
 	t.Parallel()
 	ctx, db := toolDB(t)
