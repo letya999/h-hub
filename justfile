@@ -60,11 +60,20 @@ budget-tighten:
     if [ -n "$patch" ]; then printf '%s\n' "$patch" | git apply --unidiff-zero -; fi
 
 [windows]
+[script('pwsh.exe', '-NoProfile', '-File')]
+[extension('.ps1')]
 budget-tighten:
-    #!pwsh -NoProfile -File
     $patch = {{ run }}{{ img }} go run ./tools/archtest/cmd -tighten
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
-    if ($patch) { $patch | git apply --unidiff-zero -; exit $LASTEXITCODE }
+    if (!$patch) { exit 0 }
+    $file = [IO.Path]::GetTempFileName()
+    try {
+        [IO.File]::WriteAllText($file, (($patch -join "`n") + "`n"), [Text.UTF8Encoding]::new($false))
+        git apply --unidiff-zero -- $file
+        exit $LASTEXITCODE
+    } finally {
+        Remove-Item -LiteralPath $file
+    }
 
 images *targets: devenv
     docker buildx bake --load --set '*.labels.org.hhub.local-build=1' {{ targets }}

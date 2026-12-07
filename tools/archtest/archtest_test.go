@@ -66,7 +66,7 @@ func TestTighteningOnlyLowers(t *testing.T) {
 		t.Fatal(err)
 	}
 	row := "\t\"tools/tracecheck\": {prod: 60, test: 0},\n"
-	if err := os.WriteFile(source, []byte(row), 0o644); err != nil {
+	if err := os.WriteFile(source, []byte(strings.ReplaceAll(row, "\n", "\r\n")), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	table := map[string]lineBudget{"tools/tracecheck": {prod: 60}}
