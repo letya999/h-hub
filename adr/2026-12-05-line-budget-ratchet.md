@@ -26,6 +26,9 @@ type checks with exact temporary ceilings for existing excesses after reducing c
 The global ceiling stays at 20. Reduce the exceptions as the affected types shrink.
 Allow measured archtest growth for embedded types, operation counting and budget commands.
 
+On 2026-12-07, move cleanup exceptions and typed errors into lint configuration.
+Tolerate unused duplicate directives only while removing them.
+
 ## Invariants
 
 Every change fits the active ceilings. Each increase requires an owner-decision commit.
