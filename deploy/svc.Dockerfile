@@ -1,5 +1,5 @@
 ARG HERMES_BASE
-FROM golang:1.27.4-alpine@sha256:0a5f7fe796599ff487605987432e7619ae45beeb2fba4c2ce0b907879932aebf AS static
+FROM golang:1.27.4-alpine@sha256:70bd7ddea8b6cbe5d6943cde279d6b67feb10cc924fb9100d1d8757c1575b280 AS static
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
@@ -16,7 +16,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
     packages=$(printf '%s\n' "$packages" | grep -v '/services/credential-broker$'); \
     mkdir /out; go build -trimpath -o /out/ $packages
 
-FROM alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab AS service
+FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS service
 ARG SVC
 COPY --from=static /out/${SVC} /svc
 COPY deploy/hermes-image.ref /usr/share/hhub/hermes-image.ref
@@ -25,11 +25,11 @@ RUN touch /hhub-empty-env
 EXPOSE 9000
 ENTRYPOINT ["/svc"]
 
-FROM alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab AS hubctl
+FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS hubctl
 COPY --from=static /out/hubctl /out/keydist /usr/local/bin/
 ENTRYPOINT ["hubctl"]
 
-FROM alpine:3.21@sha256:bc21487101ae47172509130ee1092cc273a831968d64b617776d1f69c81e42ab AS scripted-model
+FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc AS scripted-model
 COPY --from=static /out/scripted-model /scripted-model
 EXPOSE 9000
 ENTRYPOINT ["/scripted-model"]
