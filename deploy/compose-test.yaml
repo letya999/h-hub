@@ -1,4 +1,10 @@
 services:
+  spawn-controller:
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:9000/healthz"]
+      interval: 1s
+      timeout: 2s
+      retries: 60
   channel-hub:
     environment:
       HHUB_FORM_ORIGIN: ${HHUB_FORM_ORIGIN:-http://127.0.0.1:18719}
