@@ -9,11 +9,15 @@ fi
 if [[ "$full" == true ]]; then
     code=true
 else
-    code=$(jq -er '
-      .any_files | fromjson | if type == "array" then
-        any(test("^(docs/|adr/|[^/]+[.]md$|services/[^/]+/README[.]md$|LICENSE$)") | not)
-      else error("missing PR changed file list") end | tostring
-    ' <<< "$CHANGED")
+    status=0
+    git diff --quiet "${BASE:?missing PR base}" HEAD -- . \
+      ':(exclude)docs/**' ':(exclude)adr/**' ':(exclude,top,glob)*.md' \
+      ':(exclude,top,glob)services/*/README.md' ':(exclude,top)LICENSE' || status=$?
+    case "$status" in
+        0) ;;
+        1) code=true ;;
+        *) exit "$status" ;;
+    esac
 fi
 for group in control hermes terminal connectors disrupt; do
     if [[ "$full" != true ]] && ! jq -e --arg group "$group" '.shared == "true" or .[$group] == "true"' <<< "$CHANGED" >/dev/null; then
